@@ -19,6 +19,7 @@ import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
 import { ClosingSheet } from '@/components/ClosingSheet'
+import { ContactAvatar } from '@/components/ContactAvatar'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
@@ -238,30 +239,33 @@ function TicketLine({
   const unread = hideUnread ? 0 : ticket.unreadCount
   const hasUnread = unread > 0
   return (
-    <>
-      <span className="flex items-center gap-2">
-        <span
-          className={cn(
-            'body-strong min-w-0 flex-1 truncate',
-            hasUnread && 'font-semibold text-ink',
-          )}
-        >
-          {ticket.contact.name}
-        </span>
-        {hasUnread && <UnreadCount count={unread} />}
-        {ticket.lastMessage && (
-          <span className="mono-num caption text-ink-soft">
-            {formatMessageTime(ticket.lastMessage.sentAt)}
+    <div className="flex items-center gap-2.5">
+      <ContactAvatar contact={ticket.contact} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex items-center gap-2">
+          <span
+            className={cn(
+              'body-strong min-w-0 flex-1 truncate',
+              hasUnread && 'font-semibold text-ink',
+            )}
+          >
+            {ticket.contact.name}
           </span>
-        )}
-      </span>
-      <span
-        className={cn('caption truncate', hasUnread ? 'font-semibold text-ink' : 'text-ink-soft')}
-      >
-        {lastMessagePreview(ticket)}
-      </span>
-      <span className="mono-num caption text-ink-faint">{ticket.protocol}</span>
-    </>
+          {hasUnread && <UnreadCount count={unread} />}
+          {ticket.lastMessage && (
+            <span className="mono-num caption text-ink-soft">
+              {formatMessageTime(ticket.lastMessage.sentAt)}
+            </span>
+          )}
+        </span>
+        <span
+          className={cn('caption truncate', hasUnread ? 'font-semibold text-ink' : 'text-ink-soft')}
+        >
+          {lastMessagePreview(ticket)}
+        </span>
+        <span className="mono-num caption text-ink-faint">{ticket.protocol}</span>
+      </div>
+    </div>
   )
 }
 
