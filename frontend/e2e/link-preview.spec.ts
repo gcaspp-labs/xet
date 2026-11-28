@@ -64,6 +64,14 @@ async function preferDarkTheme(page: Page) {
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
 }
 
+// Entra, abre o chamado da fila e assume, como o atendente faz antes de ler a conversa.
+async function signInAndAssume(page: Page, agent: string, contact: string) {
+  await signIn(page, agent, userPassword)
+  await openQueued(page, contact)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+}
+
 test('prévia com miniatura: cartão dentro do balão, miniatura em cima, texto inteiro embaixo', async ({
   page,
   context,
@@ -85,10 +93,7 @@ test('prévia com miniatura: cartão dentro do balão, miniatura em cima, texto 
     { url, title, description, thumbnail: png },
   )
 
-  await signIn(page, agent, userPassword)
-  await openQueued(page, contact)
-  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
-  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await signInAndAssume(page, agent, contact)
 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const bubble = conversation.getByRole('listitem', { name: 'Mensagem recebida' }).first()
@@ -182,10 +187,7 @@ test('sem miniatura, o cartão fica só com título, descrição e domínio, sem
     { url: 'https://sumare.sp.gov.br/iptu', title, description },
   )
 
-  await signIn(page, agent, userPassword)
-  await openQueued(page, contact)
-  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
-  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await signInAndAssume(page, agent, contact)
 
   const bubble = page
     .getByRole('region', { name: 'Conversa', exact: true })
@@ -211,7 +213,7 @@ test('sem miniatura, o cartão fica só com título, descrição e domínio, sem
   ).toBeVisible()
 })
 
-test('link sem prévia fica só com o texto, e a enviada nunca tem cartão', async ({
+test('link sem prévia fica só com o texto; citação, lista e enviada nunca têm cartão', async ({
   page,
   request,
   baseURL,
@@ -219,23 +221,25 @@ test('link sem prévia fica só com o texto, e a enviada nunca tem cartão', asy
   const { sector, agent } = await connectedSector(baseURL!)
   const { phone } = unique()
   const contact = 'Bia Cliente'
-  const first = await receive(
+  const previewTitle = 'Prefeitura abre inscrições para o programa de estágio'
+  const previewBody = 'Saiu a notícia: https://exemplo.com/noticia'
+  await receive(
     request,
     sector.id,
     phone,
     contact,
     'Só o texto: https://exemplo.com/sem-previa e *negrito*',
   )
-  // Uma resposta citando a mensagem do link: a citação continua só com o texto.
-  await receive(request, sector.id, phone, contact, 'Vi o que você mandou', undefined, {
-    externalMessageId: first,
-    snippet: 'Só o texto: https://exemplo.com/sem-previa',
+  // Uma mensagem com prévia, para provar que citação e lista continuam só com o texto mesmo
+  // quando a mensagem original tem cartão na conversa.
+  const previewed = await receive(request, sector.id, phone, contact, previewBody, {
+    url: 'https://exemplo.com/noticia',
+    title: previewTitle,
+    description: 'A inscrição segue até sexta-feira.',
+    thumbnail: png,
   })
 
-  await signIn(page, agent, userPassword)
-  await openQueued(page, contact)
-  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
-  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await signInAndAssume(page, agent, contact)
 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
@@ -252,20 +256,34 @@ test('link sem prévia fica só com o texto, e a enviada nunca tem cartão', asy
     body.getByRole('link', { name: 'https://exemplo.com/sem-previa', exact: true }),
   ).toHaveAttribute('href', 'https://exemplo.com/sem-previa')
 
-  // A citação mostra o trecho do WhatsApp, sem cartão dentro dela.
-  const quoted = received.nth(1)
-  const quote = quoted.getByRole('button', { name: /^Citação de/ })
-  await expect(quote).toBeVisible()
-  await expect(quote).toContainText('Só o texto: https://exemplo.com/sem-previa')
-  await expect(quote.locator('img')).toHaveCount(0)
-  await expect(quote.getByRole('link')).toHaveCount(0)
+  // A mensagem com prévia tem cartão na conversa: é ela que a lista e a citação devem ignorar.
+  const previewedMessage = received.nth(1)
+  await expect(
+    previewedMessage.getByRole('link', { name: previewTitle, exact: true }),
+  ).toBeVisible()
 
-  // A prévia da lista de chamados mostra só o texto da última mensagem, sem cartão.
+  // A prévia da lista de chamados mostra só o texto da última mensagem, sem cartão, mesmo
+  // quando essa última mensagem tem prévia.
   const row = page
     .getByRole('region', { name: /^Meus chamados/ })
     .getByRole('link', { name: new RegExp(contact) })
-  await expect(row).toContainText('Vi o que você mandou')
+  await expect(row).toContainText(previewBody)
+  await expect(row.getByText(previewTitle)).toHaveCount(0)
   await expect(row.locator('img')).toHaveCount(0)
+
+  // Uma resposta citando a mensagem que tem prévia: a citação mostra só o trecho, sem cartão.
+  await receive(request, sector.id, phone, contact, 'Vi o que você mandou', undefined, {
+    externalMessageId: previewed,
+    snippet: previewBody,
+  })
+  await page.reload()
+  await expect(received).toHaveCount(3)
+  const quoted = received.nth(2)
+  const quote = quoted.getByRole('button', { name: /^Citação de/ })
+  await expect(quote).toBeVisible()
+  await expect(quote).toContainText(previewBody)
+  await expect(quote.locator('img')).toHaveCount(0)
+  await expect(quote.getByRole('link')).toHaveCount(0)
 
   // Mensagem enviada pelo responsável com link: continua sem cartão.
   const sending = page.waitForRequest(
