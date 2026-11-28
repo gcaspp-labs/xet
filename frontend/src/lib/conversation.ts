@@ -114,6 +114,18 @@ export type Message = {
   } | null
   // Cartões da mensagem de contato, em ordem; nulo nos outros tipos.
   contactCards: ContactCard[] | null
+  // Prévia do link de uma mensagem recebida, como o WhatsApp a entregou; nula nas demais
+  // mensagens, nas antigas e quando o link não trouxe título (regra 48).
+  preview: MessagePreview | null
+}
+
+// O cartão da prévia do link que veio na mensagem recebida: o título e a descrição vieram do
+// WhatsApp, e a miniatura abre em /api/media/{id}. Os dois últimos podem faltar.
+export type MessagePreview = {
+  url: string
+  title: string
+  description: string | null
+  thumbnailMediaId: number | null
 }
 
 export type ContactCard = {
