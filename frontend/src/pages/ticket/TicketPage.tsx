@@ -43,6 +43,7 @@ import {
 import { Link, useLocation, useParams } from 'react-router'
 import { AudioPlayer } from '@/components/AudioPlayer'
 import { ContactCards } from '@/components/ContactCards'
+import { LinkPreviewCard } from '@/components/LinkPreviewCard'
 import { EmojiPicker } from '@/components/EmojiPicker'
 import { DeleteMessageDialog, MessageMenu } from '@/components/MessageActions'
 import { MessageChangesDialog } from '@/components/MessageChanges'
@@ -377,6 +378,9 @@ function MessageBubble({
   const hasMenu =
     !!onEdit && !!onDelete && !hidden && !message.deletion && message.origin === 'agent'
   const mutedTone = modern && outbound ? 'text-primary-foreground' : 'text-ink-soft'
+  // O cartão da prévia só existe na mensagem recebida e visível (regra 48). Com ele, o balão fica
+  // do tamanho do cartão (320 px de conteúdo) e o texto quebra nessa largura, como no WhatsApp.
+  const preview = !hidden && !outbound ? message.preview : null
 
   return (
     <li
@@ -402,6 +406,7 @@ function MessageBubble({
           data-slot="message-bubble"
           className={cn(
             'flex min-w-0 flex-col gap-1 rounded-(--radius-12) border',
+            preview ? 'w-[21.5rem] max-w-full' : null,
             message.type === 'contact' && !hidden ? 'p-2' : 'px-3 py-2',
             modern
               ? outbound
@@ -435,6 +440,7 @@ function MessageBubble({
           {!hidden && message.type === 'media_unavailable' && (
             <p className="italic text-ink-soft">Arquivo não pôde ser baixado</p>
           )}
+          {preview && <LinkPreviewCard preview={preview} />}
           {hidden ? null : message.type === 'unsupported' ? (
             <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
           ) : message.type === 'contact' ? (
