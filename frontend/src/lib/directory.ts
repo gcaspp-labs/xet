@@ -29,6 +29,8 @@ export type Contact = {
   // Vazio só em contato criado por mensagem sem telefone conhecido.
   phone: string | null
   registered: boolean
+  // Versão da foto do WhatsApp; nula quando o contato não tem foto (spec #482).
+  photoVersion: string | null
   organization: Organization | null
   sectors: { id: number; name: string }[]
   modules: ContactModule[]

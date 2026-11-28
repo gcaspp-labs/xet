@@ -1,5 +1,6 @@
 import { BookUser, Download, Plus } from 'lucide-react'
 import { useDeferredValue, useEffect, useState } from 'react'
+import { ContactAvatar } from '@/components/ContactAvatar'
 import { ContactFilters } from '@/components/ContactFilters'
 import { ContactSheet } from '@/components/ContactSheet'
 import { ImportContactsSheet } from '@/components/ImportContactsSheet'
@@ -113,10 +114,15 @@ export default function ContactsPage() {
                 {contacts.map((contact) => (
                   <TableRow key={contact.id}>
                     <TableCell>
-                      <p className="body-strong">{contact.name}</p>
-                      <p className="mono-num caption text-ink-faint">
-                        {contact.phone ? formatPhone(contact.phone) : 'Sem telefone'}
-                      </p>
+                      <div className="flex items-center gap-2.5">
+                        <ContactAvatar contact={contact} />
+                        <div className="min-w-0">
+                          <p className="body-strong">{contact.name}</p>
+                          <p className="mono-num caption text-ink-faint">
+                            {contact.phone ? formatPhone(contact.phone) : 'Sem telefone'}
+                          </p>
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell>
                       {contact.organization ? (
