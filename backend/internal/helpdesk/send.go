@@ -410,6 +410,16 @@ func (s *Service) send(ctx context.Context, provider messaging.Provider, msg db.
 	if file.DurationSeconds != nil {
 		media.DurationSeconds = int(*file.DurationSeconds)
 	}
+	if messaging.MessageType(msg.Type) == messaging.TypeAudio {
+		// The drawing describes the bytes that go, so it is read from the
+		// stored file, as on every send and retry. Without it the note still
+		// plays: it is cosmetic.
+		waveform, err := audio.Waveform(ctx, data)
+		if err != nil {
+			slog.Warn("voice note waveform", "message_id", msg.ID, "error", err)
+		}
+		media.Waveform = waveform
+	}
 	return provider.SendMedia(ctx, messaging.MediaMessage{
 		SectorID: msg.SectorID, To: to, Type: messaging.MessageType(msg.Type), Media: media, Caption: body, IdempotencyKey: key, Quote: quote,
 	})

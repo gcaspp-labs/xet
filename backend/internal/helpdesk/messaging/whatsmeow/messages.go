@@ -628,10 +628,12 @@ func (a *Adapter) SendMedia(ctx context.Context, msg messaging.MediaMessage) (st
 				FileSHA256: up.FileSHA256, FileLength: length, Mimetype: mime, Caption: caption, Seconds: seconds, ContextInfo: reply,
 			}}, nil
 		case messaging.TypeAudio:
-			// Voice note: WhatsApp plays OGG/Opus with PTT set.
+			// Voice note: OGG/Opus at 16 kHz with PTT set; the waveform is the
+			// drawing shown next to the note.
 			return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
 				URL: &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
-				FileSHA256: up.FileSHA256, FileLength: length, Mimetype: mime, Seconds: seconds, PTT: proto.Bool(true), ContextInfo: reply,
+				FileSHA256: up.FileSHA256, FileLength: length, Mimetype: mime, Seconds: seconds, PTT: proto.Bool(true),
+				Waveform: optionalBytes(msg.Media.Waveform), ContextInfo: reply,
 			}}, nil
 		default:
 			return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
@@ -663,6 +665,7 @@ func (a *Adapter) logVoiceNote(id string, media messaging.Media, up whatsmeow.Up
 		"mimetype", media.MimeType,
 		"seconds", media.DurationSeconds,
 		"size", len(media.Data),
+		"waveform", len(media.Waveform),
 		"sha256", hex.EncodeToString(sum[:]),
 		"upload_url", up.URL,
 		"upload_direct_path", up.DirectPath,
@@ -830,4 +833,12 @@ func optional(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// optionalBytes keeps an empty slice out of the message, as an absent field.
+func optionalBytes(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
 }
