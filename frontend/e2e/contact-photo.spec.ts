@@ -407,3 +407,173 @@ test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
   await expect(phoneAvatar).toHaveAttribute('data-kind', 'icon')
   await expect(phoneAvatar.locator('svg')).toHaveCount(1)
 })
+
+// A ficha do contato (ContactSheet), aberta pela tela Contatos e pelo "Cadastrar contato" do
+// chamado: a foto no topo, com o nome, e o clique abrindo a foto grande (spec #482, #491). O
+// formulário continua salvando como antes, sem tocar na foto.
+test('foto na ficha do contato, aberta pelos Contatos e pelo chamado', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const api = request
+  ok(await api.post('/api/auth/login', { data: { email: admin.email, password: admin.password } }))
+
+  const withPhoto = unique()
+  const photoName = `Ficha Foto ${withPhoto.id}`
+  const plain = unique()
+  const plainName = `Ficha Sem Foto ${plain.id}`
+  const onlyPhone = unique()
+  const phoneName = onlyPhone.phone
+  const fromTicket = unique()
+  const ticketName = `Ficha Chamado ${fromTicket.id}`
+
+  // Contatos cadastrados: a ficha abre pela tela Contatos. O contato sem foto e o de nome que é
+  // só o telefone caem nas iniciais e no ícone.
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura Ficha ${withPhoto.id}` }],
+    [
+      { name: photoName, phone: withPhoto.phone, organization: 0, sector: sector.id },
+      { name: plainName, phone: plain.phone, organization: 0, sector: sector.id },
+      { name: phoneName, phone: onlyPhone.phone, organization: 0, sector: sector.id },
+    ],
+  )
+  // A foto é buscada quando o chamado é criado: abre o chamado de cada contato.
+  await setProfilePicture(api, sector.id, withPhoto.phone)
+  await receive(api, sector.id, withPhoto.phone, photoName)
+  await receive(api, sector.id, plain.phone, plainName)
+  await receive(api, sector.id, onlyPhone.phone)
+
+  // Contato sem cadastro completo, criado pela mensagem: é o que mostra o "Cadastrar contato" na
+  // conversa do chamado.
+  await setProfilePicture(api, sector.id, fromTicket.phone)
+  await receive(api, sector.id, fromTicket.phone, ticketName)
+
+  const waitForPhoto = (name: string) =>
+    expect
+      .poll(
+        async () =>
+          (await ticketsOf(api, sector.id)).find((ticket) => ticket.contact.name === name)?.contact
+            .photoVersion,
+        { timeout: 15_000 },
+      )
+      .toBeTruthy()
+  await waitForPhoto(photoName)
+  await waitForPhoto(ticketName)
+
+  const tickets = await ticketsOf(api, sector.id)
+  const photoTicket = tickets.find((ticket) => ticket.contact.name === photoName)!
+  const photoContactId = photoTicket.contact.id
+  const photoVersion = photoTicket.contact.photoVersion!
+  const ticket = tickets.find((entity) => entity.contact.name === ticketName)!
+
+  await signIn(page, agent, userPassword)
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Buscar contatos' })
+
+  // Contato com foto: a mesma foto das listas no topo da ficha, no tamanho do protótipo, com a
+  // lupa porque a ficha amplia.
+  await search.fill(photoName)
+  await page.getByRole('button', { name: `Editar ${photoName}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'Editar contato' })
+  const avatar = sheet.getByTestId('contact-avatar')
+  await expect(avatar).toHaveAttribute('data-kind', 'photo')
+  await expect(avatar).toHaveCSS('width', '64px')
+  const thumbnail = avatar.locator('img')
+  await expect(thumbnail).toHaveAttribute('alt', photoName)
+  await expect(thumbnail).toHaveAttribute(
+    'src',
+    `/api/contacts/${photoContactId}/photo/thumbnail?v=${photoVersion}`,
+  )
+  await expect
+    .poll(() => thumbnail.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0)
+  await expect(sheet.getByText(photoName, { exact: true })).toBeVisible()
+  const photoButton = sheet.getByRole('button', { name: `Ver foto de ${photoName}` })
+  await expect(photoButton.locator('svg')).toHaveCount(1)
+
+  // Clicar na foto abre a foto grande, a mesma janela do cabeçalho.
+  await photoButton.click()
+  const viewer = page.getByRole('dialog', { name: `Foto de ${photoName}` })
+  await expect(viewer).toBeVisible()
+  const full = viewer.locator('img')
+  await expect(full).toHaveAttribute('alt', `Foto de ${photoName}`)
+  await expect(full).toHaveAttribute(
+    'src',
+    `/api/contacts/${photoContactId}/photo?v=${photoVersion}`,
+  )
+  await expect
+    .poll(() => full.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0)
+  await expect(viewer.getByText(photoName, { exact: true })).toBeVisible()
+
+  // O X fecha a foto grande e deixa a ficha aberta atrás.
+  await viewer.getByRole('button', { name: 'Fechar' }).click()
+  await expect(viewer).toBeHidden()
+  await expect(sheet).toBeVisible()
+  // E o Esc também.
+  await photoButton.click()
+  await expect(viewer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(sheet).toBeVisible()
+
+  // Salvar continua igual: grava o formulário e a foto segue a mesma.
+  await expect(sheet.getByLabel('Nome')).toHaveValue(photoName)
+  await sheet.getByRole('button', { name: 'Salvar' }).click()
+  await expect(page.getByText('Contato salvo')).toBeVisible()
+  await expect(sheet).toBeHidden()
+  await expect.poll(async () => contactVersion(api, photoContactId, photoName)).toBe(photoVersion)
+
+  // Sem foto: as iniciais, sem lupa e sem nada para ampliar.
+  await search.fill(plainName)
+  await page.getByRole('button', { name: `Editar ${plainName}` }).click()
+  const plainSheet = page.getByRole('dialog', { name: 'Editar contato' })
+  const plainAvatar = plainSheet.getByTestId('contact-avatar')
+  await expect(plainAvatar).toHaveAttribute('data-kind', 'initials')
+  await expect(plainAvatar).toContainText('FS')
+  await expect(plainSheet.getByRole('button', { name: `Ver foto de ${plainName}` })).toHaveCount(0)
+  await plainSheet.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(plainSheet).toBeHidden()
+
+  // Nome que é só o telefone: o ícone de pessoa.
+  await search.fill(phoneName)
+  await page.getByRole('button', { name: `Editar ${phoneName}` }).click()
+  const phoneSheet = page.getByRole('dialog', { name: 'Editar contato' })
+  await expect(phoneSheet.getByTestId('contact-avatar')).toHaveAttribute('data-kind', 'icon')
+  await phoneSheet.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(phoneSheet).toBeHidden()
+
+  // A mesma ficha pelo "Cadastrar contato" da conversa do chamado. Ela continua bloqueada: o Esc
+  // fecha a foto grande, não a ficha.
+  await page.goto(`/chamados/${ticket.id}`)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await expect(conversation).toContainText('Contato não cadastrado')
+  await conversation.getByRole('button', { name: 'Cadastrar contato' }).click()
+  const ticketSheet = page.getByRole('dialog', { name: 'Cadastrar contato' })
+  const ticketAvatar = ticketSheet.getByTestId('contact-avatar')
+  await expect(ticketAvatar).toHaveAttribute('data-kind', 'photo')
+  await expect(ticketAvatar).toHaveCSS('width', '64px')
+  const ticketPhotoButton = ticketSheet.getByRole('button', { name: `Ver foto de ${ticketName}` })
+  await ticketPhotoButton.click()
+  const ticketViewer = page.getByRole('dialog', { name: `Foto de ${ticketName}` })
+  await expect(ticketViewer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ticketViewer).toBeHidden()
+  await expect(ticketSheet).toBeVisible()
+  // A janela é bloqueada: um Esc a mais não a fecha.
+  await page.keyboard.press('Escape')
+  await expect(ticketSheet).toBeVisible()
+
+  // Salvar só o nome continua igual, e a foto do contato não muda.
+  await expect(ticketSheet.getByLabel('Nome')).toHaveValue(ticketName)
+  await ticketSheet.getByRole('button', { name: 'Salvar nome' }).click()
+  await expect(page.getByText('Nome salvo')).toBeVisible()
+  await expect(ticketSheet).toBeHidden()
+  await expect
+    .poll(async () => contactVersion(api, ticket.contact.id, ticketName))
+    .toBe(ticket.contact.photoVersion)
+})
