@@ -51,7 +51,12 @@ export function ContactPhotoButton({
         </span>
       </DialogPrimitive.Trigger>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-(--overlay)" />
+        <DialogPrimitive.Backdrop
+          // Numa janela aberta por cima de outra (a ficha do contato), o Base UI dispensaria o véu;
+          // aqui ele precisa escurecer a janela de trás também.
+          forceRender
+          className="fixed inset-0 z-50 bg-(--overlay)"
+        />
         <DialogPrimitive.Popup
           aria-label={label}
           className="fixed inset-0 z-50 flex flex-col outline-none"
