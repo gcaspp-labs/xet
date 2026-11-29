@@ -1130,7 +1130,7 @@ test('iniciados pelo celular do setor, sem pessoa, ficam em "Sem atendente" e o 
   expect((await admins.post(`/api/test/messaging/sectors/${sector.id}/pair`)).ok()).toBeTruthy()
   await admins.dispose()
   // Um iniciado no sistema, pela pessoa: é o que a linha dela mostra.
-  await startBySystem(baseURL!, sector.id, agent, await contactId(baseURL, contact))
+  await startBySystem(baseURL!, sector.id, agent, await contactId(baseURL!, contact))
   // Outro iniciado pelo celular do setor, pelo adaptador falso: conta no Total e não tem
   // linha por atendente. A resposta do Dashboard é a do backend, sem alteração.
   await sendOutside(baseURL!, sector.id, `Celular ${id}`)

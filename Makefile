@@ -108,7 +108,8 @@ test-e2e:
 	@cd frontend && DATABASE_URL="$(E2E_DATABASE_URL)" npm run test:e2e; \
 		status=$$?; docker stop $(E2E_DB_CONTAINER) >/dev/null; exit $$status
 
-## Lint: golangci-lint (via Docker) no backend; oxlint e Prettier no frontend e no kit de verificação.
+## Lint: golangci-lint (via Docker) no backend; oxlint, Prettier e os tipos do E2E no
+## frontend e Prettier no kit de verificação.
 lint: lint-backend lint-frontend lint-verify
 
 lint-backend:
@@ -118,7 +119,7 @@ lint-backend:
 		$(GOLANGCI_LINT_IMAGE) golangci-lint run ./...
 
 lint-frontend: frontend-deps
-	cd frontend && npm run lint
+	cd frontend && npm run typecheck:e2e && npm run lint
 
 ## O kit de verificação fica fora do frontend: confere com o Prettier do frontend e a
 ## .prettierrc.json da raiz, que vale para os arquivos de scripts/verify/.

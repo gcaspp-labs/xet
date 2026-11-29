@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "lint": "oxlint && prettier --check .",
     "format": "prettier --write .",
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json",
     "test:e2e": "playwright test"
   },
   "dependencies": {
