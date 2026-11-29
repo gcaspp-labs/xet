@@ -1,12 +1,12 @@
 # Foto do contato nas telas
 
-A foto de perfil que o contato usa no WhatsApp aparece na lista de Conversas, no cabeçalho do chamado, na ficha do contato e na tela Contatos. Sem foto, o espaço não fica vazio: o nome vira iniciais e, quando o nome é só o telefone, aparece o ícone genérico de pessoa. No cabeçalho e na ficha, a foto abre maior e fecha com X ou Esc.
+A foto de perfil que o contato usa no WhatsApp aparece na lista de Chamados, no cabeçalho do chamado, na ficha do contato e na tela Contatos. Sem foto, o espaço não fica vazio: o nome vira iniciais e, quando o nome é só o telefone, aparece o ícone genérico de pessoa. No cabeçalho e na ficha, a foto abre maior e fecha com X ou Esc.
 
-As regras de produto da foto são as da spec [#482](https://github.com/gcaspp-labs/xet/issues/482) (Solution e Implementation Decisions); a spec manda documentá-las em `directory.md` e `conversation.md`. O modelo de dados está em `docs/data-model.md` › `contacts`.
+As regras de produto da foto estão em `docs/features/directory.md` (regras 37 a 43) e `docs/features/conversation.md` (regras 49 a 51). O modelo de dados está em `docs/data-model.md` › `contacts`.
 
 ## Sub-features
 
-- [jornada] Na lista de Conversas (aba Fila), o contato com foto mostra a miniatura, o contato sem foto mostra as iniciais, e o contato cujo nome é só o telefone mostra o ícone genérico.
+- [jornada] Na lista de Chamados (aba Fila), o contato com foto mostra a miniatura, o contato sem foto mostra as iniciais, e o contato cujo nome é só o telefone mostra o ícone genérico.
 - [jornada] Na tela Contatos, cada linha mostra a miniatura, as iniciais ou o ícone, conforme o contato.
 - [jornada] No cabeçalho do chamado, a foto aparece ao lado do nome; sem foto, ficam as iniciais ou o ícone, sem nada para ampliar.
 - [jornada] Na ficha do contato, aberta pelos Contatos, a foto aparece no topo, com o nome.
