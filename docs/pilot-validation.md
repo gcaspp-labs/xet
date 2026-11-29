@@ -328,6 +328,8 @@ Acompanha a spec [#374](https://github.com/gcaspp-labs/xet/issues/374) (tarefa [
 
 Acompanha a spec [#510](https://github.com/gcaspp-labs/xet/issues/510) (tickets [#512](https://github.com/gcaspp-labs/xet/issues/512) e [#513](https://github.com/gcaspp-labs/xet/issues/513)). Depende do sistema publicado em `https://atendimento.gcaspp.com.br`, passando pelo Cloudflare Access; o manifest e o service worker são provados pelos testes, mas a instalação e a janela própria só o navegador de verdade mostra.
 
+> Em 29/11/2026 a entrega da spec foi aceita sem esta conferência manual (issue [#518](https://github.com/gcaspp-labs/xet/issues/518), fechada): o sistema ainda não está publicado, e a instalação e o contador do ícone não foram testados à mão. Uma falha futura de atualização ou de exibição do contador será aberta como `bug` ou `chore`.
+
 | # | O que fazer | O que esperar | Data, versão e resultado |
 | --- | --- | --- | --- |
 | I1 | No Chrome do computador, abrir o sistema pelo Access e usar "Instalar app" | O app abre em janela própria, com o nome "Central de Atendimento" e o ícone do design system na barra de tarefas | Pendente |
@@ -338,3 +340,7 @@ Acompanha a spec [#510](https://github.com/gcaspp-labs/xet/issues/510) (tickets 
 | I6 | Depois de um deploy, abrir o app instalado | A versão nova aparece sem reinstalar e sem limpar nada | Pendente |
 | I7 | Com o app instalado, desligar a internet e abrir | O navegador mostra a mensagem dele de sem conexão; nenhuma tela nem dado antigo aparece | Pendente |
 | I8 | Numa aba comum, sem instalar, abrir e usar o sistema | Tudo como antes, sem botão "Instalar" dentro do sistema | Pendente |
+| I9 | No app instalado no Chrome do computador, receber um chamado na fila e uma mensagem num chamado do responsável | O ícone mostra o mesmo número do título da aba: a fila mais as não lidas | Pendente |
+| I10 | Assumir e encerrar os chamados até a fila esvaziar e não sobrar não lida | O número some do ícone, nunca aparece "0" | Pendente |
+| I11 | Fechar a janela do app | O ícone fica limpo, sem número | Pendente |
+| I12 | Entrar como administrador, com um número desconectado | O ícone mostra só o número desconectado, sem contador de chamados | Pendente |
