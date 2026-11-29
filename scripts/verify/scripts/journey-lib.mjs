@@ -383,12 +383,18 @@ class Journey {
     }
   }
 
-  // Consulta o banco em transação só de leitura, para provar o estado final.
-  sql(query) {
+  // Consulta o banco em transação só de leitura, para provar o estado final. Os valores da consulta
+  // vão como variáveis do psql, escritas `:'nome'` no texto: o psql cita o valor como literal, então
+  // um nome com apóstrofo não quebra a consulta. A consulta vai pela entrada padrão porque o psql
+  // não troca as variáveis de um comando passado por `-c`. ON_ERROR_STOP=1 faz o psql sair com erro
+  // e mostrar a mensagem do banco, em vez de devolver saída vazia e esconder a causa.
+  sql(query, params = {}) {
+    const variables = Object.entries(params).flatMap(([name, value]) => ['-v', `${name}=${value}`])
     const output = execFileSync(
       'docker',
       [
         'exec',
+        '-i',
         '-e',
         'PGOPTIONS=-c default_transaction_read_only=on',
         container,
@@ -398,10 +404,14 @@ class Journey {
         '-d',
         'xet',
         '-At',
-        '-c',
-        `select coalesce(json_agg(t), '[]') from (${query}) t`,
+        '-v',
+        'ON_ERROR_STOP=1',
+        ...variables,
       ],
-      { encoding: 'utf8' },
+      {
+        encoding: 'utf8',
+        input: `select coalesce(json_agg(t), '[]') from (${query}) t;\n`,
+      },
     )
     return JSON.parse(output)
   }
