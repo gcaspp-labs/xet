@@ -20,6 +20,7 @@ import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
 import { ClosingSheet } from '@/components/ClosingSheet'
 import { ContactAvatar } from '@/components/ContactAvatar'
+import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
@@ -500,6 +501,7 @@ export default function ConversasPage() {
         wrapTitle
         breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
         title={ticket?.contact.name ?? 'Chamados'}
+        avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
         subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
