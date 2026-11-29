@@ -377,6 +377,11 @@ test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
   await expect(viewer).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
+  // As ações do cabeçalho continuam iguais: o menu ⋯ abre sem tocar na foto.
+  await openHeader.getByRole('button', { name: 'Mais ações' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toBeHidden()
   // A foto nas listas continua sem ampliar.
   await expect(page.getByRole('button', { name: `Ver foto de ${photoName}` })).toHaveCount(1)
 
