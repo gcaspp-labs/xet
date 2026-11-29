@@ -350,8 +350,15 @@ test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
   await expect
     .poll(() => full.evaluate((node) => (node as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0)
-  // Foco preso na janela e, ao fechar com Esc, de volta ao botão que abriu.
-  await expect(viewer.getByRole('button', { name: 'Fechar' })).toBeFocused()
+  // Foco preso na janela: Tab e Shift+Tab não escapam para a tela de trás.
+  const closeButton = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(closeButton).toBeFocused()
+  for (const key of ['Tab', 'Shift+Tab', 'Tab', 'Tab'] as const) {
+    await page.keyboard.press(key)
+    await expect(viewer.locator(':focus')).toHaveCount(1)
+  }
+  await expect(closeButton).toBeFocused()
+  // E, ao fechar com Esc, de volta ao botão que abriu.
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
   await expect(photoButton).toBeFocused()
