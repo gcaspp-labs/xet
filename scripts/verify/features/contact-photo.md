@@ -2,7 +2,7 @@
 
 A foto de perfil que o contato usa no WhatsApp aparece na lista de Conversas, no cabeçalho do chamado, na ficha do contato e na tela Contatos. Sem foto, o espaço não fica vazio: o nome vira iniciais e, quando o nome é só o telefone, aparece o ícone genérico de pessoa. No cabeçalho e na ficha, a foto abre maior e fecha com X ou Esc.
 
-As regras de produto da foto são as da spec [#482](https://github.com/gcaspp-labs/xet/issues/482) (Solution e Implementation Decisions); a spec manda documentá-las em `directory.md` e `conversation.md`. O modelo de dados está em `docs/data-model.md` › `contacts`.
+As regras de produto da foto estão em `docs/features/directory.md` (regras 37 a 43) e `docs/features/conversation.md` (regras 49 a 51). O modelo de dados está em `docs/data-model.md` › `contacts`.
 
 ## Sub-features
 
