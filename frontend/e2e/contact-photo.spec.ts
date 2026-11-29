@@ -6,7 +6,16 @@ import {
   type APIRequestContext,
   type Page,
 } from '@playwright/test'
-import { admin, json, ok, seedSector, signIn, unique, userPassword } from './fixtures'
+import {
+  admin,
+  json,
+  ok,
+  seedDirectory,
+  seedSector,
+  signIn,
+  unique,
+  userPassword,
+} from './fixtures'
 
 // Banco dos testes ponta a ponta criado pelo make test-e2e; um nome próprio permite rodar o
 // arquivo sozinho sem o contêiner de outra execução.
@@ -221,4 +230,180 @@ test('foto do contato nas listas e nos contatos', async ({ page, request, baseUR
   await expect
     .poll(() => changedImage.evaluate((node) => (node as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0)
+})
+
+// O cabeçalho da tela Chamados e o da ficha do atendimento: a foto ao lado do nome, a lupa e o
+// clique abrindo a foto grande (spec #482, #490). O cabeçalho é o segundo `header` da página: o
+// primeiro é o do aplicativo.
+const ticketHeader = (page: Page, name: string) =>
+  page.locator('header').filter({ has: page.getByRole('heading', { name, level: 1 }) })
+
+test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const api = request
+  ok(await api.post('/api/auth/login', { data: { email: admin.email, password: admin.password } }))
+
+  const withPhoto = unique()
+  const photoName = `Foto Cabecalho ${withPhoto.id}`
+  const plain = unique()
+  const plainName = `Sem Foto ${plain.id}`
+  const onlyPhone = unique()
+  const phoneName = onlyPhone.phone
+
+  // O contato cadastrado com órgão é o que permite encerrar o chamado e chegar à ficha.
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${withPhoto.id}` }],
+    [{ name: photoName, phone: withPhoto.phone, organization: 0, sector: sector.id }],
+  )
+  const module = await json<{ id: number }>(
+    await api.post(`/api/sectors/${sector.id}/modules`, {
+      data: { name: `Certidões ${withPhoto.id}` },
+    }),
+  )
+
+  // A foto precisa existir no contato antes do chamado: é a criação do chamado que a busca.
+  await setProfilePicture(api, sector.id, withPhoto.phone)
+  await receive(api, sector.id, withPhoto.phone, photoName)
+  await receive(api, sector.id, plain.phone, plainName)
+  await receive(api, sector.id, onlyPhone.phone)
+
+  await expect
+    .poll(
+      async () =>
+        (await ticketsOf(api, sector.id)).find((ticket) => ticket.contact.name === photoName)
+          ?.contact.photoVersion,
+      { timeout: 15_000 },
+    )
+    .toBeTruthy()
+  const active = await ticketsOf(api, sector.id)
+  const firstTicket = active.find((ticket) => ticket.contact.name === photoName)!
+  const contactId = firstTicket.contact.id
+  const photoVersion = firstTicket.contact.photoVersion!
+
+  // Encerra o primeiro chamado pela API, para abrir a ficha do atendimento.
+  const agentApi = await apiRequest.newContext({ baseURL })
+  ok(await agentApi.post('/api/auth/login', { data: { email: agent, password: userPassword } }))
+  ok(await agentApi.post(`/api/tickets/${firstTicket.id}/assign`))
+  ok(
+    await agentApi.post(`/api/tickets/${firstTicket.id}/close`, {
+      data: {
+        subject: 'Certidão',
+        resolution: 'Emitida a segunda via da certidão.',
+        moduleIds: [module.id],
+        organizationId: organization.id,
+      },
+    }),
+  )
+  await agentApi.dispose()
+
+  // O chamado encerrado não segura o contato: a mensagem nova abre outro, na fila.
+  await receive(api, sector.id, withPhoto.phone, photoName)
+  await expect
+    .poll(
+      async () =>
+        (await ticketsOf(api, sector.id)).some(
+          (ticket) => ticket.contact.name === photoName && ticket.id !== firstTicket.id,
+        ),
+      { timeout: 15_000 },
+    )
+    .toBe(true)
+  const openTicket = (await ticketsOf(api, sector.id)).find(
+    (ticket) => ticket.contact.name === photoName && ticket.id !== firstTicket.id,
+  )!
+
+  await signIn(page, agent, userPassword)
+
+  // Ficha do atendimento encerrado.
+  await page.goto(`/atendimentos/${firstTicket.id}`)
+  const header = ticketHeader(page, photoName)
+  const photoButton = header.getByRole('button', { name: `Ver foto de ${photoName}` })
+  await expect(photoButton).toBeVisible()
+  const headerAvatar = photoButton.getByTestId('contact-avatar')
+  await expect(headerAvatar).toHaveAttribute('data-kind', 'photo')
+  const thumbnail = headerAvatar.locator('img')
+  await expect(thumbnail).toHaveAttribute('alt', photoName)
+  await expect(thumbnail).toHaveAttribute(
+    'src',
+    `/api/contacts/${contactId}/photo/thumbnail?v=${photoVersion}`,
+  )
+  await expect
+    .poll(() => thumbnail.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0)
+  // A lupa no canto marca que a foto do cabeçalho amplia; nas listas ela não existe.
+  await expect(photoButton.locator('svg')).toHaveCount(1)
+
+  // Abrir com clique: a foto inteira, pelo endereço da foto completa, com o nome acessível.
+  await photoButton.click()
+  const viewer = page.getByRole('dialog', { name: `Foto de ${photoName}` })
+  await expect(viewer).toBeVisible()
+  const full = viewer.locator('img')
+  await expect(full).toHaveAttribute('alt', `Foto de ${photoName}`)
+  // O nome do contato fica embaixo da foto, como no protótipo.
+  await expect(viewer.getByText(photoName, { exact: true })).toBeVisible()
+  await expect(full).toHaveAttribute('src', `/api/contacts/${contactId}/photo?v=${photoVersion}`)
+  await expect
+    .poll(() => full.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0)
+  // Foco preso na janela: Tab e Shift+Tab não escapam para a tela de trás.
+  const closeButton = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(closeButton).toBeFocused()
+  for (const key of ['Tab', 'Shift+Tab', 'Tab', 'Tab'] as const) {
+    await page.keyboard.press(key)
+    await expect(viewer.locator(':focus')).toHaveCount(1)
+  }
+  await expect(closeButton).toBeFocused()
+  // E, ao fechar com Esc, de volta ao botão que abriu.
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(photoButton).toBeFocused()
+
+  // E com o X, no mesmo lugar.
+  await photoButton.click()
+  await expect(viewer).toBeVisible()
+  await viewer.getByRole('button', { name: 'Fechar' }).click()
+  await expect(viewer).toBeHidden()
+  await expect(photoButton).toBeFocused()
+
+  // O clique no nome continua sendo só o nome: não abre a foto grande.
+  await header.getByRole('heading', { name: photoName, level: 1 }).click()
+  await expect(viewer).toHaveCount(0)
+
+  // Tela Chamados: o mesmo cabeçalho, com a foto e a foto grande.
+  await page.goto(`/chamados/${openTicket.id}`)
+  const openHeader = ticketHeader(page, photoName)
+  const openPhoto = openHeader.getByRole('button', { name: `Ver foto de ${photoName}` })
+  await expect(openPhoto).toBeVisible()
+  await expect(openPhoto.getByTestId('contact-avatar')).toHaveAttribute('data-kind', 'photo')
+  await openPhoto.click()
+  await expect(viewer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  // As ações do cabeçalho continuam iguais: o menu ⋯ abre sem tocar na foto.
+  await openHeader.getByRole('button', { name: 'Mais ações' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toBeHidden()
+  // A foto nas listas continua sem ampliar.
+  await expect(page.getByRole('button', { name: `Ver foto de ${photoName}` })).toHaveCount(1)
+
+  // Sem foto: as iniciais no cabeçalho, e nada de lupa nem janela.
+  await page.goto(`/chamados/${active.find((ticket) => ticket.contact.name === plainName)!.id}`)
+  const plainHeader = ticketHeader(page, plainName)
+  const plainAvatar = plainHeader.getByTestId('contact-avatar')
+  await expect(plainAvatar).toHaveAttribute('data-kind', 'initials')
+  await expect(plainAvatar).toContainText('SF')
+  await expect(plainHeader.getByRole('button', { name: `Ver foto de ${plainName}` })).toHaveCount(0)
+
+  // Nome que é só o telefone: o ícone de pessoa.
+  await page.goto(`/chamados/${active.find((ticket) => ticket.contact.name === phoneName)!.id}`)
+  const phoneHeader = ticketHeader(page, phoneName)
+  const phoneAvatar = phoneHeader.getByTestId('contact-avatar')
+  await expect(phoneAvatar).toHaveAttribute('data-kind', 'icon')
+  await expect(phoneAvatar.locator('svg')).toHaveCount(1)
 })

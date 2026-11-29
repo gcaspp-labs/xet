@@ -57,6 +57,7 @@ import { CorrectionSheet } from '@/components/CorrectionSheet'
 import { SendContactDialog } from '@/components/SendContactDialog'
 import { HistorySheet, TicketHistoryList, useHistoryTarget } from '@/components/TicketHistory'
 import { PhoneTag } from '@/components/TicketChannel'
+import { ContactPhotoButton } from '@/components/ContactPhoto'
 import type { HistoryReturnState } from '@/lib/history-return'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { Topbar } from '@/components/Topbar'
@@ -1992,6 +1993,7 @@ export default function TicketPage() {
         back={back}
         breadcrumb={`${ticket.sector.name} · ${ticket.protocol}`}
         title={ticket.contact.name}
+        avatar={<ContactPhotoButton contact={ticket.contact} />}
         action={
           // As ações da ficha, visíveis e sem menu ⋯: Corrigir é primária e, quando o contato tem
           // um pendente do setor, "Mesclar em pendente" vem ao lado como secundária (spec #332,
