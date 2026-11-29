@@ -344,6 +344,8 @@ test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
   await expect(viewer).toBeVisible()
   const full = viewer.locator('img')
   await expect(full).toHaveAttribute('alt', `Foto de ${photoName}`)
+  // O nome do contato fica embaixo da foto, como no protótipo.
+  await expect(viewer.getByText(photoName, { exact: true })).toBeVisible()
   await expect(full).toHaveAttribute('src', `/api/contacts/${contactId}/photo?v=${photoVersion}`)
   await expect
     .poll(() => full.evaluate((node) => (node as HTMLImageElement).naturalWidth))

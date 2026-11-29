@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { type AvatarContact, ContactAvatar } from '@/components/ContactAvatar'
 import { Button } from '@/components/ui/button'
+import { formatPhone } from '@/lib/format'
 
 // A foto do contato no cabeçalho do chamado e na ficha do atendimento (spec #482, #490): a mesma
 // foto das listas, no tamanho do cabeçalho, com o selo de lupa. Só com foto o clique abre a foto
@@ -14,7 +15,7 @@ export function ContactPhotoButton({
   contact,
   size = 40,
 }: {
-  contact: AvatarContact
+  contact: AvatarContact & { phone?: string | null }
   size?: number
 }) {
   const [open, setOpen] = useState(false)
@@ -68,12 +69,18 @@ export function ContactPhotoButton({
               <X strokeWidth={1.7} />
             </DialogPrimitive.Close>
           </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6 pb-10">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden px-6 pb-10">
             <img
               src={src}
               alt={label}
               className="max-h-[68vh] max-w-full rounded-(--radius-12) object-contain"
             />
+            <div className="text-center text-on-overlay">
+              <p className="body-strong">{contact.name}</p>
+              {contact.phone && (
+                <p className="mono-num caption opacity-80">{formatPhone(contact.phone)}</p>
+              )}
+            </div>
           </div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
