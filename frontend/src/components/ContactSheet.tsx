@@ -3,6 +3,7 @@ import { type UIEvent, useDeferredValue, useEffect, useRef, useState } from 'rea
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { FormDialog } from '@/components/FormDialog'
 import {
   Combobox,
@@ -322,6 +323,18 @@ export function ContactSheet({
       error={(nameOnly ? saveName : save).error?.message}
       onSubmit={onSubmit}
     >
+      {contact && (
+        <div className="flex items-center gap-3 border-b border-line-soft pb-4">
+          <ContactPhotoButton contact={contact} size={64} />
+          <div className="min-w-0">
+            <p className="body-strong truncate">{contact.name}</p>
+            <p className="caption text-ink-soft">Foto do perfil no WhatsApp</p>
+            {contact.photoVersion !== null && (
+              <p className="caption text-ink-faint">Clique na foto para ver maior.</p>
+            )}
+          </div>
+        </div>
+      )}
       <Field data-invalid={!!errors.name}>
         <FieldLabel htmlFor="contact-name">Nome</FieldLabel>
         <Input id="contact-name" aria-invalid={!!errors.name} {...register('name')} />
