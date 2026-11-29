@@ -35,7 +35,8 @@ const queueRow = (page, name) =>
 // A linha da tela Contatos, achada pelo nome do contato.
 const contactRow = (page, name) => page.getByRole('row').filter({ hasText: name })
 
-// O cabeçalho da tela Chamados: o segundo `header` da página, porque o primeiro é o do aplicativo.
+// O cabeçalho do chamado: o `header` que tem o nome do contato como título de nível 1, e não o
+// primeiro `header` da página, que é o do aplicativo.
 const ticketHeader = (page, name) =>
   page.locator('header').filter({ has: page.getByRole('heading', { name, level: 1 }) })
 
@@ -210,6 +211,7 @@ await journey('contact-photo', async (t) => {
     const viewer = page.getByRole('dialog', { name: `Foto de ${withPhoto.name}` })
     await expect(viewer).toBeVisible()
     await expect(viewer.locator('img')).toHaveAttribute('alt', `Foto de ${withPhoto.name}`)
+    await expect(viewer.getByText(withPhoto.name, { exact: true })).toBeVisible()
     await t.shot(page, 'foto-grande-pela-ficha')
     await page.keyboard.press('Escape')
     await expect(viewer).toBeHidden()
@@ -239,20 +241,37 @@ await journey('contact-photo', async (t) => {
   })
 
   await t.step('Estado final no banco', async () => {
-    const contacts = t.sql(
-      `select name,
-              photo_external_id is not null as has_photo,
-              photo_checked_at is not null as checked
-         from contacts
-        where name in ('${withPhoto.name}', '${withoutPhoto.name}', '${nameOnlyPhone}')
-        order by name`,
-    )
+    // A busca da foto é assíncrona: a tentativa fica registrada em photo_checked_at assim que cada
+    // uma começa, por isso a consulta espera as três. Os nomes vão como parâmetros da consulta.
+    const readContacts = () =>
+      t.sql(
+        `select name,
+                photo_external_id is not null as has_photo,
+                photo_checked_at is not null as checked,
+                photo_checked_at > now() - interval '1 hour' as checked_recently
+           from contacts
+          where name in (:'withPhoto', :'withoutPhoto', :'onlyPhone')
+          order by name`,
+        {
+          withPhoto: withPhoto.name,
+          withoutPhoto: withoutPhoto.name,
+          onlyPhone: nameOnlyPhone,
+        },
+      )
+    await expect.poll(() => readContacts().filter((row) => row.checked).length).toBe(3)
+    const contacts = readContacts()
     t.observe('Contatos preparados (banco)', contacts)
     expect(contacts).toHaveLength(3)
     const byName = Object.fromEntries(contacts.map((row) => [row.name, row]))
     expect(byName[withPhoto.name].has_photo).toBe(true)
     expect(byName[withoutPhoto.name].has_photo).toBe(false)
     expect(byName[nameOnlyPhone].has_photo).toBe(false)
+    // A tentativa de buscar a foto ficou registrada nesta execução nos três contatos, inclusive nos
+    // dois sem foto: o valor de photo_checked_at é o desta busca, não um resto de antes.
+    for (const row of contacts) {
+      expect(row.checked).toBe(true)
+      expect(row.checked_recently).toBe(true)
+    }
 
     const tickets = t.sql(
       `select status, count(*)::int as n from tickets where sector_id = ${sector.id} group by status order by status`,

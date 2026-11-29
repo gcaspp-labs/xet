@@ -43,9 +43,10 @@ scripts/verify/scripts/drive.sh contact-photo
 - Nome que é só o telefone não vira iniciais: o componente trata nome sem nenhuma letra como telefone e mostra o ícone genérico.
 - A foto grande dentro da ficha é uma janela sobre outra: o Esc fecha só a foto grande; a ficha continua aberta atrás.
 - A foto nas listas não é link nem abre nada; o clique da linha continua sendo o do chamado.
+- A consulta do banco no último passo usa `t.sql(consulta, { nome: valor })`, com `:'nome'` no texto da consulta: o psql cita o valor, então um nome com apóstrofo não quebra a consulta.
 
 ## Estado final observável
 
 - **Tela:** Fila com a foto, as iniciais e o ícone; cabeçalho do chamado com a foto e a foto grande aberta e fechada; Contatos com as três linhas; ficha do contato com a foto e a foto grande.
-- **`contacts`:** o contato com foto tem `photo_external_id` preenchido e a busca em `photo_checked_at`; os outros dois continuam sem foto e com a tentativa registrada.
+- **`contacts`:** o contato com foto tem `photo_external_id` preenchido e os outros dois continuam sem foto; os três têm `photo_checked_at` preenchido pela busca desta execução (dentro da última hora), inclusive os que não têm foto.
 - **`tickets`:** os três chamados preparados ficaram em `in_progress`, um por contato.
