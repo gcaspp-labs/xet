@@ -2,6 +2,7 @@ package helpdesk_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -48,7 +49,14 @@ func (e *testEnv) sendFile(ticketID int64, token, requestID, name, mimeType stri
 // sendVoice posts audio recorded in the browser, to go as a voice message.
 func (e *testEnv) sendVoice(ticketID int64, token, requestID string, data []byte, caption string) response {
 	e.T.Helper()
-	return e.sendForm(ticketID, token, requestID, "voice", "gravacao.webm", "audio/webm;codecs=opus", data, caption, nil)
+	return e.sendVoiceAs(ticketID, token, requestID, "gravacao.webm", "audio/webm;codecs=opus", data, caption)
+}
+
+// sendVoiceAs posts audio recorded in the browser, in the format of the given
+// browser, to go as a voice message.
+func (e *testEnv) sendVoiceAs(ticketID int64, token, requestID, name, mimeType string, data []byte, caption string) response {
+	e.T.Helper()
+	return e.sendForm(ticketID, token, requestID, "voice", name, mimeType, data, caption, nil)
 }
 
 // sendForm posts the multipart form of a file or voice message, with any
@@ -402,6 +410,31 @@ func recordWebM(t *testing.T, seconds int) []byte {
 	return out
 }
 
+// recordMP4 makes an MP4/AAC recording like Safari's, with a tone of the
+// given seconds, fragmented as the browser writes to a stream.
+func recordMP4(t *testing.T, seconds int) []byte {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=440:duration=%d", seconds),
+		"-c:a", "aac", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1").Output()
+	if err != nil {
+		t.Fatalf("ffmpeg: %v", err)
+	}
+	return out
+}
+
+// opusInputRate reads the sample rate of an OGG/Opus file from the OpusHead
+// header: the rate written next to "audio/ogg; codecs=opus". It is what the
+// WhatsApp apps look at to accept a voice note (#399).
+func opusInputRate(t *testing.T, ogg []byte) int {
+	t.Helper()
+	head := bytes.Index(ogg, []byte("OpusHead"))
+	if head < 0 || len(ogg) < head+16 {
+		t.Fatalf("no OpusHead in the voice file")
+	}
+	return int(binary.LittleEndian.Uint32(ogg[head+12 : head+16]))
+}
+
 func TestRecordedAudioGoesAsVoiceMessage(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -435,7 +468,8 @@ func TestRecordedAudioGoesAsVoiceMessage(t *testing.T) {
 		t.Fatalf("voice file = %+v", file)
 	}
 
-	// Convertido para OGG/Opus e enviado como áudio, com a duração da gravação.
+	// Convertido para OGG/Opus a 16 kHz e enviado como áudio, com a duração da
+	// gravação e a onda que o WhatsApp desenha ao lado da nota de voz.
 	sent := e.WhatsApp.SentMessages()
 	if len(sent) != 1 {
 		t.Fatalf("sent %d messages, want 1", len(sent))
@@ -444,6 +478,36 @@ func TestRecordedAudioGoesAsVoiceMessage(t *testing.T) {
 	if !ok || voice.Type != messaging.TypeAudio || voice.Media.MimeType != "audio/ogg; codecs=opus" ||
 		voice.Media.DurationSeconds != 2 || voice.Caption != "" || !bytes.HasPrefix(voice.Media.Data, []byte("OggS")) {
 		t.Fatalf("voice sent = type %s, mime %q, seconds %d, caption %q", voice.Type, voice.Media.MimeType, voice.Media.DurationSeconds, voice.Caption)
+	}
+	if rate := opusInputRate(t, voice.Media.Data); rate != 16000 {
+		t.Fatalf("opus input rate = %d, want 16000", rate)
+	}
+	if len(voice.Media.Waveform) != 64 {
+		t.Fatalf("waveform has %d values, want 64", len(voice.Media.Waveform))
+	}
+	loudest := byte(0)
+	for _, level := range voice.Media.Waveform {
+		if level > 100 {
+			t.Fatalf("waveform value %d, want 0 to 100", level)
+		}
+		loudest = max(loudest, level)
+	}
+	// O tom gravado tem som: a onda não pode vir toda zerada.
+	if loudest != 100 {
+		t.Fatalf("waveform loudest value = %d, want 100", loudest)
+	}
+	// O que vai para o WhatsApp é o mesmo arquivo guardado, que o painel toca.
+	stored, err := e.Files.Open(t.Context(), file.StorageKey)
+	if err != nil {
+		t.Fatalf("open stored voice: %v", err)
+	}
+	defer func() { _ = stored.Close() }()
+	raw, err := io.ReadAll(stored)
+	if err != nil {
+		t.Fatalf("read stored voice: %v", err)
+	}
+	if !bytes.Equal(raw, voice.Media.Data) {
+		t.Fatalf("voice sent differs from the stored file: %d bytes sent, %d stored", len(voice.Media.Data), len(raw))
 	}
 
 	// A conversa informa a duração do áudio, para o painel mostrar ao lado do player.
@@ -488,6 +552,36 @@ func TestRecordedAudioGoesAsVoiceMessage(t *testing.T) {
 	if res.StatusCode != http.StatusPartialContent || string(part) != "OggS" || res.Header.Get("Content-Type") != "audio/ogg; codecs=opus" ||
 		!strings.HasPrefix(res.Header.Get("Content-Disposition"), "inline") {
 		t.Fatalf("range: status %d, body %q, headers %v", res.StatusCode, part, res.Header)
+	}
+}
+
+func TestSafariRecordingGoesAsVoiceMessage(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e := c.e
+	c.assign()
+
+	// O Safari manda MP4/AAC; a nota passa pelo mesmo ffmpeg e sai a 16 kHz com
+	// a onda, como a gravação do Chrome (#399). O iPhone de verdade não dá
+	// para testar aqui: fica anotado na PR.
+	resp := e.sendVoiceAs(c.ticket.ID, c.anaToken, requestA, "gravacao.mp4", "audio/mp4", recordMP4(t, 2), "")
+	if resp.Status != http.StatusOK || resp.Body["status"] != "sent" {
+		t.Fatalf("safari voice: status %d, body %v", resp.Status, resp.Body)
+	}
+	sent := e.WhatsApp.SentMessages()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d messages, want 1", len(sent))
+	}
+	voice, ok := sent[0].(messaging.MediaMessage)
+	if !ok || voice.Type != messaging.TypeAudio || !bytes.HasPrefix(voice.Media.Data, []byte("OggS")) ||
+		voice.Media.MimeType != "audio/ogg; codecs=opus" || voice.Media.DurationSeconds != 2 {
+		t.Fatalf("voice sent = %#v", sent[0])
+	}
+	if rate := opusInputRate(t, voice.Media.Data); rate != 16000 {
+		t.Fatalf("opus input rate = %d, want 16000", rate)
+	}
+	if len(voice.Media.Waveform) != 64 || slices.Max(voice.Media.Waveform) != 100 {
+		t.Fatalf("waveform = %d values, loudest %d", len(voice.Media.Waveform), slices.Max(voice.Media.Waveform))
 	}
 }
 

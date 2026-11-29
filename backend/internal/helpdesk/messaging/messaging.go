@@ -82,6 +82,10 @@ type Media struct {
 	MimeType        string
 	FileName        string
 	DurationSeconds int
+	// Waveform is the drawing of a voice note: audio.WaveformSamples values
+	// from 0 to 100. Empty when the audio is not a voice note or could not be
+	// read; it does not stop the send.
+	Waveform []byte
 }
 
 // Preview is the card of a link, as the provider delivers it in a received
