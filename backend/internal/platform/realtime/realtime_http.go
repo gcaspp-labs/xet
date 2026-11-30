@@ -12,18 +12,16 @@ import (
 )
 
 // Session is what an open connection needs from authentication: the sectors
-// the user of the request can see, the session token and the periodic check.
-// The platform has no login rule; the caller passes the authentication of the
+// the user of the request can see and the periodic check of the session. The
+// platform has no login rule; the caller passes the authentication of the
 // core.
 type Session interface {
 	// CanAccessSector returns the filter of the sectors the user of the request
 	// may see.
 	CanAccessSector(r *http.Request) func(sectorID int64) bool
-	// Token returns the session token of the request.
-	Token(r *http.Request) string
-	// CheckSession reports ended when the session is no longer valid, or an
-	// error when the check itself failed.
-	CheckSession(ctx context.Context, token string) (ended bool, err error)
+	// CheckSession reports ended when the session of the request is no longer
+	// valid, or an error when the check itself failed.
+	CheckSession(ctx context.Context, r *http.Request) (ended bool, err error)
 }
 
 // Handler serves the realtime connection.
@@ -54,9 +52,7 @@ const eventsWriteTimeout = 10 * time.Second
 // (docs/architecture.md, Tempo real). The client sends nothing; the session is
 // checked periodically without renewing it, and the connection closes when
 // the session ends.
-
 func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
-	token := h.session.Token(r)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		// Accept already wrote the response.
@@ -91,7 +87,7 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-ticker.C:
-			ended, err := h.session.CheckSession(ctx, token)
+			ended, err := h.session.CheckSession(ctx, r)
 			if ended {
 				_ = conn.Close(websocket.StatusPolicyViolation, "sessão encerrada")
 				return
