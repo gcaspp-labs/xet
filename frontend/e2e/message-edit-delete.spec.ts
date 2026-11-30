@@ -73,9 +73,9 @@ async function seedCustomer(request: APIRequestContext, baseURL: string, contact
 }
 
 // Assume o chamado do cliente e devolve a conversa aberta.
-async function openAssigned(page: Page, agent: string, contactName: string) {
+async function openAssigned(page: Page, agent: string, contactName: string, phone: string) {
   await signIn(page, agent, userPassword)
-  await openQueued(page, contactName)
+  await openQueued(page, contactName, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
   return page.getByRole('region', { name: 'Conversa', exact: true })
@@ -151,8 +151,8 @@ test('responsável edita o texto enviado: a mesma mensagem muda nas duas sessõe
   request,
   baseURL,
 }) => {
-  const { agent, supervisor } = await seedCustomer(request, baseURL!, 'Clara Edita')
-  const conversation = await openAssigned(page, agent, 'Clara Edita')
+  const { agent, supervisor, number } = await seedCustomer(request, baseURL!, 'Clara Edita')
+  const conversation = await openAssigned(page, agent, 'Clara Edita', number)
   const ticketId = ticketIdOf(page)
   const { bubble } = await sendText(page, conversation, 'Segue o boleto de setembro')
   const [before] = await agentMessages(page, ticketId)
@@ -220,8 +220,8 @@ test('edição de anexo muda só a legenda e mantém o arquivo e o apelido', asy
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Caio Legenda')
-  const conversation = await openAssigned(page, agent, 'Caio Legenda')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Caio Legenda')
+  const conversation = await openAssigned(page, agent, 'Caio Legenda', number)
   const ticketId = ticketIdOf(page)
 
   await page.getByLabel('Arquivo para enviar').setInputFiles({
@@ -261,8 +261,8 @@ test('cancelar a edição não chama a API e devolve o rascunho que já existia'
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Rita Rascunho')
-  const conversation = await openAssigned(page, agent, 'Rita Rascunho')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Rita Rascunho')
+  const conversation = await openAssigned(page, agent, 'Rita Rascunho', number)
   const ticketId = ticketIdOf(page)
   const { bubble } = await sendText(page, conversation, 'Primeira resposta')
   const calls = countChangeRequests(page)
@@ -308,8 +308,8 @@ test('falha na edição mantém a mensagem anterior e o texto editado, e a nova 
   request,
   baseURL,
 }) => {
-  const { agent, sector } = await seedCustomer(request, baseURL!, 'Fabi Falha')
-  const conversation = await openAssigned(page, agent, 'Fabi Falha')
+  const { agent, sector, number } = await seedCustomer(request, baseURL!, 'Fabi Falha')
+  const conversation = await openAssigned(page, agent, 'Fabi Falha', number)
   const ticketId = ticketIdOf(page)
   const { bubble } = await sendText(page, conversation, 'Texto original')
 
@@ -344,8 +344,8 @@ test('falha na edição mantém a mensagem anterior e o texto editado, e a nova 
 })
 
 test('confirmação em andamento não pode ser duplicada', async ({ page, request, baseURL }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Duda Duplo')
-  const conversation = await openAssigned(page, agent, 'Duda Duplo')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Duda Duplo')
+  const conversation = await openAssigned(page, agent, 'Duda Duplo', number)
   const ticketId = ticketIdOf(page)
   const { bubble } = await sendText(page, conversation, 'Mensagem para confirmar')
 
@@ -391,8 +391,8 @@ test('prazo: depois de 15 minutos o menu explica e não oferece editar; o servid
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Paulo Prazo')
-  const conversation = await openAssigned(page, agent, 'Paulo Prazo')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Paulo Prazo')
+  const conversation = await openAssigned(page, agent, 'Paulo Prazo', number)
   const { bubble } = await sendText(page, conversation, 'Mensagem do prazo')
 
   // Prazo expirado na tela (o servidor confere de novo com o relógio dele).
@@ -435,8 +435,8 @@ test('indisponibilidade: mensagem do cliente, em envio e com falha não oferecem
   request,
   baseURL,
 }) => {
-  const { agent, sector } = await seedCustomer(request, baseURL!, 'Isa Indisponível')
-  const conversation = await openAssigned(page, agent, 'Isa Indisponível')
+  const { agent, sector, number } = await seedCustomer(request, baseURL!, 'Isa Indisponível')
+  const conversation = await openAssigned(page, agent, 'Isa Indisponível', number)
 
   // Mensagem do cliente: nada de menu.
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
@@ -483,8 +483,8 @@ test('excluir para mim: cancelar não chama a API; confirmar oculta o conteúdo 
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Lia Local')
-  const conversation = await openAssigned(page, agent, 'Lia Local')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Lia Local')
+  const conversation = await openAssigned(page, agent, 'Lia Local', number)
   const ticketId = ticketIdOf(page)
   const { bubble } = await sendText(page, conversation, 'Mensagem enviada por engano')
   const other = await secondSession(browser, agent, page.url())
@@ -536,8 +536,8 @@ test('excluir para todos: falha mantém a janela e a mensagem; a nova tentativa 
   request,
   baseURL,
 }) => {
-  const { agent, sector } = await seedCustomer(request, baseURL!, 'Tati Todos')
-  const conversation = await openAssigned(page, agent, 'Tati Todos')
+  const { agent, sector, number } = await seedCustomer(request, baseURL!, 'Tati Todos')
+  const conversation = await openAssigned(page, agent, 'Tati Todos', number)
   const ticketId = ticketIdOf(page)
   const { bubble } = await sendText(page, conversation, 'Mensagem para todos')
 
@@ -570,8 +570,8 @@ test('prazo de excluir para todos: depois dele a janela só oferece excluir para
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Vera Velha')
-  const conversation = await openAssigned(page, agent, 'Vera Velha')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Vera Velha')
+  const conversation = await openAssigned(page, agent, 'Vera Velha', number)
   const { bubble } = await sendText(page, conversation, 'Mensagem antiga')
 
   await page.clock.setFixedTime(Date.now() + 49 * 60 * 60 * 1000)
@@ -593,7 +593,7 @@ test('alterações do cliente e do celular do setor mostram o conteúdo conhecid
     baseURL!,
     'Edu Externo',
   )
-  const conversation = await openAssigned(page, agent, 'Edu Externo')
+  const conversation = await openAssigned(page, agent, 'Edu Externo', number)
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
 
   // O cliente edita a mensagem dele: o texto novo, com "Editada", sem novo balão.
@@ -659,7 +659,7 @@ test('exclusão para todos pelo celular do setor amplia a exclusão para mim e m
     body: 'Preciso do boleto',
   })
   await signIn(page, agent, userPassword)
-  await openQueued(page, `Nara ${id}`)
+  await openQueued(page, `Nara ${id}`, sender)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const ticketId = ticketIdOf(page)
@@ -730,8 +730,8 @@ test('teclado e foco: menu, edição e janela de exclusão funcionam sem o mouse
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Kátia Teclado')
-  const conversation = await openAssigned(page, agent, 'Kátia Teclado')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Kátia Teclado')
+  const conversation = await openAssigned(page, agent, 'Kátia Teclado', number)
   const { bubble } = await sendText(page, conversation, 'Mensagem pelo teclado')
   const trigger = bubble.getByRole('button', { name: 'Ações da mensagem' })
 
@@ -777,8 +777,8 @@ test('responder pelo menu: excluir a mensagem citada, nesta ou em outra sessão,
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Rita Resposta')
-  const conversation = await openAssigned(page, agent, 'Rita Resposta')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Rita Resposta')
+  const conversation = await openAssigned(page, agent, 'Rita Resposta', number)
   const composer = page.getByRole('textbox', { name: 'Mensagem', exact: true })
   const draft = page.getByRole('group', { name: /^Respondendo a / })
   const first = await sendText(page, conversation, 'Primeira para citar')
@@ -835,8 +835,8 @@ test('excluir para todos esconde o conteúdo também na prévia de Meus chamados
   request,
   baseURL,
 }) => {
-  const { agent } = await seedCustomer(request, baseURL!, 'Pri Prévia')
-  const conversation = await openAssigned(page, agent, 'Pri Prévia')
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Pri Prévia')
+  const conversation = await openAssigned(page, agent, 'Pri Prévia', number)
   const { bubble } = await sendText(page, conversation, 'Conteúdo da prévia')
   const preview = page
     .getByRole('navigation', { name: 'Meus chamados' })
@@ -862,8 +862,8 @@ test('supervisor já conectado vê a edição e a exclusão sem recarregar e sem
   request,
   baseURL,
 }) => {
-  const { agent, supervisor } = await seedCustomer(request, baseURL!, 'Sônia Supervisão')
-  const conversation = await openAssigned(page, agent, 'Sônia Supervisão')
+  const { agent, supervisor, number } = await seedCustomer(request, baseURL!, 'Sônia Supervisão')
+  const conversation = await openAssigned(page, agent, 'Sônia Supervisão', number)
   const { bubble } = await sendText(page, conversation, 'Mensagem vista pelo supervisor')
 
   // O supervisor abre o chamado antes de qualquer alteração e fica conectado.
@@ -903,7 +903,7 @@ test('mensagem originada no celular do setor não tem menu', async ({ page, requ
     contactName: 'Cássio Celular',
     body: outsideBody,
   })
-  const conversation = await openAssigned(page, agent, 'Cássio Celular')
+  const conversation = await openAssigned(page, agent, 'Cássio Celular', number)
   const ticketId = ticketIdOf(page)
 
   // A mensagem chega do backend com origin phone...
@@ -957,7 +957,7 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
     contactName: `Clara ${id}`,
     body: 'Preciso do contracheque',
   })
-  const conversation = await openAssigned(page, agent, `Clara ${id}`)
+  const conversation = await openAssigned(page, agent, `Clara ${id}`, sender)
   const ticketId = ticketIdOf(page)
   const sent = await sendCard(page, ticketId, carla.id)
   expect(sent.status).toBe('sent')
@@ -1051,7 +1051,7 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
       },
     ],
   })
-  await openAssigned(page, agent, `Nina ${id}`)
+  await openAssigned(page, agent, `Nina ${id}`, sender)
   const ticketId = ticketIdOf(page)
   await phone(request, sector.id, 'revoke', {
     targetExternalMessageId: cardMessageId,
@@ -1097,10 +1097,10 @@ test('cartão de contato com falha só aceita excluir para mim', async ({
   request,
   baseURL,
 }) => {
-  const { sector, agent } = await seedCustomer(request, baseURL!, 'Nina Cartão')
+  const { sector, agent, number } = await seedCustomer(request, baseURL!, 'Nina Cartão')
   const { id } = unique()
   const bruno = await seedContact(baseURL!, sector.id, `Bruno ${id}`, `551188${id.slice(-6)}`)
-  const conversation = await openAssigned(page, agent, 'Nina Cartão')
+  const conversation = await openAssigned(page, agent, 'Nina Cartão', number)
   const ticketId = ticketIdOf(page)
 
   // Número desconectado: o cartão fica com falha, como as outras mensagens.
@@ -1172,8 +1172,8 @@ for (const { name, stored, minimum } of themes) {
       for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value)
     }, stored)
     const contactName = `Tema ${unique().id}`
-    const { agent } = await seedCustomer(request, baseURL!, contactName)
-    const conversation = await openAssigned(page, agent, contactName)
+    const { agent, number } = await seedCustomer(request, baseURL!, contactName)
+    const conversation = await openAssigned(page, agent, contactName, number)
     const first = await sendText(page, conversation, 'Mensagem do tema')
 
     // Menu aberto.

@@ -43,24 +43,25 @@ async function connectedSector(baseURL: string) {
 
 // Chamado na fila do setor, com um contato de nome único.
 async function receive(baseURL: string, sectorId: number) {
-  const contact = `Cliente ${unique().id}`
+  const { id, phone } = unique()
+  const contact = `Cliente ${id}`
   const api = await apiRequest.newContext({ baseURL })
   const response = await api.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
     data: {
-      externalMessageId: `E2E-${unique().id}`,
-      phone: unique().phone,
+      externalMessageId: `E2E-${id}`,
+      phone,
       contactName: contact,
       body: 'Preciso do contracheque deste mês, com urgência',
     },
   })
   expect(response.ok()).toBeTruthy()
   await api.dispose()
-  return contact
+  return { name: contact, phone }
 }
 
 // Abre a conversa e assume: a tela de maior densidade, com o formulário de encerramento a um clique.
-async function openAssignedTicket(page: Page, contact: string) {
-  await openQueued(page, contact)
+async function openAssignedTicket(page: Page, contact: string, phone: string) {
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
 }
@@ -295,7 +296,7 @@ test('o aviso temporário acompanha o tamanho escolhido', async ({ page, baseURL
     ['Maior', 13 * 1.3],
   ] as const) {
     await chooseInMenu(page, 'menuitemradio', label)
-    const contact = await receive(baseURL!, sector.id)
+    const { name: contact } = await receive(baseURL!, sector.id)
     const title = page.locator('[data-sonner-toast] [data-title]', {
       hasText: `Chamado recebido: ${contact}`,
     })
@@ -312,7 +313,7 @@ test('em "Maior", na largura do celular, o aviso com ação cabe na tela', async
   baseURL,
 }) => {
   const { sector, agent } = await connectedSector(baseURL!)
-  const contact = await receive(baseURL!, sector.id)
+  const { name: contact } = await receive(baseURL!, sector.id)
 
   const context = await browser.newContext({ viewport: { width: 375, height: 700 } })
   const page = await context.newPage()
@@ -342,12 +343,12 @@ test('em "Maior", na largura do celular, o aviso com ação cabe na tela', async
 test('todo texto das telas densas acompanha o tamanho escolhido', async ({ browser, baseURL }) => {
   test.slow()
   const { sector, agent } = await connectedSector(baseURL!)
-  const contact = await receive(baseURL!, sector.id)
+  const { name: contact, phone: contactPhone } = await receive(baseURL!, sector.id)
 
   const context = await browser.newContext()
   const page = await context.newPage()
   await signIn(page, agent, userPassword)
-  await openAssignedTicket(page, contact)
+  await openAssignedTicket(page, contact, contactPhone)
   await expect(page.getByText('Chamado assumido')).toBeHidden()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
@@ -398,11 +399,11 @@ test('o texto da janela Colocar como pendente acompanha o tamanho escolhido', as
 }) => {
   test.slow()
   const { sector, agent } = await connectedSector(baseURL!)
-  const contact = await receive(baseURL!, sector.id)
+  const { name: contact, phone: contactPhone } = await receive(baseURL!, sector.id)
   const context = await browser.newContext()
   const page = await context.newPage()
   await signIn(page, agent, userPassword)
-  await openAssignedTicket(page, contact)
+  await openAssignedTicket(page, contact, contactPhone)
 
   const dialog = page.getByRole('dialog', { name: 'Colocar como pendente' })
   const open = async () => {
@@ -430,7 +431,7 @@ test('o texto da janela Retomar chamado acompanha o tamanho escolhido', async ({
   const context = await browser.newContext()
   const page = await context.newPage()
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
 
@@ -542,8 +543,8 @@ for (const theme of ['light', 'dark'] as const) {
   }) => {
     test.slow()
     const { sector, agent } = await connectedSector(baseURL!)
-    const queued = await receive(baseURL!, sector.id)
-    const contact = await receive(baseURL!, sector.id)
+    const { name: queued } = await receive(baseURL!, sector.id)
+    const { name: contact, phone: contactPhone } = await receive(baseURL!, sector.id)
 
     const context = await browser.newContext()
     const page = await context.newPage()
@@ -571,7 +572,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape')
 
     // Conversa assumida, com o responsável e o campo de resposta.
-    await openAssignedTicket(page, contact)
+    await openAssignedTicket(page, contact, contactPhone)
     await expect(
       page.getByRole('listitem').filter({ hasText: 'Preciso do contracheque' }).last(),
     ).toBeVisible()
@@ -710,7 +711,7 @@ for (const theme of ['light', 'dark'] as const) {
     baseURL,
   }) => {
     const { sector, agent } = await connectedSector(baseURL!)
-    const queued = await receive(baseURL!, sector.id)
+    const { name: queued } = await receive(baseURL!, sector.id)
 
     const context = await browser.newContext()
     const page = await context.newPage()
@@ -745,7 +746,7 @@ test('na largura do celular, em "Maior", a página não rola para o lado', async
 }) => {
   test.slow()
   const { sector, agent } = await connectedSector(baseURL!)
-  const contact = await receive(baseURL!, sector.id)
+  const { name: contact, phone: contactPhone } = await receive(baseURL!, sector.id)
   await receive(baseURL!, sector.id)
 
   const adminContext = await browser.newContext({ viewport: { width: 375, height: 700 } })
@@ -794,7 +795,7 @@ test('na largura do celular, em "Maior", a página não rola para o lado', async
   await expectNoPageScroll(page, 'sino')
   await page.keyboard.press('Escape')
 
-  await openAssignedTicket(page, contact)
+  await openAssignedTicket(page, contact, contactPhone)
   await expectNoPageScroll(page, 'conversa')
   await page.getByRole('button', { name: 'Encerrar' }).click()
   await expect(page.getByRole('dialog', { name: 'Encerrar chamado' })).toBeVisible()
@@ -807,7 +808,7 @@ test('em "Maior", no computador, as ações do painel e o título da conversa fi
   baseURL,
 }) => {
   const { sector, agent } = await connectedSector(baseURL!)
-  const contact = await receive(baseURL!, sector.id)
+  const { name: contact, phone: contactPhone } = await receive(baseURL!, sector.id)
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const page = await context.newPage()
@@ -816,7 +817,7 @@ test('em "Maior", no computador, as ações do painel e o título da conversa fi
   const queue = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
   await expect(queue.getByRole('button', { name: 'Assumir' })).toBeInViewport({ ratio: 1 })
 
-  await openAssignedTicket(page, contact)
+  await openAssignedTicket(page, contact, contactPhone)
   const title = page.getByRole('heading', { level: 1 })
   await expect(title).toHaveText(contact)
   const fits = await title.evaluate((element) => element.scrollWidth <= element.clientWidth)

@@ -65,9 +65,9 @@ async function preferDarkTheme(page: Page) {
 }
 
 // Entra, abre o chamado da fila e assume, como o atendente faz antes de ler a conversa.
-async function signInAndAssume(page: Page, agent: string, contact: string) {
+async function signInAndAssume(page: Page, agent: string, contact: string, phone: string) {
   await signIn(page, agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
 }
@@ -93,7 +93,7 @@ test('prévia com miniatura: cartão dentro do balão, miniatura em cima, texto 
     { url, title, description, thumbnail: png },
   )
 
-  await signInAndAssume(page, agent, contact)
+  await signInAndAssume(page, agent, contact, phone)
 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const bubble = conversation.getByRole('listitem', { name: 'Mensagem recebida' }).first()
@@ -187,7 +187,7 @@ test('sem miniatura, o cartão fica só com título, descrição e domínio, sem
     { url: 'https://sumare.sp.gov.br/iptu', title, description },
   )
 
-  await signInAndAssume(page, agent, contact)
+  await signInAndAssume(page, agent, contact, phone)
 
   const bubble = page
     .getByRole('region', { name: 'Conversa', exact: true })
@@ -239,7 +239,7 @@ test('link sem prévia fica só com o texto; citação, lista e enviada nunca t�
     thumbnail: png,
   })
 
-  await signInAndAssume(page, agent, contact)
+  await signInAndAssume(page, agent, contact, phone)
 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })

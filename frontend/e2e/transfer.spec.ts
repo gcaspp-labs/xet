@@ -51,7 +51,7 @@ test('responsável transfere o chamado e só o novo responsável responde', asyn
 
   // O atendente assume e transfere para o colega.
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Joana Cliente')
+  await openQueued(page, 'Joana Cliente', number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })

@@ -85,13 +85,13 @@ async function seedCustomer(request: APIRequestContext, baseURL: string, contact
       contactName,
       ...data,
     })
-  return { ...seed, receive, externalId }
+  return { ...seed, receive, externalId, number }
 }
 
 // Assume o chamado do cliente e devolve a conversa aberta.
-async function openAssigned(page: Page, agent: string, contactName: string) {
+async function openAssigned(page: Page, agent: string, contactName: string, phone: string) {
   await signIn(page, agent, userPassword)
-  await openQueued(page, contactName)
+  await openQueued(page, contactName, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
   return page.getByRole('region', { name: 'Conversa', exact: true })
@@ -105,7 +105,7 @@ test('a citação aparece dentro do balão, nas recebidas e nas enviadas, e cont
   request,
   baseURL,
 }) => {
-  const { agent, supervisor, receive, externalId } = await seedCustomer(
+  const { agent, supervisor, receive, externalId, number } = await seedCustomer(
     request,
     baseURL!,
     'Clara Cita',
@@ -136,7 +136,7 @@ test('a citação aparece dentro do balão, nas recebidas e nas enviadas, e cont
   })
   await receive('7', { body: 'Deu pra ouvir?', quote: { externalMessageId: externalId('6') } })
 
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const ticketId = currentTicketId(page)
 
   // Resposta do setor citando a mensagem do cliente: a citação sai no balão enviado.
@@ -211,9 +211,9 @@ test('o responsável responde citando texto, arquivo e áudio, e cancelar envia 
   request,
   baseURL,
 }) => {
-  const { agent, receive } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, receive, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
   await receive('1', { body: first })
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const ticketId = currentTicketId(page)
   const received = bubbleOf(conversation, first)
   const input = page.getByRole('textbox', { name: 'Mensagem' })
@@ -318,11 +318,11 @@ test('sem o botão de responder para mensagem com falha ou não suportada; arqui
   request,
   baseURL,
 }) => {
-  const { agent, sector, receive } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, sector, receive, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
   await receive('1', { body: first })
   await receive('2', { type: 'unsupported', body: '' })
   await receive('3', { type: 'media_unavailable', body: 'video-grande.mp4' })
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const reply = (message: Locator) =>
     message.getByRole('button', { name: 'Responder', exact: true })
 
@@ -349,9 +349,9 @@ test('Reenviar de uma resposta citada que falhou repete a mesma citação', asyn
   request,
   baseURL,
 }) => {
-  const { agent, sector, receive } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, sector, receive, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
   await receive('1', { body: first })
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const ticketId = currentTicketId(page)
   const target = (await listMessages(page, ticketId))[0].id
 
@@ -379,17 +379,20 @@ test('trocar de chamado limpa a citação em preparo', async ({ page, request, b
   const seed = await seedSector(baseURL!)
   await connectSector(baseURL!, seed.sector.id)
   await phone(request, seed.sector.id, 'pair')
+  const phones: Record<string, string> = {}
   for (const name of ['Clara Cita', 'Davi Dois']) {
+    const contactPhone = unique().phone
+    phones[name] = contactPhone
     await phone(request, seed.sector.id, 'receive', {
       externalMessageId: `E2E-QSCREEN-${unique().id}`,
-      phone: unique().phone,
+      phone: contactPhone,
       contactName: name,
       body: `Mensagem de ${name}`,
     })
   }
   await signIn(page, seed.agent, userPassword)
   for (const name of ['Clara Cita', 'Davi Dois']) {
-    await openQueued(page, name)
+    await openQueued(page, name, phones[name])
     await page.getByRole('button', { name: 'Assumir', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
   }
@@ -415,9 +418,13 @@ test('perder a responsabilidade descarta a citação em preparo: ao reassumir, o
   request,
   baseURL,
 }) => {
-  const { agent, supervisor, sector, receive } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, supervisor, sector, receive, number } = await seedCustomer(
+    request,
+    baseURL!,
+    'Clara Cita',
+  )
   await receive('1', { body: first })
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const ticketId = currentTicketId(page)
   await pressReply(bubbleOf(conversation, first))
   await expect(page.getByRole('group', { name: 'Respondendo a Cliente' })).toBeVisible()
@@ -467,13 +474,13 @@ test('teclado e leitor de tela: responder, citação em preparo, cancelar e cita
   request,
   baseURL,
 }) => {
-  const { agent, receive, externalId } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, receive, externalId, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
   await receive('1', { body: first })
   await receive('2', {
     body: 'Isso mesmo',
     quote: { externalMessageId: externalId('1'), snippet: { text: first } },
   })
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const message = bubbleOf(conversation, first)
 
   // O botão ao lado do balão recebe o foco pelo teclado e fica visível ao focar.
@@ -558,7 +565,11 @@ test('Responder num cartão mostra "👤 Nome" na citação em preparo e na resp
   request,
   baseURL,
 }) => {
-  const { agent, receive, externalId } = await seedCustomer(request, baseURL!, 'Clara Cartão')
+  const { agent, receive, externalId, number } = await seedCustomer(
+    request,
+    baseURL!,
+    'Clara Cartão',
+  )
   await receive('1', { body: 'Segue o contato do setor.' })
   await receive('2', { type: 'contact', contactCards: [joaoCard] })
   // O cliente cita o cartão que ele mesmo mandou: a citação também mostra "👤 Nome".
@@ -567,7 +578,7 @@ test('Responder num cartão mostra "👤 Nome" na citação em preparo e na resp
     quote: { externalMessageId: externalId('2'), snippet: { type: 'contact', text: 'João Silva' } },
   })
 
-  const conversation = await openAssigned(page, agent, 'Clara Cartão')
+  const conversation = await openAssigned(page, agent, 'Clara Cartão', number)
   const ticketId = currentTicketId(page)
   const card = cardBubble(conversation, 'Mensagem recebida', 'João Silva')
   await expect(card).toBeVisible()
@@ -622,13 +633,17 @@ test('o cartão enviado pela janela vai como resposta citada, a citação sai do
   request,
   baseURL,
 }) => {
-  const { agent, sector, receive, externalId } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, sector, receive, externalId, number } = await seedCustomer(
+    request,
+    baseURL!,
+    'Clara Cita',
+  )
   await receive('1', { body: first })
   const { id } = unique()
   const name = `Rita ${id}`
   await seedContact(baseURL!, sector.id, name, unique().phone)
 
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const ticketId = currentTicketId(page)
   const target = (await listMessages(page, ticketId))[0].id
   const draft = page.getByRole('group', { name: 'Respondendo a Cliente' })
@@ -696,13 +711,13 @@ test('Responder pelo menu de um cartão enviado mostra "👤 Nome", e o cliente 
   request,
   baseURL,
 }) => {
-  const { agent, sector, receive } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, sector, receive, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
   await receive('1', { body: first })
   const { id } = unique()
   const name = `Rita ${id}`
   await seedContact(baseURL!, sector.id, name, unique().phone)
 
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const ticketId = currentTicketId(page)
   const input = page.getByRole('textbox', { name: 'Mensagem' })
   const draft = page.getByRole('group', { name: /^Respondendo a agent \d+$/ })
@@ -764,13 +779,13 @@ test('em janela de 1280px, o cartão enviado cabe na conversa e o mouse alcança
   baseURL,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
-  const { agent, sector, receive } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, sector, receive, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
   await receive('1', { body: first })
   const { id } = unique()
   const name = `Rita ${id}`
   await seedContact(baseURL!, sector.id, name, unique().phone)
 
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   await sendContact(page, name)
   const card = cardBubble(conversation, 'Mensagem enviada', name)
   await expect(card).toContainText('Enviada')
@@ -806,10 +821,10 @@ test('em janela de 1280px, o cartão recebido cabe na conversa e o mouse alcanç
   baseURL,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
-  const { agent, receive } = await seedCustomer(request, baseURL!, 'Clara Recebe')
+  const { agent, receive, number } = await seedCustomer(request, baseURL!, 'Clara Recebe')
   await receive('1', { type: 'contact', contactCards: [joaoCard] })
 
-  const conversation = await openAssigned(page, agent, 'Clara Recebe')
+  const conversation = await openAssigned(page, agent, 'Clara Recebe', number)
   const card = cardBubble(conversation, 'Mensagem recebida', 'João Silva')
   await expect(card).toBeVisible()
 
@@ -841,14 +856,14 @@ test('cartão enviando ou com falha não oferece reação nem Responder', async 
 }) => {
   // Dois contatos, o envio segurado e a falha: dá mais passos que os testes vizinhos.
   test.slow()
-  const { agent, sector, receive } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  const { agent, sector, receive, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
   await receive('1', { body: first })
   const { id } = unique()
   const sending = `Rita ${id}`
   const failing = `Bruno ${id}`
   const { id: sendingId } = await seedContact(baseURL!, sector.id, sending, unique().phone)
   await seedContact(baseURL!, sector.id, failing, unique().phone)
-  const conversation = await openAssigned(page, agent, 'Clara Cita')
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   const ticketId = currentTicketId(page)
   const noActions = async (message: Locator) => {
     await message.hover()

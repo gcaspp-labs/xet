@@ -823,32 +823,33 @@ export async function closeMenuWithEsc(page: Page) {
 }
 
 // Número do chamado de um contato que está na fila. Chamados só abre pelo endereço o chamado da
-// fila que ninguém assumiu, então o teste busca o número na API da própria sessão. Sem `sectorId`,
-// usa o setor da pessoa; o administrador informa o setor.
-export async function queuedTicketId(page: Page, contactName: string, sectorId?: number) {
+// fila que ninguém assumiu, então o teste busca o número na API da própria sessão. O telefone é
+// único por teste e identifica o chamado no estado gravado: um GET, sem espera por tempo e sem
+// procurar pelo nome do contato (#535). Sem `sectorId`, usa o setor da pessoa; o administrador
+// informa o setor.
+export async function queuedTicketId(page: Page, phone: string, sectorId?: number) {
   const sectors = sectorId
     ? [sectorId]
     : [(await json<{ sectorId: number }>(await page.request.get('/api/auth/me'))).sectorId]
-  let ticketId = 0
-  await expect
-    .poll(async () => {
-      for (const id of sectors) {
-        const tickets = await json<{ id: number; contact: { name: string } }[]>(
-          await page.request.get(`/api/sectors/${id}/tickets`),
-        )
-        ticketId = tickets.find((ticket) => ticket.contact.name === contactName)?.id ?? 0
-        if (ticketId) {
-          return true
-        }
-      }
-      return false
-    })
-    .toBe(true)
-  return ticketId
+  for (const id of sectors) {
+    const tickets = await json<{ id: number; contact: { phone: string } }[]>(
+      await page.request.get(`/api/sectors/${id}/tickets`),
+    )
+    const ticket = tickets.find((ticket) => ticket.contact.phone === phone)
+    if (ticket) {
+      return ticket.id
+    }
+  }
+  throw new Error(`o chamado do telefone ${phone} não está na fila`)
 }
 
 // Abre em Chamados o chamado de um contato que está na fila, sem assumir.
-export async function openQueued(page: Page, contactName: string, sectorId?: number) {
-  await page.goto(`/chamados/${await queuedTicketId(page, contactName, sectorId)}`)
+export async function openQueued(
+  page: Page,
+  contactName: string,
+  phone: string,
+  sectorId?: number,
+) {
+  await page.goto(`/chamados/${await queuedTicketId(page, phone, sectorId)}`)
   await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
 }

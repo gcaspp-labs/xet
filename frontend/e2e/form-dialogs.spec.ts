@@ -35,19 +35,19 @@ async function queuedTicket(baseURL: string, extraSector = false) {
     }),
   )
   await api.dispose()
-  return { ...seed, contact, other }
+  return { ...seed, contact, phone, other }
 }
 
-async function openAssigned(page: Page, contact: string) {
-  await openQueued(page, contact)
+async function openAssigned(page: Page, contact: string, phone: string) {
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
 }
 
 test('as janelas do atendimento têm bloqueio', async ({ page, baseURL }) => {
-  const { agent, contact, supervisor } = await queuedTicket(baseURL!, true)
+  const { agent, contact, phone, supervisor } = await queuedTicket(baseURL!, true)
   await signIn(page, agent, userPassword)
-  await openAssigned(page, contact)
+  await openAssigned(page, contact, phone)
 
   await page.getByRole('button', { name: 'Encerrar' }).click()
   await expectLockedDialog(page, page.getByRole('dialog', { name: 'Encerrar chamado' }), {
@@ -102,7 +102,7 @@ test('as janelas do atendimento têm bloqueio', async ({ page, baseURL }) => {
 test('a janela Retomar chamado tem bloqueio', async ({ page, baseURL }) => {
   const seed = await seedPendingWithNewTicket(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
 
@@ -122,9 +122,9 @@ test('cancelar o cadastro aberto pelo encerramento volta à janela com os dados 
   page,
   baseURL,
 }) => {
-  const { agent, contact } = await queuedTicket(baseURL!)
+  const { agent, contact, phone } = await queuedTicket(baseURL!)
   await signIn(page, agent, userPassword)
-  await openAssigned(page, contact)
+  await openAssigned(page, contact, phone)
 
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const closing = page.getByRole('dialog', { name: 'Encerrar chamado' })
@@ -242,13 +242,13 @@ test('seletores funcionam dentro da janela, e o Esc fecha só a lista', async ({
   page,
   baseURL,
 }) => {
-  const { agent, contact } = await queuedTicket(baseURL!)
+  const { agent, contact, phone } = await queuedTicket(baseURL!)
   const { id } = unique()
   await seedDirectory(baseURL!, [{ name: `Prefeitura ${id}` }], [])
   await signIn(page, agent, userPassword)
 
   // Com bloqueio: a lista fecha, e a janela e o texto do formulário continuam.
-  await openAssigned(page, contact)
+  await openAssigned(page, contact, phone)
   await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
   const closing = page.getByRole('dialog', { name: 'Encerrar chamado' })
   const closingOption = page.getByRole('option', { name: new RegExp(`Prefeitura ${id}`) })
@@ -302,10 +302,10 @@ async function expectInsideScreen(page: Page, dialog: Locator) {
 }
 
 test('em formulário longo, só o corpo rola e o rodapé fica visível', async ({ page, baseURL }) => {
-  const { agent, contact } = await queuedTicket(baseURL!)
+  const { agent, contact, phone } = await queuedTicket(baseURL!)
   await page.setViewportSize({ width: 1280, height: 480 })
   await signIn(page, agent, userPassword)
-  await openAssigned(page, contact)
+  await openAssigned(page, contact, phone)
 
   await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Encerrar chamado' })
@@ -359,7 +359,7 @@ for (const theme of ['light', 'dark'] as const) {
       baseURL,
     }, testInfo) => {
       test.slow()
-      const { agent, contact } = await queuedTicket(baseURL!)
+      const { agent, contact, phone } = await queuedTicket(baseURL!)
       for (const size of ['', 'larger']) {
         const context = await browser.newContext({ viewport: { width, height } })
         const page = await context.newPage()
@@ -386,9 +386,9 @@ for (const theme of ['light', 'dark'] as const) {
           })
         }
         if (size) {
-          await openQueued(page, contact)
+          await openQueued(page, contact, phone)
         } else {
-          await openAssigned(page, contact)
+          await openAssigned(page, contact, phone)
           // O aviso aparece sobre o rodapé da janela: a captura espera ele sair.
           await expect(page.getByText('Chamado assumido')).toBeHidden()
         }

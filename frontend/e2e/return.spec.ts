@@ -44,10 +44,11 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   ).toBeTruthy()
   await api.dispose()
 
+  const { phone: number } = unique()
   const received = await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
     data: {
       externalMessageId: `E2E-${unique().id}`,
-      phone: unique().phone,
+      phone: number,
       contactName: 'Joana Devolvida',
       body: 'Preciso da segunda via da guia',
     },
@@ -57,7 +58,7 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   // Na fila, a ação não aparece: o chamado é assumido.
   const toasts = await recordToasts(page)
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Joana Devolvida')
+  await openQueued(page, 'Joana Devolvida', number)
   const url = page.url()
   await expect(page.getByRole('button', { name: 'Assumir', exact: true })).toBeVisible()
   await openMenuAndWait(page.getByRole('button', { name: 'Mais ações' }))

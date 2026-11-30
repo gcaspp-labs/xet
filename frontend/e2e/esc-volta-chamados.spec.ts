@@ -72,7 +72,7 @@ async function openTicket(
     ).toBeTruthy()
   }
   await signIn(page, agent, userPassword)
-  await openQueued(page, contactName)
+  await openQueued(page, contactName, number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   return page.getByRole('textbox', { name: 'Mensagem' })
 }
