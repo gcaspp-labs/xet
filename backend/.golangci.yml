@@ -41,9 +41,9 @@ linters:
         helpdesk:
           list-mode: lax
           files:
-            - "**/internal/helpdesk/**"
+            - "**/internal/features/helpdesk/**"
           allow:
-            - github.com/gcaspp-labs/xet/backend/internal/helpdesk
+            - github.com/gcaspp-labs/xet/backend/internal/features/helpdesk
             - github.com/gcaspp-labs/xet/backend/internal/core
             - github.com/gcaspp-labs/xet/backend/internal/platform
             - github.com/gcaspp-labs/xet/backend/internal/db

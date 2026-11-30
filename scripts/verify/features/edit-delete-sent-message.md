@@ -8,7 +8,7 @@ O responsável do chamado aberto edita o texto ou a legenda de uma mensagem envi
 - [jornada] Recusa do WhatsApp não muda a mensagem.
 - [jornada] A edição troca o texto da mesma mensagem na conversa aberta, sem recarregar e sem mensagem nova, com o apelido do envio.
 - [jornada] Excluir para todos e "para mim" ficam gravados com origem e alcance, sem apagar o conteúdo.
-- [não coberto] Prazo de 15 minutos, prazo da exclusão para todos, mensagem enviando ou com falha, áudio, eco, reinício, resultado incerto, concorrência com encerramento e transferência, prévia da lista escondida (testes de integração em `backend/internal/helpdesk/message_actions_test.go`).
+- [não coberto] Prazo de 15 minutos, prazo da exclusão para todos, mensagem enviando ou com falha, áudio, eco, reinício, resultado incerto, concorrência com encerramento e transferência, prévia da lista escondida (testes de integração em `backend/internal/features/helpdesk/message_actions_test.go`).
 - [manual] Edição de texto e legenda e exclusão para todos chegando num celular real pelo Whatsmeow.
 
 ## How to get to it
