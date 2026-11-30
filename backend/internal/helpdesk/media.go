@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
 // Media opens an attachment of a message of a ticket the user may see.

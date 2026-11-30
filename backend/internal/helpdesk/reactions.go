@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
@@ -86,7 +85,7 @@ func (s *Service) HandleReaction(ctx context.Context, ev messaging.ReactionRecei
 		return err
 	}
 	if changed {
-		s.hub.Publish(realtime.TicketChanged(ev.SectorID, ticketID))
+		s.hub.Publish(TicketChanged(ev.SectorID, ticketID))
 	}
 	return nil
 }

@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging/fake"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
 type contactPhotoRow struct {

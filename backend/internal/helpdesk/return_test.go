@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 func (e *testEnv) returnToQueue(ticketID int64, token string) response {
@@ -32,7 +32,7 @@ func TestReturnToQueueAndSomeoneElseAssigns(t *testing.T) {
 		t.Fatalf("return: status %d, body %v", resp.Status, resp.Body)
 	}
 	// O setor é avisado depois do commit.
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 

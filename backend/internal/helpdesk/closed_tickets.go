@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/paging"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
 // ClosedTicketSortColumns are the columns of the history of Atendimentos that

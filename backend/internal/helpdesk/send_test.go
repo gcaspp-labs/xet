@@ -16,8 +16,8 @@ import (
 	"testing"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
 
@@ -597,7 +597,7 @@ func TestDeliveryStatusOnlyMovesForward(t *testing.T) {
 	}
 	// Gravada como pendente e atualizada após o envio: os dois avisos saem depois do commit.
 	for range 2 {
-		if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+		if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 			t.Fatalf("event = %+v", ev)
 		}
 	}
@@ -624,7 +624,7 @@ func TestDeliveryStatusOnlyMovesForward(t *testing.T) {
 	}
 	// Só as mudanças efetivas avisam o painel.
 	for range 2 {
-		if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+		if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 			t.Fatalf("status event = %+v", ev)
 		}
 	}

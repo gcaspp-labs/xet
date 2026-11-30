@@ -5,7 +5,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 func (h *Handler) updateContact(w http.ResponseWriter, r *http.Request) {

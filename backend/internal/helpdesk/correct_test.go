@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 // correction is a ticket closed by Ana with the closing form, with the times
@@ -70,7 +70,7 @@ func TestCorrectionRecordsAuthorReasonAndChanges(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["status"] != "closed" {
 		t.Fatalf("correct: status %d, body %v", resp.Status, resp.Body)
 	}
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 

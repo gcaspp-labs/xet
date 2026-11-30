@@ -6,9 +6,9 @@ import (
 	"strconv"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
-	"github.com/gcaspp-labs/xet/backend/internal/core/paging"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
 type subjectResponse struct {

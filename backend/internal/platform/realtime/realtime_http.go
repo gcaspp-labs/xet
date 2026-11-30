@@ -2,7 +2,6 @@ package realtime
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -10,22 +9,35 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-chi/chi/v5"
-
-	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 )
+
+// Session is what an open connection needs from authentication: the sectors
+// the user of the request can see, the session token and the periodic check.
+// The platform has no login rule; the caller passes the authentication of the
+// core.
+type Session interface {
+	// CanAccessSector returns the filter of the sectors the user of the request
+	// may see.
+	CanAccessSector(r *http.Request) func(sectorID int64) bool
+	// Token returns the session token of the request.
+	Token(r *http.Request) string
+	// CheckSession reports ended when the session is no longer valid, or an
+	// error when the check itself failed.
+	CheckSession(ctx context.Context, token string) (ended bool, err error)
+}
 
 // Handler serves the realtime connection.
 type Handler struct {
-	logger *slog.Logger
-	auth   *auth.Service
-	hub    *Hub
+	logger  *slog.Logger
+	session Session
+	hub     *Hub
 	// sessionCheckInterval is how often an open connection checks its session;
 	// one minute when zero.
 	sessionCheckInterval time.Duration
 }
 
-func NewHandler(logger *slog.Logger, authService *auth.Service, hub *Hub, sessionCheckInterval time.Duration) *Handler {
-	return &Handler{logger: logger, auth: authService, hub: hub, sessionCheckInterval: sessionCheckInterval}
+func NewHandler(logger *slog.Logger, session Session, hub *Hub, sessionCheckInterval time.Duration) *Handler {
+	return &Handler{logger: logger, session: session, hub: hub, sessionCheckInterval: sessionCheckInterval}
 }
 
 // Routes registers the realtime route, behind the session middleware.
@@ -44,8 +56,7 @@ const eventsWriteTimeout = 10 * time.Second
 // the session ends.
 
 func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
-	user := auth.CurrentUser(r.Context())
-	token := auth.SessionToken(r)
+	token := h.session.Token(r)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		// Accept already wrote the response.
@@ -53,7 +64,7 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = conn.CloseNow() }()
 
-	sub := h.hub.Subscribe(user.CanAccessSector)
+	sub := h.hub.Subscribe(h.session.CanAccessSector(r))
 	defer h.hub.Unsubscribe(sub)
 
 	// CloseRead ends the context when the client closes the connection.
@@ -80,8 +91,8 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-ticker.C:
-			_, err := h.auth.CheckSession(ctx, token)
-			if errors.Is(err, auth.ErrInvalidSession) {
+			ended, err := h.session.CheckSession(ctx, token)
+			if ended {
 				_ = conn.Close(websocket.StatusPolicyViolation, "sessão encerrada")
 				return
 			}

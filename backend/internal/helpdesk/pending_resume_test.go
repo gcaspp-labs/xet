@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
@@ -134,7 +133,7 @@ func TestResumeFromTheListAssignsWhoResumed(t *testing.T) {
 		t.Fatalf("resume: status %d, body %v", resp.Status, resp.Body)
 	}
 	// O setor é avisado depois do commit.
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 
@@ -552,7 +551,7 @@ func TestResumeLinksTheOrganizationRegisteredWhilePending(t *testing.T) {
 	if resp.Status != http.StatusOK {
 		t.Fatalf("register contact: status %d, body %v", resp.Status, resp.Body)
 	}
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	ticket := e.tickets(c.sector.ID)[0]
@@ -626,7 +625,7 @@ func TestContactNameSavesAnnounceThePendingTicket(t *testing.T) {
 	if resp := e.saveContactName(c.ticket.ContactID, c.anaToken, "Maria Souza"); resp.Status != http.StatusOK {
 		t.Fatalf("save name: status %d, body %v", resp.Status, resp.Body)
 	}
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	row := e.pendingList(c.sector.ID, c.biaToken)[0]

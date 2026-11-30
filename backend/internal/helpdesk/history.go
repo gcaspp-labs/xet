@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/paging"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
 // HistoryEntry is a ticket in the history of a contact or an organization.

@@ -11,7 +11,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
@@ -161,7 +160,7 @@ func (s *Service) Start(ctx context.Context, provider messaging.Provider, actor 
 	// The picture of the contact comes after the ticket, in the background
 	// (spec #482): it never delays the start nor fails the request.
 	s.refreshContactPhoto(sectorID, contactID)
-	s.hub.Publish(realtime.TicketChanged(msg.SectorID, msg.TicketID))
+	s.hub.Publish(TicketChanged(msg.SectorID, msg.TicketID))
 	sent := s.deliver(ctx, provider, msg)
 	return Started{TicketID: sent.TicketID, Message: &sent}, nil
 }

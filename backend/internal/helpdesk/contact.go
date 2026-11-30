@@ -9,7 +9,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
@@ -32,10 +31,10 @@ func lockTicketsOfContact(ctx context.Context, q *db.Queries, contactID int64) (
 // announceTickets tells the sectors the tickets of the contact changed.
 func (s *Service) announceTickets(open, pending []db.Ticket) {
 	for _, t := range open {
-		s.hub.Publish(realtime.TicketChanged(t.SectorID, t.ID))
+		s.hub.Publish(TicketChanged(t.SectorID, t.ID))
 	}
 	for _, t := range pending {
-		s.hub.Publish(realtime.TicketChanged(t.SectorID, t.ID))
+		s.hub.Publish(TicketChanged(t.SectorID, t.ID))
 	}
 }
 
