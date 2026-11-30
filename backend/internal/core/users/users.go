@@ -45,13 +45,13 @@ func (e *UserHasTicketsError) Error() string {
 	return fmt.Sprintf("user has %d tickets in progress", e.Count)
 }
 
-// TicketCounter answers how many tickets in progress the user has, the reason
-// to refuse deactivating them or changing their sectors. The helpdesk answers;
-// the users service only asks, so the core does not query tickets (#538). The
-// counter runs inside the transaction that locks the user, so it needs no
+// UpdateBlocker answers how many pending items stop a user from being
+// deactivated or moved to another sector. The helpdesk answers; the users
+// service only asks, so the core never reaches into another feature (#538).
+// The check runs inside the transaction that locks the user, so it needs no
 // extra connection from the pool.
-type TicketCounter interface {
-	CountInProgressTicketsOfAssignee(ctx context.Context, tx db.DBTX, assigneeID int64) (int32, error)
+type UpdateBlocker interface {
+	CountBlockers(ctx context.Context, tx db.DBTX, userID int64) (int32, error)
 }
 
 // canResetPassword: admins reset anyone; supervisors reset users of their own sector.
@@ -69,17 +69,17 @@ func canResetPassword(actor auth.User, target db.User) bool {
 type Service struct {
 	pool    *pgxpool.Pool
 	q       *db.Queries
-	tickets TicketCounter
+	blocker UpdateBlocker
 }
 
-// NewService builds the users service. The ticket counter comes from the
+// NewService builds the users service. The update blocker comes from the
 // helpdesk and is required: without it the server stops at startup instead of
 // deactivating a user who still has tickets in progress (#538).
-func NewService(pool *pgxpool.Pool, tickets TicketCounter) *Service {
-	if tickets == nil {
-		panic("users: NewService needs a ticket counter (the helpdesk)")
+func NewService(pool *pgxpool.Pool, blocker UpdateBlocker) *Service {
+	if blocker == nil {
+		panic("users: NewService needs an update blocker (the helpdesk)")
 	}
-	return &Service{pool: pool, q: db.New(pool), tickets: tickets}
+	return &Service{pool: pool, q: db.New(pool), blocker: blocker}
 }
 
 // ResetPassword sets a new password for the target user, ends the target's
@@ -387,12 +387,12 @@ func (s *Service) UpdateUser(ctx context.Context, actor auth.User, targetID int6
 		}
 		// Becoming an admin also changes the sector, since admins have none.
 		if _, moved := changes["sector_id"]; moved || (before.Active && !in.Active) {
-			count, err := s.tickets.CountInProgressTicketsOfAssignee(ctx, tx, targetID)
+			blockers, err := s.blocker.CountBlockers(ctx, tx, targetID)
 			if err != nil {
-				return fmt.Errorf("count tickets: %w", err)
+				return fmt.Errorf("count blockers: %w", err)
 			}
-			if count > 0 {
-				return &UserHasTicketsError{Count: count}
+			if blockers > 0 {
+				return &UserHasTicketsError{Count: blockers}
 			}
 		}
 		u, err = q.UpdateUser(ctx, db.UpdateUserParams{

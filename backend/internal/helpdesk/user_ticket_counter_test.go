@@ -8,9 +8,9 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// CountInProgressTicketsOfAssignee is the answer the helpdesk gives the core:
+// CountBlockers is the answer the helpdesk gives the core:
 // only the tickets in progress of that assignee count (#538).
-func TestCountInProgressTicketsOfAssignee(t *testing.T) {
+func TestCountBlockers(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
 	contab := e.Sector("Contabilidade")
@@ -31,7 +31,7 @@ func TestCountInProgressTicketsOfAssignee(t *testing.T) {
 	}
 
 	// The queued ticket has no assignee and does not count.
-	count, err := e.TicketService.CountInProgressTicketsOfAssignee(t.Context(), e.Pool, ana.ID)
+	count, err := e.TicketService.CountBlockers(t.Context(), e.Pool, ana.ID)
 	if err != nil {
 		t.Fatalf("count ana: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestCountInProgressTicketsOfAssignee(t *testing.T) {
 	}
 
 	// Each assignee counts only their own.
-	count, err = e.TicketService.CountInProgressTicketsOfAssignee(t.Context(), e.Pool, bia.ID)
+	count, err = e.TicketService.CountBlockers(t.Context(), e.Pool, bia.ID)
 	if err != nil {
 		t.Fatalf("count bia: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestCountInProgressTicketsOfAssignee(t *testing.T) {
 		closed_by_id = $2, closure_type = 'cancelled' where id = $1`, anaTicket.ID, ana.ID); err != nil {
 		t.Fatal(err)
 	}
-	count, err = e.TicketService.CountInProgressTicketsOfAssignee(t.Context(), e.Pool, ana.ID)
+	count, err = e.TicketService.CountBlockers(t.Context(), e.Pool, ana.ID)
 	if err != nil {
 		t.Fatalf("count ana after closing: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestCountInProgressTicketsOfAssignee(t *testing.T) {
 // The count runs on the transaction the core passes in: a ticket still
 // uncommitted there counts through the transaction and not through the pool, so
 // the core keeps the count inside the transaction that locks the user (#538).
-func TestCountInProgressTicketsOfAssigneeUsesTheGivenTransaction(t *testing.T) {
+func TestCountBlockersUsesTheGivenTransaction(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
 	contab := e.Sector("Contabilidade")
@@ -83,7 +83,7 @@ func TestCountInProgressTicketsOfAssigneeUsesTheGivenTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	count, err := e.TicketService.CountInProgressTicketsOfAssignee(t.Context(), tx, ana.ID)
+	count, err := e.TicketService.CountBlockers(t.Context(), tx, ana.ID)
 	if err != nil {
 		t.Fatalf("count inside the transaction: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestCountInProgressTicketsOfAssigneeUsesTheGivenTransaction(t *testing.T) {
 		t.Fatalf("count inside the transaction = %d, want 1 (the ticket is uncommitted)", count)
 	}
 
-	count, err = e.TicketService.CountInProgressTicketsOfAssignee(t.Context(), e.Pool, ana.ID)
+	count, err = e.TicketService.CountBlockers(t.Context(), e.Pool, ana.ID)
 	if err != nil {
 		t.Fatalf("count outside the transaction: %v", err)
 	}
