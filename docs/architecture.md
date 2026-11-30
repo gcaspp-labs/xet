@@ -59,7 +59,7 @@ O desenho alvo do backend é um serviço Go só, com um banco só, dividido em t
 | `subjects`, `subject_solutions` | helpdesk |
 | `media_files` | helpdesk |
 | `protocol_counters` | helpdesk |
-| `legacy_launches`, `legacy_launch_settings` (entram com o robô do legado, #410) | helpdesk |
+| `legacy_launches`, `legacy_launch_settings` (situação do lançamento no legado; por enquanto só o banco e as consultas, sem rota — quem lança é o robô, #410) | helpdesk |
 | `whatsmeow_*` (armazenamento do adaptador) | helpdesk, no adaptador `messaging/whatsmeow` |
 
 O tempo real segue a mesma divisão: o `platform` tem o hub genérico, que só sabe entregar um aviso ao número do setor; os tipos de evento — o aviso de chamado e o de conexão — são do helpdesk, que os publica. O hub não conhece chamado nem WhatsApp.

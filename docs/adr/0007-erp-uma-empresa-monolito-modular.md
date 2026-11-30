@@ -6,6 +6,7 @@ O banco é um só, com um conjunto de migrações goose global em `backend/db/mi
 
 ## Consequências
 
+- Complementa a [ADR 0002](0002-modular-monolith.md), que continua valendo para a separação por pasta: dos acoplamentos que ela manteve, o `core/users` que consulta os chamados sai na #538; `sectors` com as colunas do WhatsApp e `audit_logs` com chave para `tickets` continuam, como a tabela de donos de `docs/architecture.md` mostra.
 - Módulo do ERP é uma **feature** (`internal/features/<nome>`); "módulo" no banco (`modules`) continua sendo o sistema atendido por um setor.
 - Todas as features gravam no mesmo banco, e o dono de cada tabela está em `docs/architecture.md`. O isolamento entre features é de código, conferido pelo teste de importação (#540), não pelo banco.
 - Uma migração pode tocar tabelas de mais de uma feature, e todas entram juntas no mesmo deploy.
