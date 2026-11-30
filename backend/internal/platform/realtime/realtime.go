@@ -1,6 +1,10 @@
 // Package realtime delivers notices of changes to the open panels. Events
 // only say what changed; the panel reloads the data through the API, which
 // keeps the permission checks in one place.
+//
+// The platform does not know the events: the feature that publishes one
+// defines its type and JSON, and the hub only routes it to the subscribers of
+// the sector.
 package realtime
 
 import "sync"
@@ -9,27 +13,13 @@ import "sync"
 // dropped and reloads everything when it reconnects.
 const queueSize = 64
 
-const (
-	TypeTicket     = "ticket"
-	TypeConnection = "connection"
-)
-
-// Event is a change in a sector, published after the transaction commits.
-type Event struct {
-	Type     string `json:"type"`
-	SectorID int64  `json:"sectorId"`
-	TicketID int64  `json:"ticketId,omitempty"`
-}
-
-// TicketChanged reports a ticket created, with a new message, assigned or
-// transferred.
-func TicketChanged(sectorID, ticketID int64) Event {
-	return Event{Type: TypeTicket, SectorID: sectorID, TicketID: ticketID}
-}
-
-// ConnectionChanged reports a new connection status of the sector number.
-func ConnectionChanged(sectorID int64) Event {
-	return Event{Type: TypeConnection, SectorID: sectorID}
+// Event is a notice about a sector, published after the transaction commits.
+// The feature that publishes it defines the fields and the JSON the panel
+// receives.
+type Event interface {
+	// Sector returns the sector the notice belongs to, the one the subscribers
+	// are filtered by.
+	Sector() int64
 }
 
 // Subscriber receives the events of the sectors it can access.
@@ -77,7 +67,7 @@ func (h *Hub) Publish(ev Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.subscribers {
-		if !s.canAccess(ev.SectorID) {
+		if !s.canAccess(ev.Sector()) {
 			continue
 		}
 		select {

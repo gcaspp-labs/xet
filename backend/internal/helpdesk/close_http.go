@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 // formSubjectResponse is a subject of the closing form with its solutions.

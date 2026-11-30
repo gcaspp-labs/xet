@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 func (e *testEnv) cancel(ticketID int64, token, reason string) response {
@@ -49,7 +49,7 @@ func TestCancelFromTheQueueWithoutAssigning(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["status"] != "closed" {
 		t.Fatalf("cancel: status %d, body %v", resp.Status, resp.Body)
 	}
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 

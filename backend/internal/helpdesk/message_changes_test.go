@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
 
@@ -185,7 +185,7 @@ func TestRedeliveredAndEchoedChangesAreIdempotent(t *testing.T) {
 	events := c.subscribe(c.token)
 
 	c.editFromPhone(c.sector.ID, "EV-1", "OUT-1", "Bom dia!", at)
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	// Reentrega ou eco do mesmo evento, mesmo com outro conteúdo ou horário.
@@ -193,13 +193,13 @@ func TestRedeliveredAndEchoedChangesAreIdempotent(t *testing.T) {
 	c.editFromPhone(c.sector.ID, "EV-1", "OUT-1", "outra coisa", at.Add(time.Hour))
 	// Sem identificador do evento, o mesmo horário e conteúdo duas vezes.
 	c.editFromPhone(c.sector.ID, "", "OUT-1", "Bom dia!!", at.Add(2*time.Second))
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	c.editFromPhone(c.sector.ID, "", "OUT-1", "Bom dia!!", at.Add(2*time.Second))
 	// Exclusão repetida, com e sem identificador.
 	c.revoke(c.sector.ID, "RV-1", "OUT-1", true, at.Add(3*time.Second))
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	c.revoke(c.sector.ID, "RV-1", "OUT-1", true, at.Add(3*time.Second))
@@ -302,7 +302,7 @@ func TestDeletionFromThePhoneWidensTheLocalDeletion(t *testing.T) {
 
 	// O aviso chega depois do commit: quando ele chega, a API já mostra a
 	// exclusão para todos.
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	m := e.apiMessage(c.ticket.ID, c.biaToken, externalID)
@@ -581,14 +581,14 @@ func TestChangeNotifiesThePanelAfterTheCommit(t *testing.T) {
 	at := time.Now().Truncate(time.Microsecond).Add(time.Minute)
 
 	c.edit(c.sector.ID, "EV-1", "IN-1", "Oi!", at)
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	if m := c.apiMessage(c.ticket.ID, c.token, "IN-1"); bodyOf(t, m) != "Oi!" {
 		t.Fatalf("body after the event = %v", m["body"])
 	}
 	c.revoke(c.sector.ID, "RV-1", "IN-1", false, at.Add(time.Second))
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	if m := c.apiMessage(c.ticket.ID, c.token, "IN-1"); m["deletion"] == nil {
@@ -812,7 +812,7 @@ func TestRedeliveryLinksAChangeLeftUnlinked(t *testing.T) {
 
 	c.editFromPhone(c.sector.ID, "EV-L", "OUT-1", "Bom dia!", at)
 
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	if m := c.apiMessage(c.ticket.ID, c.token, "OUT-1"); bodyOf(t, m) != "Bom dia!" {

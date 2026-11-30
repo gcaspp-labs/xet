@@ -11,7 +11,6 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
@@ -122,7 +121,7 @@ func (s *Service) Close(ctx context.Context, actor auth.User, ticketID int64, in
 	if err != nil {
 		return db.Ticket{}, err
 	}
-	s.hub.Publish(realtime.TicketChanged(ticket.SectorID, ticket.ID))
+	s.hub.Publish(TicketChanged(ticket.SectorID, ticket.ID))
 	return ticket, nil
 }
 

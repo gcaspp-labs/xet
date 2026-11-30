@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
@@ -183,7 +182,7 @@ func (s *Service) HandleConnection(ctx context.Context, ev messaging.ConnectionC
 	if err != nil {
 		return err
 	}
-	s.hub.Publish(realtime.ConnectionChanged(ev.SectorID))
+	s.hub.Publish(ConnectionChanged(ev.SectorID))
 	if refused {
 		s.unlinkRefused(ev.SectorID)
 	}
@@ -238,7 +237,7 @@ func (s *Service) Disconnect(ctx context.Context, p messaging.Provider, actorID,
 	if !linked && !pairing {
 		return nil
 	}
-	s.hub.Publish(realtime.ConnectionChanged(sectorID))
+	s.hub.Publish(ConnectionChanged(sectorID))
 
 	// The state is already saved: the device is told even if the request ends.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), disconnectTimeout)

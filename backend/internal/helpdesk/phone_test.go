@@ -11,8 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 // phone is a closing conversation whose contact, Maria, is registered and
@@ -154,7 +154,7 @@ func TestPhoneRegistrationCreatesAClosedTicket(t *testing.T) {
 	}
 
 	// As telas recebem o aviso do chamado, depois do commit.
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, id) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, id) {
 		t.Fatalf("event = %+v", ev)
 	}
 }

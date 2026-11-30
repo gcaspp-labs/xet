@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
 
@@ -164,10 +164,10 @@ func TestSectorTransferWithoutFormClosesOriginAndQueuesLinkedTicket(t *testing.T
 				t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 			}
 			nextID := int64(resp.Body["id"].(float64))
-			if ev := e.nextEvent(origin); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+			if ev := e.nextEvent(origin); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 				t.Fatalf("origin event = %+v", ev)
 			}
-			if ev := e.nextEvent(destination); ev != realtime.TicketChanged(c.rh, nextID) {
+			if ev := e.nextEvent(destination); ev != helpdesk.TicketChanged(c.rh, nextID) {
 				t.Fatalf("destination event = %+v", ev)
 			}
 

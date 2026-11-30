@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
@@ -140,7 +139,7 @@ func (s *Service) recordChange(ctx context.Context, c externalChange) error {
 		return err
 	}
 	if changed {
-		s.hub.Publish(realtime.TicketChanged(c.sectorID, ticketID))
+		s.hub.Publish(TicketChanged(c.sectorID, ticketID))
 	}
 	return nil
 }

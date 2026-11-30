@@ -13,7 +13,6 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
@@ -179,7 +178,7 @@ func (s *Service) ChangeMessage(ctx context.Context, provider messaging.Provider
 		return db.Message{}, err
 	}
 	if local {
-		s.hub.Publish(realtime.TicketChanged(target.SectorID, target.TicketID))
+		s.hub.Publish(TicketChanged(target.SectorID, target.TicketID))
 		return s.actionResult(ctx, action)
 	}
 
@@ -239,7 +238,7 @@ func (s *Service) ChangeMessage(ctx context.Context, provider messaging.Provider
 		return db.Message{}, err
 	}
 	if applied {
-		s.hub.Publish(realtime.TicketChanged(target.SectorID, ticketID))
+		s.hub.Publish(TicketChanged(target.SectorID, ticketID))
 	}
 	current, err := s.q.GetMessageActionByClientRequestID(ctx, req.ClientRequestID)
 	if err != nil {

@@ -21,7 +21,7 @@ O estado técnico atual do xet e, onde o texto avisa, o desenho alvo da reestrut
 - **Armazenamento de arquivos substituível:** anexos são gravados por uma interface de armazenamento; no piloto, disco local. Pode passar para armazenamento de objetos (S3 ou similar) numa migração para VPS.
 - **Mensagens idempotentes:** cada mensagem é gravada com o identificador externo do provedor, evitando duplicidade em reconexões.
 - **Mídia baixada na chegada:** anexos recebidos são baixados e salvos imediatamente, pois os links do WhatsApp expiram.
-- **Disco local no piloto:** a interface de armazenamento fica em `internal/core/storage`, com a implementação em disco sob o diretório `STORAGE_DIR` (padrão `data/media`, relativo ao diretório do backend; no Docker Compose, o volume `media-data` em `/data/media`). Cada arquivo recebe uma chave aleatória organizada por ano e mês (`2026/10/<hex>`).
+- **Disco local no piloto:** a interface de armazenamento fica em `internal/platform/storage`, com a implementação em disco sob o diretório `STORAGE_DIR` (padrão `data/media`, relativo ao diretório do backend; no Docker Compose, o volume `media-data` em `/data/media`). Cada arquivo recebe uma chave aleatória organizada por ano e mês (`2026/10/<hex>`).
 
 ## Monólito modular
 
@@ -64,7 +64,7 @@ O desenho alvo do backend é um serviço Go só, com um banco só, dividido em t
 
 O tempo real segue a mesma divisão: o `platform` tem o hub genérico, que só sabe entregar um aviso ao número do setor; os tipos de evento — o aviso de chamado e o de conexão — são do helpdesk, que os publica. O hub não conhece chamado nem WhatsApp.
 
-**Estado atual e o caminho.** Este é o desenho alvo, e o código ainda não está assim: hoje `internal/core` tem `httpx`, `paging`, `storage` e `realtime` dentro, `core/users` consulta chamados e o helpdesk fica em `internal/helpdesk`. A mudança vem nas issues, nesta ordem: #537 cria `internal/platform` e move `httpx`, `paging`, `storage` e `realtime`; #538 tira a consulta de chamados do `core/users`; #539 move `internal/helpdesk` para `internal/features/helpdesk`; #540 põe o teste da regra de importação no CI; #541 divide `core/directory/directory.go` por assunto; #542 organiza `db/queries` por dono (`core/` e `helpdesk/`); #543 separa os `*_http.go` e o `routes.go` do helpdesk numa subpasta `http/`. Até elas entrarem, os caminhos citados no resto deste documento são os de hoje.
+**Estado atual e o caminho.** O código está a caminho do desenho alvo: a #537 já criou `internal/platform`, com `httpx`, `paging`, `storage` e `realtime` dentro. A mudança continua nas issues, nesta ordem: #538 tira a consulta de chamados do `core/users`; #539 move `internal/helpdesk` para `internal/features/helpdesk`; #540 põe o teste da regra de importação no CI; #541 divide `core/directory/directory.go` por assunto; #542 organiza `db/queries` por dono (`core/` e `helpdesk/`); #543 separa os `*_http.go` e o `routes.go` do helpdesk numa subpasta `http/`. Até elas entrarem, os caminhos citados no resto deste documento são os de hoje.
 
 ## Adaptador de mensageria
 
@@ -158,7 +158,7 @@ As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Ide
 ## Tempo real
 
 - O painel recebe novas mensagens, mudanças de fila, responsáveis e status da conexão por WebSocket, filtrados pelo setor do usuário (todos, para o administrador). Os eventos são avisos, e os dados vêm sempre pela API ([ADR 0003](adr/0003-realtime-notices-not-data.md)).
-- Um único endpoint, `GET /api/ws`, autenticado pelo cookie de sessão. O servidor mantém em memória apenas as conexões abertas (pacote `internal/core/realtime`), protegidas por mutex; cada conexão guarda o usuário e só recebe eventos dos setores a que ele tem acesso.
+- Um único endpoint, `GET /api/ws`, autenticado pelo cookie de sessão. O servidor mantém em memória apenas as conexões abertas (pacote `internal/platform/realtime`), protegidas por mutex; cada conexão guarda o usuário e só recebe eventos dos setores a que ele tem acesso. O hub só entrega: os tipos de evento e o JSON (`ticket` com `ticketId`, `connection` sem ele) são definidos pelo helpdesk, em `internal/helpdesk/events.go`.
 - Os eventos são avisos, não dados: `{"type": "ticket", "sectorId": 1, "ticketId": 10}` quando um chamado é criado, recebe ou envia mensagem, muda a situação de entrega de uma mensagem, é assumido ou transferido, ou quando o nome ou o cadastro do contato muda (um aviso por chamado aberto dele), e `{"type": "connection", "sectorId": 1}` quando muda a conexão do número. A interface recarrega pela API o que mudou (TanStack Query), que continua sendo a única fonte dos dados e das permissões.
 - Os eventos são publicados somente depois do commit da transação. A publicação não bloqueia: uma conexão lenta, com a fila de saída cheia, é encerrada, e a interface reconecta e recarrega tudo.
 - A interface reconecta sozinha após queda, com espera crescente, e recarrega os dados ao reconectar, para não perder eventos do intervalo. Enquanto a conexão está caída, a tela mostra um aviso de que a atualização em tempo real foi interrompida.
@@ -280,16 +280,17 @@ Hoje:
 ```
 backend/                 Serviço Go
   cmd/server/            Ponto de entrada
-  internal/core/         O que serve a todos os módulos
+  internal/platform/     Técnico, sem regra de negócio
+    httpx/               Leitura da requisição, respostas e erros
+    paging/              Paginação
+    storage/             Armazenamento de arquivos
+    realtime/            Conexões WebSocket e entrega dos avisos (os eventos são do helpdesk)
+  internal/core/         Negócio compartilhado
     auth/                Login, sessão, permissões e middlewares
     users/               Cadastro de usuários e senhas
     sectors/             Setores e módulos vendidos
     directory/           Órgãos e contatos
     audit/               Conjuntos de alterações da auditoria
-    realtime/            Conexões WebSocket e eventos
-    storage/             Armazenamento de arquivos
-    httpx/               Leitura da requisição, respostas e erros
-    paging/              Paginação
   internal/helpdesk/     Central de atendimento
     messaging/           Contrato e adaptadores do WhatsApp
     audio/               Conversão das gravações
@@ -346,7 +347,7 @@ Ficam como estão, porque separá-los exigiria mudar o banco ou uma regra: `sect
 
 Dentro de cada pacote, cada assunto tem um trio de arquivos: a regra de transferir fica em `helpdesk/transfer.go`, a rota em `helpdesk/transfer_http.go` e os testes em `helpdesk/transfer_test.go`, em pacote externo (`helpdesk_test`). A consulta fica no arquivo do assunto que ela lê, como as correções em `correct.go`. Assunto novo ganha um novo trio, e um arquivo não reúne assuntos diferentes.
 
-Ficam sem trio os arquivos sem rota ou que servem a todos os assuntos. Em `helpdesk`: `service.go` (o serviço e seus auxiliares), `errors.go` (os erros do pacote), `errors_http.go` (as respostas de erro compartilhadas pelas rotas), `access.go` (quem vê e quem age no chamado), `inbound.go` (eventos recebidos do adaptador) e `routes.go` (o `Handler` e as rotas do módulo). Em `internal/testapi`, os auxiliares comuns dos testes; cada pacote de testes acrescenta os seus em `helpers_test.go`.
+Ficam sem trio os arquivos sem rota ou que servem a todos os assuntos. Em `helpdesk`: `service.go` (o serviço e seus auxiliares), `errors.go` (os erros do pacote), `errors_http.go` (as respostas de erro compartilhadas pelas rotas), `access.go` (quem vê e quem age no chamado), `inbound.go` (eventos recebidos do adaptador), `events.go` (os eventos entregues pelo WebSocket) e `routes.go` (o `Handler` e as rotas do módulo). Em `internal/testapi`, os auxiliares comuns dos testes; cada pacote de testes acrescenta os seus em `helpers_test.go`.
 
 ## Referências
 

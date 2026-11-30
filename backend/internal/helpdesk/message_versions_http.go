@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 // messageChangeResponse is a version of a message (kind "original" or "edit",

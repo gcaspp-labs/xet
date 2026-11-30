@@ -9,7 +9,6 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
@@ -194,7 +193,7 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		return db.Ticket{}, err
 	}
 	// Both lists change: B leaves the attendance and A leaves the pending ones.
-	s.hub.Publish(realtime.TicketChanged(closed.SectorID, closed.ID))
-	s.hub.Publish(realtime.TicketChanged(merged.SectorID, merged.ID))
+	s.hub.Publish(TicketChanged(closed.SectorID, closed.ID))
+	s.hub.Publish(TicketChanged(merged.SectorID, merged.ID))
 	return closed, nil
 }

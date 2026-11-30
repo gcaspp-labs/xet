@@ -11,7 +11,6 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
@@ -80,7 +79,7 @@ func (s *Service) MarkPending(ctx context.Context, actor auth.User, ticketID int
 	if err != nil {
 		return db.Ticket{}, err
 	}
-	s.hub.Publish(realtime.TicketChanged(ticket.SectorID, ticket.ID))
+	s.hub.Publish(TicketChanged(ticket.SectorID, ticket.ID))
 	return ticket, nil
 }
 
@@ -185,7 +184,7 @@ func (s *Service) Resume(ctx context.Context, actor auth.User, ticketID int64) (
 	if err != nil {
 		return db.Ticket{}, err
 	}
-	s.hub.Publish(realtime.TicketChanged(ticket.SectorID, ticket.ID))
+	s.hub.Publish(TicketChanged(ticket.SectorID, ticket.ID))
 	return ticket, nil
 }
 
@@ -328,7 +327,7 @@ func (s *Service) ResumePending(ctx context.Context, actor auth.User, ticketID, 
 		return db.Ticket{}, err
 	}
 	// Both lists change: B leaves the attendance and A leaves the pending ones.
-	s.hub.Publish(realtime.TicketChanged(resumed.SectorID, resumed.ID))
-	s.hub.Publish(realtime.TicketChanged(merged.SectorID, merged.ID))
+	s.hub.Publish(TicketChanged(resumed.SectorID, resumed.ID))
+	s.hub.Publish(TicketChanged(merged.SectorID, merged.ID))
 	return resumed, nil
 }

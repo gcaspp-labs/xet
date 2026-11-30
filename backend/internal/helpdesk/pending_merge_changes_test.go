@@ -11,7 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
 
@@ -62,9 +62,9 @@ func (e *testEnv) waitTicketLock(ticketID int64) {
 }
 
 // eventCounts reads n events of the sector, counting each one.
-func (e *testEnv) eventCounts(conn *websocket.Conn, n int) map[realtime.Event]int {
+func (e *testEnv) eventCounts(conn *websocket.Conn, n int) map[helpdesk.Event]int {
 	e.T.Helper()
-	counts := map[realtime.Event]int{}
+	counts := map[helpdesk.Event]int{}
 	for range n {
 		counts[e.nextEvent(conn)]++
 	}
@@ -123,7 +123,7 @@ func TestConcurrentCustomerReactionAndResumePending(t *testing.T) {
 
 			// A mesclagem avisa A e B; a reação avisa A, onde a mensagem está.
 			counts := e.eventCounts(events, 3)
-			toA, toB := realtime.TicketChanged(c.sector.ID, a.ID), realtime.TicketChanged(c.sector.ID, b.ID)
+			toA, toB := helpdesk.TicketChanged(c.sector.ID, a.ID), helpdesk.TicketChanged(c.sector.ID, b.ID)
 			if counts[toA] != 2 || counts[toB] != 1 {
 				t.Fatalf("events = %v, want two of A and one of B", counts)
 			}
@@ -181,7 +181,7 @@ func TestConcurrentCustomerEditAndResumePending(t *testing.T) {
 
 			// A mesclagem avisa A e B; a edição avisa A, onde a mensagem está.
 			counts := e.eventCounts(events, 3)
-			toA, toB := realtime.TicketChanged(c.sector.ID, a.ID), realtime.TicketChanged(c.sector.ID, b.ID)
+			toA, toB := helpdesk.TicketChanged(c.sector.ID, a.ID), helpdesk.TicketChanged(c.sector.ID, b.ID)
 			if counts[toA] != 2 || counts[toB] != 1 {
 				t.Fatalf("events = %v, want two of A and one of B", counts)
 			}
