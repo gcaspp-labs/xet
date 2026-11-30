@@ -35,7 +35,13 @@ export type TicketDetail = {
   closedAt: string | null
   subject: string | null
   resolution: string | null
-  contact: { id: number; name: string; phone: string | null; registered: boolean }
+  contact: {
+    id: number
+    name: string
+    phone: string | null
+    registered: boolean
+    photoVersion: string | null
+  }
   organization: { id: number; name: string; municipality: { id: number; name: string } } | null
   assignee: { id: number; name: string } | null
   closedBy: { id: number; name: string } | null
@@ -108,6 +114,18 @@ export type Message = {
   } | null
   // Cartões da mensagem de contato, em ordem; nulo nos outros tipos.
   contactCards: ContactCard[] | null
+  // Prévia do link de uma mensagem recebida, como o WhatsApp a entregou; nula nas demais
+  // mensagens, nas antigas e quando o link não trouxe título (regra 48).
+  preview: MessagePreview | null
+}
+
+// O cartão da prévia do link que veio na mensagem recebida: o título e a descrição vieram do
+// WhatsApp, e a miniatura abre em /api/media/{id}. Os dois últimos podem faltar.
+export type MessagePreview = {
+  url: string
+  title: string
+  description: string | null
+  thumbnailMediaId: number | null
 }
 
 export type ContactCard = {
@@ -390,9 +408,9 @@ export function canReactTo(message: Message) {
 }
 
 // Só a mensagem que o WhatsApp conhece é citada, como na reação, e a exibida como não suportada
-// (figurinha, localização, aviso antigo de reação) fica de fora. O cartão de contato é citado como
-// os outros tipos, e a citação mostra o nome do primeiro cartão. Só o responsável cita; o backend
-// confere de novo.
+// (localização, aviso antigo de reação) fica de fora. O cartão de contato e a figurinha são
+// citados como os outros tipos: a citação do cartão mostra o nome do primeiro cartão, e a da
+// figurinha, "Figurinha". Só o responsável cita; o backend confere de novo.
 export function canQuoteMessage(message: Message) {
   return canReactTo(message) && message.type !== 'unsupported'
 }

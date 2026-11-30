@@ -1,5 +1,16 @@
-import { expect, test } from '@playwright/test'
-import { admin, seedDirectory, seedSector, signIn, unique, userPassword } from './fixtures'
+import { expect } from '@playwright/test'
+import {
+  admin,
+  seedDirectory,
+  seedSector,
+  signIn,
+  test,
+  unique,
+  unrouteAfterEach,
+  userPassword,
+} from './fixtures'
+
+unrouteAfterEach()
 
 test('abre e cancela novo chamado na tela Chamados vazia', async ({ page, baseURL }) => {
   const { agent } = await seedSector(baseURL!)
@@ -119,4 +130,42 @@ test('administrador escolhe o setor para iniciar o chamado', async ({ page, base
     'Mensagem do setor escolhido',
   )
   await expect(page.getByText(sector.name).first()).toBeVisible()
+})
+
+test('contato sem telefone aparece na busca, mas não pode ser escolhido', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id, phone } = unique()
+  const name = `Sem telefone ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+  // A API devolve o contato sem telefone, como o contato que ainda não tem um.
+  await page.route('**/api/contacts?**', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+      },
+    })
+  })
+
+  await signIn(page, agent, userPassword)
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
+
+  // A linha mostra "Sem telefone" e fica desabilitada: escolher o contato não avança a janela.
+  const row = sheet.getByRole('button', { name: new RegExp(name) })
+  await expect(row).toContainText('Sem telefone')
+  await expect(row).toBeDisabled()
+  await expect(sheet.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
 })

@@ -10,6 +10,7 @@ package messaging
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -49,9 +50,12 @@ const (
 	// TypeContact is a contact card, or several sent at once, with the cards
 	// in Message.ContactCards and no Body.
 	TypeContact MessageType = "contact"
-	// TypeUnsupported covers stickers, locations and other types outside the
-	// pilot, kept as a notice in the history. Reactions are not messages: they
-	// arrive as ReactionReceived.
+	// TypeSticker is a received sticker, downloaded as an image/webp file and
+	// delivered without Body. Sending stickers is outside the pilot.
+	TypeSticker MessageType = "sticker"
+	// TypeUnsupported covers locations and other types outside the pilot, kept
+	// as a notice in the history. Reactions are not messages: they arrive as
+	// ReactionReceived.
 	TypeUnsupported MessageType = "unsupported"
 	// TypeMediaUnavailable is a received file above MaxReceivedFileSize or that
 	// did not download, delivered without content. Body holds the caption or
@@ -78,6 +82,32 @@ type Media struct {
 	MimeType        string
 	FileName        string
 	DurationSeconds int
+	// Waveform is the drawing of a voice note: audio.WaveformSamples values
+	// from 0 to 100. Empty when the audio is not a voice note or could not be
+	// read; it does not stop the send.
+	Waveform []byte
+}
+
+// Preview is the card of a link, as the provider delivers it in a received
+// text (spec #511). The system never opens the site: the title, the
+// description and the thumbnail bytes are the ones of the message itself.
+type Preview struct {
+	// URL is the address of the card, always http or https.
+	URL string
+	// Title is the title of the page. Required: without it there is no card.
+	Title string
+	// Description is the summary of the page, when the provider sends one.
+	Description string
+	// Thumbnail is the JPEG image of the card, when the provider sends one.
+	Thumbnail []byte
+}
+
+// IsLinkAddress tells an address the panel opens as a link: http or https, the
+// same rule of the links in the text (spec #483). It is the single copy of the
+// rule, used by the provider when it reads the card and by the service when it
+// records (spec #511).
+func IsLinkAddress(address string) bool {
+	return strings.HasPrefix(address, "http://") || strings.HasPrefix(address, "https://")
 }
 
 // Message is a message that passed through the sector number.
@@ -103,6 +133,9 @@ type Message struct {
 	// ContactCards are the cards of a TypeContact message, in the order they
 	// came, at least one; empty in the other types.
 	ContactCards []ContactCard
+	// Preview is the card of a link of a received text, when the provider
+	// sends one; nil otherwise, and always nil in a sent message.
+	Preview *Preview
 }
 
 // ContactCard is a contact shared in a message, as it came: it has no link to
@@ -131,6 +164,36 @@ type ContactPhone struct {
 	WhatsAppID string
 }
 
+// ProfilePictureKind tells what a profile picture lookup found. The three
+// results are explicit, so "unchanged" is never confused with "no picture".
+type ProfilePictureKind string
+
+const (
+	// ProfilePictureFound means the contact has a picture to fetch.
+	ProfilePictureFound ProfilePictureKind = "found"
+	// ProfilePictureNone means the contact has no picture or hides it from the
+	// sector number; it is not an error.
+	ProfilePictureNone ProfilePictureKind = "none"
+	// ProfilePictureUnchanged means the existingID sent is still the current
+	// picture, so there is nothing to fetch.
+	ProfilePictureUnchanged ProfilePictureKind = "unchanged"
+)
+
+// ProfilePicture is the current profile picture of a contact in the provider.
+// The URLs expire (spec.md, Armazenamento), so the caller downloads the images
+// right away and stores them.
+type ProfilePicture struct {
+	// Kind tells which of the three results this is.
+	Kind ProfilePictureKind
+	// ID is the provider identifier of the picture, which changes when the
+	// picture changes. Set with ProfilePictureFound.
+	ID string
+	// ThumbnailURL and FullURL are the provider URLs of the small preview and
+	// of the full image. Set with ProfilePictureFound.
+	ThumbnailURL string
+	FullURL      string
+}
+
 // Quote is the message a reply cites, in a received message or in one to
 // send. It points at it only by its provider message ID, which every provider
 // has; the rest is optional.
@@ -150,7 +213,7 @@ type Quote struct {
 // QuoteSnippet is what the provider tells of the quoted content, without its
 // media: the type and the text, the caption (image and video) or the file name
 // (document, or its caption when it has no name), or the name of the first
-// card (contact). Text may be empty, as in audio.
+// card (contact). Text may be empty, as in audio and stickers.
 type QuoteSnippet struct {
 	Type MessageType
 	Text string
@@ -416,6 +479,14 @@ type Provider interface {
 	RevokeMessage(ctx context.Context, revoke MessageRevoke) (string, error)
 	// ResolveContact returns the provider contact ID of a phone with country code.
 	ResolveContact(ctx context.Context, sectorID int64, phone string) (string, error)
+	// ProfilePicture returns the current profile picture of a contact. The
+	// existingID is the provider identifier of the picture already stored;
+	// when it is still current, the result is Unchanged, so nothing is
+	// downloaded again. A contact without a picture, or that hides it, is
+	// None, not an error. Without a session it returns ErrNotConnected; any
+	// other failure is an error, and the result is unknown, so nothing may
+	// change.
+	ProfilePicture(ctx context.Context, sectorID int64, contactID, existingID string) (ProfilePicture, error)
 	// Capabilities reports what the provider supports on a message already sent.
 	Capabilities() Capabilities
 }

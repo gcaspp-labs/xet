@@ -1,5 +1,5 @@
 // Encerrar: ver features/close.md.
-import { conversationOf, expect, journey, panelOf } from '../scripts/journey-lib.mjs'
+import { conversationOf, expect, journey, panelOf, queueRowOf } from '../scripts/journey-lib.mjs'
 
 await journey('close', async (t) => {
   const { sector, organization, paulo } = await t.step(
@@ -35,9 +35,7 @@ await journey('close', async (t) => {
       .getByRole('button', { name: `Assumir chamado de ${paulo.name}` })
       .click()
     await expect(agentPage).toHaveURL(/\/chamados\/\d+$/)
-    await expect(
-      conversationOf(agentPage),
-    ).toContainText(`${agent.name} assumiu o chamado`)
+    await expect(conversationOf(agentPage)).toContainText(`${agent.name} assumiu o chamado`)
     return Number(agentPage.url().split('/').pop())
   })
 
@@ -125,7 +123,9 @@ await journey('close', async (t) => {
     // O endereço da tela Chamados leva o chamado encerrado à ficha em Atendimentos.
     await agentPage.goto(`/chamados/${ticketId}`)
     await expect(agentPage).toHaveURL(new RegExp(`/atendimentos/${ticketId}$`))
-    await expect(agentPage.getByRole('status', { name: 'Só leitura' })).toContainText('Encerrado em')
+    await expect(agentPage.getByRole('status', { name: 'Só leitura' })).toContainText(
+      'Encerrado em',
+    )
     const conversation = conversationOf(agentPage)
     // Na ficha, o aviso "Chamado encerrado." virou "Só leitura. Encerrado em ... por ...".
     await expect(conversation).toContainText('Só leitura. Encerrado em')
@@ -150,9 +150,8 @@ await journey('close', async (t) => {
     async () => {
       await phone.receive(paulo, 'Agora é sobre férias')
       await agentPage.getByRole('link', { name: 'Chamados', exact: true }).click()
-      const queue = panelOf(agentPage)
-      await expect(queue.getByRole('listitem').filter({ hasText: paulo.name })).toHaveCount(1)
-      await expect(queue).toContainText('Agora é sobre férias')
+      await expect(queueRowOf(agentPage, paulo)).toHaveCount(1)
+      await expect(panelOf(agentPage)).toContainText('Agora é sobre férias')
       await t.shot(agentPage, 'novo-chamado-na-fila')
       const rows = t.sql(
         `select t.id, t.status from tickets t join contacts c on c.id = t.contact_id
@@ -173,9 +172,7 @@ await journey('close', async (t) => {
       const x = queue.getByRole('button', { name: `Cancelar chamado de ${golpe.name}` })
       // O X não cancela no primeiro clique: o próprio item pede confirmação, com o Voltar em foco.
       await x.click()
-      await expect(queue).toContainText(
-        `Cancelar o chamado de ${golpe.name}? Ele não é reaberto.`,
-      )
+      await expect(queue).toContainText(`Cancelar o chamado de ${golpe.name}? Ele não é reaberto.`)
       await expect(queue.getByRole('button', { name: 'Voltar' })).toBeFocused()
       await t.shot(agentPage, 'cancelamento-confirmar')
       await expect(agentPage.getByRole('dialog', { name: 'Cancelar chamado' })).toHaveCount(0)

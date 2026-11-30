@@ -45,8 +45,9 @@ returning id, protocol, sector_id, contact_id, organization_id, assignee_id, sta
 select
     t.id, t.protocol, t.status, t.arrived_at, t.assigned_at,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
+    c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
-    t.assignee_id, u.name as assignee_name,
+    t.assignee_id, u.name as assignee_name, t.assignee_read_at,
     (select count(*)::integer from messages m
      where m.ticket_id = t.id and m.direction = 'inbound' and m.origin = 'customer'
        and t.status = 'in_progress' and t.assignee_read_at is not null
@@ -67,6 +68,7 @@ select t.id, t.protocol, t.status, t.arrived_at,
               where a.ticket_id = t.id and a.action in ('ticket_assigned', 'ticket_started')
               order by a.id desc limit 1), t.assigned_at) as assigned_at,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
+    c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
     t.assignee_id, u.name as assignee_name, s.id as sector_id, s.name as sector_name
 from tickets t
@@ -105,6 +107,7 @@ select
     t.id, t.protocol, t.status, t.sector_id, s.name as sector_name,
     t.arrived_at, t.assigned_at, t.started_at, t.ended_at, t.closed_at, t.subject, t.resolution,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
+    c.photo_external_id as contact_photo_external_id,
     t.organization_id, o.name as organization_name, o.municipality_id, m.name as municipality_name,
     t.assignee_id, u.name as assignee_name,
     t.closed_by_id, cb.name as closed_by_name, t.closure_type, t.channel,
@@ -253,6 +256,7 @@ returning id, protocol, sector_id, contact_id, organization_id, assignee_id, sta
 select
     t.id, t.protocol, t.pending_reason, t.pending_at,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
+    c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
     co.name as contact_organization_name, cm.name as contact_municipality_name,
     t.pending_by_id, pu.name as pending_by_name,
@@ -292,10 +296,15 @@ returning id, protocol, sector_id, contact_id, organization_id, assignee_id, sta
 -- name: ListPendingTicketsOfContactInSector :many
 -- Pending tickets of the contact in the sector, the ones pending for longer
 -- first: the choices of resuming a pending ticket from a new ticket (#335).
+-- With `started_until`, only the pendings that had already started at that
+-- moment: the choices of merging a closed ticket into a pending one (#440,
+-- spec #332), since the closed ticket continues in a pending that started
+-- before it ended.
 select t.id, t.protocol, t.pending_reason, t.pending_at, t.pending_by_id, pu.name as pending_by_name
 from tickets t
 join users pu on pu.id = t.pending_by_id
 where t.contact_id = @contact_id and t.sector_id = @sector_id and t.status = 'pending'
+  and (sqlc.narg(started_until)::timestamptz is null or t.started_at <= sqlc.narg(started_until)::timestamptz)
 order by t.pending_at, t.id;
 
 -- name: MergeTicketIntoPending :one

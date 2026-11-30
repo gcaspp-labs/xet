@@ -78,7 +78,7 @@ Assunto do formulário: campo de texto com sugestões, com o mesmo visual do `Co
 
 Componentes sem equivalente no design system (ex.: balões de conversa, player de áudio, indicador de conexão) são compostos com os mesmos tokens e regras: `surface` e `line` para contêineres, raios pequenos, sem sombra fora de camadas flutuantes, estados com palavra além da cor.
 
-Tela Chamados (`/conversas`, `/conversas/:id`): três colunas a partir da largura `xl` (260px, flexível, 320px), empilhadas abaixo dela, com a altura da tela. Esquerda: Panel "Meus chamados", lista com contato, última mensagem, horário `mono-num` e protocolo; o item aberto tem borda `accent` e fundo `accent-soft`. Centro: a conversa, ou EmptyState ("Selecione um atendimento" ou "Sem atendimentos disponíveis"). Direita: Panel com `Tabs` Fila e Assuntos; com outra aba ativa, a Fila leva um contador redondo em `accent`, com o mesmo estilo do sino, e rótulo acessível "Fila, N a assumir". Na Topbar, o título pode quebrar em várias linhas e as ações quebram de linha em vez de cortar.
+Tela Chamados (`/conversas`, `/conversas/:id`): três colunas a partir da largura `xl` (260px, flexível, 320px), empilhadas abaixo dela, com a altura da tela. Esquerda: Panel "Meus chamados", lista com contato, última mensagem, horário `mono-num` e protocolo; o item aberto tem borda `accent` e fundo `accent-soft`. Centro: a conversa, ou EmptyState ("Selecione um atendimento" ou "Sem atendimentos disponíveis"). Direita: Panel "Fila, assuntos e pendentes" com `Tabs` Fila, Pendentes e Assuntos; com outra aba ativa, Fila e Pendentes levam um contador redondo em `accent`, com o mesmo estilo do sino, e rótulos acessíveis "Fila, N a assumir" e "Pendentes, N para retomar". Na Topbar, o título pode quebrar em várias linhas e as ações quebram de linha em vez de cortar.
 
 Ações no topo da conversa: Ver chamado (`ghost`), Cancelar chamado (`destructive`, separado por um traço), Devolver à fila, Transferir e Outro setor (`outline`), e Encerrar (`default`) como ação principal. Para um chamado da fila, Assumir (`default`) ocupa o lugar de Encerrar. Na aba Fila, cada item tem Assumir (`default`), com nome acessível "Assumir chamado de <contato>".
 
@@ -94,7 +94,7 @@ Player de áudio: componente próprio, usado na gravação e nas mensagens. Bot�
 ## Marca e layout
 
 - Cabeçalho: símbolo a 32px, `gcaspp-simbolo.svg` no tema claro e `gcaspp-simbolo-escuro.svg` no escuro, + "GCASPP" e, abaixo, o nome do produto **"Central de Atendimento"**.
-- Favicon: o favicon do design system (`assets/logos/favicon/favicon.svg`), copiado para `frontend/public/favicon.svg`.
+- Favicon: o favicon do design system (`assets/logos/favicon/favicon.svg`), copiado para `frontend/public/favicon.svg`, com o endereço versionado no `index.html` (`/favicon.svg?v=2`) para o navegador buscar o ícone novo no lugar do que estava em cache.
 - Tela de login: fundo `paper`, Panel central com a assinatura `gcaspp-horizontal.svg` no tema claro e `gcaspp-horizontal-escuro.svg` no escuro, sem barra lateral.
 - Aplicação: Cabeçalho fixo, barra lateral fixa abaixo dele (`sidebar-width`), Topbar fixa, conteúdo com padding `space-30` no desktop e `space-16` no celular, largura máxima `content-max` (exceto a tela Chamados, que usa a largura toda).
 - Foco de teclado: outline sólido de 2px em `focus`, afastado 2px. Transições de 150–200ms, desligadas com `prefers-reduced-motion`.

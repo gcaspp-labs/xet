@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -278,6 +279,101 @@ func (a *Adapter) ResolveContact(ctx context.Context, sectorID int64, phone stri
 	return resp[0].JID.String(), nil
 }
 
+// profilePictureInfo asks WhatsApp for the picture of a JID, as
+// whatsmeow.Client.GetProfilePictureInfo; tests pass their own.
+type profilePictureInfo func(ctx context.Context, jid types.JID, params *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
+
+// ProfilePicture asks WhatsApp for the picture of the contact. Two queries
+// are needed: the preview gives the thumbnail, the normal one the full image.
+// Both carry the existing ID, so WhatsApp answers nil, without error, when the
+// picture has not changed.
+func (a *Adapter) ProfilePicture(ctx context.Context, sectorID int64, contactID, existingID string) (messaging.ProfilePicture, error) {
+	cli, err := a.client(sectorID)
+	if err != nil {
+		return messaging.ProfilePicture{}, err
+	}
+	jid, err := types.ParseJID(contactID)
+	if err != nil {
+		return messaging.ProfilePicture{}, fmt.Errorf("parse contact %q: %w", contactID, err)
+	}
+	return profilePicture(ctx, cli.GetProfilePictureInfo, jid, existingID)
+}
+
+// profilePicture fetches the preview and the full picture and translates the
+// provider answer into the neutral result. A nil answer with an existing ID
+// means the picture has not changed. "Not set" and "hidden" are no picture,
+// not an error; any other failure is an error and the result is unknown.
+func profilePicture(ctx context.Context, lookup profilePictureInfo, jid types.JID, existingID string) (messaging.ProfilePicture, error) {
+	preview, err := lookup(ctx, jid, &whatsmeow.GetProfilePictureParams{Preview: true, ExistingID: existingID})
+	if err != nil {
+		return profilePictureError(err)
+	}
+	if preview == nil {
+		return profilePictureEmpty(existingID)
+	}
+	full, err := lookup(ctx, jid, &whatsmeow.GetProfilePictureParams{ExistingID: existingID})
+	if err != nil {
+		return profilePictureError(err)
+	}
+	if full == nil {
+		// Rare case: the preview came back new but the full picture came empty,
+		// which only happens if the picture changes between the two queries.
+		// With an existing ID the empty answer reads as unchanged, so the swap
+		// just waits for the next fetch.
+		return profilePictureEmpty(existingID)
+	}
+	// The backend downloads these addresses, and WhatsApp is their only
+	// source: one without https is a defect and the result stays unknown, so
+	// the previous picture is kept.
+	if err := pictureURL("thumbnail", preview.URL); err != nil {
+		return messaging.ProfilePicture{}, err
+	}
+	if err := pictureURL("picture", full.URL); err != nil {
+		return messaging.ProfilePicture{}, err
+	}
+	return messaging.ProfilePicture{
+		Kind:         messaging.ProfilePictureFound,
+		ID:           full.ID,
+		ThumbnailURL: preview.URL,
+		FullURL:      full.URL,
+	}, nil
+}
+
+// errPictureURLNotHTTPS refuses a picture address the backend would download
+// from a scheme other than https.
+var errPictureURLNotHTTPS = errors.New("picture url is not https")
+
+// pictureURL accepts one address of the picture only when it is https. The
+// error names the file and the scheme, never the address.
+func pictureURL(name, raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("%s url: %w", name, err)
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("%s url scheme %q: %w", name, u.Scheme, errPictureURLNotHTTPS)
+	}
+	return nil
+}
+
+// profilePictureEmpty reads an empty answer of WhatsApp: with an existing ID
+// the picture is the same one, without it nothing was found.
+func profilePictureEmpty(existingID string) (messaging.ProfilePicture, error) {
+	if existingID != "" {
+		return messaging.ProfilePicture{Kind: messaging.ProfilePictureUnchanged}, nil
+	}
+	return messaging.ProfilePicture{}, errors.New("profile picture: empty answer")
+}
+
+// profilePictureError translates the two "no picture" answers of WhatsApp into
+// None, without error, and lets any other failure through.
+func profilePictureError(err error) (messaging.ProfilePicture, error) {
+	if errors.Is(err, whatsmeow.ErrProfilePictureNotSet) || errors.Is(err, whatsmeow.ErrProfilePictureUnauthorized) {
+		return messaging.ProfilePicture{Kind: messaging.ProfilePictureNone}, nil
+	}
+	return messaging.ProfilePicture{}, fmt.Errorf("get profile picture: %w", err)
+}
+
 // SavedContacts reads the address book synced from the phone. A contact known
 // by LID gets its phone from the LID mappings of the store, and one without a
 // saved name or a known phone is left out.
@@ -327,6 +423,9 @@ type session struct {
 	sectorID int64
 	adapter  *Adapter
 	client   *whatsmeow.Client
+	// downloads fetches the file of a media message; nil uses the client. Tests
+	// set their own, since a real download needs the WhatsApp connection.
+	downloads mediaDownloader
 
 	mu     sync.Mutex
 	status messaging.ConnectionStatus

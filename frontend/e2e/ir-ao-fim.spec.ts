@@ -86,7 +86,8 @@ async function freezeSmoothScroll(page: Page) {
     ) {
       if (typeof x === 'object' && x?.behavior === 'smooth') return
       if (typeof x === 'number') return original.call(this, x, y ?? 0)
-      return original.call(this, x)
+      // A sobrecarga com opções se perde em `call` (o TypeScript fica com a de dois números).
+      return Reflect.apply(original, this, x === undefined ? [] : [x])
     } as typeof Element.prototype.scrollTo
   })
 }

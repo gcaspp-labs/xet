@@ -41,6 +41,52 @@ func (q *Queries) AddContactSectors(ctx context.Context, arg AddContactSectorsPa
 	return err
 }
 
+const claimContactPhotoCheck = `-- name: ClaimContactPhotoCheck :one
+update contacts
+set photo_checked_at = now()
+where id = $1
+  and (photo_checked_at is null or photo_checked_at < now() - interval '24 hours')
+returning phone, external_contact_id, photo_media_id, photo_thumbnail_media_id, photo_external_id
+`
+
+type ClaimContactPhotoCheckRow struct {
+	Phone                 *string
+	ExternalContactID     *string
+	PhotoMediaID          *int64
+	PhotoThumbnailMediaID *int64
+	PhotoExternalID       *string
+}
+
+// Claims the profile picture lookup of the contact for the next 24 hours and
+// returns the data the lookup needs. No row means the last attempt is less
+// than 24 hours old: nothing is looked up (spec #482). The attempt counts even
+// when the lookup fails, so a failure is retried only after the interval.
+func (q *Queries) ClaimContactPhotoCheck(ctx context.Context, id int64) (ClaimContactPhotoCheckRow, error) {
+	row := q.db.QueryRow(ctx, claimContactPhotoCheck, id)
+	var i ClaimContactPhotoCheckRow
+	err := row.Scan(
+		&i.Phone,
+		&i.ExternalContactID,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+	)
+	return i, err
+}
+
+const clearContactPhoto = `-- name: ClearContactPhoto :exec
+update contacts
+set photo_media_id = null, photo_thumbnail_media_id = null, photo_external_id = null
+where id = $1
+`
+
+// A lookup without a picture clears the three references: the contact goes
+// back to its initials.
+func (q *Queries) ClearContactPhoto(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, clearContactPhoto, id)
+	return err
+}
+
 const countContacts = `-- name: CountContacts :one
 select count(*)
 from contacts c
@@ -89,7 +135,7 @@ func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (i
 const createContact = `-- name: CreateContact :one
 insert into contacts (name, phone, organization_id, registered)
 values ($1, $2, $3, true)
-returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at
+returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at
 `
 
 type CreateContactParams struct {
@@ -110,6 +156,10 @@ func (q *Queries) CreateContact(ctx context.Context, arg CreateContactParams) (C
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
 	)
 	return i, err
 }
@@ -118,7 +168,7 @@ const createImportedContact = `-- name: CreateImportedContact :one
 insert into contacts (name, phone, organization_id, registered)
 values ($1, $2, $3, $4)
 on conflict do nothing
-returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at
+returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at
 `
 
 type CreateImportedContactParams struct {
@@ -147,6 +197,10 @@ func (q *Queries) CreateImportedContact(ctx context.Context, arg CreateImportedC
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
 	)
 	return i, err
 }
@@ -155,7 +209,7 @@ const createUnregisteredContact = `-- name: CreateUnregisteredContact :one
 insert into contacts (name, phone, external_contact_id, registered)
 values ($1, $2, $3, false)
 on conflict do nothing
-returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at
+returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at
 `
 
 type CreateUnregisteredContactParams struct {
@@ -178,12 +232,29 @@ func (q *Queries) CreateUnregisteredContact(ctx context.Context, arg CreateUnreg
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
 	)
 	return i, err
 }
 
+const deleteMediaFile = `-- name: DeleteMediaFile :one
+delete from media_files where id = $1 returning storage_key
+`
+
+// Removes a file without owner, such as the previous picture of a contact.
+// Returns its storage key so the caller removes the stored file too.
+func (q *Queries) DeleteMediaFile(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, deleteMediaFile, id)
+	var storage_key string
+	err := row.Scan(&storage_key)
+	return storage_key, err
+}
+
 const getContactByExternalID = `-- name: GetContactByExternalID :one
-select id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at from contacts where external_contact_id = $1
+select id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at from contacts where external_contact_id = $1
 `
 
 func (q *Queries) GetContactByExternalID(ctx context.Context, externalContactID *string) (Contact, error) {
@@ -198,12 +269,16 @@ func (q *Queries) GetContactByExternalID(ctx context.Context, externalContactID 
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
 	)
 	return i, err
 }
 
 const getContactByPhone = `-- name: GetContactByPhone :one
-select id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at from contacts
+select id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at from contacts
 where phone = any($1::text[])
 order by phone <> ($1::text[])[1], id
 limit 1
@@ -223,12 +298,16 @@ func (q *Queries) GetContactByPhone(ctx context.Context, phones []string) (Conta
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
 	)
 	return i, err
 }
 
 const getContactForShare = `-- name: GetContactForShare :one
-select id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at from contacts where id = $1 for share
+select id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at from contacts where id = $1 for share
 `
 
 // Keeps the registration of the contact from changing until the transaction ends.
@@ -244,12 +323,51 @@ func (q *Queries) GetContactForShare(ctx context.Context, id int64) (Contact, er
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
+	)
+	return i, err
+}
+
+const getContactPhotoFile = `-- name: GetContactPhotoFile :one
+select m.id, m.storage_key, m.mime_type, m.size_bytes, m.file_name, m.sha256, m.duration_seconds, m.created_at
+from media_files m
+where m.id = (select case when $1::boolean
+                          then c.photo_thumbnail_media_id
+                          else c.photo_media_id end
+              from contacts c
+              where c.id = $2)
+`
+
+type GetContactPhotoFileParams struct {
+	Thumbnail bool
+	ID        int64
+}
+
+// Reads one of the two files of the profile picture of the contact: the
+// thumbnail (true) or the full picture (false). No row means the contact has
+// no picture, or does not exist; either way there is nothing to serve
+// (spec #482).
+func (q *Queries) GetContactPhotoFile(ctx context.Context, arg GetContactPhotoFileParams) (MediaFile, error) {
+	row := q.db.QueryRow(ctx, getContactPhotoFile, arg.Thumbnail, arg.ID)
+	var i MediaFile
+	err := row.Scan(
+		&i.ID,
+		&i.StorageKey,
+		&i.MimeType,
+		&i.SizeBytes,
+		&i.FileName,
+		&i.Sha256,
+		&i.DurationSeconds,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getContactWithOrganization = `-- name: GetContactWithOrganization :one
-select c.id, c.name, c.phone, c.external_contact_id, c.organization_id, c.registered, c.created_at, c.updated_at, o.name as organization_name, o.cnpj as organization_cnpj,
+select c.id, c.name, c.phone, c.external_contact_id, c.organization_id, c.registered, c.created_at, c.updated_at, c.photo_media_id, c.photo_thumbnail_media_id, c.photo_external_id, c.photo_checked_at, o.name as organization_name, o.cnpj as organization_cnpj,
     o.municipality_id, m.name as municipality_name
 from contacts c
 left join organizations o on o.id = c.organization_id
@@ -277,6 +395,10 @@ func (q *Queries) GetContactWithOrganization(ctx context.Context, id int64) (Get
 		&i.Contact.Registered,
 		&i.Contact.CreatedAt,
 		&i.Contact.UpdatedAt,
+		&i.Contact.PhotoMediaID,
+		&i.Contact.PhotoThumbnailMediaID,
+		&i.Contact.PhotoExternalID,
+		&i.Contact.PhotoCheckedAt,
 		&i.OrganizationName,
 		&i.OrganizationCnpj,
 		&i.MunicipalityID,
@@ -446,7 +568,7 @@ func (q *Queries) RemoveContactSectors(ctx context.Context, arg RemoveContactSec
 }
 
 const searchContacts = `-- name: SearchContacts :many
-select c.id, c.name, c.phone, c.external_contact_id, c.organization_id, c.registered, c.created_at, c.updated_at, o.name as organization_name, o.cnpj as organization_cnpj,
+select c.id, c.name, c.phone, c.external_contact_id, c.organization_id, c.registered, c.created_at, c.updated_at, c.photo_media_id, c.photo_thumbnail_media_id, c.photo_external_id, c.photo_checked_at, o.name as organization_name, o.cnpj as organization_cnpj,
     o.municipality_id, m.name as municipality_name
 from contacts c
 left join organizations o on o.id = c.organization_id
@@ -533,6 +655,10 @@ func (q *Queries) SearchContacts(ctx context.Context, arg SearchContactsParams) 
 			&i.Contact.Registered,
 			&i.Contact.CreatedAt,
 			&i.Contact.UpdatedAt,
+			&i.Contact.PhotoMediaID,
+			&i.Contact.PhotoThumbnailMediaID,
+			&i.Contact.PhotoExternalID,
+			&i.Contact.PhotoCheckedAt,
 			&i.OrganizationName,
 			&i.OrganizationCnpj,
 			&i.MunicipalityID,
@@ -562,11 +688,36 @@ func (q *Queries) SetContactExternalID(ctx context.Context, arg SetContactExtern
 	return err
 }
 
+const setContactPhoto = `-- name: SetContactPhoto :exec
+update contacts
+set photo_media_id = $1,
+    photo_thumbnail_media_id = $2,
+    photo_external_id = $3
+where id = $4
+`
+
+type SetContactPhotoParams struct {
+	PhotoMediaID          *int64
+	PhotoThumbnailMediaID *int64
+	PhotoExternalID       *string
+	ID                    int64
+}
+
+func (q *Queries) SetContactPhoto(ctx context.Context, arg SetContactPhotoParams) error {
+	_, err := q.db.Exec(ctx, setContactPhoto,
+		arg.PhotoMediaID,
+		arg.PhotoThumbnailMediaID,
+		arg.PhotoExternalID,
+		arg.ID,
+	)
+	return err
+}
+
 const setUnregisteredContactName = `-- name: SetUnregisteredContactName :one
 update contacts
 set name = $1
 where id = $2 and not registered
-returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at
+returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at
 `
 
 type SetUnregisteredContactNameParams struct {
@@ -588,6 +739,10 @@ func (q *Queries) SetUnregisteredContactName(ctx context.Context, arg SetUnregis
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
 	)
 	return i, err
 }
@@ -596,7 +751,7 @@ const updateContact = `-- name: UpdateContact :one
 update contacts
 set name = $1, phone = $2, organization_id = $3, registered = true
 where id = $4
-returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at
+returning id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at
 `
 
 type UpdateContactParams struct {
@@ -624,6 +779,10 @@ func (q *Queries) UpdateContact(ctx context.Context, arg UpdateContactParams) (C
 		&i.Registered,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PhotoMediaID,
+		&i.PhotoThumbnailMediaID,
+		&i.PhotoExternalID,
+		&i.PhotoCheckedAt,
 	)
 	return i, err
 }

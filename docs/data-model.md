@@ -12,7 +12,7 @@ Nomes de tabelas, colunas e valores estão em inglês, como no código. Todas as
 | Conexão do número | `internal/helpdesk` | — (colunas do WhatsApp em Setor) | Ligar e desligar o número de WhatsApp de cada setor |
 | Acesso | `internal/core/auth`, `internal/core/users` | Usuário, Sessão, Tentativas de login | Login, papéis e permissões; cadastro de usuários e senhas |
 | Cadastro de clientes | `internal/core/directory` | Município, Órgão, Contato | Pessoas atendidas, os órgãos a que pertencem e os municípios desses órgãos |
-| Atendimento | `internal/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos e soluções do formulário |
+| Atendimento | `internal/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos e soluções do formulário; situação do lançamento no legado e configuração do automático |
 | Mensagens | `internal/helpdesk` | Mensagem, Arquivo | Histórico de mensagens e anexos |
 | Mensageria | `internal/helpdesk/messaging` | — (sessões do Whatsmeow) | Interface de envio e recebimento e implementação com Whatsmeow |
 | Auditoria | `internal/core/audit` | Registro de auditoria | Histórico de alterações relevantes |
@@ -46,13 +46,16 @@ erDiagram
     modules ||--o{ ticket_modules : ""
     tickets ||--o{ messages : contém
     users ||--o{ messages : "autor (envio pelo sistema)"
-    media_files ||--o| messages : anexo
+    media_files ||--o| messages : "anexo e miniatura da prévia"
+    media_files ||--o| contacts : "foto e miniatura"
     messages ||--o{ message_reactions : "reação atual (uma por lado)"
     messages |o--o{ message_changes : "versões e exclusão"
     messages |o--o{ messages : "citação (só do mesmo chamado)"
     users ||--o{ message_reactions : "autor (reação pelo sistema)"
     tickets ||--o{ audit_logs : ""
     users ||--o{ audit_logs : "autor da ação"
+    tickets ||--o| legacy_launches : "lançamento no legado"
+    legacy_launch_settings
 ```
 
 ## Tipos enumerados
@@ -68,9 +71,11 @@ erDiagram
 | `message_origin` | `customer`, `agent`, `phone` | Enviada pelo cliente, por um atendente no sistema ou pelo celular fora do sistema |
 | `message_change_kind` | `original`, `edit`, `deletion` | Linha de `message_changes` |
 | `message_deletion_scope` | `everyone`, `local` | Alcance da exclusão |
-| `message_type` | `text`, `image`, `video`, `audio`, `document`, `contact`, `unsupported`, `media_unavailable` | `contact` é o cartão de contato do WhatsApp, com os cartões em `messages.contact_cards` (#323; os contatos recebidos antes, gravados como `unsupported`, ficam como estão, sem conversão); `unsupported` cobre figurinhas, localização e outros tipos fora do piloto (as reações recebidas deixaram de ser gravadas como mensagem: vão para `message_reactions`; as antigas, já gravadas como `unsupported`, ficam como estão); `media_unavailable` é o arquivo recebido acima do limite ou que não baixou |
+| `message_type` | `text`, `image`, `video`, `audio`, `document`, `contact`, `sticker`, `unsupported`, `media_unavailable` | `contact` é o cartão de contato do WhatsApp, com os cartões em `messages.contact_cards` (#323; os contatos recebidos antes, gravados como `unsupported`, ficam como estão, sem conversão); `sticker` é a figurinha recebida, guardada como imagem webp em `media_files` (#494; as antigas, gravadas como `unsupported`, ficam como estão); `unsupported` cobre localização e outros tipos fora do piloto (as reações recebidas deixaram de ser gravadas como mensagem: vão para `message_reactions`; as antigas, já gravadas como `unsupported`, ficam como estão); `media_unavailable` é o arquivo recebido acima do limite ou que não baixou |
 | `message_status` | `pending`, `sent`, `delivered`, `read`, `failed` | Situação de entrega das mensagens enviadas |
 | `reaction_side` | `customer`, `sector` | Lado da reação: do cliente ou do número do setor |
+| `legacy_launch_status` | `pending`, `launched`, `failed` | Situação do lançamento no legado: A lançar, Lançado (com o número e a data) ou Erro (com o tipo e o motivo; spec [#410](https://github.com/gcaspp-labs/xet/issues/410)) |
+| `legacy_launch_error` | `mapping_missing`, `unavailable`, `login_refused`, `screen_unrecognized`, `field_refused`, `unknown_result` | Tipo do erro do lançamento: de-para incompleto, legado indisponível, login recusado, tela não reconhecida, campo recusado e resultado desconhecido. `unavailable` e `unknown_result` são passageiros e voltam à fila sozinhos; os outros esperam alguém corrigir e clicar em **Tentar de novo** |
 
 ## Organização interna
 
@@ -87,6 +92,7 @@ erDiagram
 | `last_connected_at` | timestamptz | Última conexão bem-sucedida |
 | `connection_error` | text | Motivo da recusa da última conexão (número já ligado a outro setor); limpo na conexão seguinte |
 | `active` | boolean | Padrão `true` |
+| `legacy_sector` | text | Opcional; setor correspondente no legado; vazio gravado como nulo e recusa texto em branco. Sem unicidade |
 
 ### `modules` — Módulo/sistema atendido pelo setor
 
@@ -111,6 +117,7 @@ Módulos não são excluídos, apenas desativados, porque encerramentos antigos 
 | `role` | user_role | Obrigatório |
 | `sector_id` | bigint → `sectors` | Obrigatório para `agent` e `supervisor`; vazio para `admin` |
 | `active` | boolean | Padrão `true`; usuário inativo não faz login |
+| `legacy_user` | text | Opcional; usuário do atendente no legado (selecionado no campo Usuário da tela); vazio gravado como nulo e recusa texto em branco. Sem unicidade |
 
 Restrição: `(role = 'admin') = (sector_id is null)`.
 
@@ -164,6 +171,7 @@ Dados de referência carregados por migração, sem tela de cadastro nem auditor
 | `name` | text | Obrigatório |
 | `cnpj` | char(14) | Opcional; sem pontuação, com letras maiúsculas e dígitos (CNPJ numérico ou alfanumérico), validado pelos dígitos verificadores; único quando informado (índice único parcial) |
 | `municipality_id` | bigint → `municipalities` | Obrigatório |
+| `legacy_code` | text | Opcional; código do órgão no legado (campo Cliente); vazio gravado como nulo e recusa texto em branco. Sem unicidade |
 
 Índice único em `(municipality_id, lower(immutable_unaccent(name)))`: o nome não se repete no município, sem diferenciar maiúsculas nem acentos.
 
@@ -176,8 +184,14 @@ Dados de referência carregados por migração, sem tela de cadastro nem auditor
 | `external_contact_id` | text | Identificador do contato no provedor, usado para casar mensagens recebidas; único quando preenchido |
 | `organization_id` | bigint → `organizations` | Órgão principal; vazio para contato ainda não vinculado |
 | `registered` | boolean | `false` para contatos criados automaticamente a partir de número desconhecido, mesmo com o nome já salvo pelo atendente; `true` após cadastro pelo atendente com órgão ou importação com órgão |
+| `photo_media_id` | bigint → `media_files` | Foto de perfil do WhatsApp, completa; vazio quando o contato não tem foto |
+| `photo_thumbnail_media_id` | bigint → `media_files` | Miniatura da foto de perfil; vazia junto com `photo_media_id` |
+| `photo_external_id` | text | Identificador da foto no WhatsApp, que muda quando a foto muda; não vazio quando preenchido; vazio junto com `photo_media_id` |
+| `photo_checked_at` | timestamptz | Última tentativa de busca da foto, com ou sem foto; vazio antes da primeira |
 
-Restrições: `registered` ⇒ `organization_id` e `phone` preenchidos (contato cadastrado pelo atendente sempre tem órgão e telefone).
+Restrições: `registered` ⇒ `organization_id` e `phone` preenchidos (contato cadastrado pelo atendente sempre tem órgão e telefone). `photo_media_id`, `photo_thumbnail_media_id` e `photo_external_id` são todos vazios (sem foto) ou todos preenchidos; `photo_checked_at` pode estar preenchido sem foto, porque registra também a última busca que não achou nenhuma.
+
+A foto de perfil vem do WhatsApp (spec [#482](https://github.com/gcaspp-labs/xet/issues/482)): o backend baixa a imagem pela conexão do setor e guarda a miniatura e a foto completa em `media_files`, porque o link que o WhatsApp devolve expira. O contato guarda as referências aos dois arquivos, o identificador da foto e a data da última busca; sem foto, as referências são limpas e o contato volta às iniciais. A API devolve o `photo_external_id` como `photoVersion`, para o navegador não reaproveitar uma foto velha do cache. Nenhum índice novo: a foto não é filtro nem ordenação da lista.
 
 O cadastro de contatos e órgãos é único para todos os setores. Os órgãos são pré-cadastrados por supervisores e administradores; no atendimento, o atendente apenas vincula a pessoa a um órgão existente.
 
@@ -301,6 +315,51 @@ Ao salvar o formulário com "adicionar", o item é gravado na mesma transação 
 
 O protocolo é gerado na mesma transação que cria o chamado, com `insert ... on conflict (year) do update set last_value = last_value + 1 returning last_value`. A numeração é única para todos os setores e reinicia a cada ano, contado no horário de Brasília (`America/Sao_Paulo`).
 
+### `legacy_launches` — Lançamento no legado
+
+A situação de cada atendimento no sistema legado (spec [#410](https://github.com/gcaspp-labs/xet/issues/410), ticket [#412](https://github.com/gcaspp-labs/xet/issues/412)). Um por chamado, ligado ao chamado; nunca é um campo em `tickets` e nunca é refeito.
+
+| Coluna | Tipo | Regras |
+| --- | --- | --- |
+| `ticket_id` | bigint → `tickets` | Chave primária: no máximo um lançamento por chamado |
+| `status` | legacy_launch_status | Obrigatório, padrão `pending` |
+| `legacy_number` | text | Número que o legado devolveu; único quando preenchido (`legacy_launches_number_key`) |
+| `launched_at` | timestamptz | Quando o legado confirmou |
+| `error_kind` | legacy_launch_error | Tipo do erro, quando `failed` |
+| `error_reason` | text | Motivo em português, não em branco quando preenchido |
+| `attempts` | integer | Tentativas já feitas, padrão 0, não negativo; a tentativa é contada na reserva, e gravar o resultado não soma outra |
+| `claimed_at` | timestamptz | Reserva de quem está lançando agora; vazio quando ninguém está |
+| `claim_id` | uuid | Identificador da reserva entregue ao robô; vazio quando ninguém está |
+| `next_attempt_at` | timestamptz | Próxima tentativa automática; vazio enquanto a reserva está em curso ou quando não há mais tentativa possível |
+| `created_at` | timestamptz | Padrão `now()` |
+
+Restrições:
+
+- `status = 'launched'` ⇒ `legacy_number` e `launched_at` preenchidos e `error_kind` e `error_reason` vazios (`legacy_launches_launched_fields`).
+- `status = 'failed'` ⇒ `error_kind` e `error_reason` preenchidos (`legacy_launches_failed_fields`).
+- `status = 'pending'` ⇒ `error_kind` e `error_reason` vazios (`legacy_launches_pending_clear`).
+- `error_reason` preenchido ⇒ não em branco (`legacy_launches_error_reason_not_blank`).
+- `claimed_at` preenchido ⇔ `claim_id` preenchido (`legacy_launches_claim_fields`).
+
+Índice `legacy_launches_queue_idx` em `(next_attempt_at) where status in ('pending', 'failed')` para a fila, e índice parcial `legacy_launches_claimed_idx` em `(claimed_at) where claimed_at is not null` para o ramo da reserva em curso (a vencida volta para a fila e a soltura procura só por ela).
+
+Reserva. O robô pega um lançamento por vez, com `select ... for update skip locked`: `pending` com `next_attempt_at <= now()`, `failed` de erro passageiro (`unavailable`, `unknown_result`) com `next_attempt_at <= now()`, ou qualquer um dos dois com reserva vencida (`claimed_at` sem resposta do robô pelo prazo único de 10 minutos passado pelo Go — `LegacyLaunchClaimStaleAfter` —, mesmo com `next_attempt_at` vazio). A reserva grava `claimed_at`, `claim_id` e conta a tentativa, e zera `next_attempt_at`; gravar o resultado, confirmado ou com erro, não soma outra tentativa. O resultado só é aceito com o `claim_id` da reserva. Ao retomar uma reserva vencida, a consulta devolve `stale_claim` e a próxima tentativa começa procurando o lançamento antes de lançar; a reserva também pode ser solta como `failed` com `unknown_result`, pelo mesmo prazo. **Tentar de novo** devolve um `failed` para a fila, zerando as tentativas e o erro.
+
+### `legacy_launch_settings` — Configuração do automático
+
+Linha única (`id = 1`), criada pela migração.
+
+| Coluna | Tipo | Regras |
+| --- | --- | --- |
+| `id` | smallint | Chave primária; `check (id = 1)` |
+| `automatic_enabled` | boolean | Obrigatório, padrão `false` |
+| `consecutive_failures` | integer | Obrigatório, padrão 0, não negativo |
+| `paused_at` | timestamptz | Quando a fila pausou sozinha |
+| `paused_reason` | text | Por quê, não em branco quando preenchido |
+| `updated_at` | timestamptz | Padrão `now()`, atualizado a cada escrita |
+
+Restrições: `paused_at` preenchido ⇔ `paused_reason` preenchido (`legacy_launch_settings_paused_fields`); `paused_reason` não em branco quando preenchido (`legacy_launch_settings_paused_reason_not_blank`).
+
 ### Ciclo de vida do chamado
 
 ```mermaid
@@ -361,7 +420,7 @@ Chamados não são reabertos: o pendente não foi encerrado, e o mesclado não �
 | `origin` | message_origin | Obrigatório |
 | `author_id` | bigint → `users` | Obrigatório quando `origin = 'agent'`; vazio nos demais |
 | `type` | message_type | Obrigatório |
-| `body` | text | Texto ou legenda. Com `origin = 'agent'`, guarda o texto como foi enviado, com o prefixo do apelido (`nickname`), exceto em `audio` |
+| `body` | text | Texto ou legenda. Com `origin = 'agent'`, guarda o texto como foi enviado, com o prefixo do apelido (`nickname`), exceto em `audio`. Vazio em `sticker` |
 | `media_id` | bigint → `media_files` | Anexo, quando houver |
 | `external_message_id` | text | Identificador da mensagem no provedor; preenchido na recepção ou após o envio aceito |
 | `client_request_id` | uuid | Gerado pela interface a cada envio; impede envio duplicado em clique duplo ou nova tentativa |
@@ -371,12 +430,16 @@ Chamados não são reabertos: o pendente não foi encerrado, e o mesclado não �
 | `quoted_external_message_id` | text | Identificador no provedor da mensagem citada (resposta citada); vazio quando não há citação identificada |
 | `quoted_message_id` | bigint → `messages` | Ligação com a mensagem citada, **só quando ela está no mesmo chamado**; vazio se o XET não a tem ou se ela é de outro chamado |
 | `quoted_type` | message_type | Tipo do trecho citado que veio do provedor; vazio quando o provedor não entrega o trecho |
-| `quoted_body` | text | Texto do trecho citado: o texto, a legenda (imagem e vídeo) ou o nome do arquivo (documento; a legenda, se não houver nome); vazio em áudio e quando o provedor não entrega |
+| `quoted_body` | text | Texto do trecho citado: o texto, a legenda (imagem e vídeo) ou o nome do arquivo (documento; a legenda, se não houver nome); vazio no áudio, na figurinha e quando o provedor não entrega |
 | `edited_at` | timestamptz | Horário da versão atual segundo o provedor; vazio quando a mensagem nunca foi editada por fora do sistema (#291) |
 | `deleted_at` | timestamptz | Horário da exclusão segundo o provedor; vazio quando a mensagem não foi excluída. É um estado à parte de `status` (a situação de entrega não muda) |
 | `deletion_scope` | message_deletion_scope | `everyone` ou `local`; preenchido junto com `deleted_at`. Uma exclusão para todos — vinda de fora ou do próprio XET — amplia um `local` já gravado para `everyone` |
 | `deletion_origin` | message_origin | Quem excluiu (cliente, celular do setor ou atendente); preenchido junto com `deleted_at` |
 | `contact_cards` | jsonb | Cartões da mensagem `contact`, em ordem: lista não vazia de `{"name", "organization", "phones": [{"phone", "wa_id"}]}`; vazio (`null`) nos demais tipos |
+| `preview_url` | text | Endereço do cartão de prévia do link, sempre `http` ou `https`; preenchido só na mensagem recebida do contato que trouxe título e endereço ([#511](https://github.com/gcaspp-labs/xet/issues/511)) |
+| `preview_title` | text | Título da página, como o WhatsApp entregou, cortado em 200 caracteres; preenchido junto com `preview_url` |
+| `preview_description` | text | Resumo da página, quando o WhatsApp entrega, cortado em 500 caracteres; vazio é `null` |
+| `preview_media_id` | bigint → `media_files` | Miniatura JPEG do cartão, quando o WhatsApp entrega e ela tem até 64 KB; vazia quando não há imagem |
 
 Restrições:
 
@@ -387,9 +450,10 @@ Restrições:
 - `type in ('image', 'video', 'audio', 'document')` ⇒ `media_id` preenchido. `media_unavailable` não tem `media_id`; `body` guarda a legenda ou o nome do arquivo.
 - Ligação, tipo ou texto da citação ⇒ `quoted_external_message_id` preenchido (`messages_quote_external_id`); `quoted_body` ⇒ `quoted_type` (`messages_quote_body_type`).
 - `deleted_at`, `deletion_scope` e `deletion_origin` são preenchidos juntos ou ficam todos vazios (`messages_deletion_state`).
+- `preview_url` e `preview_title` são preenchidos juntos, só em mensagem `inbound`; `preview_description` e `preview_media_id` só existem com os dois; título nunca em branco (`messages_preview_fields`, `messages_preview_title_not_blank`).
 - Chave estrangeira `(quoted_message_id, ticket_id)` → `messages (id, ticket_id)` (`messages_quote_same_ticket`, com o único `messages_id_ticket_id_key`): a ligação só aponta para mensagem do mesmo chamado, para a citação nunca expor o conteúdo de outro chamado.
 
-Índice: `(ticket_id, sent_at)` para exibir a conversa.
+Índices: `(ticket_id, sent_at)` para exibir a conversa; `(media_id) where media_id is not null` e `(preview_media_id) where preview_media_id is not null` para achar o chamado de uma mídia — o anexo ou a miniatura da prévia do link — sem varrer a tabela a cada abertura de arquivo.
 
 Mensagens enviadas pelo celular fora do sistema (`origin = 'phone'`) são gravadas com `status = 'sent'`, sem autor.
 
@@ -403,7 +467,9 @@ A mesma regra vale quando a ampliação de `local` para `everyone` é feita pelo
 
 A imutabilidade da mensagem foi revista pela spec #290: o texto e a legenda podem ser revistos, pelo WhatsApp e pelo XET, e o que cai é a regra antiga de que a mensagem nunca é editada ou excluída. Nada é apagado nem sobrescrito sem registro: cada versão anterior fica em `message_changes`, o conteúdo excluído continua gravado em `body` e em `media_id`, e `status` segue a situação de entrega sem representar a exclusão.
 
-Citação (resposta citada, #201). Escolha de armazenamento: colunas em `messages`, em vez de tabela própria, porque a citação é no máximo uma por mensagem, nasce com ela e nunca muda (a citação não é refeita quando a mensagem é editada). A citação inteira é opcional, e o trecho também: o provedor pode entregar a mensagem sem citação, só com o identificador da citada, ou com identificador e trecho, e as três são gravadas normalmente. Regras de gravação (`helpdesk/inbound.go`), para a mensagem recebida e a enviada pelo celular do setor: com o chamado travado, a ligação procura a citada pelo identificador externo **no mesmo chamado**; se ela não está lá (de antes do XET, de outro chamado, mesmo do mesmo contato, ou ainda não chegou), fica sem ligação e com o trecho do provedor, se houver. O trecho é o que o provedor entrega, não uma cópia da mensagem ligada; a mídia da citação não é baixada nem guardada. Na resposta citada enviada pelo responsável (`helpdesk/send.go`, #202), com o chamado travado, a citada precisa ser do mesmo chamado, ter `external_message_id` (recebida, ou enviada com situação `sent`, `delivered` ou `read`) e não ser `unsupported`; a ligação é sempre gravada, e o trecho é tirado da mensagem citada pela mesma regra do trecho recebido (o texto como o cliente o viu, com o apelido, se for do setor; a legenda; o nome do documento; nada no áudio; a legenda ou o nome em `media_unavailable`). A API devolve a ligação, o tipo e o texto do trecho; sem trecho e com ligação, a tela usa a mensagem ligada, e sem os dois mostra "mensagem indisponível". Editar ou excluir a mensagem citada não reescreve o trecho retroativamente: o `quoted_body` das respostas que a citaram e o da própria resposta ficam como foram gravados, porque a citação é o que o cliente viu quando a resposta saiu.
+Prévia do link ([#496](https://github.com/gcaspp-labs/xet/issues/496), spec [#511](https://github.com/gcaspp-labs/xet/issues/511)). A mensagem recebida com link guarda o cartão que o próprio WhatsApp entrega: o servidor nunca abre o site, então nada aqui faz requisição ao endereço. `preview_url`, `preview_title` e `preview_description` guardam os textos, e a miniatura (JPEG) é um arquivo de `media_files` ligado por `preview_media_id`, gravado antes do commit da mensagem como as outras mídias. Título e endereço vêm juntos, só na mensagem recebida do contato; sem título, sem endereço `http`/`https` ou sem cartão do provedor, as quatro colunas ficam vazias e a mensagem mostra só o texto. Título é cortado em 200 caracteres e descrição em 500, sem partir caractere; descrição vazia é `null`; miniatura acima de 64 KB é descartada (o cartão fica sem imagem). Mensagem enviada pelo setor, pelo sistema ou pelo celular do setor, e mensagem antiga ou importada, ficam sem prévia: não há reprocessamento. A API da conversa devolve `preview` (`url`, `title`, `description`, `thumbnailMediaId`), e a miniatura abre pela rota de mídia existente (`/api/media/{id}`), com o acesso de quem pode ver o chamado.
+
+Citação (resposta citada, #201). Escolha de armazenamento: colunas em `messages`, em vez de tabela própria, porque a citação é no máximo uma por mensagem, nasce com ela e nunca muda (a citação não é refeita quando a mensagem é editada). A citação inteira é opcional, e o trecho também: o provedor pode entregar a mensagem sem citação, só com o identificador da citada, ou com identificador e trecho, e as três são gravadas normalmente. Regras de gravação (`helpdesk/inbound.go`), para a mensagem recebida e a enviada pelo celular do setor: com o chamado travado, a ligação procura a citada pelo identificador externo **no mesmo chamado**; se ela não está lá (de antes do XET, de outro chamado, mesmo do mesmo contato, ou ainda não chegou), fica sem ligação e com o trecho do provedor, se houver. O trecho é o que o provedor entrega, não uma cópia da mensagem ligada; a mídia da citação não é baixada nem guardada. Na resposta citada enviada pelo responsável (`helpdesk/send.go`, #202), com o chamado travado, a citada precisa ser do mesmo chamado, ter `external_message_id` (recebida, ou enviada com situação `sent`, `delivered` ou `read`) e não ser `unsupported`; a ligação é sempre gravada, e o trecho é tirado da mensagem citada pela mesma regra do trecho recebido (o texto como o cliente o viu, com o apelido, se for do setor; a legenda; o nome do documento; nada no áudio nem na figurinha; a legenda ou o nome em `media_unavailable`). A API devolve a ligação, o tipo e o texto do trecho; sem trecho e com ligação, a tela usa a mensagem ligada, e sem os dois mostra "mensagem indisponível". Editar ou excluir a mensagem citada não reescreve o trecho retroativamente: o `quoted_body` das respostas que a citaram e o da própria resposta ficam como foram gravados, porque a citação é o que o cliente viu quando a resposta saiu.
 
 Cartões de contato (#323, spec #312). Escolha de armazenamento: uma coluna `jsonb` em `messages`, em vez de tabela própria, porque os cartões nascem com a mensagem e nunca mudam, como a citação: são o que o cliente enviou (ou o que o setor enviou), sem ligação com `contacts`, e o cartão não muda se o cadastro mudar. A mensagem pode trazer vários cartões, em ordem, e cada cartão vários telefones; uma tabela pediria duas (cartões e telefones) só para ler tudo junto com a mensagem, sem nenhuma consulta pelos campos de dentro. Cada cartão tem `name` (obrigatório, não vazio), `organization` (o órgão, opcional; no enviado, com o município) e `phones` (lista, pode ser vazia), e cada telefone tem `phone` (só dígitos) e `wa_id` (o identificador do WhatsApp, quando o provedor informa). A conferência da forma de cada cartão é do código (`helpdesk`); o banco garante que a mensagem `contact` tenha a lista e que só ela a tenha. `body` fica vazio na mensagem `contact`. A recepção segue as regras de sempre (chamado, idempotência por `external_message_id`, aviso pelo WebSocket); a API de mensagens devolve `contactCards` e a última mensagem das listas (`lastMessage`) traz o nome do primeiro cartão (`contactName`), de forma aditiva.
 
@@ -505,7 +571,7 @@ Regras de gravação (`helpdesk/message_actions.go`):
 | `sha256` | text | Obrigatório |
 | `duration_seconds` | integer | Áudio e vídeo |
 
-O arquivo é gravado no armazenamento antes de a mensagem ser confirmada no banco.
+O arquivo é gravado no armazenamento antes de a mensagem ser confirmada no banco. Também guarda a foto de perfil do contato (`contacts.photo_media_id` e `contacts.photo_thumbnail_media_id`), gravada antes de o contato ser atualizado, e a miniatura da prévia do link (`messages.preview_media_id`), gravada antes da mensagem. Quando a foto é trocada ou o contato fica sem foto, as linhas antigas de `media_files` saem na mesma transação da troca, e os arquivos correspondentes são removidos depois do commit; uma falha nessa remoção só deixa um arquivo sem dono.
 
 ## Auditoria
 
@@ -560,6 +626,15 @@ A chave estrangeira de `ticket_id` para `tickets` foi adicionada depois da tabel
 Conexão do número: `sector_connected` é gravado quando o setor passa a `connected` vindo de outro estado ou com outra conta vinculada; `sector_disconnected`, quando sai de `connected`. Os estados intermediários (`connecting`) e as reconexões automáticas que não passam por `connected` não geram auditoria. Os dois registros são ações do sistema (`actor_id` vazio), exceto ao desvincular pela tela de conexão, quando `sector_disconnected` guarda o autor, mesmo que a conexão já estivesse caída; repetir não gera novo registro. Guardam em `changes` o estado da conexão, a conta vinculada, o telefone e o motivo da recusa. Número recusado por já estar em outro setor não chega a `connected` e por isso não gera `sector_connected`.
 
 Registros de auditoria nunca são alterados nem excluídos.
+
+## Funções do banco
+
+Duas funções guardam regras que o Dashboard repetia nas suas consultas, `DashboardClosures` e `DashboardByAssignee` (migração 00040, [#452](https://github.com/gcaspp-labs/xet/issues/452)):
+
+- `ticket_handling_start(channel ticket_channel, started_at timestamptz, assigned_at timestamptz) → timestamptz`: devolve o momento em que o atendimento começou. No canal `phone`, é o `started_at` atual, o início informado no registro por telefone, que a correção pode mudar; nos demais canais, o `assigned_at`, a primeira vez que alguém assumiu. É imutável e marcada como segura para plano paralelo, porque depende só dos argumentos.
+- `ticket_pending_seconds(ticket_id bigint) → double precision`: devolve quantos segundos o chamado ficou pendente, lendo a auditoria do chamado uma vez. Cada `ticket_pending` termina na retomada seguinte, por ordem de id (`ticket_resumed` ou `ticket_resumed_by_merge`) e, na mesclagem de um atendimento encerrado (`ticket_closed_by_merge`), no momento em que o chamado mesclado foi assumido, ou no próprio registro quando ele nunca foi assumido; como o fim pode ser anterior ao início, a diferença nunca é negativa. Um período pendente que ainda não terminou fica de fora, e a função devolve `0` quando o chamado nunca ficou pendente. É estável, porque só lê dados, e marcada como segura para plano paralelo, para o Postgres poder usar plano paralelo nas consultas do Dashboard.
+
+O tempo de atendimento é `ended_at - ticket_handling_start(...) - ticket_pending_seconds(t.id)`, nunca negativo; cancelados, mesclados e os que terminam antes do início ficam fora da média (as regras estão em [features/dashboard.md](features/dashboard.md), regras 11 e 15).
 
 ## Sessões do Whatsmeow
 

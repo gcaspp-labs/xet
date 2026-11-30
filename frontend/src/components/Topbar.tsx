@@ -11,6 +11,7 @@ export function Topbar({
   action,
   wrapTitle = false,
   subtitle,
+  avatar,
 }: {
   back?: { to: string; label: string; state?: unknown }
   breadcrumb?: string
@@ -19,6 +20,8 @@ export function Topbar({
   wrapTitle?: boolean
   // Linha abaixo do título (telefone do cliente no chamado).
   subtitle?: ReactNode
+  // Foto do contato à esquerda do nome, no cabeçalho do chamado (spec #482).
+  avatar?: ReactNode
 }) {
   return (
     <header className="sticky top-(--header-height) z-10 border-b border-line-soft bg-background">
@@ -33,6 +36,7 @@ export function Topbar({
             <ArrowLeft strokeWidth={1.7} aria-hidden />
           </Link>
         )}
+        {avatar}
         <div
           className={
             wrapTitle

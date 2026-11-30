@@ -43,10 +43,12 @@ import {
 import { Link, useLocation, useParams } from 'react-router'
 import { AudioPlayer } from '@/components/AudioPlayer'
 import { ContactCards } from '@/components/ContactCards'
+import { LinkPreviewCard } from '@/components/LinkPreviewCard'
 import { EmojiPicker } from '@/components/EmojiPicker'
 import { DeleteMessageDialog, MessageMenu } from '@/components/MessageActions'
 import { MessageChangesDialog } from '@/components/MessageChanges'
 import { MessageEditor } from '@/components/MessageEditor'
+import { MessageText } from '@/components/MessageText'
 import { MergeIntoPendingSheet } from '@/components/MergeIntoPendingSheet'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { DraftQuote, QuoteBlock, ReplyButton } from '@/components/MessageQuote'
@@ -55,6 +57,7 @@ import { CorrectionSheet } from '@/components/CorrectionSheet'
 import { SendContactDialog } from '@/components/SendContactDialog'
 import { HistorySheet, TicketHistoryList, useHistoryTarget } from '@/components/TicketHistory'
 import { PhoneTag } from '@/components/TicketChannel'
+import { ContactPhotoButton } from '@/components/ContactPhoto'
 import type { HistoryReturnState } from '@/lib/history-return'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { Topbar } from '@/components/Topbar'
@@ -154,6 +157,9 @@ function MessageMedia({ message }: { message: Message }) {
   switch (message.type) {
     case 'image':
       return <ImageViewer src={src} />
+    case 'sticker':
+      // Como no WhatsApp Web: uma imagem pequena, sem abrir em tela cheia e sem legenda.
+      return <img src={src} alt="Figurinha" className="size-40 max-w-full object-contain" />
     case 'video':
       return (
         <video
@@ -373,6 +379,9 @@ function MessageBubble({
   const hasMenu =
     !!onEdit && !!onDelete && !hidden && !message.deletion && message.origin === 'agent'
   const mutedTone = modern && outbound ? 'text-primary-foreground' : 'text-ink-soft'
+  // O cartão da prévia só existe na mensagem recebida e visível (regra 48). Com ele, o balão fica
+  // do tamanho do cartão (320 px de conteúdo) e o texto quebra nessa largura, como no WhatsApp.
+  const preview = !hidden && !outbound ? message.preview : null
 
   return (
     <li
@@ -398,6 +407,7 @@ function MessageBubble({
           data-slot="message-bubble"
           className={cn(
             'flex min-w-0 flex-col gap-1 rounded-(--radius-12) border',
+            preview ? 'w-[21.5rem] max-w-full' : null,
             message.type === 'contact' && !hidden ? 'p-2' : 'px-3 py-2',
             modern
               ? outbound
@@ -431,6 +441,7 @@ function MessageBubble({
           {!hidden && message.type === 'media_unavailable' && (
             <p className="italic text-ink-soft">Arquivo não pôde ser baixado</p>
           )}
+          {preview && <LinkPreviewCard preview={preview} />}
           {hidden ? null : message.type === 'unsupported' ? (
             <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
           ) : message.type === 'contact' ? (
@@ -447,11 +458,15 @@ function MessageBubble({
                 {prefix ? (
                   <>
                     <strong>{prefix[1]}</strong>
-                    {message.body.slice(prefix[0].length) &&
-                      `\n${message.body.slice(prefix[0].length)}`}
+                    {message.body.slice(prefix[0].length) && (
+                      <>
+                        {'\n'}
+                        <MessageText text={message.body.slice(prefix[0].length)} />
+                      </>
+                    )}
                   </>
                 ) : (
-                  message.body
+                  <MessageText text={message.body} />
                 )}
               </p>
             )
@@ -1978,6 +1993,7 @@ export default function TicketPage() {
         back={back}
         breadcrumb={`${ticket.sector.name} · ${ticket.protocol}`}
         title={ticket.contact.name}
+        avatar={<ContactPhotoButton contact={ticket.contact} />}
         action={
           // As ações da ficha, visíveis e sem menu ⋯: Corrigir é primária e, quando o contato tem
           // um pendente do setor, "Mesclar em pendente" vem ao lado como secundária (spec #332,

@@ -14,6 +14,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
@@ -30,10 +31,19 @@ type downloadable interface {
 	GetFileLength() uint64
 }
 
+// mediaDownloader fetches a file of a media message; *whatsmeow.Client is the
+// real one.
+type mediaDownloader interface {
+	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
+}
+
 // message emits a received message, or one sent from the phone of the sector.
 func (s *session) message(evt *events.Message) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), eventTimeout)
 	defer cancel()
+	if enc := evt.Message.GetSecretEncryptedMessage(); enc != nil {
+		return s.secretEncrypted(ctx, evt, enc)
+	}
 	if reaction := evt.Message.GetReactionMessage(); reaction != nil && !evt.IsEdit {
 		return s.reaction(ctx, evt, reaction)
 	}
@@ -73,13 +83,61 @@ func (s *session) reaction(ctx context.Context, evt *events.Message, reaction *w
 		At:                      info.Timestamp,
 	}
 	if !info.IsGroup {
-		contact := s.contact(ctx, info)
-		ev.ExternalContactID = contact.String()
-		if contact.Server == types.DefaultUserServer {
-			ev.Phone = contact.User
-		}
+		ev.ExternalContactID, ev.Phone = s.chatContact(ctx, info)
 	}
 	return s.adapter.emit(ev) == nil
+}
+
+// changeEvent is an edit or a deletion received of a message: the target, the
+// event and the contact of a private chat.
+type changeEvent struct {
+	eventID, target, contactID, phone string
+	group, fromSector                 bool
+	at                                time.Time
+}
+
+// receivedChange reads the common data of an edit or a deletion of a message
+// carried by a protocol message, which points at the target by its key.
+func (s *session) receivedChange(ctx context.Context, evt *events.Message, pm *waE2E.ProtocolMessage) (changeEvent, bool) {
+	return s.messageChange(ctx, evt, pm.GetKey().GetID())
+}
+
+// messageChange reads the common data of an edit or a deletion of the message
+// with the given id, from the contact or from the phone of the sector, for
+// every format that carries the target. A change without a target, or in a
+// status broadcast, is not followed; there is no contact in a group.
+func (s *session) messageChange(ctx context.Context, evt *events.Message, target string) (changeEvent, bool) {
+	info := evt.Info
+	if target == "" || info.Chat == types.StatusBroadcastJID {
+		return changeEvent{}, false
+	}
+	c := changeEvent{
+		eventID:    info.ID,
+		target:     target,
+		group:      info.IsGroup,
+		fromSector: info.IsFromMe,
+		at:         info.Timestamp,
+	}
+	if !info.IsGroup {
+		c.contactID, c.phone = s.chatContact(ctx, info)
+	}
+	return c, true
+}
+
+// emitEdit emits the new text or caption of a message already turned into a
+// change event, whatever format delivered the edit.
+func (s *session) emitEdit(c changeEvent, body string) bool {
+	return s.adapter.emit(messaging.MessageEdited{
+		SectorID:                s.sectorID,
+		ExternalEventID:         c.eventID,
+		TargetExternalMessageID: c.target,
+		Group:                   c.group,
+		FromSector:              c.fromSector,
+		ExternalContactID:       c.contactID,
+		Phone:                   c.phone,
+		Body:                    body,
+		At:                      c.at,
+	}) == nil
 }
 
 // edit emits the new text or caption of a message, made by the contact or
@@ -87,50 +145,69 @@ func (s *session) reaction(ctx context.Context, evt *events.Message, reaction *w
 // with the key of the target, unwrapped from the edited message. An edit
 // without text or caption (a reaction edit, a poll) is skipped.
 func (s *session) edit(ctx context.Context, evt *events.Message, pm *waE2E.ProtocolMessage) bool {
-	info := evt.Info
-	target := pm.GetKey().GetID()
 	body, ok := editedBody(pm.GetEditedMessage())
-	if target == "" || !ok || info.Chat == types.StatusBroadcastJID {
+	if !ok {
 		return true
 	}
-	ev := messaging.MessageEdited{
-		SectorID:                s.sectorID,
-		ExternalEventID:         info.ID,
-		TargetExternalMessageID: target,
-		Group:                   info.IsGroup,
-		FromSector:              info.IsFromMe,
-		Body:                    body,
-		At:                      info.Timestamp,
+	c, ok := s.receivedChange(ctx, evt, pm)
+	if !ok {
+		return true
 	}
+	// The protocol message carries the moment of the edit itself.
 	if ms := pm.GetTimestampMS(); ms > 0 {
-		ev.At = time.UnixMilli(ms)
+		c.at = time.UnixMilli(ms)
 	}
-	if !info.IsGroup {
-		ev.ExternalContactID, ev.Phone = s.chatContact(ctx, info)
+	return s.emitEdit(c, body)
+}
+
+// secretEncrypted emits the new text or caption of an edit Whatsmeow delivers
+// encrypted with the secret of the original message, the format WhatsApp uses
+// today, instead of the protocol message. Other kinds carried the same way
+// (event and poll edits, an option added to a poll) are outside the system and
+// are skipped; an edit that cannot be decrypted, such as one of a message from
+// before the connection, is logged and skipped. None of them becomes a new
+// unsupported message.
+//
+// The encrypted format has no time of its own: the edit is stamped with the
+// time it arrived, while the protocol message carries the moment of the edit.
+func (s *session) secretEncrypted(ctx context.Context, evt *events.Message, enc *waE2E.SecretEncryptedMessage) bool {
+	if enc.GetSecretEncType() != waE2E.SecretEncryptedMessage_MESSAGE_EDIT {
+		s.adapter.logger.Debug("secret encrypted message ignored", "sector_id", s.sectorID, "type", enc.GetSecretEncType().String())
+		return true
 	}
-	return s.adapter.emit(ev) == nil
+	c, ok := s.messageChange(ctx, evt, enc.GetTargetMessageKey().GetID())
+	if !ok {
+		return true
+	}
+	content, err := s.client.DecryptSecretEncryptedMessage(ctx, evt)
+	if err != nil {
+		s.adapter.logger.Warn("secret encrypted edit not decrypted", "sector_id", s.sectorID, "target", c.target, "error", err)
+		return true
+	}
+	body, ok := editedBody(content)
+	if !ok {
+		return true
+	}
+	return s.emitEdit(c, body)
 }
 
 // revoke emits a message deleted for everyone by the contact or from the
 // phone of the sector.
 func (s *session) revoke(ctx context.Context, evt *events.Message, pm *waE2E.ProtocolMessage) bool {
-	info := evt.Info
-	target := pm.GetKey().GetID()
-	if target == "" || info.Chat == types.StatusBroadcastJID {
+	c, ok := s.receivedChange(ctx, evt, pm)
+	if !ok {
 		return true
 	}
-	ev := messaging.MessageRevoked{
+	return s.adapter.emit(messaging.MessageRevoked{
 		SectorID:                s.sectorID,
-		ExternalEventID:         info.ID,
-		TargetExternalMessageID: target,
-		Group:                   info.IsGroup,
-		FromSector:              info.IsFromMe,
-		At:                      info.Timestamp,
-	}
-	if !info.IsGroup {
-		ev.ExternalContactID, ev.Phone = s.chatContact(ctx, info)
-	}
-	return s.adapter.emit(ev) == nil
+		ExternalEventID:         c.eventID,
+		TargetExternalMessageID: c.target,
+		Group:                   c.group,
+		FromSector:              c.fromSector,
+		ExternalContactID:       c.contactID,
+		Phone:                   c.phone,
+		At:                      c.at,
+	}) == nil
 }
 
 // editedBody is the text or caption of the new content of an edit.
@@ -180,11 +257,7 @@ func (s *session) translate(ctx context.Context, evt *events.Message) (messaging
 		return msg, true
 	}
 
-	contact := s.contact(ctx, info)
-	msg.ExternalContactID = contact.String()
-	if contact.Server == types.DefaultUserServer {
-		msg.Phone = contact.User
-	}
+	msg.ExternalContactID, msg.Phone = s.chatContact(ctx, info)
 	if !info.IsFromMe {
 		msg.ContactName = info.PushName
 	}
@@ -193,7 +266,13 @@ func (s *session) translate(ctx context.Context, evt *events.Message) (messaging
 	case m.GetConversation() != "":
 		msg.Type, msg.Body = messaging.TypeText, m.GetConversation()
 	case m.GetExtendedTextMessage() != nil:
-		msg.Type, msg.Body = messaging.TypeText, m.GetExtendedTextMessage().GetText()
+		ext := m.GetExtendedTextMessage()
+		msg.Type, msg.Body = messaging.TypeText, ext.GetText()
+		// The card of a link comes only from the contact: a text sent from
+		// the phone of the sector, or by the system, has no preview (spec #511).
+		if !info.IsFromMe {
+			msg.Preview = linkPreview(ext)
+		}
 	case m.GetImageMessage() != nil:
 		img := m.GetImageMessage()
 		msg.Type, msg.Body = messaging.TypeImage, img.GetCaption()
@@ -214,11 +293,42 @@ func (s *session) translate(ctx context.Context, evt *events.Message) (messaging
 		sharedContacts(&msg, []*waE2E.ContactMessage{m.GetContactMessage()})
 	case m.GetContactsArrayMessage() != nil:
 		sharedContacts(&msg, m.GetContactsArrayMessage().GetContacts())
+	case m.GetStickerMessage() != nil:
+		sticker := m.GetStickerMessage()
+		if sticker.GetIsLottie() {
+			// A Lottie sticker is not an image WhatsApp Web shows; it stays a notice.
+			s.unsupported(&msg, m)
+			break
+		}
+		msg.Type = messaging.TypeSticker
+		s.attach(ctx, &msg, sticker, "image/webp", "", 0)
 	default:
-		msg.Type = messaging.TypeUnsupported
+		s.unsupported(&msg, m)
 	}
 	msg.Quote = quote(m)
 	return msg, true
+}
+
+// unsupported makes the message the notice of an unsupported kind and logs
+// which fields it carried, without their content, so the same notice is
+// written in one place only.
+func (s *session) unsupported(msg *messaging.Message, m *waE2E.Message) {
+	msg.Type = messaging.TypeUnsupported
+	s.adapter.logger.Warn("whatsapp message unsupported", "sector_id", s.sectorID, "message_id", msg.ExternalMessageID, "fields", messageFields(m))
+}
+
+// messageFields names the fields set in a message, without their content, so a
+// log says which kind of message became unsupported. The context info is left
+// out: Whatsmeow copies it into every message.
+func messageFields(m *waE2E.Message) string {
+	var names []string
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		if fd.Name() != "messageContextInfo" {
+			names = append(names, string(fd.Name()))
+		}
+		return true
+	})
+	return strings.Join(names, ",")
 }
 
 // sharedContacts makes the message a contact message with the cards of its vCards.
@@ -233,6 +343,24 @@ func sharedContacts(msg *messaging.Message, contacts []*waE2E.ContactMessage) {
 	msg.Type, msg.ContactCards = messaging.TypeContact, cards
 }
 
+// linkPreview reads the card of a link of a received text (spec #511). The
+// address is MatchedText, the URL the provider matched in the text: the proto
+// of this Whatsmeow version carries no canonicalUrl field. Without a title or
+// an http(s) address there is no card, and the message shows only the text.
+func linkPreview(ext *waE2E.ExtendedTextMessage) *messaging.Preview {
+	title := strings.TrimSpace(ext.GetTitle())
+	url := strings.TrimSpace(ext.GetMatchedText())
+	if title == "" || !messaging.IsLinkAddress(url) {
+		return nil
+	}
+	return &messaging.Preview{
+		URL:         url,
+		Title:       title,
+		Description: ext.GetDescription(),
+		Thumbnail:   ext.GetJPEGThumbnail(),
+	}
+}
+
 // quote reads the message a reply cites, from the context of a text or media
 // message. Without the ID of the quoted message there is no quote; without its
 // content there is no snippet. The quoted media is not downloaded.
@@ -243,6 +371,7 @@ func quote(m *waE2E.Message) *messaging.Quote {
 	for _, c := range []interface{ GetContextInfo() *waE2E.ContextInfo }{
 		m.GetExtendedTextMessage(), m.GetImageMessage(), m.GetVideoMessage(),
 		m.GetAudioMessage(), m.GetDocumentMessage(), m.GetContactMessage(), m.GetContactsArrayMessage(),
+		m.GetStickerMessage(),
 	} {
 		if info = c.GetContextInfo(); info != nil {
 			break
@@ -285,6 +414,9 @@ func snippet(m *waE2E.Message) *messaging.QuoteSnippet {
 		return contactSnippet([]*waE2E.ContactMessage{m.GetContactMessage()})
 	case m.GetContactsArrayMessage() != nil:
 		return contactSnippet(m.GetContactsArrayMessage().GetContacts())
+	case m.GetStickerMessage() != nil:
+		// A sticker has no text of its own, like audio.
+		return &messaging.QuoteSnippet{Type: messaging.TypeSticker}
 	default:
 		return &messaging.QuoteSnippet{Type: messaging.TypeUnsupported}
 	}
@@ -369,6 +501,9 @@ func (s *session) download(ctx context.Context, file downloadable) ([]byte, erro
 func (s *session) downloadOnce(ctx context.Context, file downloadable) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), downloadTimeout)
 	defer cancel()
+	if s.downloads != nil {
+		return s.downloads.Download(ctx, file)
+	}
 	return s.client.Download(ctx, file)
 }
 
@@ -447,6 +582,9 @@ func quotedMessage(sn *messaging.QuoteSnippet) *waE2E.Message {
 	case messaging.TypeContact:
 		// The bubble of the quote shows the name of the card.
 		return &waE2E.Message{ContactMessage: &waE2E.ContactMessage{DisplayName: text}}
+	case messaging.TypeSticker:
+		// The bubble of the quote shows the sticker itself; the file is not sent.
+		return &waE2E.Message{StickerMessage: &waE2E.StickerMessage{}}
 	default:
 		// Text, and a file that could not be downloaded, whose original kind
 		// is unknown: its caption or name goes as text.
@@ -490,10 +628,12 @@ func (a *Adapter) SendMedia(ctx context.Context, msg messaging.MediaMessage) (st
 				FileSHA256: up.FileSHA256, FileLength: length, Mimetype: mime, Caption: caption, Seconds: seconds, ContextInfo: reply,
 			}}, nil
 		case messaging.TypeAudio:
-			// Voice note: WhatsApp plays OGG/Opus with PTT set.
+			// Voice note: OGG/Opus at 16 kHz with PTT set; the waveform is the
+			// drawing shown next to the note.
 			return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
 				URL: &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
-				FileSHA256: up.FileSHA256, FileLength: length, Mimetype: mime, Seconds: seconds, PTT: proto.Bool(true), ContextInfo: reply,
+				FileSHA256: up.FileSHA256, FileLength: length, Mimetype: mime, Seconds: seconds, PTT: proto.Bool(true),
+				Waveform: optionalBytes(msg.Media.Waveform), ContextInfo: reply,
 			}}, nil
 		default:
 			return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
@@ -525,6 +665,7 @@ func (a *Adapter) logVoiceNote(id string, media messaging.Media, up whatsmeow.Up
 		"mimetype", media.MimeType,
 		"seconds", media.DurationSeconds,
 		"size", len(media.Data),
+		"waveform", len(media.Waveform),
 		"sha256", hex.EncodeToString(sum[:]),
 		"upload_url", up.URL,
 		"upload_direct_path", up.DirectPath,
@@ -692,4 +833,12 @@ func optional(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// optionalBytes keeps an empty slice out of the message, as an absent field.
+func optionalBytes(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
 }

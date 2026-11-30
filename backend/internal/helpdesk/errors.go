@@ -50,7 +50,11 @@ var (
 	ErrMessageNotFound = errors.New("message not found")
 	ErrNotFailed       = errors.New("message has not failed")
 	ErrMediaNotFound   = errors.New("media file not found")
-	ErrInvalidAudio    = errors.New("recorded audio could not be converted")
+	// ErrPhotoNotFound covers both a contact without a picture and a picture
+	// whose stored file is gone: there is nothing to serve either way
+	// (spec #482).
+	ErrPhotoNotFound = errors.New("contact photo not found")
+	ErrInvalidAudio  = errors.New("recorded audio could not be converted")
 	// ErrNotQuotable is a quote of a message the agent may not cite: of
 	// another ticket, unknown, still sending, failed or unsupported.
 	ErrNotQuotable = errors.New("message cannot be quoted")
@@ -91,6 +95,14 @@ var (
 	ErrNoChanges      = errors.New("correction changes nothing")
 	ErrCancelled      = errors.New("ticket cancelled")
 	ErrTransferred    = errors.New("ticket transferred to another sector")
+	// ErrPhoneNotMergeable refuses merging a ticket registered by phone into a
+	// pending one: it is born closed as resolved, and the merge would leave it
+	// merged (#440).
+	ErrPhoneNotMergeable = errors.New("phone ticket is not merged into a pending one")
+	// ErrPendingAfterClosed refuses merging a closed ticket into a pending one
+	// that only started after it ended: the closed ticket continues in the
+	// pending, not the other way around (#440).
+	ErrPendingAfterClosed = errors.New("pending ticket started after the closed one ended")
 	// ErrMerged refuses correcting a ticket that was merged into another: it
 	// keeps no subject nor resolution, and the link is not undone.
 	ErrMerged = errors.New("ticket merged into another")

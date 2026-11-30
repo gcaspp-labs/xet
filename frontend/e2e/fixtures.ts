@@ -128,6 +128,28 @@ export async function seedPendingWithNewTicket(baseURL: string) {
   return { ...seed, contact, phone, pendingId: pending.id, ticketId: ticket.id }
 }
 
+// Uma resposta interceptada que chega depois do fim do teste faz o Playwright acusar
+// "route.fetch: Test ended" no teste seguinte, que nem roda (#403). `unrouteAfterEach()` desliga
+// as interceptações de todas as abas do contexto no fim de cada teste do arquivo, inclusive das
+// abas extras, mesmo quando o teste falha antes de desligá-las por conta própria. Só os erros
+// dessas respostas tardias são ignorados.
+export function unrouteAfterEach() {
+  test.afterEach(async ({ context }) => {
+    await unrouteRoutes(...context.pages())
+  })
+}
+
+export async function unrouteRoutes(...pages: Page[]) {
+  await Promise.all(
+    pages.map((page) =>
+      page.unrouteAll({ behavior: 'ignoreErrors' }).catch((error: unknown) => {
+        // O teste pode ter fechado a aba antes do fim; aí não há mais rota a desligar.
+        if (!String(error).includes('has been closed')) throw error
+      }),
+    ),
+  )
+}
+
 // O banco é compartilhado entre os testes, que rodam em paralelo e deixam números desconectados.
 // `onlySectors(...ids)` limita a lista de setores da página aos do teste, para a contagem do sino do
 // administrador ser exata. O restante, inclusive a fila e o tempo real, continua vindo do backend.
@@ -148,7 +170,7 @@ export const test = base.extend<{ onlySectors: (...ids: number[]) => Promise<voi
       })
     })
     if (routed) {
-      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await unrouteRoutes(page)
     }
   },
 })
@@ -659,10 +681,15 @@ export async function seedMergedTicket(
 // Um atendimento encerrado (ou cancelado) B e o pendente A do mesmo contato e setor, criados pela
 // API: a ficha de B oferece a janela Mesclar em pendente, que passa as mensagens de B para A
 // (spec #332, #343). `cancelled` cancela o B com o motivo, que a conversa de A mostra depois da
-// mesclagem. Fica um segundo atendente do setor, que não encerrou o B e, por isso, não mescla.
+// mesclagem. `secondPending` deixa um segundo pendente do contato, criado também antes de B
+// terminar: só os pendentes que já existiam no fim de B são as escolhas da janela (#440). Fica um
+// segundo atendente do setor, que não encerrou o B e, por isso, não mescla.
 export async function seedTicketToMergeIntoPending(
   baseURL: string,
-  { cancelled = false }: { cancelled?: boolean } = {},
+  {
+    cancelled = false,
+    secondPending = false,
+  }: { cancelled?: boolean; secondPending?: boolean } = {},
 ) {
   const { sector, agent } = await seedSector(baseURL)
   const { id, phone } = unique()
@@ -728,6 +755,19 @@ export async function seedTicketToMergeIntoPending(
       data: { reason },
     }),
   )
+  // O segundo pendente do contato nasce antes do B terminar, para ser uma escolha válida.
+  let secondPendingId: number | undefined
+  if (secondPending) {
+    await receive('Ainda estou esperando a nota fiscal')
+    const second = await queued()
+    ok(await api.post(`/api/tickets/${second.id}/assign`))
+    ok(
+      await api.post(`/api/tickets/${second.id}/pending`, {
+        data: { reason: `${reason} (segundo)` },
+      }),
+    )
+    secondPendingId = second.id
+  }
   await receive('Voltei, o comprovante veio errado')
   const closed = await queued()
   ok(await api.post(`/api/tickets/${closed.id}/assign`))
@@ -756,6 +796,7 @@ export async function seedTicketToMergeIntoPending(
     organization,
     module,
     pendingId: pending.id,
+    secondPendingId,
     ticketId: closed.id,
     reason,
     cancelReason,

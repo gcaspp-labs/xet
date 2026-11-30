@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -41,6 +43,45 @@ func (s *Service) HandleEvent(ctx context.Context, ev messaging.Event) error {
 
 // Name of a contact known only by LID, without phone nor profile name.
 const unnamedContact = "Contato sem telefone"
+
+// Limits of the card of a link, applied when the message is recorded
+// (spec #511): the texts are cut without splitting a character, and a
+// thumbnail above the limit leaves the card without image.
+const (
+	maxPreviewTitleLength       = 200
+	maxPreviewDescriptionLength = 500
+	maxPreviewThumbnailBytes    = 64 << 10
+	previewThumbnailMimeType    = "image/jpeg"
+)
+
+// normalizePreview cuts the card to its limits and drops it when it has no
+// title or no address the panel may open as a link (http or https), as a
+// message without a card. nil means the message shows only the text.
+func normalizePreview(p *messaging.Preview) *messaging.Preview {
+	title := cutRunes(strings.TrimSpace(p.Title), maxPreviewTitleLength)
+	url := strings.TrimSpace(p.URL)
+	if title == "" || !messaging.IsLinkAddress(url) {
+		return nil
+	}
+	preview := &messaging.Preview{
+		URL:         url,
+		Title:       title,
+		Description: cutRunes(strings.TrimSpace(p.Description), maxPreviewDescriptionLength),
+	}
+	if len(p.Thumbnail) <= maxPreviewThumbnailBytes {
+		preview.Thumbnail = p.Thumbnail
+	}
+	return preview
+}
+
+// cutRunes cuts a text at max characters, never splitting a character.
+func cutRunes(s string, max int) string {
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max])
+}
 
 // Protocol years and the day of the closed tickets follow the office clock, not UTC.
 
@@ -103,6 +144,13 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		}
 	}
 
+	// The card of a link is written only with a message received from the
+	// contact, within the limits of the spec (#511).
+	var preview *messaging.Preview
+	if origin == db.MessageOriginCustomer && msg.Preview != nil {
+		preview = normalizePreview(msg.Preview)
+	}
+
 	// The file is saved before the message is committed (docs/data-model.md). If
 	// the transaction fails or loses to a concurrent delivery, the file is
 	// left without a message.
@@ -111,7 +159,23 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		return err
 	}
 
+	// The thumbnail of the card is a media file like the others, saved before
+	// the message is committed. A card without image is better than a message
+	// lost over the picture: a failure in the storage leaves it out.
+	var thumbnail *db.CreateMediaFileParams
+	if preview != nil && len(preview.Thumbnail) > 0 {
+		file, err := s.storeMedia(ctx, messaging.Media{Data: preview.Thumbnail, MimeType: previewThumbnailMimeType}, sentAt)
+		if err != nil {
+			slog.Warn("store link preview thumbnail", "external_message_id", msg.ExternalMessageID, "error", err)
+			preview.Thumbnail = nil
+		} else {
+			thumbnail = file
+		}
+	}
+
 	var ticketID int64
+	var contactID int64
+	var opened bool
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		// Before any other lock, in the order of the changes received for
@@ -123,10 +187,12 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		if err != nil {
 			return err
 		}
-		ticket, err := openTicket(ctx, q, sectorID, contact, sentAt)
+		ticket, first, err := openTicket(ctx, q, sectorID, contact, sentAt)
 		if err != nil {
 			return err
 		}
+		contactID = contact.ID
+		opened = first
 		ticketID = ticket.ID
 		// The contact is written only after the ticket is locked, in the
 		// order of the closing (ticket, then contact), so the two never wait
@@ -152,6 +218,15 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 			mediaID = &m.ID
 		}
 
+		var previewMediaID *int64
+		if thumbnail != nil {
+			m, err := q.CreateMediaFile(ctx, *thumbnail)
+			if err != nil {
+				return fmt.Errorf("create preview media file: %w", err)
+			}
+			previewMediaID = &m.ID
+		}
+
 		params := db.CreateProviderMessageParams{
 			TicketID:          ticket.ID,
 			SectorID:          sectorID,
@@ -164,6 +239,12 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 			ExternalMessageID: &msg.ExternalMessageID,
 			SentAt:            sentAt,
 			ContactCards:      cards,
+		}
+		if preview != nil {
+			params.PreviewUrl = &preview.URL
+			params.PreviewTitle = &preview.Title
+			params.PreviewDescription = optional(preview.Description)
+			params.PreviewMediaID = previewMediaID
 		}
 		if err := setQuote(ctx, q, &params, msg.Quote); err != nil {
 			return err
@@ -196,6 +277,12 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		return err
 	}
 	s.hub.Publish(realtime.TicketChanged(sectorID, ticketID))
+	// The picture of the contact comes after the ticket opened by a received
+	// message, in the background (spec #482): it never delays the message nor
+	// fails the event.
+	if opened && origin == db.MessageOriginCustomer {
+		s.refreshContactPhoto(sectorID, contactID)
+	}
 	return nil
 }
 
@@ -237,7 +324,7 @@ func (s *Service) saveMedia(ctx context.Context, msg messaging.Message, now time
 		return nil, fmt.Errorf("unknown message type %q", msg.Type)
 	}
 	switch msg.Type {
-	case messaging.TypeImage, messaging.TypeVideo, messaging.TypeAudio, messaging.TypeDocument:
+	case messaging.TypeImage, messaging.TypeVideo, messaging.TypeAudio, messaging.TypeDocument, messaging.TypeSticker:
 	default:
 		return nil, nil
 	}
@@ -337,19 +424,20 @@ func findOrCreateContact(ctx context.Context, q *db.Queries, msg messaging.Messa
 
 // openTicket locks the open ticket of the contact in the sector, or opens a
 // queued one with the next protocol. The row lock keeps the message from
-// entering a ticket that is being closed or transferred.
-func openTicket(ctx context.Context, q *db.Queries, sectorID int64, contact db.Contact, arrivedAt time.Time) (db.Ticket, error) {
-	ticket, err := db.AsTicket(q.GetOpenTicketForUpdate(ctx, db.GetOpenTicketForUpdateParams{SectorID: sectorID, ContactID: contact.ID}))
+// entering a ticket that is being closed or transferred. created tells the
+// caller the ticket is new, for the work that runs once per ticket.
+func openTicket(ctx context.Context, q *db.Queries, sectorID int64, contact db.Contact, arrivedAt time.Time) (ticket db.Ticket, created bool, err error) {
+	ticket, err = db.AsTicket(q.GetOpenTicketForUpdate(ctx, db.GetOpenTicketForUpdateParams{SectorID: sectorID, ContactID: contact.ID}))
 	if err == nil {
-		return ticket, nil
+		return ticket, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return db.Ticket{}, fmt.Errorf("get open ticket: %w", err)
+		return db.Ticket{}, false, fmt.Errorf("get open ticket: %w", err)
 	}
 
 	protocol, err := nextProtocol(ctx, q)
 	if err != nil {
-		return db.Ticket{}, err
+		return db.Ticket{}, false, err
 	}
 	ticket, err = db.AsTicket(q.CreateQueuedTicket(ctx, db.CreateQueuedTicketParams{
 		Protocol:       protocol,
@@ -359,17 +447,17 @@ func openTicket(ctx context.Context, q *db.Queries, sectorID int64, contact db.C
 		ArrivedAt:      arrivedAt,
 	}))
 	if err == nil {
-		return ticket, nil
+		return ticket, true, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return db.Ticket{}, fmt.Errorf("create ticket: %w", err)
+		return db.Ticket{}, false, fmt.Errorf("create ticket: %w", err)
 	}
 	// A concurrent message opened the ticket first and committed.
 	ticket, err = db.AsTicket(q.GetOpenTicketForUpdate(ctx, db.GetOpenTicketForUpdateParams{SectorID: sectorID, ContactID: contact.ID}))
 	if err != nil {
-		return db.Ticket{}, fmt.Errorf("get open ticket: %w", err)
+		return db.Ticket{}, false, fmt.Errorf("get open ticket: %w", err)
 	}
-	return ticket, nil
+	return ticket, false, nil
 }
 
 // nextProtocol takes the next protocol of the year, locking the counter

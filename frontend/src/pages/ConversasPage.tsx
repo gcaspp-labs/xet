@@ -19,12 +19,14 @@ import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
 import { ClosingSheet } from '@/components/ClosingSheet'
+import { ContactAvatar } from '@/components/ContactAvatar'
+import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { PendingSheet } from '@/components/PendingSheet'
 import { CancelQueueButton, CancelQueueConfirm } from '@/components/QueueCancel'
-import { useCancelFromQueue } from '@/components/useCancelFromQueue'
+import { useCancelFromQueue } from '@/lib/cancel-from-queue'
 import { ResumePendingSheet } from '@/components/ResumePendingSheet'
 import { ReturnSheet } from '@/components/ReturnSheet'
 import { Topbar } from '@/components/Topbar'
@@ -238,30 +240,33 @@ function TicketLine({
   const unread = hideUnread ? 0 : ticket.unreadCount
   const hasUnread = unread > 0
   return (
-    <>
-      <span className="flex items-center gap-2">
-        <span
-          className={cn(
-            'body-strong min-w-0 flex-1 truncate',
-            hasUnread && 'font-semibold text-ink',
-          )}
-        >
-          {ticket.contact.name}
-        </span>
-        {hasUnread && <UnreadCount count={unread} />}
-        {ticket.lastMessage && (
-          <span className="mono-num caption text-ink-soft">
-            {formatMessageTime(ticket.lastMessage.sentAt)}
+    <div className="flex items-center gap-2.5">
+      <ContactAvatar contact={ticket.contact} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex items-center gap-2">
+          <span
+            className={cn(
+              'body-strong min-w-0 flex-1 truncate',
+              hasUnread && 'font-semibold text-ink',
+            )}
+          >
+            {ticket.contact.name}
           </span>
-        )}
-      </span>
-      <span
-        className={cn('caption truncate', hasUnread ? 'font-semibold text-ink' : 'text-ink-soft')}
-      >
-        {lastMessagePreview(ticket)}
-      </span>
-      <span className="mono-num caption text-ink-faint">{ticket.protocol}</span>
-    </>
+          {hasUnread && <UnreadCount count={unread} />}
+          {ticket.lastMessage && (
+            <span className="mono-num caption text-ink-soft">
+              {formatMessageTime(ticket.lastMessage.sentAt)}
+            </span>
+          )}
+        </span>
+        <span
+          className={cn('caption truncate', hasUnread ? 'font-semibold text-ink' : 'text-ink-soft')}
+        >
+          {lastMessagePreview(ticket)}
+        </span>
+        <span className="mono-num caption text-ink-faint">{ticket.protocol}</span>
+      </div>
+    </div>
   )
 }
 
@@ -496,6 +501,7 @@ export default function ConversasPage() {
         wrapTitle
         breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
         title={ticket?.contact.name ?? 'Chamados'}
+        avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
         subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">

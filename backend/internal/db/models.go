@@ -140,6 +140,137 @@ func AllConnectionStatusValues() []ConnectionStatus {
 	}
 }
 
+type LegacyLaunchError string
+
+const (
+	LegacyLaunchErrorMappingMissing     LegacyLaunchError = "mapping_missing"
+	LegacyLaunchErrorUnavailable        LegacyLaunchError = "unavailable"
+	LegacyLaunchErrorLoginRefused       LegacyLaunchError = "login_refused"
+	LegacyLaunchErrorScreenUnrecognized LegacyLaunchError = "screen_unrecognized"
+	LegacyLaunchErrorFieldRefused       LegacyLaunchError = "field_refused"
+	LegacyLaunchErrorUnknownResult      LegacyLaunchError = "unknown_result"
+)
+
+func (e *LegacyLaunchError) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = LegacyLaunchError(s)
+	case string:
+		*e = LegacyLaunchError(s)
+	default:
+		return fmt.Errorf("unsupported scan type for LegacyLaunchError: %T", src)
+	}
+	return nil
+}
+
+type NullLegacyLaunchError struct {
+	LegacyLaunchError LegacyLaunchError
+	Valid             bool // Valid is true if LegacyLaunchError is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullLegacyLaunchError) Scan(value interface{}) error {
+	if value == nil {
+		ns.LegacyLaunchError, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.LegacyLaunchError.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullLegacyLaunchError) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.LegacyLaunchError), nil
+}
+
+func (e LegacyLaunchError) Valid() bool {
+	switch e {
+	case LegacyLaunchErrorMappingMissing,
+		LegacyLaunchErrorUnavailable,
+		LegacyLaunchErrorLoginRefused,
+		LegacyLaunchErrorScreenUnrecognized,
+		LegacyLaunchErrorFieldRefused,
+		LegacyLaunchErrorUnknownResult:
+		return true
+	}
+	return false
+}
+
+func AllLegacyLaunchErrorValues() []LegacyLaunchError {
+	return []LegacyLaunchError{
+		LegacyLaunchErrorMappingMissing,
+		LegacyLaunchErrorUnavailable,
+		LegacyLaunchErrorLoginRefused,
+		LegacyLaunchErrorScreenUnrecognized,
+		LegacyLaunchErrorFieldRefused,
+		LegacyLaunchErrorUnknownResult,
+	}
+}
+
+type LegacyLaunchStatus string
+
+const (
+	LegacyLaunchStatusPending  LegacyLaunchStatus = "pending"
+	LegacyLaunchStatusLaunched LegacyLaunchStatus = "launched"
+	LegacyLaunchStatusFailed   LegacyLaunchStatus = "failed"
+)
+
+func (e *LegacyLaunchStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = LegacyLaunchStatus(s)
+	case string:
+		*e = LegacyLaunchStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for LegacyLaunchStatus: %T", src)
+	}
+	return nil
+}
+
+type NullLegacyLaunchStatus struct {
+	LegacyLaunchStatus LegacyLaunchStatus
+	Valid              bool // Valid is true if LegacyLaunchStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullLegacyLaunchStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.LegacyLaunchStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.LegacyLaunchStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullLegacyLaunchStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.LegacyLaunchStatus), nil
+}
+
+func (e LegacyLaunchStatus) Valid() bool {
+	switch e {
+	case LegacyLaunchStatusPending,
+		LegacyLaunchStatusLaunched,
+		LegacyLaunchStatusFailed:
+		return true
+	}
+	return false
+}
+
+func AllLegacyLaunchStatusValues() []LegacyLaunchStatus {
+	return []LegacyLaunchStatus{
+		LegacyLaunchStatusPending,
+		LegacyLaunchStatusLaunched,
+		LegacyLaunchStatusFailed,
+	}
+}
+
 type MessageActionKind string
 
 const (
@@ -581,6 +712,7 @@ const (
 	MessageTypeUnsupported      MessageType = "unsupported"
 	MessageTypeMediaUnavailable MessageType = "media_unavailable"
 	MessageTypeContact          MessageType = "contact"
+	MessageTypeSticker          MessageType = "sticker"
 )
 
 func (e *MessageType) Scan(src interface{}) error {
@@ -627,7 +759,8 @@ func (e MessageType) Valid() bool {
 		MessageTypeDocument,
 		MessageTypeUnsupported,
 		MessageTypeMediaUnavailable,
-		MessageTypeContact:
+		MessageTypeContact,
+		MessageTypeSticker:
 		return true
 	}
 	return false
@@ -643,6 +776,7 @@ func AllMessageTypeValues() []MessageType {
 		MessageTypeUnsupported,
 		MessageTypeMediaUnavailable,
 		MessageTypeContact,
+		MessageTypeSticker,
 	}
 }
 
@@ -900,14 +1034,18 @@ type AuditLog struct {
 }
 
 type Contact struct {
-	ID                int64
-	Name              string
-	Phone             *string
-	ExternalContactID *string
-	OrganizationID    *int64
-	Registered        bool
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID                    int64
+	Name                  string
+	Phone                 *string
+	ExternalContactID     *string
+	OrganizationID        *int64
+	Registered            bool
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	PhotoMediaID          *int64
+	PhotoThumbnailMediaID *int64
+	PhotoExternalID       *string
+	PhotoCheckedAt        *time.Time
 }
 
 type ContactModule struct {
@@ -919,6 +1057,29 @@ type ContactModule struct {
 type ContactSector struct {
 	ContactID int64
 	SectorID  int64
+}
+
+type LegacyLaunch struct {
+	TicketID      int64
+	Status        LegacyLaunchStatus
+	LegacyNumber  *string
+	LaunchedAt    *time.Time
+	ErrorKind     NullLegacyLaunchError
+	ErrorReason   *string
+	Attempts      int32
+	ClaimedAt     *time.Time
+	ClaimID       pgtype.UUID
+	NextAttemptAt *time.Time
+	CreatedAt     time.Time
+}
+
+type LegacyLaunchSetting struct {
+	ID                  int16
+	AutomaticEnabled    bool
+	ConsecutiveFailures int32
+	PausedAt            *time.Time
+	PausedReason        *string
+	UpdatedAt           time.Time
 }
 
 type LoginAttempt struct {
@@ -967,6 +1128,10 @@ type Message struct {
 	DeletionScope           NullMessageDeletionScope
 	DeletionOrigin          NullMessageOrigin
 	ContactCards            []byte
+	PreviewUrl              *string
+	PreviewTitle            *string
+	PreviewDescription      *string
+	PreviewMediaID          *int64
 }
 
 type MessageAction struct {
@@ -1035,6 +1200,7 @@ type Organization struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	MunicipalityID int64
+	LegacyCode     *string
 }
 
 type ProtocolCounter struct {
@@ -1055,6 +1221,7 @@ type Sector struct {
 	UpdatedAt         time.Time
 	ConnectionError   *string
 	Email             *string
+	LegacySector      *string
 }
 
 type Session struct {
@@ -1131,4 +1298,5 @@ type User struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Nickname     string
+	LegacyUser   *string
 }

@@ -12,6 +12,10 @@ type ticketContactResponse struct {
 	Name       string  `json:"name"`
 	Phone      *string `json:"phone"`
 	Registered bool    `json:"registered"`
+	// PhotoVersion changes when the contact photo changes; the screens build
+	// the image address with it so they do not show the stale photo from the
+	// cache. Null when the contact has no photo (spec #482).
+	PhotoVersion *string `json:"photoVersion"`
 }
 
 // urlTicketID parses the ticket ID of the route; on failure it answers 404.
@@ -31,6 +35,8 @@ func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error)
 		httpx.WriteError(w, http.StatusNotFound, "Mensagem não encontrada.")
 	case errors.Is(err, ErrMediaNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Arquivo não encontrado.")
+	case errors.Is(err, ErrPhotoNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "Foto não encontrada.")
 	case errors.Is(err, ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
 	case errors.Is(err, ErrNotAssignee):

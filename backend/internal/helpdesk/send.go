@@ -204,8 +204,8 @@ type recordedQuote struct {
 // quoteFor checks the message the agent quotes and returns what to record of
 // it; the zero value when there is no quote. Only a message of the same
 // ticket that WhatsApp knows (received, or sent with its ID) is quoted, and
-// not one shown as unsupported (stickers, locations, old reaction notices).
-// Any other is refused the same way, without telling whether it exists.
+// not one shown as unsupported (locations, old reaction notices). Any other
+// is refused the same way, without telling whether it exists.
 func quoteFor(ctx context.Context, q *db.Queries, ticketID int64, quotedID *int64) (recordedQuote, error) {
 	if quotedID == nil {
 		return recordedQuote{}, nil
@@ -222,11 +222,11 @@ func quoteFor(ctx context.Context, q *db.Queries, ticketID int64, quotedID *int6
 	}
 	// The snippet follows the rule of received quotes: the text, the caption
 	// of an image or video, the name of a document (its caption without a
-	// name), nothing for audio, the name of the first card of a contact;
-	// media_unavailable keeps its caption or name.
+	// name), nothing for audio and stickers, the name of the first card of a
+	// contact; media_unavailable keeps its caption or name.
 	text := m.Body
 	switch m.Type {
-	case db.MessageTypeAudio:
+	case db.MessageTypeAudio, db.MessageTypeSticker:
 		text = nil
 	case db.MessageTypeContact:
 		name, err := firstCardName(m.ContactCards)
@@ -409,6 +409,16 @@ func (s *Service) send(ctx context.Context, provider messaging.Provider, msg db.
 	}
 	if file.DurationSeconds != nil {
 		media.DurationSeconds = int(*file.DurationSeconds)
+	}
+	if messaging.MessageType(msg.Type) == messaging.TypeAudio {
+		// The drawing describes the bytes that go, so it is read from the
+		// stored file, as on every send and retry. Without it the note still
+		// plays: it is cosmetic.
+		waveform, err := audio.Waveform(ctx, data)
+		if err != nil {
+			slog.Warn("voice note waveform", "message_id", msg.ID, "error", err)
+		}
+		media.Waveform = waveform
 	}
 	return provider.SendMedia(ctx, messaging.MediaMessage{
 		SectorID: msg.SectorID, To: to, Type: messaging.MessageType(msg.Type), Media: media, Caption: body, IdempotencyKey: key, Quote: quote,

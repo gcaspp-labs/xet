@@ -20,7 +20,7 @@ await journey('edit-delete-sent-message', async (t) => {
 
   const ticketId = await t.step('Atendente assume e responde', async () => {
     await panelOf(page)
-      .getByRole('button', { name: 'Assumir chamado de Maria Cliente' })
+      .getByRole('button', { name: `Assumir chamado de ${maria.name}` })
       .click()
     await expect(page).toHaveURL(/\/chamados\/\d+$/)
     await composer.fill('Segue o boleto de setembro')
