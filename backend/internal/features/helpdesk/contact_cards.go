@@ -60,20 +60,23 @@ func encodeContactCards(in []messaging.ContactCard) (cards []byte, ok bool, err 
 	return cards, true, nil
 }
 
-// contactCardResponse is a card of a contact message in the API.
-type contactCardResponse struct {
-	Name         string                 `json:"name"`
-	Organization *string                `json:"organization"`
-	Phones       []contactPhoneResponse `json:"phones"`
+// ContactCard is a card of a contact message, as the database recorded it:
+// the data of the card, with no link to the contacts of the system.
+type ContactCard struct {
+	Name         string
+	Organization *string
+	Phones       []ContactPhone
 }
 
-type contactPhoneResponse struct {
-	Phone      string  `json:"phone"`
-	WhatsAppID *string `json:"whatsAppId"`
+// ContactPhone is a phone of a card, only with the digits.
+type ContactPhone struct {
+	Phone      string
+	WhatsAppID *string
 }
 
-// contactCardsResponse reads the recorded cards; nil without cards.
-func contactCardsResponse(raw []byte) ([]contactCardResponse, error) {
+// ReadContactCards reads the recorded cards of a contact message; nil without
+// cards.
+func ReadContactCards(raw []byte) ([]ContactCard, error) {
 	if raw == nil {
 		return nil, nil
 	}
@@ -81,11 +84,11 @@ func contactCardsResponse(raw []byte) ([]contactCardResponse, error) {
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		return nil, fmt.Errorf("decode contact cards: %w", err)
 	}
-	out := make([]contactCardResponse, len(stored))
+	out := make([]ContactCard, len(stored))
 	for i, c := range stored {
-		out[i] = contactCardResponse{Name: c.Name, Organization: c.Organization, Phones: make([]contactPhoneResponse, len(c.Phones))}
+		out[i] = ContactCard{Name: c.Name, Organization: c.Organization, Phones: make([]ContactPhone, len(c.Phones))}
 		for j, p := range c.Phones {
-			out[i].Phones[j] = contactPhoneResponse(p)
+			out[i].Phones[j] = ContactPhone(p)
 		}
 	}
 	return out, nil

@@ -61,7 +61,7 @@ func searchDigits(search string) *string {
 // the name of any module of the ticket may contain; as the module list is the
 // one of a sector, it needs a sector too.
 func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter ClosedTicketsFilter, page paging.Request) ([]db.ListClosedTicketsPageRow, int64, paging.Request, error) {
-	scope, err := s.checkDashboardFilter(ctx, actor, DashboardFilter{SectorID: filter.SectorID, AssigneeID: filter.AssigneeID})
+	scope, err := s.CheckDashboardFilter(ctx, actor, DashboardFilter{SectorID: filter.SectorID, AssigneeID: filter.AssigneeID})
 	if err != nil {
 		return nil, 0, page, err
 	}
@@ -105,7 +105,7 @@ type ClosedTicketOptions struct {
 // user may filter by. Without a sector (an admin who has not chosen one) the
 // lists are empty: assignee and module wait for the sector.
 func (s *Service) ClosedTicketFilterOptions(ctx context.Context, actor auth.User, sectorID *int64) (ClosedTicketOptions, error) {
-	scope, err := s.checkDashboardFilter(ctx, actor, DashboardFilter{SectorID: sectorID})
+	scope, err := s.CheckDashboardFilter(ctx, actor, DashboardFilter{SectorID: sectorID})
 	if err != nil || scope.SectorID == nil {
 		return ClosedTicketOptions{}, err
 	}
@@ -123,7 +123,7 @@ func (s *Service) ClosedTicketFilterOptions(ctx context.Context, actor auth.User
 // ClosedTicketSubjects suggests subjects of closed tickets that contain the
 // text, within the sector the user may see.
 func (s *Service) ClosedTicketSubjects(ctx context.Context, actor auth.User, sectorID *int64, search string) ([]string, error) {
-	scope, err := s.checkDashboardFilter(ctx, actor, DashboardFilter{SectorID: sectorID})
+	scope, err := s.CheckDashboardFilter(ctx, actor, DashboardFilter{SectorID: sectorID})
 	if err != nil {
 		return nil, err
 	}

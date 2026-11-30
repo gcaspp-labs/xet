@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -52,13 +53,13 @@ func (h *Handler) startConversation(w http.ResponseWriter, r *http.Request) {
 
 	started, err := h.service.Start(r.Context(), h.provider, auth.CurrentUser(r.Context()), sectorID, req.ContactID, requestID, req.Body)
 	switch {
-	case errors.Is(err, ErrSectorNotFound):
+	case errors.Is(err, helpdesk.ErrSectorNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Setor não encontrado.")
 		return
-	case errors.Is(err, ErrUnknownContact):
+	case errors.Is(err, helpdesk.ErrUnknownContact):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Contato não encontrado.")
 		return
-	case errors.Is(err, ErrContactWithoutPhone):
+	case errors.Is(err, helpdesk.ErrContactWithoutPhone):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Este contato não tem telefone. Informe o telefone no cadastro para iniciar o chamado.")
 		return
 	case err != nil:

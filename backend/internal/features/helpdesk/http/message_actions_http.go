@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"net/http"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -50,7 +51,7 @@ func (h *Handler) editMessage(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	change := MessageChange{Kind: db.MessageActionKindEdit, Body: req.Body}
+	change := helpdesk.MessageChange{Kind: db.MessageActionKindEdit, Body: req.Body}
 	if !parseRequestID(w, req.ClientRequestID, &change.ClientRequestID) {
 		return
 	}
@@ -68,7 +69,7 @@ func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	change := MessageChange{Kind: db.MessageActionKindDeleteEveryone}
+	change := helpdesk.MessageChange{Kind: db.MessageActionKindDeleteEveryone}
 	if req.Scope == db.MessageDeletionScopeLocal {
 		change.Kind = db.MessageActionKindDeleteLocal
 	}
@@ -78,7 +79,7 @@ func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request) {
 	h.changeMessage(w, r, messageID, change)
 }
 
-func (h *Handler) changeMessage(w http.ResponseWriter, r *http.Request, messageID int64, change MessageChange) {
+func (h *Handler) changeMessage(w http.ResponseWriter, r *http.Request, messageID int64, change helpdesk.MessageChange) {
 	msg, err := h.service.ChangeMessage(r.Context(), h.provider, auth.CurrentUser(r.Context()), messageID, change)
 	if err != nil {
 		h.ticketError(w, r, err)

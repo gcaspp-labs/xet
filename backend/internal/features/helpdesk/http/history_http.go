@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"net/http"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
@@ -26,7 +27,7 @@ type historyResponse struct {
 	AssigneeName     *string          `json:"assigneeName"`
 }
 
-func writeHistory(w http.ResponseWriter, rows []HistoryEntry, total int64, page paging.Request) {
+func writeHistory(w http.ResponseWriter, rows []helpdesk.HistoryEntry, total int64, page paging.Request) {
 	out := make([]historyResponse, len(rows))
 	for i, t := range rows {
 		out[i] = historyResponse{
@@ -47,7 +48,7 @@ func (h *Handler) contactHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, paging.Parse(r, HistorySortColumns, "arrived", true))
+	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, paging.Parse(r, helpdesk.HistorySortColumns, "arrived", true))
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
@@ -61,7 +62,7 @@ func (h *Handler) organizationHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, total, page, err := h.service.OrganizationHistory(r.Context(), auth.CurrentUser(r.Context()), organizationID, paging.Parse(r, HistorySortColumns, "arrived", true))
+	rows, total, page, err := h.service.OrganizationHistory(r.Context(), auth.CurrentUser(r.Context()), organizationID, paging.Parse(r, helpdesk.HistorySortColumns, "arrived", true))
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return

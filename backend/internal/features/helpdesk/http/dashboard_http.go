@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -59,7 +60,7 @@ type dashboardAssigneeOption struct {
 	Active bool   `json:"active"`
 }
 
-func toDashboardNumber(n DashboardNumber) dashboardNumber {
+func toDashboardNumber(n helpdesk.DashboardNumber) dashboardNumber {
 	return dashboardNumber(n)
 }
 
@@ -70,15 +71,15 @@ func dashboardPeriod(r *http.Request) (from, to time.Time, ok bool) {
 	period, rawFrom, rawTo := query.Get("period"), query.Get("from"), query.Get("to")
 	if rawFrom == "" && rawTo == "" {
 		if period == "" {
-			period = string(DashboardToday)
+			period = string(helpdesk.DashboardToday)
 		}
-		return DashboardDays(DashboardPeriod(period))
+		return helpdesk.DashboardDays(helpdesk.DashboardPeriod(period))
 	}
 	if period != "" || rawFrom == "" || rawTo == "" {
 		return time.Time{}, time.Time{}, false
 	}
-	from, errFrom := ParseDashboardDay(rawFrom)
-	to, errTo := ParseDashboardDay(rawTo)
+	from, errFrom := helpdesk.ParseDashboardDay(rawFrom)
+	to, errTo := helpdesk.ParseDashboardDay(rawTo)
 	if errFrom != nil || errTo != nil || from.After(to) {
 		return time.Time{}, time.Time{}, false
 	}
@@ -131,15 +132,15 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.service.Dashboard(r.Context(), auth.CurrentUser(r.Context()), DashboardFilter{
+	result, err := h.service.Dashboard(r.Context(), auth.CurrentUser(r.Context()), helpdesk.DashboardFilter{
 		From: from, To: to, SectorID: sectorID, AssigneeID: assigneeID, ModuleID: moduleID, OrganizationID: organizationID,
 		Channel: channel,
 	})
 	switch {
-	case errors.Is(err, ErrForbidden):
+	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
 		return
-	case errors.Is(err, ErrInvalidDashboardFilter):
+	case errors.Is(err, helpdesk.ErrInvalidDashboardFilter):
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return
 	case err != nil:
@@ -186,7 +187,7 @@ func (h *Handler) listDashboardAssignees(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	rows, err := h.service.DashboardAssignees(r.Context(), sectorID)
-	if errors.Is(err, ErrSectorNotFound) {
+	if errors.Is(err, helpdesk.ErrSectorNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, "Setor não encontrado.")
 		return
 	}

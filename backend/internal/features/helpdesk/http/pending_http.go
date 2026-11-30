@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -65,23 +66,23 @@ func (h *Handler) resumeTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := h.service.Resume(r.Context(), auth.CurrentUser(r.Context()), ticketID)
-	var open *OpenTicketError
+	var open *helpdesk.OpenTicketError
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, assignResponse{ID: t.ID, Status: t.Status, AssigneeID: t.AssigneeID, AssignedAt: t.AssignedAt})
 	case errors.As(err, &open):
 		httpx.WriteError(w, http.StatusConflict, open.Message())
-	case errors.Is(err, ErrNotPending):
+	case errors.Is(err, helpdesk.ErrNotPending):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado não está pendente.")
-	case errors.Is(err, ErrAlreadyAssigned):
+	case errors.Is(err, helpdesk.ErrAlreadyAssigned):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi assumido por outro atendente.")
-	case errors.Is(err, ErrClosed):
+	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
-	case errors.Is(err, ErrResumeRaced):
+	case errors.Is(err, helpdesk.ErrResumeRaced):
 		httpx.WriteError(w, http.StatusConflict, "O chamado mudou durante a retomada. Tente novamente.")
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, helpdesk.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
-	case errors.Is(err, ErrForbidden):
+	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)
@@ -120,17 +121,17 @@ func (h *Handler) resumePending(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, resumePendingResponse{ID: t.ID, Protocol: t.Protocol, Status: t.Status, AssigneeID: t.AssigneeID})
-	case errors.Is(err, ErrNotAssignee):
+	case errors.Is(err, helpdesk.ErrNotAssignee):
 		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado pode retomar um pendente a partir dele.")
-	case errors.Is(err, ErrNotInProgress):
+	case errors.Is(err, helpdesk.ErrNotInProgress):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está na fila. Assuma o chamado antes de retomar um pendente.")
-	case errors.Is(err, ErrNotPending):
+	case errors.Is(err, helpdesk.ErrNotPending):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado pendente não está mais pendente. Atualize a lista e tente novamente.")
-	case errors.Is(err, ErrPendingMismatch):
+	case errors.Is(err, helpdesk.ErrPendingMismatch):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha um chamado pendente do mesmo contato e setor.")
-	case errors.Is(err, ErrClosed):
+	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
-	case errors.Is(err, ErrPending):
+	case errors.Is(err, helpdesk.ErrPending):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está pendente. Retome-o pela lista de Pendentes.")
 	default:
 		h.ticketError(w, r, err)
@@ -161,11 +162,11 @@ func (h *Handler) markPending(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, pendingResponse{
 			ID: t.ID, Status: t.Status, AssigneeID: t.AssigneeID, Reason: t.PendingReason, PendingAt: t.PendingAt,
 		})
-	case errors.Is(err, ErrReasonRequired):
+	case errors.Is(err, helpdesk.ErrReasonRequired):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o motivo do pendente.")
-	case errors.Is(err, ErrNotInProgress):
+	case errors.Is(err, helpdesk.ErrNotInProgress):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está na fila. Assuma o chamado antes de colocá-lo como pendente.")
-	case errors.Is(err, ErrNotAssignee):
+	case errors.Is(err, helpdesk.ErrNotAssignee):
 		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado pode colocá-lo como pendente.")
 	default:
 		h.ticketError(w, r, err)

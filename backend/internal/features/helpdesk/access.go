@@ -72,10 +72,10 @@ func conducts(t db.Ticket, actor auth.User) error {
 // the merge of a closed ticket into a pending one ask the same (closing.md,
 // rule 14).
 func mayCorrect(t db.Ticket, actor auth.User) bool {
-	return mayCorrectCloser(t.ClosedByID, actor)
+	return MayCorrectCloser(t.ClosedByID, actor)
 }
 
-// mayCorrectCloser is mayCorrect for who closed the ticket.
-func mayCorrectCloser(closedByID *int64, actor auth.User) bool {
+// MayCorrectCloser is mayCorrect for whoever closed the ticket.
+func MayCorrectCloser(closedByID *int64, actor auth.User) bool {
 	return (closedByID != nil && *closedByID == actor.ID) || actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin)
 }

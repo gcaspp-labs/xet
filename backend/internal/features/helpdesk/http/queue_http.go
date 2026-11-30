@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -44,7 +45,7 @@ type ticketSummaryResponse struct {
 	UnreadCount int32 `json:"unreadCount"`
 }
 
-func toTicketSummaryResponse(t Summary) ticketSummaryResponse {
+func toTicketSummaryResponse(t helpdesk.Summary) ticketSummaryResponse {
 	out := ticketSummaryResponse{
 		ID:         t.ID,
 		Protocol:   t.Protocol,
@@ -64,8 +65,8 @@ func toTicketSummaryResponse(t Summary) ticketSummaryResponse {
 	}
 	if m := t.LastMessage; m != nil {
 		out.LastMessage = &lastMessageResponse{Type: m.Type, Body: m.Body, Origin: m.Origin, SentAt: m.SentAt}
-		if m.Type == db.MessageTypeContact {
-			out.LastMessage.ContactName = optional(m.ContactName)
+		if m.Type == db.MessageTypeContact && m.ContactName != "" {
+			out.LastMessage.ContactName = &m.ContactName
 		}
 		if m.DeletionOrigin.Valid && m.DeletionOrigin.MessageOrigin == db.MessageOriginAgent {
 			out.LastMessage.Body, out.LastMessage.ContactName, out.LastMessage.Hidden = nil, nil, true
@@ -135,15 +136,15 @@ func (h *Handler) assignTicket(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, assignResponse{ID: t.ID, Status: t.Status, AssigneeID: t.AssigneeID, AssignedAt: t.AssignedAt})
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, helpdesk.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
-	case errors.Is(err, ErrForbidden):
+	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
-	case errors.Is(err, ErrAlreadyAssigned):
+	case errors.Is(err, helpdesk.ErrAlreadyAssigned):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi assumido por outro atendente.")
-	case errors.Is(err, ErrClosed):
+	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
-	case errors.Is(err, ErrPending):
+	case errors.Is(err, helpdesk.ErrPending):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está pendente. Retome o chamado para continuar.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)

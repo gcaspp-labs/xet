@@ -122,7 +122,7 @@ type DashboardResult struct {
 // Dashboard computes the numbers for the user, within the sectors they may
 // see: a supervisor always stays in their own sector, whatever the filter.
 func (s *Service) Dashboard(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardResult, error) {
-	filter, err := s.checkDashboardFilter(ctx, actor, filter)
+	filter, err := s.CheckDashboardFilter(ctx, actor, filter)
 	if err != nil {
 		return DashboardResult{}, err
 	}
@@ -204,9 +204,9 @@ func dashboardChannel(channel *db.TicketChannel) db.NullTicketChannel {
 	return db.NullTicketChannel{TicketChannel: *channel, Valid: true}
 }
 
-// checkDashboardFilter settles the sector of the filter and confirms that the
+// CheckDashboardFilter settles the sector of the filter and confirms that the
 // other filters belong to it.
-func (s *Service) checkDashboardFilter(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardFilter, error) {
+func (s *Service) CheckDashboardFilter(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardFilter, error) {
 	if !actor.HasRole(db.UserRoleAdmin) {
 		if filter.SectorID != nil && !actor.CanAccessSector(*filter.SectorID) {
 			return filter, ErrForbidden
@@ -266,4 +266,32 @@ func (s *Service) DashboardAssignees(ctx context.Context, sectorID int64) ([]db.
 		return nil, fmt.Errorf("list dashboard assignees: %w", err)
 	}
 	return rows, nil
+}
+
+// DashboardTickets lists the tickets of the Dashboard lists, open and in
+// progress, for a filter already checked.
+func (s *Service) DashboardTickets(ctx context.Context, filter DashboardFilter) ([]db.ListDashboardTicketsRow, error) {
+	rows, err := s.q.ListDashboardTickets(ctx, db.ListDashboardTicketsParams{
+		SectorID:       filter.SectorID,
+		AssigneeID:     filter.AssigneeID,
+		OrganizationID: filter.OrganizationID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list dashboard tickets: %w", err)
+	}
+	return rows, nil
+}
+
+// DashboardPendingTickets counts the pending tickets of the board and lists the
+// ones waiting for longer, for the sector of the filter.
+func (s *Service) DashboardPendingTickets(ctx context.Context, sectorID *int64) (int64, []db.ListDashboardPendingTicketsRow, error) {
+	count, err := s.q.CountDashboardPendingTickets(ctx, sectorID)
+	if err != nil {
+		return 0, nil, fmt.Errorf("count dashboard pending tickets: %w", err)
+	}
+	rows, err := s.q.ListDashboardPendingTickets(ctx, sectorID)
+	if err != nil {
+		return 0, nil, fmt.Errorf("list dashboard pending tickets: %w", err)
+	}
+	return count, rows, nil
 }

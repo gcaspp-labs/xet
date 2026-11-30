@@ -1,4 +1,6 @@
-package helpdesk
+// Package helpdeskhttp holds the routes and the HTTP responses of the service
+// desk; it uses only what the helpdesk service exports.
+package helpdeskhttp
 
 import (
 	"log/slog"
@@ -8,18 +10,19 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
 // Handler serves the routes of the service desk.
 type Handler struct {
 	logger   *slog.Logger
-	service  *Service
+	service  *helpdesk.Service
 	sectors  *sectors.Service
 	provider messaging.Provider
 }
 
-func NewHandler(logger *slog.Logger, service *Service, sectorService *sectors.Service, provider messaging.Provider) *Handler {
+func NewHandler(logger *slog.Logger, service *helpdesk.Service, sectorService *sectors.Service, provider messaging.Provider) *Handler {
 	return &Handler{logger: logger, service: service, sectors: sectorService, provider: provider}
 }
 

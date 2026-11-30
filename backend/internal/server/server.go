@@ -14,6 +14,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
 	"github.com/gcaspp-labs/xet/backend/internal/core/users"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	helpdeskhttp "github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/http"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
@@ -68,7 +69,7 @@ func NewRouter(logger *slog.Logger, s Services, opts Options) http.Handler {
 			users.NewHandler(logger, s.Users).Routes(r)
 			sectors.NewHandler(logger, s.Sectors).Routes(r)
 			directory.NewHandler(logger, s.Directory).Routes(r)
-			helpdesk.NewHandler(logger, s.Helpdesk, s.Sectors, opts.Messaging).Routes(r)
+			helpdeskhttp.NewHandler(logger, s.Helpdesk, s.Sectors, opts.Messaging).Routes(r)
 		})
 	})
 

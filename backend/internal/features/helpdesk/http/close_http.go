@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -44,7 +45,7 @@ func (h *Handler) closingForm(w http.ResponseWriter, r *http.Request) {
 
 // toClosingFormResponse converts the closing form data to the response shared
 // by the closing form of a ticket and the phone registration window.
-func toClosingFormResponse(form ClosingForm) closingFormResponse {
+func toClosingFormResponse(form helpdesk.ClosingForm) closingFormResponse {
 	out := closingFormResponse{
 		Modules:          make([]httpx.Ref, len(form.Modules)),
 		Subjects:         make([]formSubjectResponse, 0, len(form.Subjects)),
@@ -83,8 +84,8 @@ type closeRequest struct {
 	AddSolution      bool       `json:"addSolution"`
 }
 
-func (req closeRequest) closing() Closing {
-	return Closing(req)
+func (req closeRequest) closing() helpdesk.Closing {
+	return helpdesk.Closing(req)
 }
 
 type closeResponse struct {
@@ -109,11 +110,11 @@ func (h *Handler) closeTicket(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, closeResponse{ID: t.ID, Status: string(t.Status), StartedAt: t.StartedAt, EndedAt: t.EndedAt, ClosedAt: t.ClosedAt})
-	case errors.Is(err, ErrNotAssignee):
+	case errors.Is(err, helpdesk.ErrNotAssignee):
 		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado pode encerrá-lo.")
-	case errors.Is(err, ErrNotInProgress):
+	case errors.Is(err, helpdesk.ErrNotInProgress):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está na fila. Assuma o chamado antes de encerrar.")
-	case errors.Is(err, ErrContactNotRegistered):
+	case errors.Is(err, helpdesk.ErrContactNotRegistered):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Cadastre o contato e vincule-o a um órgão antes de encerrar.")
 	default:
 		h.closingError(w, r, err)
