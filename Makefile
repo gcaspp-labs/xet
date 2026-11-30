@@ -9,6 +9,21 @@ LINT_CACHE_DIR ?= $(HOME)/.cache/xet-lint
 DEV_DATABASE_URL ?= postgres://xet:xet@localhost:5440/xet?sslmode=disable
 E2E_DB_CONTAINER := xet-e2e-db
 E2E_DATABASE_URL := postgres://xet:xet@localhost:15432/xet?sslmode=disable
+# Trava dos alvos E2E (ver run-e2e): um diretório por máquina, porque os dois alvos disputam o
+# mesmo contêiner de banco e as mesmas portas do Playwright. É um diretório criado com mkdir
+# (atômico no POSIX e presente no macOS), e não um flock, que não existe no macOS.
+E2E_LOCK_DIR ?= /tmp/xet-e2e.lock
+
+# Carga do alvo test-e2e-stress (#534). Padrão escolhido: 10 repetições de cada caso com 6
+# navegadores em paralelo, mais que os 4 do uso local, sobre o mesmo banco compartilhado.
+# Repetição e concorrência juntas é o que expõe as corridas de queuedTicketId e de
+# conversas-nova.spec.ts; ajuste E2E_STRESS_REPEAT/E2E_STRESS_WORKERS se a máquina não aguentar.
+E2E_STRESS_REPEAT ?= 10
+E2E_STRESS_WORKERS ?= 6
+# Casos que usam queuedTicketId/openQueued (fixtures.ts), mais o conversas-nova.spec.ts.
+# quotes-screen.spec.ts fica de fora: usa o mesmo helper por outro caminho e entra se a
+# causa aparecer lá (decisão do planejamento da #528).
+E2E_STRESS_SPECS ?= e2e/formatacao-na-conversa.spec.ts e2e/pendente.spec.ts e2e/quotes.spec.ts e2e/reactions.spec.ts e2e/subjects.spec.ts e2e/transfer-sector.spec.ts e2e/conversas-nova.spec.ts
 
 # Com NoNewPrivs (shell do Claude Code), o /snap/bin/docker falha no snap-confine.
 # Nesse caso, chama o binário do snap direto, pelo socket do Docker.
@@ -20,7 +35,49 @@ export DOCKER_HOST ?= unix:///var/run/docker.sock
 endif
 endif
 
-.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e lint lint-backend lint-frontend lint-verify ci-ffmpeg up down logs create-admin dev-create-admin
+# Corpo comum dos alvos E2E: pega a trava, compila o backend, sobe o banco próprio do E2E,
+# roda $(1) com esse banco e derruba o banco no fim, com a rodada passando ou falhando. Fica
+# num shell só para a trava segurar a rodada inteira e a limpeza rodar até se o Playwright quebrar.
+# A trava evita rodar test-e2e e test-e2e-stress juntos: os dois usam o mesmo contêiner e as
+# mesmas portas, e um derrubaria o banco do outro no meio da rodada. É um mkdir atômico, que
+# existe no macOS (o flock não), com o PID de quem pegou a trava dentro: se a rodada morrer sem
+# limpeza (kill -9), o próximo alvo vê que o PID não existe mais e assume a trava em vez de ficar
+# preso. Trava sem o arquivo de PID (rodada morta entre o mkdir e a gravação) não é assumida: o
+# alvo pede para apagar o diretório, para não derrubar uma rodada que acabou de começar. Um
+# arquivo solto no mesmo caminho (sobra da versão anterior, que usava flock) é apagado e a trava
+# é assumida.
+# A limpeza (banco e trava) roda no fim normal, na falha e também no Ctrl-C (INT/TERM); o shell
+# só executa o trap quando o comando da frente termina, e no terminal o Ctrl-C interrompe o
+# Playwright junto, então a limpeza é imediata.
+define run-e2e
+	@if ! mkdir "$(E2E_LOCK_DIR)" 2>/dev/null; then \
+		if [ ! -d "$(E2E_LOCK_DIR)" ]; then \
+			rm -f "$(E2E_LOCK_DIR)"; \
+			mkdir "$(E2E_LOCK_DIR)" 2>/dev/null || { echo "Não consegui pegar a trava E2E ($(E2E_LOCK_DIR))."; exit 1; }; \
+		elif [ ! -r "$(E2E_LOCK_DIR)/pid" ]; then \
+			echo "A trava E2E ($(E2E_LOCK_DIR)) existe sem dono. Se não houver rodada E2E em andamento, apague esse diretório e rode de novo."; \
+			exit 1; \
+		elif kill -0 "$$(cat "$(E2E_LOCK_DIR)/pid")" 2>/dev/null; then \
+			echo "Já existe uma rodada E2E em andamento nesta máquina (make test-e2e ou make test-e2e-stress): espere ela terminar."; \
+			exit 1; \
+		else \
+			rm -rf "$(E2E_LOCK_DIR)"; \
+			mkdir "$(E2E_LOCK_DIR)" 2>/dev/null || { echo "Não consegui pegar a trava E2E ($(E2E_LOCK_DIR))."; exit 1; }; \
+		fi; \
+	fi; \
+	echo $$$$ > "$(E2E_LOCK_DIR)/pid"; \
+	trap 'docker stop $(E2E_DB_CONTAINER) >/dev/null 2>&1; rm -rf "$(E2E_LOCK_DIR)"' EXIT; \
+	trap 'exit 130' INT TERM; \
+	cd backend && go build -o /dev/null ./cmd/server || exit $$?; \
+	docker rm -f $(E2E_DB_CONTAINER) >/dev/null 2>&1 || true; \
+	docker run -d --rm --name $(E2E_DB_CONTAINER) \
+		-e POSTGRES_USER=xet -e POSTGRES_PASSWORD=xet -e POSTGRES_DB=xet \
+		-p 15432:5432 $(POSTGRES_IMAGE) >/dev/null || exit $$?; \
+	until docker exec $(E2E_DB_CONTAINER) pg_isready -h 127.0.0.1 -U xet -d xet >/dev/null 2>&1; do sleep 1; done; \
+	cd ../frontend && DATABASE_URL="$(E2E_DATABASE_URL)" $(1)
+endef
+
+.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify ci-ffmpeg up down logs create-admin dev-create-admin
 
 ## Desenvolvimento: banco em :5440, backend em :8090 e frontend em :5173 (com proxy para o backend).
 ## Portas fora das padrão (5432/5433/8080/8081) para conviver com outros projetos rodando na mesma máquina.
@@ -99,14 +156,18 @@ test-backend:
 # Os testes ponta a ponta usam um banco próprio, criado do zero e removido ao final.
 # O backend é compilado antes para que o Playwright não espere a compilação ao subir o servidor.
 test-e2e:
-	@cd backend && go build -o /dev/null ./cmd/server
-	@docker rm -f $(E2E_DB_CONTAINER) >/dev/null 2>&1 || true
-	@docker run -d --rm --name $(E2E_DB_CONTAINER) \
-		-e POSTGRES_USER=xet -e POSTGRES_PASSWORD=xet -e POSTGRES_DB=xet \
-		-p 15432:5432 $(POSTGRES_IMAGE) >/dev/null
-	@until docker exec $(E2E_DB_CONTAINER) pg_isready -h 127.0.0.1 -U xet -d xet >/dev/null 2>&1; do sleep 1; done
-	@cd frontend && DATABASE_URL="$(E2E_DATABASE_URL)" npm run test:e2e; \
-		status=$$?; docker stop $(E2E_DB_CONTAINER) >/dev/null; exit $$status
+	$(call run-e2e,npm run test:e2e)
+
+## Estresse do E2E (#534): roda várias vezes só os arquivos afetados pelas corridas da #528 (os
+## que usam queuedTicketId/openQueued e o conversas-nova.spec.ts, que não usa o helper), sem
+## repetição automática e com vários navegadores ao mesmo tempo, sobre o banco próprio
+## do test-e2e (criado do zero e removido ao final). Serve para reproduzir as corridas sob
+## carga, não para o CI. Não altera nenhum teste; a carga vem de E2E_STRESS_REPEAT e
+## E2E_STRESS_WORKERS (padrão no topo do Makefile). Como o test-e2e, usa a trava E2E: os
+## dois não rodam juntos na mesma máquina.
+test-e2e-stress:
+	@echo "Estresse E2E: $(E2E_STRESS_REPEAT) repetições, $(E2E_STRESS_WORKERS) workers, retries=0"
+	$(call run-e2e,npx playwright test $(E2E_STRESS_SPECS) --retries=0 --repeat-each=$(E2E_STRESS_REPEAT) --workers=$(E2E_STRESS_WORKERS))
 
 ## Lint: golangci-lint (via Docker) no backend; oxlint, Prettier e os tipos do E2E no
 ## frontend e Prettier no kit de verificação.
