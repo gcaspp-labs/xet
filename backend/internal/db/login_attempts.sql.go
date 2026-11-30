@@ -35,24 +35,33 @@ func (q *Queries) DeleteStaleLoginAttempts(ctx context.Context) error {
 	return err
 }
 
-const refundLoginAttempt = `-- name: RefundLoginAttempt :exec
-update login_attempts
-set failures = failures - 1,
-    locked_until = case when failures - 1 < $1::integer then null else locked_until end
-where scope = $2 and subject = $3
+const loginLocked = `-- name: LoginLocked :one
+select exists (
+    select 1 from login_attempts
+    where locked_until > now()
+        and ((scope = $1 and subject = $2) or (scope = $3 and subject = $4))
+) as locked
 `
 
-type RefundLoginAttemptParams struct {
-	MaxFailures int32
-	Scope       string
-	Subject     string
+type LoginLockedParams struct {
+	EmailScope string
+	Email      string
+	IpScope    string
+	Ip         string
 }
 
-// Devolve a tentativa de um login certo. Só a própria tentativa, para quem tem
-// uma conta não zerar a contagem do IP entre uma tentativa errada e outra.
-func (q *Queries) RefundLoginAttempt(ctx context.Context, arg RefundLoginAttemptParams) error {
-	_, err := q.db.Exec(ctx, refundLoginAttempt, arg.MaxFailures, arg.Scope, arg.Subject)
-	return err
+// Diz se o e-mail ou o IP estão bloqueados por tentativas erradas. Lido antes
+// da senha, para um login bloqueado ser recusado mesmo com a senha certa.
+func (q *Queries) LoginLocked(ctx context.Context, arg LoginLockedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, loginLocked,
+		arg.EmailScope,
+		arg.Email,
+		arg.IpScope,
+		arg.Ip,
+	)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
 
 const registerLoginAttempt = `-- name: RegisterLoginAttempt :one
@@ -79,9 +88,10 @@ type RegisterLoginAttemptParams struct {
 	MaxFailures int32
 }
 
-// Conta a tentativa antes de conferir a senha, na linha travada. Sem linha de
-// volta, o bloqueio está ativo e a tentativa não conta. Depois de 15 minutos a
-// contagem recomeça.
+// Conta a tentativa errada na linha travada, depois de a senha ser conferida
+// (#535). Sem linha de volta, o bloqueio está ativo e a tentativa não conta; é
+// o que segura o limite quando várias tentativas erradas chegam juntas. Depois
+// de 15 minutos a contagem recomeça.
 func (q *Queries) RegisterLoginAttempt(ctx context.Context, arg RegisterLoginAttemptParams) (int32, error) {
 	row := q.db.QueryRow(ctx, registerLoginAttempt, arg.Scope, arg.Subject, arg.MaxFailures)
 	var failures int32

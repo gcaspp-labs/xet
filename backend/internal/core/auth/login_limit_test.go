@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -108,6 +109,48 @@ func TestLoginFailuresStartOverOnSuccessAndWithTime(t *testing.T) {
 	e.failLogins("ana@exemplo.com", auth.MaxEmailFailures-1)
 	if status := e.loginStatus("ana@exemplo.com", testPassword); status != http.StatusOK {
 		t.Fatalf("after old failures: status %d", status)
+	}
+}
+
+func TestLoginAcceptsSimultaneousCorrectLogins(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	sector := e.Sector("Contabilidade")
+	u := e.User("ana@exemplo.com", db.UserRoleAgent, &sector.ID)
+	// A senha com o custo padrão do bcrypt leva o tempo da aplicação real. Com o
+	// custo mínimo dos testes, a conferência é rápida demais e as limpezas de um
+	// login se intercalam com o cadastro do outro, escondendo a corrida (#535).
+	hash, err := bcrypt.GenerateFromPassword([]byte(testPassword), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Pool.Exec(t.Context(), "update users set password_hash = $1 where id = $2", string(hash), u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Um login certo não gasta o limite de tentativas erradas: com a contagem
+	// antes da senha, os últimos logins simultâneos recebiam 429 (#535).
+	const attempts = 6
+	statuses := make([]int, attempts)
+	var wg sync.WaitGroup
+	for i := range attempts {
+		wg.Go(func() {
+			statuses[i] = e.loginStatus("ana@exemplo.com", testPassword)
+		})
+	}
+	wg.Wait()
+
+	for i, status := range statuses {
+		if status != http.StatusOK {
+			t.Fatalf("simultaneous login %d: status %d, want 200", i+1, status)
+		}
+	}
+	var rows int
+	if err := e.Pool.QueryRow(t.Context(), "select count(*) from login_attempts").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("right logins counted as attempts: %d", rows)
 	}
 }
 

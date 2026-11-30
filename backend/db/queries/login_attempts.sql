@@ -1,6 +1,7 @@
--- Conta a tentativa antes de conferir a senha, na linha travada. Sem linha de
--- volta, o bloqueio está ativo e a tentativa não conta. Depois de 15 minutos a
--- contagem recomeça.
+-- Conta a tentativa errada na linha travada, depois de a senha ser conferida
+-- (#535). Sem linha de volta, o bloqueio está ativo e a tentativa não conta; é
+-- o que segura o limite quando várias tentativas erradas chegam juntas. Depois
+-- de 15 minutos a contagem recomeça.
 -- name: RegisterLoginAttempt :one
 insert into login_attempts (scope, subject, failures, last_failure_at)
 values (@scope, @subject, 1, now())
@@ -18,16 +19,17 @@ set failures = case
 where login_attempts.locked_until is null or login_attempts.locked_until <= now()
 returning failures;
 
+-- Diz se o e-mail ou o IP estão bloqueados por tentativas erradas. Lido antes
+-- da senha, para um login bloqueado ser recusado mesmo com a senha certa.
+-- name: LoginLocked :one
+select exists (
+    select 1 from login_attempts
+    where locked_until > now()
+        and ((scope = @email_scope and subject = @email) or (scope = @ip_scope and subject = @ip))
+) as locked;
+
 -- name: DeleteLoginAttempts :exec
 delete from login_attempts
-where scope = @scope and subject = @subject;
-
--- Devolve a tentativa de um login certo. Só a própria tentativa, para quem tem
--- uma conta não zerar a contagem do IP entre uma tentativa errada e outra.
--- name: RefundLoginAttempt :exec
-update login_attempts
-set failures = failures - 1,
-    locked_until = case when failures - 1 < @max_failures::integer then null else locked_until end
 where scope = @scope and subject = @subject;
 
 -- name: DeleteStaleLoginAttempts :exec
