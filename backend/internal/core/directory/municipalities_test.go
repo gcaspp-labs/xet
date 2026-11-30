@@ -9,6 +9,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
+// Os municípios vêm da migração: os 645 de São Paulo, com o código AUDESP de 4
+// dígitos, e só supervisor e administrador os leem, para o formulário de órgão.
 func TestMunicipalitiesAreLoaded(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -62,6 +64,8 @@ func TestMunicipalitiesAreLoaded(t *testing.T) {
 	}
 }
 
+// O município aparece ao lado do órgão na lista, na busca e no contato, e a busca
+// de órgãos o encontra pelo nome, sem diferenciar maiúsculas e acentos.
 func TestOrganizationShowsMunicipality(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -111,5 +115,3 @@ func TestOrganizationShowsMunicipality(t *testing.T) {
 		t.Errorf("contact list: %v", contacts)
 	}
 }
-
-// Setores e módulos do contato (spec.md): o filtro da busca e os vínculos do cadastro.

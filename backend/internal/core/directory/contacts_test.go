@@ -249,6 +249,3 @@ func TestContactSearchByMunicipalityAndOrganization(t *testing.T) {
 		}
 	}
 }
-
-// Alterações de setores e módulos ficam na auditoria, só com o que mudou, e
-// uma recusa não deixa registro.

@@ -8,6 +8,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
+// Setores e módulos do contato (spec.md): o filtro da busca e os vínculos do cadastro.
 func TestContactSectorsAndModules(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -187,6 +188,8 @@ func TestContactSectorsAndModules(t *testing.T) {
 	}
 }
 
+// Alterações de setores e módulos ficam na auditoria, só com o que mudou, e
+// uma recusa não deixa registro.
 func TestContactLinksAreAudited(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

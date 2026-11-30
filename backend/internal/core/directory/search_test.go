@@ -112,6 +112,3 @@ func TestOrganizationSearchByWords(t *testing.T) {
 		}
 	}
 }
-
-// Os municípios vêm da migração: os 645 de São Paulo, com o código AUDESP de 4
-// dígitos, e só supervisor e administrador os leem, para o formulário de órgão.

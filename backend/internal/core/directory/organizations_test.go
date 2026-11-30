@@ -284,6 +284,3 @@ func TestOrganizationNameIsUniqueInMunicipality(t *testing.T) {
 		t.Errorf("concurrent create: %d created, want 1", created)
 	}
 }
-
-// O município aparece ao lado do órgão na lista, na busca e no contato, e a busca
-// de órgãos o encontra pelo nome, sem diferenciar maiúsculas e acentos.
