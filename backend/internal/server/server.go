@@ -13,8 +13,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
 	"github.com/gcaspp-labs/xet/backend/internal/core/users"
-	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
-	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 )

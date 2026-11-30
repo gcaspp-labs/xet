@@ -1,6 +1,6 @@
 # Mensageria atrás de um adaptador, com Whatsmeow no piloto
 
-O piloto conecta o WhatsApp pelo Whatsmeow, que usa o protocolo do WhatsApp Web, e não pela API oficial da Meta (Cloud API). A conexão é não oficial: a operação aceita o custo de manter a integração e as possíveis desconexões (`spec.md`, Estrutura e implantação). Como a troca pela API oficial é prevista, toda a mensageria passa por um contrato com tipos neutros (`internal/helpdesk/messaging`), e nada fora do subpacote do provedor importa o Whatsmeow. Os identificadores no banco são neutros (`external_*`), e cada setor registra o seu provedor, para migrar um setor por vez.
+O piloto conecta o WhatsApp pelo Whatsmeow, que usa o protocolo do WhatsApp Web, e não pela API oficial da Meta (Cloud API). A conexão é não oficial: a operação aceita o custo de manter a integração e as possíveis desconexões (`spec.md`, Estrutura e implantação). Como a troca pela API oficial é prevista, toda a mensageria passa por um contrato com tipos neutros (`internal/features/helpdesk/messaging`), e nada fora do subpacote do provedor importa o Whatsmeow. Os identificadores no banco são neutros (`external_*`), e cada setor registra o seu provedor, para migrar um setor por vez.
 
 ## Consequências
 

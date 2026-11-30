@@ -139,13 +139,13 @@ check-generated: sqlc check-emoji-catalog
 	@test -z "$$(git status --porcelain -- backend/internal/db)" || \
 		(echo "Arquivos gerados pelo sqlc não commitados em backend/internal/db." && exit 1)
 
-## Regera a tabela de emojis das reações (backend/internal/helpdesk/emoji_catalog.txt) a partir
+## Regera a tabela de emojis das reações (backend/internal/features/helpdesk/emoji_catalog.txt) a partir
 ## do seletor do frontend (emojibase-data instalado + grupos do EmojiPicker.tsx) e falha se ela
 ## mudar. Roda só o teste do catálogo, sem -race nem banco.
 check-emoji-catalog: frontend-deps
-	cd backend && go test ./internal/helpdesk -count=1 -run '^TestEmojiCatalogFollowsThePicker$$' -update-emoji-catalog
-	@git diff --exit-code -- backend/internal/helpdesk/emoji_catalog.txt || \
-		(echo "Tabela de emojis desatualizada: com npm ci no frontend, rode em backend/ go test ./internal/helpdesk -run TestEmojiCatalogFollowsThePicker -update-emoji-catalog e commite o resultado." && exit 1)
+	cd backend && go test ./internal/features/helpdesk -count=1 -run '^TestEmojiCatalogFollowsThePicker$$' -update-emoji-catalog
+	@git diff --exit-code -- backend/internal/features/helpdesk/emoji_catalog.txt || \
+		(echo "Tabela de emojis desatualizada: com npm ci no frontend, rode em backend/ go test ./internal/features/helpdesk -run TestEmojiCatalogFollowsThePicker -update-emoji-catalog e commite o resultado." && exit 1)
 
 ## Testes: integração do backend e ponta a ponta com Playwright.
 test: test-backend test-e2e
