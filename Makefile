@@ -9,6 +9,9 @@ LINT_CACHE_DIR ?= $(HOME)/.cache/xet-lint
 DEV_DATABASE_URL ?= postgres://xet:xet@localhost:5440/xet?sslmode=disable
 E2E_DB_CONTAINER := xet-e2e-db
 E2E_DATABASE_URL := postgres://xet:xet@localhost:15432/xet?sslmode=disable
+# Trava dos alvos E2E (ver run-e2e): um arquivo por máquina, porque os dois alvos disputam o
+# mesmo contêiner de banco e as mesmas portas do Playwright.
+E2E_LOCK_FILE ?= /tmp/xet-e2e.lock
 
 # Carga do alvo test-e2e-stress (#534). Padrão escolhido: 10 repetições de cada caso com 6
 # navegadores em paralelo, mais que os 4 do uso local, sobre o mesmo banco compartilhado.
@@ -30,6 +33,27 @@ export PATH := $(SNAP_DOCKER_BIN):$(PATH)
 export DOCKER_HOST ?= unix:///var/run/docker.sock
 endif
 endif
+
+# Corpo comum dos alvos E2E: pega a trava, compila o backend, sobe o banco próprio do E2E,
+# roda $(1) com esse banco e derruba o banco no fim, com a rodada passando ou falhando. Fica
+# num shell só para a trava segurar a rodada inteira e a limpeza rodar até se o Playwright quebrar.
+# A trava evita rodar test-e2e e test-e2e-stress juntos: os dois usam o mesmo contêiner e as
+# mesmas portas, e um derrubaria o banco do outro no meio da rodada.
+define run-e2e
+	@exec 9>"$(E2E_LOCK_FILE)"; \
+	if ! flock -n 9; then \
+		echo "Já existe uma rodada E2E em andamento nesta máquina (make test-e2e ou make test-e2e-stress): espere ela terminar."; \
+		exit 1; \
+	fi; \
+	trap 'docker stop $(E2E_DB_CONTAINER) >/dev/null 2>&1' EXIT; \
+	cd backend && go build -o /dev/null ./cmd/server || exit $$?; \
+	docker rm -f $(E2E_DB_CONTAINER) >/dev/null 2>&1 || true; \
+	docker run -d --rm --name $(E2E_DB_CONTAINER) \
+		-e POSTGRES_USER=xet -e POSTGRES_PASSWORD=xet -e POSTGRES_DB=xet \
+		-p 15432:5432 $(POSTGRES_IMAGE) >/dev/null || exit $$?; \
+	until docker exec $(E2E_DB_CONTAINER) pg_isready -h 127.0.0.1 -U xet -d xet >/dev/null 2>&1; do sleep 1; done; \
+	cd ../frontend && DATABASE_URL="$(E2E_DATABASE_URL)" 9>&- $(1)
+endef
 
 .PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify ci-ffmpeg up down logs create-admin dev-create-admin
 
@@ -110,31 +134,17 @@ test-backend:
 # Os testes ponta a ponta usam um banco próprio, criado do zero e removido ao final.
 # O backend é compilado antes para que o Playwright não espere a compilação ao subir o servidor.
 test-e2e:
-	@cd backend && go build -o /dev/null ./cmd/server
-	@docker rm -f $(E2E_DB_CONTAINER) >/dev/null 2>&1 || true
-	@docker run -d --rm --name $(E2E_DB_CONTAINER) \
-		-e POSTGRES_USER=xet -e POSTGRES_PASSWORD=xet -e POSTGRES_DB=xet \
-		-p 15432:5432 $(POSTGRES_IMAGE) >/dev/null
-	@until docker exec $(E2E_DB_CONTAINER) pg_isready -h 127.0.0.1 -U xet -d xet >/dev/null 2>&1; do sleep 1; done
-	@cd frontend && DATABASE_URL="$(E2E_DATABASE_URL)" npm run test:e2e; \
-		status=$$?; docker stop $(E2E_DB_CONTAINER) >/dev/null; exit $$status
+	$(call run-e2e,npm run test:e2e)
 
 ## Estresse do E2E (#534): roda só os casos que usam queuedTicketId/openQueued várias vezes,
 ## sem repetição automática e com vários navegadores ao mesmo tempo, sobre o banco próprio
 ## do test-e2e (criado do zero e removido ao final). Serve para reproduzir as corridas sob
 ## carga, não para o CI. Não altera nenhum teste; a carga vem de E2E_STRESS_REPEAT e
-## E2E_STRESS_WORKERS (padrão no topo do Makefile).
+## E2E_STRESS_WORKERS (padrão no topo do Makefile). Como o test-e2e, usa a trava E2E: os
+## dois não rodam juntos na mesma máquina.
 test-e2e-stress:
 	@echo "Estresse E2E: $(E2E_STRESS_REPEAT) repetições, $(E2E_STRESS_WORKERS) workers, retries=0"
-	@cd backend && go build -o /dev/null ./cmd/server
-	@docker rm -f $(E2E_DB_CONTAINER) >/dev/null 2>&1 || true
-	@docker run -d --rm --name $(E2E_DB_CONTAINER) \
-		-e POSTGRES_USER=xet -e POSTGRES_PASSWORD=xet -e POSTGRES_DB=xet \
-		-p 15432:5432 $(POSTGRES_IMAGE) >/dev/null
-	@until docker exec $(E2E_DB_CONTAINER) pg_isready -h 127.0.0.1 -U xet -d xet >/dev/null 2>&1; do sleep 1; done
-	@cd frontend && DATABASE_URL="$(E2E_DATABASE_URL)" npx playwright test $(E2E_STRESS_SPECS) \
-		--retries=0 --repeat-each=$(E2E_STRESS_REPEAT) --workers=$(E2E_STRESS_WORKERS); \
-		status=$$?; docker stop $(E2E_DB_CONTAINER) >/dev/null; exit $$status
+	$(call run-e2e,npx playwright test $(E2E_STRESS_SPECS) --retries=0 --repeat-each=$(E2E_STRESS_REPEAT) --workers=$(E2E_STRESS_WORKERS))
 
 ## Lint: golangci-lint (via Docker) no backend; oxlint, Prettier e os tipos do E2E no
 ## frontend e Prettier no kit de verificação.

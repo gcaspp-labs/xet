@@ -7,6 +7,7 @@ Os comandos do xet que as skills rodam, a partir da raiz do repositório. Este a
 | Subir o ambiente de desenvolvimento | `make dev` (banco em `:5440`, backend em `:8090`, frontend em `:5173`); roda `npm ci` no frontend sozinho quando o `package.json` ou o lockfile são mais novos que o `node_modules` |
 | Reiniciar o ambiente na branch atual | `make dev-restart` (em segundo plano, log em `/tmp/xet-dev.log`; necessário a cada mudança no backend) |
 | Testes | `make test` (integração do backend com `go test -race` e ponta a ponta com Playwright); separados: `make test-backend` e `make test-e2e` |
+| Estresse dos testes ponta a ponta | `make test-e2e-stress` (roda só os casos que usam o `queuedTicketId`, 10 vezes por padrão com 6 navegadores ao mesmo tempo e sem retries; `E2E_STRESS_REPEAT`, `E2E_STRESS_WORKERS` e `E2E_STRESS_SPECS` mudam a carga; não é para o CI, e ele e o `make test-e2e` não rodam juntos na mesma máquina) |
 | Lint e formatação | `make lint` |
 | Conferência do código gerado | `make check-generated` (sqlc, `go.mod` e a tabela de emojis das reações, que pede `npm ci` no frontend e o roda sozinho; depois de mudar `backend/db/queries`, rode `make sqlc` antes) |
 | Protótipo de interface | `make dev-restart` na branch `prototype/*`, com a tela aberta em `http://localhost:5173`, depois do preparo isolado descrito abaixo |
