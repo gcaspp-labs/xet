@@ -100,6 +100,21 @@ func (e *testEnv) nextEvent(conn *websocket.Conn) helpdesk.Event {
 	return ev
 }
 
+// nextFrame waits for the next raw frame of the connection. Comparing the
+// exact JSON proves the panel keeps receiving the same event after the move
+// to internal/platform (docs/architecture.md, Tempo real). The JSON writer
+// ends the frame with a newline, trimmed before the comparison.
+func (e *testEnv) nextFrame(conn *websocket.Conn) string {
+	e.T.Helper()
+	ctx, cancel := context.WithTimeout(e.T.Context(), 5*time.Second)
+	defer cancel()
+	_, data, err := conn.Read(ctx)
+	if err != nil {
+		e.T.Fatalf("read frame: %v", err)
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func TestOnlyOneAgentAssignsConcurrently(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
