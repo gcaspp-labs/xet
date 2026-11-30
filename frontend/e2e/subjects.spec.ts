@@ -463,18 +463,16 @@ test('supervisor e administrador consultam quando são responsáveis', async ({ 
       })
     ).ok(),
   ).toBeTruthy()
-  const named: Record<string, string> = {}
-  for (const name of ['Cliente Supervisor', 'Cliente Administrador']) {
-    const contact = `${name} ${unique().id}`
-    const phone = unique().phone
-    named[contact] = phone
+  const supervisorContact = { name: `Cliente Supervisor ${unique().id}`, phone: unique().phone }
+  const adminContact = { name: `Cliente Administrador ${unique().id}`, phone: unique().phone }
+  for (const contact of [supervisorContact, adminContact]) {
     expect(
       (
         await api.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
           data: {
             externalMessageId: `E2E-${unique().id}`,
-            phone,
-            contactName: contact,
+            phone: contact.phone,
+            contactName: contact.name,
             body: 'Ajuda',
           },
         })
@@ -484,10 +482,8 @@ test('supervisor e administrador consultam quando são responsáveis', async ({ 
   await api.dispose()
   await addSolutions(baseURL!, sector.id, 'Orientações', ['Resposta do setor.'])
   await signIn(page, supervisor, userPassword)
-  const supervisorContact = Object.keys(named).find((name) => name.includes('Supervisor'))!
-  const adminContact = Object.keys(named).find((name) => name.includes('Administrador'))!
-  const adminTicketUrl = `/chamados/${await queuedTicketId(page, named[adminContact])}`
-  await openQueued(page, supervisorContact, named[supervisorContact])
+  const adminTicketUrl = `/chamados/${await queuedTicketId(page, adminContact.phone)}`
+  await openQueued(page, supervisorContact.name, supervisorContact.phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await page.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(page.getByText('Resposta do setor.')).toBeVisible()
