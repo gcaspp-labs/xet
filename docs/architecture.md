@@ -1,6 +1,6 @@
 # Arquitetura técnica — Central de atendimento via WhatsApp
 
-O estado técnico atual do xet. As regras de negócio estão em [features/](features/) e as globais em [spec.md](../spec.md), o modelo de dados em [data-model.md](data-model.md) e as decisões difíceis de reverter, com o motivo, em [adr/](adr/).
+O estado técnico atual do xet e, onde o texto avisa, o desenho alvo da reestruturação do backend. As regras de negócio estão em [features/](features/) e as globais em [spec.md](../spec.md), o modelo de dados em [data-model.md](data-model.md) e as decisões difíceis de reverter, com o motivo, em [adr/](adr/).
 
 ## Componentes
 
@@ -22,6 +22,49 @@ O estado técnico atual do xet. As regras de negócio estão em [features/](feat
 - **Mensagens idempotentes:** cada mensagem é gravada com o identificador externo do provedor, evitando duplicidade em reconexões.
 - **Mídia baixada na chegada:** anexos recebidos são baixados e salvos imediatamente, pois os links do WhatsApp expiram.
 - **Disco local no piloto:** a interface de armazenamento fica em `internal/core/storage`, com a implementação em disco sob o diretório `STORAGE_DIR` (padrão `data/media`, relativo ao diretório do backend; no Docker Compose, o volume `media-data` em `/data/media`). Cada arquivo recebe uma chave aleatória organizada por ano e mês (`2026/10/<hex>`).
+
+## Monólito modular
+
+O desenho alvo do backend é um serviço Go só, com um banco só, dividido em três camadas por pasta em `backend/internal/`: `platform`, `core` e `features` ([ADR 0007](adr/0007-erp-uma-empresa-monolito-modular.md)). Tudo roda no mesmo processo, na mesma transação e no mesmo deploy: não há microsserviço, banco por módulo nem barramento de eventos ([ADR 0002](adr/0002-modular-monolith.md)).
+
+| Camada | O que é | Exemplos |
+| --- | --- | --- |
+| `platform` | O técnico, sem regra de negócio: HTTP, paginação, armazenamento e tempo real | `httpx` (leitura da requisição, respostas e erros), `paging` (paginação), `storage` (arquivos), `realtime` (conexões WebSocket e entrega dos avisos) |
+| `core` | O negócio compartilhado: quem é a pessoa, o que ela pode, setores, órgãos e contatos | `auth`, `users`, `sectors`, `directory`, `audit` |
+| `features` | Um módulo do ERP: as regras de um assunto e as tabelas de que ele é dono | `helpdesk` (chamados, mensagens, WhatsApp, áudio) |
+| `server` | Monta o roteador e liga as peças; é o único que conhece várias features | `internal/server`; `cmd/server` sobe o processo |
+
+**Regra de importação (alvo):** `cmd/server` e `server` → `features` → `core` → `platform`. A seta quer dizer "pode importar": uma feature importa o core e o platform; o core importa o platform; o platform não importa nem um nem outro, e ninguém importa para cima. Ou seja, o core nunca importa uma feature, uma feature nunca importa outra e o platform não tem regra de negócio. Hoje a regra entre módulos é conferida pelo `depguard` (`backend/.golangci.yml`), e o `make lint` falha se for quebrada; a #540 acrescenta o teste no CI que cobre as três camadas.
+
+**Feature é o módulo do ERP.** Uma feature é o pacote que tem as regras de um assunto do sistema (o atendimento, depois os contratos) e as tabelas de que é dona; as regras de cada funcionalidade continuam em [features/](features/). Cuidado com a palavra: **módulo, no banco, é outra coisa** — a tabela `modules` guarda o sistema que um setor atende (Contracheque, Ponto, Férias), cadastrado no setor, e não um módulo do ERP. No código, o módulo do ERP se chama `features`; `modules` continua sendo o catálogo do setor.
+
+**Como duas features conversam.** Uma feature não importa a outra. Quando uma precisa da outra, quem coordena é o `server` ou o `cmd/server`: o core define a pergunta (uma interface) e o `main` liga a implementação da feature que sabe responder; ou um pacote de fluxo importa as duas e expõe a operação combinada, sem ser feature (não tem tabela nem rota própria). A chamada é de função, na mesma transação, sem barramento de eventos. O exemplo é a #538: o core pergunta se o usuário pode ser desativado, e o helpdesk responde com os chamados em andamento.
+
+**Dono de cada tabela.** Só o dono grava a tabela; outra camada ou feature lê pela consulta do dono, nunca escrevendo por fora. Duas tabelas têm donos divididos, na mesma tabela por enquanto: `sectors` (o core é dono do nome, do ativo e dos módulos atendidos; o helpdesk, das colunas do WhatsApp) e `contacts` (o core é dono do cadastro; o helpdesk, da foto).
+
+| Tabela | Dono |
+| --- | --- |
+| `users`, `sessions`, `login_attempts` | core |
+| `audit_logs` | core |
+| `sectors` (nome, ativo, módulos atendidos) | core |
+| `sectors` (telefone, provedor, status da conexão do WhatsApp) | helpdesk |
+| `modules` | core |
+| `organizations`, `municipalities` | core |
+| `contacts` (cadastro) | core |
+| `contacts` (foto) | helpdesk |
+| `contact_sectors`, `contact_modules` | core |
+| `tickets`, `ticket_modules` | helpdesk |
+| `messages`, `message_actions`, `message_changes`, `message_reactions` | helpdesk |
+| `internal_notes` | helpdesk |
+| `subjects`, `subject_solutions` | helpdesk |
+| `media_files` | helpdesk |
+| `protocol_counters` | helpdesk |
+| `legacy_launches`, `legacy_launch_settings` (entram com o robô do legado, #410) | helpdesk |
+| `whatsmeow_*` (armazenamento do adaptador) | helpdesk, no adaptador `messaging/whatsmeow` |
+
+O tempo real segue a mesma divisão: o `platform` tem o hub genérico, que só sabe entregar um aviso ao número do setor; os tipos de evento — o aviso de chamado e o de conexão — são do helpdesk, que os publica. O hub não conhece chamado nem WhatsApp.
+
+**Estado atual e o caminho.** Este é o desenho alvo, e o código ainda não está assim: hoje `internal/core` tem `httpx`, `paging`, `storage` e `realtime` dentro, `core/users` consulta chamados e o helpdesk fica em `internal/helpdesk`. A mudança vem nas issues, nesta ordem: #537 cria `internal/platform` e move `httpx`, `paging`, `storage` e `realtime`; #538 tira a consulta de chamados do `core/users`; #539 move `internal/helpdesk` para `internal/features/helpdesk`; #540 põe o teste da regra de importação no CI; #541 divide `core/directory/directory.go` por assunto; #542 organiza `db/queries` por dono (`core/` e `helpdesk/`); #543 separa os `*_http.go` e o `routes.go` do helpdesk numa subpasta `http/`. Até elas entrarem, os caminhos citados no resto deste documento são os de hoje.
 
 ## Adaptador de mensageria
 
@@ -232,6 +275,8 @@ O oxlint substitui o ESLint ([ADR 0005](adr/0005-oxlint-instead-of-eslint.md)).
 
 ## Estrutura do repositório
 
+Hoje:
+
 ```
 backend/                 Serviço Go
   cmd/server/            Ponto de entrada
@@ -244,6 +289,7 @@ backend/                 Serviço Go
     realtime/            Conexões WebSocket e eventos
     storage/             Armazenamento de arquivos
     httpx/               Leitura da requisição, respostas e erros
+    paging/              Paginação
   internal/helpdesk/     Central de atendimento
     messaging/           Contrato e adaptadores do WhatsApp
     audio/               Conversão das gravações
@@ -258,11 +304,43 @@ frontend/                Aplicação React
 deploy/                  Docker Compose, Caddyfile
 ```
 
-`internal/core` não importa módulos, e um módulo importa só o `core` e os pacotes de apoio (`db`, `testdb`, `testapi`), nunca outro módulo ([ADR 0002](adr/0002-modular-monolith.md)). Dentro de `core`, `users`, `sectors`, `directory` e `realtime` usam `auth`, e todos podem usar `audit` e `httpx`; `helpdesk/messaging` não conhece nenhum outro domínio e só emite eventos. As regras entre módulos são garantidas pelo `depguard`, em `backend/.golangci.yml`: o `make lint` falha se forem quebradas. Módulo novo ganha pasta própria em `internal/`, uma regra no `depguard` e uma linha em `internal/server`.
+Alvo da reestruturação (#537–#543), com as três camadas:
+
+```
+backend/                 Serviço Go
+  cmd/server/            Ponto de entrada; monta as peças
+  internal/platform/     Técnico, sem regra de negócio
+    httpx/               Leitura da requisição, respostas e erros
+    paging/              Paginação
+    storage/             Armazenamento de arquivos
+    realtime/            Hub das conexões WebSocket (os eventos são do helpdesk)
+  internal/core/         Negócio compartilhado
+    auth/                Login, sessão, permissões e middlewares
+    users/               Cadastro de usuários e senhas
+    sectors/             Setores e módulos atendidos
+    directory/           Órgãos e contatos
+    audit/               Conjuntos de alterações da auditoria
+  internal/features/
+    helpdesk/            Central de atendimento
+      http/              Rotas e respostas HTTP (#543)
+      messaging/         Contrato e adaptadores do WhatsApp
+      audio/             Conversão das gravações
+  internal/server/       Monta o roteador com as rotas das features
+  internal/testapi/      Sobe o servidor para os testes de integração
+  internal/db/           Código gerado pelo sqlc (não editar)
+  internal/config/       Configuração por variáveis de ambiente
+  internal/testdb/       Bancos isolados para testes de integração
+  db/migrations/         Migrações (goose), embutidas no binário
+  db/queries/            SQL para o sqlc, por dono: core/ e helpdesk/ (#542)
+frontend/                Aplicação React
+deploy/                  Docker Compose, Caddyfile
+```
+
+As regras entre as camadas estão em "Monólito modular"; enquanto a #540 não entra, quem as garante é o `depguard`, em `backend/.golangci.yml`. Feature nova ganha pasta em `internal/features/`, uma regra no `depguard` e uma linha em `internal/server`.
 
 Cada pacote com rotas expõe um `Handler` com `Routes(r chi.Router)`; `internal/server` só os monta. As rotas de `auth` ficam fora da exigência de sessão, porque incluem o login, e as dos demais já chegam com ela.
 
-Ficam como estão, porque separá-los exigiria mudar o banco ou uma regra: `core/users` consulta os chamados em andamento do usuário antes de desativá-lo; `sectors` mantém as colunas do WhatsApp, gravadas por `helpdesk/connection.go`; `audit_logs` mantém a chave para `tickets`. Pelo mesmo motivo, a rota de edição de contato (`PUT /api/contacts/{id}`) fica em `helpdesk/contact_http.go`: ela completa o órgão dos chamados abertos do contato, regra que é do atendimento.
+Ficam como estão, porque separá-los exigiria mudar o banco ou uma regra: `sectors` mantém as colunas do WhatsApp, gravadas por `helpdesk/connection.go`; `audit_logs` mantém a chave para `tickets`. Pelo mesmo motivo, a rota de edição de contato (`PUT /api/contacts/{id}`) fica em `helpdesk/contact_http.go`: ela completa o órgão dos chamados abertos do contato, regra que é do atendimento. A consulta de chamados dentro de `core/users` é o que a #538 tira, por interface ligada no `main`.
 
 ### Um arquivo por assunto
 
