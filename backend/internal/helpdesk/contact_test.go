@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 func (e *testEnv) saveContactName(contactID int64, token, name string) response {
@@ -29,7 +29,7 @@ func TestContactNameIsSavedWithoutRegistering(t *testing.T) {
 			t.Fatalf("save name: status %d, body %v", resp.Status, resp.Body)
 		}
 		// Aviso publicado depois do commit: as telas abertas recarregam o nome.
-		if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+		if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 			t.Fatalf("event = %+v", ev)
 		}
 	}
@@ -118,7 +118,7 @@ func TestContactNameDoesNotReplaceTheRegistration(t *testing.T) {
 	// O cadastro completo tira o aviso e dá o órgão ao chamado, que agora encerra.
 	events := e.subscribe(c.supToken)
 	c.register()
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	detail := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", c.ticket.ID), c.anaToken, nil).Body
@@ -147,10 +147,10 @@ func TestContactChangesAnnounceEveryOpenTicket(t *testing.T) {
 
 	check := func() {
 		t.Helper()
-		if ev := e.nextEvent(sectorEvents); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+		if ev := e.nextEvent(sectorEvents); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 			t.Fatalf("sector event = %+v", ev)
 		}
-		if ev := e.nextEvent(rhEvents); ev != realtime.TicketChanged(rh, rhTicket.ID) {
+		if ev := e.nextEvent(rhEvents); ev != helpdesk.TicketChanged(rh, rhTicket.ID) {
 			t.Fatalf("rh event = %+v", ev)
 		}
 	}

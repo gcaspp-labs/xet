@@ -18,13 +18,13 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/config"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
-	"github.com/gcaspp-labs/xet/backend/internal/core/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/core/users"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging/whatsmeow"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/server"
 )
 

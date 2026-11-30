@@ -14,10 +14,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
-	"github.com/gcaspp-labs/xet/backend/internal/core/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
 type Service struct {

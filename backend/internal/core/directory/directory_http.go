@@ -9,9 +9,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
-	"github.com/gcaspp-labs/xet/backend/internal/core/paging"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
 // Handler serves the routes of the organizations and contacts.

@@ -11,8 +11,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
 
@@ -109,7 +109,7 @@ func (c reactionCase) noMoreEvents(conn *websocket.Conn) {
 	c.T.Helper()
 	ctx, cancel := context.WithTimeout(c.T.Context(), 300*time.Millisecond)
 	defer cancel()
-	var ev realtime.Event
+	var ev helpdesk.Event
 	if err := wsjson.Read(ctx, conn, &ev); err == nil {
 		c.T.Fatalf("unexpected event: %+v", ev)
 	}
@@ -322,7 +322,7 @@ func TestLateAndRepeatedReactionEventsChangeNothing(t *testing.T) {
 	}
 
 	// Só as mudanças avisaram o painel: a do celular é o primeiro aviso, e o da troca vem logo depois.
-	want := realtime.TicketChanged(c.sector.ID, c.ticket.ID)
+	want := helpdesk.TicketChanged(c.sector.ID, c.ticket.ID)
 	if ev := c.nextEvent(events); ev != want {
 		t.Fatalf("first event = %+v", ev)
 	}
@@ -345,11 +345,11 @@ func TestReactionNotifiesThePanelAndKeepsTheLists(t *testing.T) {
 
 	events := c.subscribe(c.token)
 	c.react(c.sector.ID, "IN-1", "👍", now.Add(time.Hour))
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	c.reactFromPhone(c.sector.ID, "OUT-1", "🙏", now.Add(time.Hour))
-	if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event of the phone reaction = %+v", ev)
 	}
 
@@ -381,11 +381,11 @@ func TestRemovedReactionDoesNotComeBackWhenAnOldEventIsDeliveredAgain(t *testing
 			events := c.subscribe(c.token)
 
 			tc.react(c, "👍", t1) // reaction at T1
-			if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+			if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 				t.Fatalf("event of the reaction = %+v", ev)
 			}
 			tc.react(c, "", t2) // removal at T2
-			if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+			if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 				t.Fatalf("event of the removal = %+v", ev)
 			}
 			if r := c.reactions("IN-1"); r[tc.side] != nil || r[tc.other] != nil {
@@ -408,7 +408,7 @@ func TestRemovedReactionDoesNotComeBackWhenAnOldEventIsDeliveredAgain(t *testing
 			if got := emojiOf(t, c.reactions("IN-1")[tc.side]); got != "🙏" {
 				t.Fatalf("newer reaction = %q, want 🙏", got)
 			}
-			if ev := c.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+			if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 				t.Fatalf("event of the newer reaction = %+v", ev)
 			}
 		})

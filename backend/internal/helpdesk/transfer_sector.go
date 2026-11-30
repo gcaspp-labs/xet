@@ -11,7 +11,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
@@ -75,8 +74,8 @@ func (s *Service) TransferToSector(ctx context.Context, actor auth.User, ticketI
 	if err != nil {
 		return db.Ticket{}, err
 	}
-	s.hub.Publish(realtime.TicketChanged(closed.SectorID, closed.ID))
-	s.hub.Publish(realtime.TicketChanged(next.SectorID, next.ID))
+	s.hub.Publish(TicketChanged(closed.SectorID, closed.ID))
+	s.hub.Publish(TicketChanged(next.SectorID, next.ID))
 	return next, nil
 }
 

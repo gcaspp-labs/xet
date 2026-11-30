@@ -15,8 +15,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 // queuedTicket receives a message from a new contact and returns its ticket.
@@ -89,15 +89,30 @@ func (e *testEnv) dial(token string) (*websocket.Conn, int, error) {
 
 // nextEvent waits for the next event of the connection. Receiving events in
 // order proves that nothing else was delivered in between.
-func (e *testEnv) nextEvent(conn *websocket.Conn) realtime.Event {
+func (e *testEnv) nextEvent(conn *websocket.Conn) helpdesk.Event {
 	e.T.Helper()
 	ctx, cancel := context.WithTimeout(e.T.Context(), 5*time.Second)
 	defer cancel()
-	var ev realtime.Event
+	var ev helpdesk.Event
 	if err := wsjson.Read(ctx, conn, &ev); err != nil {
 		e.T.Fatalf("read event: %v", err)
 	}
 	return ev
+}
+
+// nextFrame waits for the next raw frame of the connection. Comparing the
+// exact JSON proves the panel keeps receiving the same event after the move
+// to internal/platform (docs/architecture.md, Tempo real). The JSON writer
+// ends the frame with a newline, trimmed before the comparison.
+func (e *testEnv) nextFrame(conn *websocket.Conn) string {
+	e.T.Helper()
+	ctx, cancel := context.WithTimeout(e.T.Context(), 5*time.Second)
+	defer cancel()
+	_, data, err := conn.Read(ctx)
+	if err != nil {
+		e.T.Fatalf("read frame: %v", err)
+	}
+	return strings.TrimSpace(string(data))
 }
 
 func TestOnlyOneAgentAssignsConcurrently(t *testing.T) {
@@ -354,7 +369,7 @@ func TestEventsReachOnlyTheSectorUsers(t *testing.T) {
 
 	// Nova mensagem na Contabilidade.
 	tk := e.queuedTicket(contab.ID, "MSG-1", "5511988887777")
-	want := realtime.Event{Type: "ticket", SectorID: contab.ID, TicketID: tk.ID}
+	want := helpdesk.Event{Type: "ticket", SectorID: contab.ID, TicketID: tk.ID}
 	if ev := e.nextEvent(anaEvents); ev != want {
 		t.Fatalf("contab agent event = %+v, want %+v", ev, want)
 	}
@@ -378,7 +393,7 @@ func TestEventsReachOnlyTheSectorUsers(t *testing.T) {
 	// O atendente do RH recebe primeiro o evento do próprio setor: nada da
 	// Contabilidade chegou antes.
 	rhTicket := e.queuedTicket(rh.ID, "MSG-2", "5511977776666")
-	if ev := e.nextEvent(rhEvents); ev != (realtime.Event{Type: "ticket", SectorID: rh.ID, TicketID: rhTicket.ID}) {
+	if ev := e.nextEvent(rhEvents); ev != (helpdesk.Event{Type: "ticket", SectorID: rh.ID, TicketID: rhTicket.ID}) {
 		t.Fatalf("rh agent event = %+v, want only events of RH", ev)
 	}
 }
@@ -429,7 +444,7 @@ func TestNewQRCodeReachesTheConnectionScreen(t *testing.T) {
 	events := e.subscribe(token)
 
 	e.Do(http.MethodPost, fmt.Sprintf("/api/sectors/%d/connection", contab.ID), token, nil)
-	want := realtime.Event{Type: "connection", SectorID: contab.ID}
+	want := helpdesk.Event{Type: "connection", SectorID: contab.ID}
 	if ev := e.nextEvent(events); ev != want {
 		t.Fatalf("connect event = %+v, want %+v", ev, want)
 	}

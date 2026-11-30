@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
@@ -137,7 +136,7 @@ func (s *Service) React(ctx context.Context, provider messaging.Provider, actor 
 		return nil, err
 	}
 	if changed {
-		s.hub.Publish(realtime.TicketChanged(target.SectorID, ticketID))
+		s.hub.Publish(TicketChanged(target.SectorID, ticketID))
 	}
 	if removing {
 		return nil, nil

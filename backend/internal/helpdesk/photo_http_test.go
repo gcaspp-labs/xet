@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
 // newPhotoEnv returns the environment and the session of an agent, for the

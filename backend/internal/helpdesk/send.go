@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/audio"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
@@ -188,7 +187,7 @@ func (s *Service) Send(ctx context.Context, provider messaging.Provider, actor a
 	if err != nil {
 		return db.Message{}, err
 	}
-	s.hub.Publish(realtime.TicketChanged(msg.SectorID, msg.TicketID))
+	s.hub.Publish(TicketChanged(msg.SectorID, msg.TicketID))
 	return s.deliver(ctx, provider, msg), nil
 }
 
@@ -325,7 +324,7 @@ func (s *Service) Retry(ctx context.Context, provider messaging.Provider, actor 
 	if err != nil {
 		return db.Message{}, err
 	}
-	s.hub.Publish(realtime.TicketChanged(msg.SectorID, msg.TicketID))
+	s.hub.Publish(TicketChanged(msg.SectorID, msg.TicketID))
 	return s.deliver(ctx, provider, msg), nil
 }
 
@@ -355,7 +354,7 @@ func (s *Service) deliver(ctx context.Context, provider messaging.Provider, msg 
 			updated = msg
 		}
 	}
-	s.hub.Publish(realtime.TicketChanged(msg.SectorID, ticketIDOf(msg, updated)))
+	s.hub.Publish(TicketChanged(msg.SectorID, ticketIDOf(msg, updated)))
 	return updated
 }
 
@@ -530,7 +529,7 @@ func (s *Service) HandleStatus(ctx context.Context, ev messaging.StatusUpdated) 
 	for _, id := range tickets {
 		if !seen[id] {
 			seen[id] = true
-			s.hub.Publish(realtime.TicketChanged(ev.SectorID, id))
+			s.hub.Publish(TicketChanged(ev.SectorID, id))
 		}
 	}
 	return nil

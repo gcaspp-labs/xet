@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
 
@@ -376,7 +376,7 @@ func TestSectorReactionNotifiesThePanelAndKeepsTheLists(t *testing.T) {
 		if resp := e.reactTo(msg, c.anaToken, emoji); resp.Status != http.StatusOK {
 			t.Fatalf("react %s: status %d", emoji, resp.Status)
 		}
-		if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+		if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 			t.Fatalf("event = %+v", ev)
 		}
 	}

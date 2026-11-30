@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 type transferSectorResponse struct {

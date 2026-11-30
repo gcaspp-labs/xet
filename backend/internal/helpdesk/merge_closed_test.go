@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 // mergeIntoPending merges the closed ticket into a pending one, as the screen of
@@ -213,7 +213,7 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 		t.Fatalf("merge into pending: status %d, body %v", resp.Status, resp.Body)
 	}
 	// A e B avisam o setor depois do commit.
-	for _, want := range []realtime.Event{realtime.TicketChanged(c.sector.ID, a.ID), realtime.TicketChanged(c.sector.ID, b.ID)} {
+	for _, want := range []helpdesk.Event{helpdesk.TicketChanged(c.sector.ID, a.ID), helpdesk.TicketChanged(c.sector.ID, b.ID)} {
 		if ev := e.nextEvent(events); ev != want {
 			t.Fatalf("event = %+v, want %+v", ev, want)
 		}

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 // closing is a conversation in progress with Ana, whose contact is not yet
@@ -123,7 +123,7 @@ func TestCloseRecordsTheClosingForm(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["status"] != "closed" {
 		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
 	}
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 
@@ -423,7 +423,7 @@ func TestRegisteringContactLinksOpenTicketsWithoutOrganization(t *testing.T) {
 
 	// O cadastro dá o órgão ao chamado aberto, com auditoria e aviso ao setor.
 	c.register()
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	ticketOrg := func(id int64) *int64 {

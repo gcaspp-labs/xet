@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
 )
 
@@ -363,7 +363,7 @@ func TestMarkReadPublishesTheTicketEvent(t *testing.T) {
 	if resp := e.markRead(c.ticket.ID, c.anaToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("mark read: status %d", resp.Status)
 	}
-	if ev := e.nextEvent(events); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 }

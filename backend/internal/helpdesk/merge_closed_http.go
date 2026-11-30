@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 // mergeIntoPendingRequest chooses the pending ticket the closed one goes to.

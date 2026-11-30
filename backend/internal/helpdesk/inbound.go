@@ -14,10 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
-	"github.com/gcaspp-labs/xet/backend/internal/core/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
 // HandleEvent routes the events of the messaging provider.
@@ -276,7 +275,7 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 	if err != nil {
 		return err
 	}
-	s.hub.Publish(realtime.TicketChanged(sectorID, ticketID))
+	s.hub.Publish(TicketChanged(sectorID, ticketID))
 	// The picture of the contact comes after the ticket opened by a received
 	// message, in the background (spec #482): it never delays the message nor
 	// fails the event.

@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
 )
 
 func (e *testEnv) transfer(ticketID, assigneeID int64, token string) response {
@@ -49,7 +49,7 @@ func TestTransferMovesTheReplyToTheNewAssignee(t *testing.T) {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
 	// O setor é avisado depois do commit; outro setor não recebe nada.
-	if ev := e.nextEvent(supEvents); ev != realtime.TicketChanged(c.sector.ID, c.ticket.ID) {
+	if ev := e.nextEvent(supEvents); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 
@@ -111,7 +111,7 @@ func TestTransferMovesTheReplyToTheNewAssignee(t *testing.T) {
 		t.Fatal(err)
 	}
 	rhTicket := e.queuedTicket(*rh.SectorID, "RH-1", "5511977776666")
-	if ev := e.nextEvent(rhEvents); ev != realtime.TicketChanged(*rh.SectorID, rhTicket.ID) {
+	if ev := e.nextEvent(rhEvents); ev != helpdesk.TicketChanged(*rh.SectorID, rhTicket.ID) {
 		t.Fatalf("rh agent event = %+v, want only events of RH", ev)
 	}
 }
