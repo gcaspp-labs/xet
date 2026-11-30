@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/users"
+	"github.com/gcaspp-labs/xet/backend/internal/db"
 
 	"github.com/gcaspp-labs/xet/backend/internal/config"
 )
@@ -39,7 +40,7 @@ func runCreateAdmin(args []string) error {
 // helpdesk counter instead; users.NewService refuses to start without one.
 type noTickets struct{}
 
-func (noTickets) CountInProgressTicketsOfAssignee(context.Context, int64) (int32, error) {
+func (noTickets) CountInProgressTicketsOfAssignee(context.Context, db.DBTX, int64) (int32, error) {
 	return 0, nil
 }
 

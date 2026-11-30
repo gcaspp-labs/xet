@@ -19,11 +19,13 @@ type fakeTickets struct {
 	err   error
 	calls int
 	asked int64
+	tx    db.DBTX
 }
 
-func (f *fakeTickets) CountInProgressTicketsOfAssignee(_ context.Context, assigneeID int64) (int32, error) {
+func (f *fakeTickets) CountInProgressTicketsOfAssignee(_ context.Context, tx db.DBTX, assigneeID int64) (int32, error) {
 	f.calls++
 	f.asked = assigneeID
+	f.tx = tx
 	return f.count, f.err
 }
 
@@ -48,6 +50,9 @@ func TestUpdateUserBlocksWithTicketsInProgress(t *testing.T) {
 	}
 	if counter.calls != 1 || counter.asked != ana.ID {
 		t.Fatalf("counter calls = %d, asked = %d; want 1 call for %d", counter.calls, counter.asked, ana.ID)
+	}
+	if counter.tx == nil {
+		t.Fatal("counter ran outside the transaction that locks the user")
 	}
 
 	var sectorID *int64
