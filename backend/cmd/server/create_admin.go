@@ -31,7 +31,16 @@ func runCreateAdmin(args []string) error {
 	defer pool.Close()
 
 	fmt.Fprint(os.Stderr, "Senha do administrador: ")
-	return createAdmin(ctx, users.NewService(pool), args, os.Stdin, os.Stdout)
+	return createAdmin(ctx, users.NewService(pool, noTickets{}), args, os.Stdin, os.Stdout)
+}
+
+// noTickets is the ticket counter of the create-admin command, which only
+// creates the first administrator and never updates a user. The API passes the
+// helpdesk counter instead; users.NewService refuses to start without one.
+type noTickets struct{}
+
+func (noTickets) CountInProgressTicketsOfAssignee(context.Context, int64) (int32, error) {
+	return 0, nil
 }
 
 func createAdmin(ctx context.Context, svc *users.Service, args []string, stdin io.Reader, stdout io.Writer) error {

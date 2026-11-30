@@ -45,6 +45,13 @@ func (e *UserHasTicketsError) Error() string {
 	return fmt.Sprintf("user has %d tickets in progress", e.Count)
 }
 
+// TicketCounter answers how many tickets in progress the user has, the reason
+// to refuse deactivating them or changing their sectors. The helpdesk answers;
+// the users service only asks, so the core does not query tickets (#538).
+type TicketCounter interface {
+	CountInProgressTicketsOfAssignee(ctx context.Context, assigneeID int64) (int32, error)
+}
+
 // canResetPassword: admins reset anyone; supervisors reset users of their own sector.
 func canResetPassword(actor auth.User, target db.User) bool {
 	switch actor.Role {
@@ -58,12 +65,19 @@ func canResetPassword(actor auth.User, target db.User) bool {
 }
 
 type Service struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool    *pgxpool.Pool
+	q       *db.Queries
+	tickets TicketCounter
 }
 
-func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{pool: pool, q: db.New(pool)}
+// NewService builds the users service. The ticket counter comes from the
+// helpdesk and is required: without it the server stops at startup instead of
+// deactivating a user who still has tickets in progress (#538).
+func NewService(pool *pgxpool.Pool, tickets TicketCounter) *Service {
+	if tickets == nil {
+		panic("users: NewService needs a ticket counter (the helpdesk)")
+	}
+	return &Service{pool: pool, q: db.New(pool), tickets: tickets}
 }
 
 // ResetPassword sets a new password for the target user, ends the target's
@@ -371,7 +385,7 @@ func (s *Service) UpdateUser(ctx context.Context, actor auth.User, targetID int6
 		}
 		// Becoming an admin also changes the sector, since admins have none.
 		if _, moved := changes["sector_id"]; moved || (before.Active && !in.Active) {
-			count, err := q.CountInProgressTicketsOfAssignee(ctx, &targetID)
+			count, err := s.tickets.CountInProgressTicketsOfAssignee(ctx, targetID)
 			if err != nil {
 				return fmt.Errorf("count tickets: %w", err)
 			}

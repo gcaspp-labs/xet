@@ -15,7 +15,7 @@ import (
 func TestCreateAdmin(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
-	svc := users.NewService(pool)
+	svc := users.NewService(pool, noTickets{})
 	ctx := t.Context()
 	args := []string{"-name", "Maria Admin", "-email", "maria@exemplo.com"}
 

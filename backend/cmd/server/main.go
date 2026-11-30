@@ -132,7 +132,7 @@ func run() error {
 		Addr: cfg.HTTPAddr,
 		Handler: server.NewRouter(logger, server.Services{
 			Auth:      authService,
-			Users:     users.NewService(pool),
+			Users:     users.NewService(pool, tickets),
 			Sectors:   sectors.NewService(pool),
 			Directory: directory.NewService(pool, cfg.CNPJAPIURL),
 			Helpdesk:  tickets,
