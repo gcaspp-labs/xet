@@ -10,6 +10,17 @@ DEV_DATABASE_URL ?= postgres://xet:xet@localhost:5440/xet?sslmode=disable
 E2E_DB_CONTAINER := xet-e2e-db
 E2E_DATABASE_URL := postgres://xet:xet@localhost:15432/xet?sslmode=disable
 
+# Carga do alvo test-e2e-stress (#534). Padrão escolhido: 10 repetições de cada caso com 6
+# navegadores em paralelo, mais que os 4 do uso local, sobre o mesmo banco compartilhado.
+# Repetição e concorrência juntas é o que expõe as corridas de queuedTicketId e de
+# conversas-nova.spec.ts; ajuste E2E_STRESS_REPEAT/E2E_STRESS_WORKERS se a máquina não aguentar.
+E2E_STRESS_REPEAT ?= 10
+E2E_STRESS_WORKERS ?= 6
+# Casos que usam queuedTicketId/openQueued (fixtures.ts), mais o conversas-nova.spec.ts.
+# quotes-screen.spec.ts fica de fora: usa o mesmo helper por outro caminho e entra se a
+# causa aparecer lá (decisão do planejamento da #528).
+E2E_STRESS_SPECS ?= e2e/formatacao-na-conversa.spec.ts e2e/pendente.spec.ts e2e/quotes.spec.ts e2e/reactions.spec.ts e2e/subjects.spec.ts e2e/transfer-sector.spec.ts e2e/conversas-nova.spec.ts
+
 # Com NoNewPrivs (shell do Claude Code), o /snap/bin/docker falha no snap-confine.
 # Nesse caso, chama o binário do snap direto, pelo socket do Docker.
 SNAP_DOCKER_BIN := /snap/docker/current/bin
@@ -20,7 +31,7 @@ export DOCKER_HOST ?= unix:///var/run/docker.sock
 endif
 endif
 
-.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e lint lint-backend lint-frontend lint-verify ci-ffmpeg up down logs create-admin dev-create-admin
+.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify ci-ffmpeg up down logs create-admin dev-create-admin
 
 ## Desenvolvimento: banco em :5440, backend em :8090 e frontend em :5173 (com proxy para o backend).
 ## Portas fora das padrão (5432/5433/8080/8081) para conviver com outros projetos rodando na mesma máquina.
@@ -106,6 +117,23 @@ test-e2e:
 		-p 15432:5432 $(POSTGRES_IMAGE) >/dev/null
 	@until docker exec $(E2E_DB_CONTAINER) pg_isready -h 127.0.0.1 -U xet -d xet >/dev/null 2>&1; do sleep 1; done
 	@cd frontend && DATABASE_URL="$(E2E_DATABASE_URL)" npm run test:e2e; \
+		status=$$?; docker stop $(E2E_DB_CONTAINER) >/dev/null; exit $$status
+
+## Estresse do E2E (#534): roda só os casos que usam queuedTicketId/openQueued várias vezes,
+## sem repetição automática e com vários navegadores ao mesmo tempo, sobre o banco próprio
+## do test-e2e (criado do zero e removido ao final). Serve para reproduzir as corridas sob
+## carga, não para o CI. Não altera nenhum teste; a carga vem de E2E_STRESS_REPEAT e
+## E2E_STRESS_WORKERS (padrão no topo do Makefile).
+test-e2e-stress:
+	@echo "Estresse E2E: $(E2E_STRESS_REPEAT) repetições, $(E2E_STRESS_WORKERS) workers, retries=0"
+	@cd backend && go build -o /dev/null ./cmd/server
+	@docker rm -f $(E2E_DB_CONTAINER) >/dev/null 2>&1 || true
+	@docker run -d --rm --name $(E2E_DB_CONTAINER) \
+		-e POSTGRES_USER=xet -e POSTGRES_PASSWORD=xet -e POSTGRES_DB=xet \
+		-p 15432:5432 $(POSTGRES_IMAGE) >/dev/null
+	@until docker exec $(E2E_DB_CONTAINER) pg_isready -h 127.0.0.1 -U xet -d xet >/dev/null 2>&1; do sleep 1; done
+	@cd frontend && DATABASE_URL="$(E2E_DATABASE_URL)" npx playwright test $(E2E_STRESS_SPECS) \
+		--retries=0 --repeat-each=$(E2E_STRESS_REPEAT) --workers=$(E2E_STRESS_WORKERS); \
 		status=$$?; docker stop $(E2E_DB_CONTAINER) >/dev/null; exit $$status
 
 ## Lint: golangci-lint (via Docker) no backend; oxlint, Prettier e os tipos do E2E no
