@@ -145,6 +145,13 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (string
 		return "", User{}, time.Time{}, s.failLogin(ctx, tx, q, email)
 	}
 
+	return s.openSession(ctx, tx, q, u, email, ip)
+}
+
+// openSession is the part of the login that comes after the password check: it
+// confirms the user is still the one checked, clears the e-mail attempts, gives
+// back the IP attempt and creates the session, all in the login transaction.
+func (s *Service) openSession(ctx context.Context, tx pgx.Tx, q *db.Queries, u db.User, email, ip string) (string, User, time.Time, error) {
 	token, err := newToken()
 	if err != nil {
 		return "", User{}, time.Time{}, err
