@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,34 +77,72 @@ func (u User) HasRole(roles ...db.UserRole) bool {
 type Service struct {
 	pool *pgxpool.Pool
 	q    *db.Queries
+	// passwordChecks counts the passwords compared. The tests of the login limit
+	// read it to prove that simultaneous attempts do not check more than the
+	// limit allows (#551).
+	passwordChecks atomic.Int64
 }
 
 func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool, q: db.New(pool)}
 }
 
+// checkPassword compares the password with the hash, counting the comparison.
+func (s *Service) checkPassword(hash, password []byte) error {
+	s.passwordChecks.Add(1)
+	return bcrypt.CompareHashAndPassword(hash, password)
+}
+
 // dummyHash keeps login timing similar when the e-mail does not exist.
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("dummy-password"), bcrypt.DefaultCost)
 
 // Login checks the credentials and opens a new session, returning its token.
-// The lock is read before the password, so a blocked account is refused even
-// with the right password. Only a wrong attempt counts: counting before the
-// password check made simultaneous right logins trip the limit (#535).
+//
+// The logins of an e-mail are checked one at a time: the transaction holds a
+// lock of the e-mail while it compares the password, so a burst of guesses
+// cannot get more passwords checked than the limit allows (#551). The lock is
+// read before the password, so a blocked account is refused even with the right
+// password, and only a wrong password counts.
+//
+// The IP attempt is counted before the password, in its own short transaction
+// so the row is not locked during bcrypt, and given back when the password is
+// right: an office shares one IP, so the limit has to hold for simultaneous
+// attempts without making simultaneous right logins fail (#535, #551).
 func (s *Service) Login(ctx context.Context, email, password, ip string) (string, User, time.Time, error) {
-	if err := s.locked(ctx, email, ip); err != nil {
+	email = normalizeEmail(email)
+
+	if err := s.countIPCheck(ctx, ip); err != nil {
 		return "", User{}, time.Time{}, err
 	}
 
-	u, err := s.q.GetUserByEmail(ctx, strings.TrimSpace(email))
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", User{}, time.Time{}, fmt.Errorf("begin login: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
+
+	if err := q.LockLoginEmail(ctx, email); err != nil {
+		return "", User{}, time.Time{}, fmt.Errorf("lock login: %w", err)
+	}
+	blocked, err := q.LoginLocked(ctx, db.LoginLockedParams{Scope: scopeEmail, Subject: email})
+	if err != nil {
+		return "", User{}, time.Time{}, fmt.Errorf("check login lock: %w", err)
+	}
+	if blocked {
+		return "", User{}, time.Time{}, s.refuseLogin(ctx, tx, q, ip)
+	}
+
+	u, err := q.GetUserByEmail(ctx, email)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
-		return "", User{}, time.Time{}, s.failAttempt(ctx, email, ip)
+		_ = s.checkPassword(dummyHash, []byte(password))
+		return "", User{}, time.Time{}, s.failLogin(ctx, tx, q, email)
 	}
 	if err != nil {
 		return "", User{}, time.Time{}, fmt.Errorf("get user: %w", err)
 	}
-	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) != nil || !u.Active {
-		return "", User{}, time.Time{}, s.failAttempt(ctx, email, ip)
+	if s.checkPassword([]byte(u.PasswordHash), []byte(password)) != nil || !u.Active {
+		return "", User{}, time.Time{}, s.failLogin(ctx, tx, q, email)
 	}
 
 	token, err := newToken()
@@ -112,83 +151,95 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (string
 	}
 	expiresAt := time.Now().Add(SessionTTL)
 
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		// The password was checked outside this transaction: lock the user and
-		// make sure the hash is still the one checked, so a password change (or a
-		// deactivation) that commits meanwhile does not get a session afterwards.
-		locked, err := q.GetUserForUpdate(ctx, u.ID)
-		if err != nil {
-			return fmt.Errorf("lock user: %w", err)
-		}
-		if locked.PasswordHash != u.PasswordHash || !locked.Active {
-			return ErrInvalidCredentials
-		}
-		if err := ClearLoginAttempts(ctx, q, email); err != nil {
-			return err
-		}
-		if err := q.DeleteExpiredUserSessions(ctx, u.ID); err != nil {
-			return fmt.Errorf("delete expired sessions: %w", err)
-		}
-		if err := q.CreateSession(ctx, db.CreateSessionParams{
-			TokenHash: HashToken(token),
-			UserID:    u.ID,
-			ExpiresAt: expiresAt,
-		}); err != nil {
-			return fmt.Errorf("create session: %w", err)
-		}
-		return nil
-	})
+	// The password was checked a moment ago: lock the user and make sure the
+	// hash is still the one checked, so a password change (or a deactivation)
+	// that commits meanwhile does not get a session afterwards.
+	locked, err := q.GetUserForUpdate(ctx, u.ID)
 	if err != nil {
+		return "", User{}, time.Time{}, fmt.Errorf("lock user: %w", err)
+	}
+	if locked.PasswordHash != u.PasswordHash || !locked.Active {
+		return "", User{}, time.Time{}, ErrInvalidCredentials
+	}
+	if err := ClearLoginAttempts(ctx, q, email); err != nil {
 		return "", User{}, time.Time{}, err
+	}
+	if err := refundLoginAttempt(ctx, q, scopeIP, ip, MaxIPFailures); err != nil {
+		return "", User{}, time.Time{}, err
+	}
+	if err := q.DeleteExpiredUserSessions(ctx, u.ID); err != nil {
+		return "", User{}, time.Time{}, fmt.Errorf("delete expired sessions: %w", err)
+	}
+	if err := q.CreateSession(ctx, db.CreateSessionParams{
+		TokenHash: HashToken(token),
+		UserID:    u.ID,
+		ExpiresAt: expiresAt,
+	}); err != nil {
+		return "", User{}, time.Time{}, fmt.Errorf("create session: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", User{}, time.Time{}, fmt.Errorf("commit login: %w", err)
 	}
 
 	return token, User{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, SectorID: u.SectorID}, expiresAt, nil
 }
 
-// locked reports whether the e-mail or the IP is blocked by wrong attempts.
-func (s *Service) locked(ctx context.Context, email, ip string) error {
-	blocked, err := s.q.LoginLocked(ctx, db.LoginLockedParams{
-		EmailScope: scopeEmail, Email: normalizeEmail(email),
-		IpScope: scopeIP, Ip: ip,
-	})
-	if err != nil {
-		return fmt.Errorf("check login lock: %w", err)
-	}
-	if blocked {
-		return ErrLoginLocked
+// countIPCheck counts the password check of the IP before it happens, in its
+// own transaction, or refuses the login when the IP is blocked.
+func (s *Service) countIPCheck(ctx context.Context, ip string) error {
+	if _, err := s.q.RegisterLoginAttempt(ctx, db.RegisterLoginAttemptParams{
+		Scope: scopeIP, Subject: ip, MaxFailures: MaxIPFailures,
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrLoginLocked
+		}
+		return fmt.Errorf("register login attempt: %w", err)
 	}
 	return nil
 }
 
-// failAttempt counts a wrong login, returning ErrLoginLocked when another wrong
-// attempt filled the limit meanwhile.
-func (s *Service) failAttempt(ctx context.Context, email, ip string) error {
-	if err := s.registerAttempt(ctx, email, ip); err != nil {
-		return err
+// failLogin saves the wrong attempt of the e-mail and returns the refusal. The
+// IP attempt was already counted before the password check.
+func (s *Service) failLogin(ctx context.Context, tx pgx.Tx, q *db.Queries, email string) error {
+	if _, err := q.RegisterLoginAttempt(ctx, db.RegisterLoginAttemptParams{
+		Scope: scopeEmail, Subject: email, MaxFailures: MaxEmailFailures,
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrLoginLocked
+		}
+		return fmt.Errorf("register login attempt: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit login: %w", err)
 	}
 	return ErrInvalidCredentials
 }
 
-// registerAttempt counts a wrong attempt for the e-mail and the IP, in this
-// order, or returns ErrLoginLocked without counting it.
-func (s *Service) registerAttempt(ctx context.Context, email, ip string) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		for _, attempt := range []db.RegisterLoginAttemptParams{
-			{Scope: scopeEmail, Subject: normalizeEmail(email), MaxFailures: MaxEmailFailures},
-			{Scope: scopeIP, Subject: ip, MaxFailures: MaxIPFailures},
-		} {
-			_, err := q.RegisterLoginAttempt(ctx, attempt)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrLoginLocked
-			}
-			if err != nil {
-				return fmt.Errorf("register login attempt: %w", err)
-			}
-		}
-		return nil
-	})
+// refuseLogin ends a login refused before the password, giving back the IP
+// attempt counted for it.
+func (s *Service) refuseLogin(ctx context.Context, tx pgx.Tx, q *db.Queries, ip string) error {
+	if err := refundLoginAttempt(ctx, q, scopeIP, ip, MaxIPFailures); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit login: %w", err)
+	}
+	return ErrLoginLocked
+}
+
+// refundLoginAttempt gives back the attempt counted for a right password.
+func refundLoginAttempt(ctx context.Context, q *db.Queries, scope, subject string, maxFailures int32) error {
+	if err := q.RefundLoginAttempt(ctx, db.RefundLoginAttemptParams{
+		Scope: scope, Subject: subject, MaxFailures: maxFailures,
+	}); err != nil {
+		return fmt.Errorf("refund login attempt: %w", err)
+	}
+	if err := q.DeleteEmptyLoginAttempt(ctx, db.DeleteEmptyLoginAttemptParams{
+		Scope: scope, Subject: subject,
+	}); err != nil {
+		return fmt.Errorf("delete empty login attempt: %w", err)
+	}
+	return nil
 }
 
 // ClearLoginAttempts forgets the failed attempts of the e-mail, ending its lock.

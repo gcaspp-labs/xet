@@ -9,6 +9,22 @@ import (
 	"context"
 )
 
+const deleteEmptyLoginAttempt = `-- name: DeleteEmptyLoginAttempt :exec
+delete from login_attempts
+where scope = $1 and subject = $2 and failures <= 0
+`
+
+type DeleteEmptyLoginAttemptParams struct {
+	Scope   string
+	Subject string
+}
+
+// Tira a linha da contagem depois que a conferência devolvida a zerou.
+func (q *Queries) DeleteEmptyLoginAttempt(ctx context.Context, arg DeleteEmptyLoginAttemptParams) error {
+	_, err := q.db.Exec(ctx, deleteEmptyLoginAttempt, arg.Scope, arg.Subject)
+	return err
+}
+
 const deleteLoginAttempts = `-- name: DeleteLoginAttempts :exec
 delete from login_attempts
 where scope = $1 and subject = $2
@@ -35,33 +51,60 @@ func (q *Queries) DeleteStaleLoginAttempts(ctx context.Context) error {
 	return err
 }
 
+const lockLoginEmail = `-- name: LockLoginEmail :exec
+select pg_advisory_xact_lock(hashtextextended('login:' || $1::text, 0))
+`
+
+// Serializa os logins de um mesmo e-mail até o fim da transação. Com a senha
+// conferida sob este bloqueio, uma rajada de tentativas não confere mais senhas
+// do que o limite permite (#551): cada conferência enxerga a anterior já
+// contada.
+func (q *Queries) LockLoginEmail(ctx context.Context, email string) error {
+	_, err := q.db.Exec(ctx, lockLoginEmail, email)
+	return err
+}
+
 const loginLocked = `-- name: LoginLocked :one
 select exists (
     select 1 from login_attempts
-    where locked_until > now()
-        and ((scope = $1 and subject = $2) or (scope = $3 and subject = $4))
+    where scope = $1 and subject = $2 and locked_until > now()
 ) as locked
 `
 
 type LoginLockedParams struct {
-	EmailScope string
-	Email      string
-	IpScope    string
-	Ip         string
+	Scope   string
+	Subject string
 }
 
-// Diz se o e-mail ou o IP estão bloqueados por tentativas erradas. Lido antes
-// da senha, para um login bloqueado ser recusado mesmo com a senha certa.
+// Diz se o e-mail está bloqueado por tentativas erradas. Lido antes da senha,
+// com a linha do e-mail travada, para um login bloqueado ser recusado mesmo com
+// a senha certa. O bloqueio do IP é o RegisterLoginAttempt que recusa: ele não
+// devolve linha com o IP bloqueado (#551).
 func (q *Queries) LoginLocked(ctx context.Context, arg LoginLockedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, loginLocked,
-		arg.EmailScope,
-		arg.Email,
-		arg.IpScope,
-		arg.Ip,
-	)
+	row := q.db.QueryRow(ctx, loginLocked, arg.Scope, arg.Subject)
 	var locked bool
 	err := row.Scan(&locked)
 	return locked, err
+}
+
+const refundLoginAttempt = `-- name: RefundLoginAttempt :exec
+update login_attempts
+set failures = failures - 1,
+    locked_until = case when failures - 1 < $1::integer then null else locked_until end
+where scope = $2 and subject = $3 and failures > 0
+`
+
+type RefundLoginAttemptParams struct {
+	MaxFailures int32
+	Scope       string
+	Subject     string
+}
+
+// Devolve a conferência de um login certo. Só a própria, para quem tem uma
+// conta não zerar a contagem do IP entre uma tentativa errada e outra.
+func (q *Queries) RefundLoginAttempt(ctx context.Context, arg RefundLoginAttemptParams) error {
+	_, err := q.db.Exec(ctx, refundLoginAttempt, arg.MaxFailures, arg.Scope, arg.Subject)
+	return err
 }
 
 const registerLoginAttempt = `-- name: RegisterLoginAttempt :one
@@ -88,10 +131,11 @@ type RegisterLoginAttemptParams struct {
 	MaxFailures int32
 }
 
-// Conta a tentativa errada na linha travada, depois de a senha ser conferida
-// (#535). Sem linha de volta, o bloqueio está ativo e a tentativa não conta; é
-// o que segura o limite quando várias tentativas erradas chegam juntas. Depois
-// de 15 minutos a contagem recomeça.
+// Conta a tentativa na linha travada. Sem linha de volta, o bloqueio está ativo
+// e a tentativa não conta. O e-mail conta a senha errada depois de conferi-la;
+// o IP conta a conferência antes e a devolve no login certo, para o limite de
+// 30 do IP valer mesmo com as tentativas chegando juntas (#551). Depois de 15
+// minutos a contagem recomeça.
 func (q *Queries) RegisterLoginAttempt(ctx context.Context, arg RegisterLoginAttemptParams) (int32, error) {
 	row := q.db.QueryRow(ctx, registerLoginAttempt, arg.Scope, arg.Subject, arg.MaxFailures)
 	var failures int32
