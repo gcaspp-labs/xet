@@ -65,7 +65,7 @@ type Env struct {
 // provider, for a test of what a provider may not offer.
 func (e *Env) RouterWith(provider messaging.Provider) http.Handler {
 	return server.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), server.Services{
-		Auth: auth.NewService(e.Pool), Users: users.NewService(e.Pool), Sectors: e.Sectors, Directory: directory.NewService(e.Pool, e.CNPJAPI.URL()), Helpdesk: e.TicketService, Hub: realtime.NewHub(),
+		Auth: auth.NewService(e.Pool), Users: users.NewService(e.Pool, e.TicketService), Sectors: e.Sectors, Directory: directory.NewService(e.Pool, e.CNPJAPI.URL()), Helpdesk: e.TicketService, Hub: realtime.NewHub(),
 	}, server.Options{SecureCookie: true, Messaging: provider})
 }
 
@@ -90,7 +90,7 @@ func Start(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r chi.R
 	t.Cleanup(tickets.Wait)
 	cnpjAPI := newFakeCNPJAPI(t)
 	handler := server.NewRouter(logger, server.Services{
-		Auth: auth.NewService(pool), Users: users.NewService(pool), Sectors: sectorService, Directory: directory.NewService(pool, cnpjAPI.URL()), Helpdesk: tickets, Hub: hub,
+		Auth: auth.NewService(pool), Users: users.NewService(pool, tickets), Sectors: sectorService, Directory: directory.NewService(pool, cnpjAPI.URL()), Helpdesk: tickets, Hub: hub,
 	}, server.Options{
 		SecureCookie: true, Messaging: whatsapp, SessionCheckInterval: 200 * time.Millisecond,
 	})
