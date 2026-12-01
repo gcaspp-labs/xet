@@ -40,6 +40,11 @@ test_routes_mounted() {
   http_is 405 "$FRONTEND_URL/api/test/messaging/sectors/0/qr"
 }
 
+# O serviço falso de transcrição só é montado com TRANSCRIBER_URL preenchida: o controle responde 204.
+transcriber_mounted() {
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$FRONTEND_URL/api/test/transcriber/reset")" = 204 ]
+}
+
 own_database() {
   local pid
   pid="$(cat "$STATE_DIR/backend.pid")"
@@ -68,6 +73,7 @@ check "backend responde em /health" http_is 200 "$BACKEND_URL/health"
 check "backend usa o banco próprio" own_database
 check "WhatsApp simulado: MESSAGING_PROVIDER=fake" fake_provider_active
 check "rotas do celular simulado montadas" test_routes_mounted
+check "transcrição simulada montada" transcriber_mounted
 check "frontend no ar" service_alive frontend
 check "frontend serve a aplicação" http_is 200 "$FRONTEND_URL/"
 check "proxy do frontend chega ao backend" http_is 200 "$FRONTEND_URL/health"

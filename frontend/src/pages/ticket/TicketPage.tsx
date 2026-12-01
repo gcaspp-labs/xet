@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowRightLeft,
+  AudioLines,
   Ban,
   Check,
   CircleAlert,
@@ -10,6 +11,7 @@ import {
   Contact,
   FileText,
   History,
+  Loader2,
   Lock,
   Merge,
   MessagesSquare,
@@ -17,9 +19,12 @@ import {
   Paperclip,
   PencilLine,
   Phone,
+  RotateCcw,
   RotateCw,
   SendHorizontal,
+  TimerOff,
   Trash2,
+  TriangleAlert,
   Undo2,
   UserRoundCog,
   X,
@@ -81,6 +86,7 @@ import {
   type CorrectionChange,
   type Message,
   type MessageStatus,
+  type MessageTranscription,
   type TicketDetail,
   canQuoteMessage,
   canReactTo,
@@ -101,6 +107,7 @@ import {
   useSendMessage,
   useTicket,
   useTicketModules,
+  useTranscribeMessage,
 } from '@/lib/conversation'
 import {
   contactHeading,
@@ -172,12 +179,14 @@ function MessageMedia({ message }: { message: Message }) {
         />
       )
     case 'audio':
+      // O áudio recebido ocupa a largura do balão (21,5 rem, a mesma do cartão da prévia), para o
+      // texto da transcrição ter linha de leitura; o enviado fica na largura do player (18 rem).
       return (
         <AudioPlayer
           src={src}
           label="Áudio"
           durationSeconds={message.media.durationSeconds}
-          className="w-72 max-w-full"
+          className={message.direction === 'inbound' ? 'w-full' : 'w-72 max-w-full'}
         />
       )
   }
@@ -196,6 +205,90 @@ function MessageMedia({ message }: { message: Message }) {
         {formatFileSize(message.media.sizeBytes)}
       </span>
     </a>
+  )
+}
+
+// O bloco da transcrição do áudio recebido, abaixo do player: o botão para transcrever, o estado
+// em andamento, o texto, a falha com "Tentar de novo" e o áudio longo demais (#569, #573). O texto
+// é selecionável e copiável como qualquer texto do balão.
+function TranscriptionBlock({
+  transcription,
+  pending,
+  onTranscribe,
+}: {
+  transcription: MessageTranscription
+  // O pedido deste áudio está em andamento: o botão fica desabilitado (um clique duplo não pede
+  // duas vezes) e o bloco recebe o foco, que o botão desabilitado perde. O foco fica no bloco, e
+  // não no aviso, porque o aviso some quando o texto chega; o andamento é anunciado pelo aria-live.
+  pending: boolean
+  onTranscribe: () => void
+}) {
+  const block = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (pending) {
+      block.current?.focus({ preventScroll: true })
+    }
+  }, [pending])
+  return (
+    <div
+      ref={block}
+      tabIndex={-1}
+      data-slot="audio-transcription"
+      className="mt-0.5 flex flex-col gap-1.5 border-t border-line-soft pt-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+    >
+      {transcription.status === 'none' && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2.5 self-start text-ink-soft hover:text-foreground"
+          disabled={pending}
+          onClick={onTranscribe}
+        >
+          <AudioLines strokeWidth={1.7} aria-hidden />
+          Transcrever
+        </Button>
+      )}
+      {(transcription.status === 'pending' || transcription.status === 'processing') && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="caption flex items-center gap-2 text-ink-soft"
+        >
+          <Loader2 strokeWidth={1.7} className="size-[15px] shrink-0 animate-spin" aria-hidden />
+          Transcrevendo…
+        </p>
+      )}
+      {transcription.status === 'done' && (
+        <>
+          <p className="caption text-ink-faint">Transcrição</p>
+          <p className="cursor-text whitespace-pre-wrap break-words select-text">
+            {transcription.text}
+          </p>
+        </>
+      )}
+      {transcription.status === 'failed' && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="caption flex items-center gap-1.5 text-ink-soft">
+            <TriangleAlert
+              strokeWidth={1.7}
+              className="size-[15px] shrink-0 text-destructive"
+              aria-hidden
+            />
+            Não foi possível transcrever.
+          </p>
+          <Button variant="outline" size="sm" disabled={pending} onClick={onTranscribe}>
+            <RotateCcw strokeWidth={1.7} aria-hidden />
+            Tentar de novo
+          </Button>
+        </div>
+      )}
+      {transcription.status === 'too_long' && (
+        <p className="caption flex items-center gap-1.5 text-ink-soft">
+          <TimerOff strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+          Áudio longo demais para transcrever
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -346,6 +439,8 @@ function MessageBubble({
   onEdit,
   onDelete,
   onShowChanges,
+  onTranscribe,
+  transcribing,
   hideDeleted = false,
   quoted,
   modern = false,
@@ -363,6 +458,11 @@ function MessageBubble({
   onDelete?: () => void
   // Em Atendimentos, abre só para leitura as versões conhecidas e a exclusão da mensagem.
   onShowChanges?: () => void
+  // Transcrever o áudio recebido e tentar de novo: qualquer um que vê o chamado pode, também no
+  // atendimento encerrado.
+  onTranscribe: () => void
+  // O pedido de transcrição desta mensagem está em andamento.
+  transcribing: boolean
   // Em Chamados, o conteúdo excluído pelo XET (para todos ou para mim) vira um aviso.
   hideDeleted?: boolean
   // A mensagem do XET que esta cita, quando está na conversa.
@@ -383,6 +483,11 @@ function MessageBubble({
   // O cartão da prévia só existe na mensagem recebida e visível (regra 48). Com ele, o balão fica
   // do tamanho do cartão (320 px de conteúdo) e o texto quebra nessa largura, como no WhatsApp.
   const preview = !hidden && !outbound ? message.preview : null
+  // O balão do áudio recebido com player usa a largura do cartão da prévia (21,5 rem), para o
+  // texto da transcrição ter linha de leitura; o áudio enviado continua na largura do player
+  // (18 rem) e o aviso da mensagem apagada fica na largura do próprio texto.
+  const wide =
+    preview !== null || (!hidden && message.type === 'audio' && message.media !== null && !outbound)
 
   return (
     <li
@@ -408,7 +513,7 @@ function MessageBubble({
           data-slot="message-bubble"
           className={cn(
             'flex min-w-0 flex-col gap-1 rounded-(--radius-12) border',
-            preview ? 'w-[21.5rem] max-w-full' : null,
+            wide ? 'w-[21.5rem] max-w-full' : null,
             message.type === 'contact' && !hidden ? 'p-2' : 'px-3 py-2',
             modern
               ? outbound
@@ -439,6 +544,13 @@ function MessageBubble({
             />
           )}
           {!hidden && <MessageMedia message={message} />}
+          {!hidden && message.transcription && (
+            <TranscriptionBlock
+              transcription={message.transcription}
+              pending={transcribing}
+              onTranscribe={onTranscribe}
+            />
+          )}
           {!hidden && message.type === 'media_unavailable' && (
             <p className="italic text-ink-soft">Arquivo não pôde ser baixado</p>
           )}
@@ -1004,6 +1116,7 @@ export function ConversationCard({
   const { data: logs = [] } = useAssignments(ticket.id)
   const retry = useRetryMessage(ticket.id)
   const react = useReactToMessage(ticket.id)
+  const transcribe = useTranscribeMessage(ticket.id)
   const list = useRef<HTMLDivElement>(null)
   const canReply = conducts(ticket, user)
   // O aviso de pendentes no contato vale para o chamado em atendimento e para o da fila, que só
@@ -1364,6 +1477,8 @@ export function ConversationCard({
                         : undefined
                     }
                     onDelete={canReply ? () => setDeletingId(item.message.id) : undefined}
+                    onTranscribe={() => transcribe.mutate(item.message.id)}
+                    transcribing={transcribe.isPending && transcribe.variables === item.message.id}
                     hideDeleted
                   />
                 ) : (
@@ -1781,6 +1896,8 @@ const ignoreFileDrop = {
 function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   const { data: messages = [] } = useMessages(ticket.id)
   const { data: logs = [] } = useAssignments(ticket.id)
+  // O botão Transcrever também aparece aqui: só cria texto e não altera a conversa (spec #569).
+  const transcribe = useTranscribeMessage(ticket.id)
   const list = useRef<HTMLDivElement>(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   // A mensagem cujas versões e exclusão estão à vista: a janela fica montada só aberta.
@@ -1807,6 +1924,8 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
                     canRetry={false}
                     retrying={false}
                     onRetry={() => {}}
+                    onTranscribe={() => transcribe.mutate(item.message.id)}
+                    transcribing={transcribe.isPending && transcribe.variables === item.message.id}
                     onShowChanges={
                       item.message.editedAt || item.message.deletion
                         ? () => setChangesId(item.message.id)

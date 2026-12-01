@@ -123,6 +123,18 @@ export type Message = {
   // Prévia do link de uma mensagem recebida, como o WhatsApp a entregou; nula nas demais
   // mensagens, nas antigas e quando o link não trouxe título (regra 48).
   preview: MessagePreview | null
+  // Estado da transcrição do áudio recebido, para o bloco abaixo do player (#569, #573); nula
+  // quando não há o que mostrar: áudio enviado, mensagem apagada, mídia indisponível ou função
+  // desligada.
+  transcription: MessageTranscription | null
+}
+
+// O estado da transcrição como a tela o mostra: os gravados (pending, processing, done e failed)
+// e os derivados da mensagem, none (áudio recebido nunca transcrito) e too_long (acima do limite).
+// O texto vem só em done; o motivo da falha nunca chega à tela.
+export type MessageTranscription = {
+  status: 'none' | 'pending' | 'processing' | 'done' | 'failed' | 'too_long'
+  text: string | null
 }
 
 // O cartão da prévia do link que veio na mensagem recebida: o título e a descrição vieram do
@@ -629,6 +641,31 @@ export function useReactToMessage(ticketId: number) {
         error instanceof ApiError
           ? error.message
           : 'Não foi possível enviar a reação. Tente de novo.',
+      )
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+}
+
+// Transcrever o áudio recebido, e Tentar de novo: a rota cria ou reabre a transcrição e devolve o
+// estado atual. A tela mostra o estado na hora, sem recarregar; quando fica pronto, o aviso em
+// tempo real recarrega a conversa e o texto aparece sozinho.
+export function useTranscribeMessage(ticketId: number) {
+  const queryClient = useQueryClient()
+  const key = messagesKey(ticketId)
+  return useMutation({
+    mutationFn: (messageId: number) =>
+      api<MessageTranscription>(`/messages/${messageId}/transcribe`, { method: 'POST' }),
+    onSuccess: (transcription, messageId) => {
+      queryClient.setQueryData<Message[]>(key, (list) =>
+        list?.map((m) => (m.id === messageId ? { ...m, transcription } : m)),
+      )
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : 'Não foi possível transcrever o áudio. Tente de novo.',
       )
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
