@@ -25,6 +25,14 @@ type historyResponse struct {
 	OrganizationName *string          `json:"organizationName"`
 	MunicipalityName *string          `json:"municipalityName"`
 	AssigneeName     *string          `json:"assigneeName"`
+	// Match tells where the search term of the history appeared; nil without
+	// a search.
+	Match *historyMatchResponse `json:"match"`
+}
+
+type historyMatchResponse struct {
+	Field   string `json:"field"`
+	Excerpt string `json:"excerpt"`
 }
 
 func writeHistory(w http.ResponseWriter, rows []helpdesk.HistoryEntry, total int64, page paging.Request) {
@@ -38,6 +46,9 @@ func writeHistory(w http.ResponseWriter, rows []helpdesk.HistoryEntry, total int
 		if t.ClosureType.Valid {
 			out[i].ClosureType = &t.ClosureType.ClosureType
 		}
+		if t.Match != nil {
+			out[i].Match = &historyMatchResponse{Field: t.Match.Field, Excerpt: t.Match.Excerpt}
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, paging.NewPage(out, total, page))
 }
@@ -48,7 +59,7 @@ func (h *Handler) contactHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, paging.Parse(r, helpdesk.HistorySortColumns, "arrived", true))
+	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, r.URL.Query().Get("q"), paging.Parse(r, helpdesk.HistorySortColumns, "arrived", true))
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
