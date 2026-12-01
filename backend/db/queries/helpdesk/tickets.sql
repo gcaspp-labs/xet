@@ -135,22 +135,73 @@ left join tickets mt on mt.id = t.merged_into_ticket_id
 where t.id = @id;
 
 -- name: CountContactTickets :one
+-- The optional search keeps one ticket for each one whose subject, resolution
+-- or a message that is not deleted contains the term, ignoring case and
+-- accents, as in the other searches. An edited message counts by its current
+-- body, never by the old version.
 select count(*) from tickets t
 where t.contact_id = @contact_id
-  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id));
+  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (sqlc.narg(search)::text is null
+      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
+      or strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
+      or exists (select 1 from messages m
+          where m.ticket_id = t.id and m.deleted_at is null
+            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0));
 
 -- name: ListContactTickets :many
+-- The optional search narrows the list to the tickets the count query found and
+-- adds where the term appeared: one hit for each ticket, in the order message,
+-- subject and resolution, and the most recent matching message
+-- (sent_at, then id). The body and the position come along so the excerpt is
+-- built with the text as it is, with the accents. Without the search, the hit
+-- is empty.
 select
     t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
-    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name
+    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
+    case
+        when sqlc.narg(search)::text is null then ''
+        when hit.body is not null then 'message'
+        when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then 'subject'
+        when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then 'resolution'
+    end::text as match_field,
+    case
+        when sqlc.narg(search)::text is null then ''
+        when hit.body is not null then hit.body
+        when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then t.subject
+        when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then t.resolution
+    end::text as match_text,
+    case
+        when sqlc.narg(search)::text is null then 0
+        when hit.body is not null then strpos(lower(unaccent(hit.body)), lower(unaccent(sqlc.narg(search)::text)))
+        when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
+            then strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text)))
+        when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
+            then strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text)))
+    end::integer as match_position
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
+left join lateral (
+    select msg.body
+    from messages msg
+    where sqlc.narg(search)::text is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null and msg.body is not null
+      and strpos(lower(unaccent(msg.body)), lower(unaccent(sqlc.narg(search)::text))) > 0
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) hit on true
 where t.contact_id = @contact_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (sqlc.narg(search)::text is null
+      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
+      or strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
+      or exists (select 1 from messages m
+          where m.ticket_id = t.id and m.deleted_at is null
+            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0))
 order by
     case when @sort::text = 'protocol' and @direction::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
     case when @sort::text = 'protocol' and @direction::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
