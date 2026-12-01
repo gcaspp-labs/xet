@@ -10,10 +10,10 @@ import {
   userPassword,
 } from './fixtures'
 
-type Ticket = { id: number; protocol: string; contact: { name: string } }
+type Ticket = { id: number; protocol: string; status: string; contact: { name: string } }
 
-// Um contato com cinco chamados no mesmo setor: quatro encerrados, cada um com o termo
-// buscado num lugar diferente, e o quinto aberto (na fila), o chamado "Este chamado" da aba.
+// Um contato com seis chamados no mesmo setor: quatro encerrados, cada um com o termo
+// buscado num lugar diferente, um pendente e outro na fila, o chamado "Este chamado" da aba.
 // Um segundo contato fica com um chamado na fila para conferir a troca de chamado.
 async function seedContactHistory(baseURL: string) {
   const { sector, agent } = await seedSector(baseURL)
@@ -37,7 +37,9 @@ async function seedContactHistory(baseURL: string) {
   ok(await agentApi.post('/api/auth/login', { data: { email: agent, password: userPassword } }))
   const queued = async () => {
     const tickets = await json<Ticket[]>(await agentApi.get(`/api/sectors/${sector.id}/tickets`))
-    return tickets.filter((ticket) => ticket.contact.name === contactName)
+    return tickets.filter(
+      (ticket) => ticket.status === 'queued' && ticket.contact.name === contactName,
+    )
   }
   let sent = 0
   const receive = async (body: string) =>
@@ -88,6 +90,17 @@ async function seedContactHistory(baseURL: string) {
     tickets.push({ id: current.id, protocol: current.protocol })
   }
 
+  // Um segundo chamado aberto do mesmo contato: o pendente, que a aba abre em Chamados e o
+  // "Voltar ao histórico" devolve ao chamado de onde saiu.
+  await receive('Preciso de ajuda com o alvará')
+  const [pending] = await queued()
+  ok(await agentApi.post(`/api/tickets/${pending.id}/assign`))
+  ok(
+    await agentApi.post(`/api/tickets/${pending.id}/pending`, {
+      data: { reason: 'Aguardando o alvará da prefeitura' },
+    }),
+  )
+
   // O chamado aberto, o "Este chamado": fica na fila para o teste assumir pela tela.
   await receive('O boleto veio com valor errado')
   const [current] = await queued()
@@ -122,6 +135,8 @@ async function seedContactHistory(baseURL: string) {
     currentProtocol: current.protocol,
     closed,
     tickets,
+    pendingId: pending.id,
+    pendingProtocol: pending.protocol,
     otherName,
     otherId: otherTicket.id,
     otherProtocol: otherTicket.protocol,
@@ -146,7 +161,7 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
   const panel = panelOf(page)
   await panel.getByRole('tab', { name: 'Histórico' }).click()
   const list = panel.getByRole('list', { name: 'Chamados do contato' })
-  await expect(list.getByRole('listitem')).toHaveCount(5)
+  await expect(list.getByRole('listitem')).toHaveCount(6)
 
   // O chamado aberto vem marcado, com o rótulo acima do protocolo.
   const current = list.getByRole('listitem').filter({ hasText: seed.currentProtocol })
@@ -174,7 +189,7 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
 
   // Com um caractere a lista continua completa.
   await search.fill('b')
-  await expect(list.getByRole('listitem')).toHaveCount(5)
+  await expect(list.getByRole('listitem')).toHaveCount(6)
 
   // Sem resultado, a mensagem mostra o termo e limpar volta à lista completa.
   await search.fill('inexistente')
@@ -183,7 +198,7 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
   // O campo também tem o X "Limpar busca"; o botão do estado vazio é o último.
   await panel.getByRole('button', { name: 'Limpar busca' }).last().click()
   await expect(search).toHaveValue('')
-  await expect(list.getByRole('listitem')).toHaveCount(5)
+  await expect(list.getByRole('listitem')).toHaveCount(6)
 
   // O encerrado abre a ficha com o Voltar para a conversa de onde saiu.
   await search.fill('cadastro')
@@ -211,6 +226,34 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
   await expect(list.getByRole('listitem')).toHaveCount(1)
   await expect(panel).toContainText('Primeiro chamado deste contato')
   await expect(list).toContainText(seed.otherProtocol)
+})
+
+test('aba Histórico: o chamado aberto pelo histórico abre em Chamados e o Voltar devolve ao de onde saiu', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedContactHistory(baseURL!)
+  await signIn(page, seed.agent, userPassword)
+  // O "Este chamado" assumido pela fila é o de onde a navegação começa.
+  await page.getByRole('button', { name: `Assumir chamado de ${seed.contactName}` }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${seed.currentId}$`))
+  const panel = panelOf(page)
+  await panel.getByRole('tab', { name: 'Histórico' }).click()
+  const list = panel.getByRole('list', { name: 'Chamados do contato' })
+
+  // O segundo chamado aberto do contato, o pendente, aparece na lista como tal.
+  const pending = list.getByRole('listitem').filter({ hasText: seed.pendingProtocol })
+  await expect(pending).toContainText('Pendente')
+
+  // Clicar num chamado que ainda está aberto abre a tela Chamados dele, não Atendimentos.
+  await pending.getByRole('link', { name: seed.pendingProtocol }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${seed.pendingId}$`))
+
+  // O Voltar ao histórico devolve ao chamado de onde o histórico foi aberto.
+  await page.getByRole('link', { name: 'Voltar ao histórico' }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${seed.currentId}$`))
+  await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toBeVisible()
+  await expect(panel.getByRole('tab', { name: 'Histórico' })).toBeVisible()
 })
 
 test('aba Histórico no celular e as quatro abas cabem no painel', async ({ page, baseURL }) => {
