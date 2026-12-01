@@ -22,6 +22,11 @@ log = logging.getLogger("transcriber")
 # do serviço (2 GB no Compose) de um corpo absurdo.
 MAX_BODY_BYTES = 25 * 1024 * 1024
 
+# Fixos de propósito: o serviço só é alcançado pela rede interna do Compose, e
+# o contrato com o backend já usa esta porta.
+HOST = "0.0.0.0"
+PORT = 8000
+
 
 class TranscriberServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -118,18 +123,16 @@ def create_server(host: str, port: int, engine) -> TranscriberServer:
 
 def main():
     logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
+        level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
-    host = os.environ.get("HOST", "0.0.0.0")
-    port = int(os.environ.get("PORT", "8000"))
     model_path = os.environ.get("MODEL_PATH", "/models/small")
 
     log.info("loading model from %s", model_path)
     engine = WhisperEngine(model_path)
     log.info("model loaded")
 
-    server = create_server(host, port, engine)
+    server = create_server(HOST, PORT, engine)
 
     def stop(signum, _frame):
         log.info("stopping on signal %s", signum)
@@ -138,7 +141,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    log.info("listening on %s:%s", host, port)
+    log.info("listening on %s:%s", HOST, PORT)
     try:
         server.serve_forever()
     finally:

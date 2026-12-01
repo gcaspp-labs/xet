@@ -2,5 +2,11 @@
 # o argumento `metadata_errors` que o `decode_audio` do faster-whisper usa; o
 # serviço não chama `decode_audio` (converte com ffmpeg), mas as duas versões
 # ficam presas na combinação que já se mostrou compatível.
+#
+# As amostras e o motor também ficam presos: um numpy ou ctranslate2 novo pode
+# quebrar a imagem do mesmo jeito que o PyAV 14 quebrou. As quatro versões foram
+# testadas juntas com a suíte e com o modelo real (ver README).
 faster-whisper==1.2.1
 av==13.1.0
+numpy==2.5.5
+ctranslate2==4.9.1

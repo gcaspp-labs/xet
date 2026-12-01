@@ -23,7 +23,7 @@ O estado técnico atual do xet e, onde o texto avisa, o desenho alvo da reestrut
 - **Mensagens idempotentes:** cada mensagem é gravada com o identificador externo do provedor, evitando duplicidade em reconexões.
 - **Mídia baixada na chegada:** anexos recebidos são baixados e salvos imediatamente, pois os links do WhatsApp expiram.
 - **Disco local no piloto:** a interface de armazenamento fica em `internal/platform/storage`, com a implementação em disco sob o diretório `STORAGE_DIR` (padrão `data/media`, relativo ao diretório do backend; no Docker Compose, o volume `media-data` em `/data/media`). Cada arquivo recebe uma chave aleatória organizada por ano e mês (`2026/10/<hex>`).
-- **Áudio não sai do servidor:** a transcrição roda no serviço `transcriber`, dentro do Compose e sem porta publicada; o backend só envia o arquivo pela rede interna ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)).
+- **Áudio não sai do servidor:** a transcrição roda no serviço `transcriber`, dentro do Compose, sem porta publicada e numa rede `internal: true` compartilhada só com o backend, sem rota para fora; o backend só envia o arquivo por essa rede ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)).
 
 ## Monólito modular
 
@@ -285,9 +285,10 @@ O serviço `transcriber` é a única parte em Python do sistema: o motor de tran
 | HTTP | `http.server` da biblioteca padrão: o serviço tem dois endpoints e uma transcrição por vez, sem precisar de framework |
 | Motor | `faster-whisper` 1.2.1, modelo `small`, `compute_type=int8`, `language=pt`, `cpu_threads=2`, `beam_size=5` |
 | Áudio | `ffmpeg` (binário no contêiner): converte o áudio recebido para wav 16 kHz mono; as amostras vão ao `transcribe`, sem `decode_audio` |
+| Amostras | `numpy` 2.5.5: recebe o wav que o ffmpeg devolve e o entrega ao `transcribe` como um array `float32` normalizado |
 | PyAV | `av` 13.1.0, fixado junto com o faster-whisper; o PyAV 14 tirou o argumento `metadata_errors` que o `decode_audio` usa |
 
-As versões ficam em `transcriber/requirements.txt`; o modelo é baixado no build e a imagem roda com `HF_HUB_OFFLINE=1`.
+As versões ficam presas em `transcriber/requirements.txt` — `faster-whisper`, `av`, `numpy` e `ctranslate2` (o motor de inferência por baixo do faster-whisper) — na combinação testada com a suíte e com o modelo real; o modelo é baixado no build e a imagem roda com `HF_HUB_OFFLINE=1`.
 
 ## Estrutura do repositório
 

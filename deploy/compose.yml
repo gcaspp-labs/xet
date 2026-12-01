@@ -26,6 +26,10 @@ services:
     environment:
       HF_HUB_OFFLINE: "1"
       MODEL_PATH: /models/small
+    # Só na rede interna: além de não publicar porta, o contêiner não tem rota
+    # para fora. O áudio não sai do servidor.
+    networks:
+      - transcriber-internal
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -45,6 +49,11 @@ services:
       TRUST_PROXY: "true"
       STORAGE_DIR: /data/media
       TRANSCRIBER_URL: http://transcriber:8000
+    # O backend continua na rede comum (web, banco) e entra também na rede
+    # interna, que é a única do transcriber.
+    networks:
+      - default
+      - transcriber-internal
     volumes:
       - media-data:/data/media
     depends_on:
@@ -80,3 +89,8 @@ volumes:
   media-data:
   caddy-data:
   caddy-config:
+
+networks:
+  # Sem saída para fora: só o backend e o transcriber falam nela.
+  transcriber-internal:
+    internal: true

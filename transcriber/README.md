@@ -1,8 +1,10 @@
 # Transcriber
 
 Serviço Python que transcreve os áudios recebidos do WhatsApp para o XET. Roda
-num contêiner próprio no `deploy/compose.yml`, só na rede interna do Compose,
-sem porta publicada: o backend o chama por HTTP. O áudio não sai do servidor.
+num contêiner próprio no `deploy/compose.yml`, só na rede interna do Compose
+(`internal: true`, compartilhada apenas com o backend), sem porta publicada: o
+backend o chama por HTTP e o contêiner não tem rota para fora. O áudio não sai
+do servidor.
 
 ## Contrato
 
@@ -17,10 +19,11 @@ sem porta publicada: o backend o chama por HTTP. O áudio não sai do servidor.
 
 - `faster-whisper` 1.2.1 com o modelo `small`, `compute_type=int8`,
   `language=pt`, `cpu_threads=2` e `beam_size=5` (parâmetros do teste da #398).
-- `av` (PyAV) 13.1.0, fixado junto com o faster-whisper: o PyAV 14 tirou o
-  argumento `metadata_errors` que o `decode_audio` usa. O serviço não chama
-  `decode_audio`: converte o áudio com ffmpeg para wav 16 kHz mono e passa as
-  amostras ao `transcribe`.
+- `av` (PyAV) 13.1.0, `numpy` 2.5.5 e `ctranslate2` 4.9.1, fixados junto com o
+  faster-whisper na combinação testada: o PyAV 14 tirou o argumento
+  `metadata_errors` que o `decode_audio` usa, e um numpy/ctranslate2 novo pode
+  quebrar a imagem do mesmo jeito. O serviço não chama `decode_audio`: converte
+  o áudio com ffmpeg para wav 16 kHz mono e passa as amostras ao `transcribe`.
 - O modelo é baixado no build e fica dentro da imagem; em execução o serviço
   roda com `HF_HUB_OFFLINE=1`, sem internet.
 
@@ -41,10 +44,12 @@ o serviço não publica porta.
 ## Testes
 
 A suíte comum usa um motor falso e um tom gerado pelo ffmpeg: não precisa do
-modelo. Rode dentro da imagem, que já tem o ffmpeg e as dependências:
+modelo. Ela roda no estágio `test` da imagem, que é o único que leva a pasta
+`tests/` — a imagem de produção não a tem:
 
 ```bash
-docker run --rm xet-transcriber python -m unittest discover -s tests -t .
+docker build --target test -t xet-transcriber-test transcriber/
+docker run --rm xet-transcriber-test python -m unittest discover -s tests -t .
 ```
 
 O teste com o modelo real fica fora da suíte comum e só roda com
@@ -52,7 +57,7 @@ O teste com o modelo real fica fora da suíte comum e só roda com
 sintetizada com o filtro `flite` do ffmpeg (nenhum dado de cliente):
 
 ```bash
-docker run --rm -e TRANSCRIBER_MODEL_TEST=1 xet-transcriber python -m unittest tests.test_model
+docker run --rm -e TRANSCRIBER_MODEL_TEST=1 xet-transcriber-test python -m unittest tests.test_model
 ```
 
 ## Limites

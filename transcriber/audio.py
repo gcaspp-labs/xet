@@ -7,13 +7,12 @@ mono e entrega as amostras ao `transcribe`, sem passar pelo `decode_audio`.
 """
 
 import io
-import os
 import subprocess
 import wave
 
 import numpy as np
 
-FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
+FFMPEG = "ffmpeg"
 SAMPLE_RATE = 16000
 CONVERSION_TIMEOUT_SECONDS = 120
 
