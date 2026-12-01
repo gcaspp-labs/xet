@@ -14,6 +14,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype606 from '@/pages/Prototype606'
 
 // Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
@@ -42,6 +43,14 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #606: busca de Atendimentos pelo conteúdo, com a linha do achado.
+  // Descartável; não vai para a main.
+  if (
+    import.meta.env.DEV &&
+    window.location.pathname === '/atendimentos' &&
+    new URLSearchParams(window.location.search).get('prototype') === '606'
+  )
+    return <Prototype606 />
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
