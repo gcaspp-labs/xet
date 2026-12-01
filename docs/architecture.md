@@ -186,6 +186,15 @@ As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Ide
 - O `ffmpeg` (com `libopus`) precisa estar instalado onde o backend roda: na imagem Docker do backend, no CI e na máquina de desenvolvimento.
 - Imagens e vídeos são exibidos com pré-visualização no painel. Áudios, recebidos ou gravados, tocam num player próprio, feito sobre um elemento `<audio>` sem os controles nativos, para seguir o design system. A rota `GET /api/media/{id}` atende pedidos parciais (`Range`), para os players avançarem e voltarem.
 
+### Transcrição de áudio
+
+O áudio recebido do cliente pode virar texto quando o atendente clica em **Transcrever** (spec #569, ticket #570); nada é transcrito sozinho, e os áudios antigos têm o mesmo botão. O texto fica em `message_transcriptions` (ver [data-model.md](data-model.md)) e é o mesmo para todos que veem o chamado, aberto ou encerrado.
+
+- **Fila:** um único processo em segundo plano no backend, no helpdesk (`internal/features/helpdesk/transcription.go`). Pega o pedido `pending` mais antigo, marca `processing`, lê o arquivo pelo `internal/platform/storage`, chama o serviço e grava `done` com o texto ou `failed` com um motivo curto, só de log e diagnóstico. Um áudio por vez; o índice único parcial em `processing` garante que nunca há dois ao mesmo tempo. Cada áudio tem 5 minutos de tempo limite e, ao iniciar, o que ficou `processing` volta para `pending` e é processado sem um clique novo. Clicar de novo sobre `pending`, `processing` ou `done` devolve o estado atual; `failed` reabre o mesmo pedido.
+- **Serviço:** o cliente HTTP fica em `internal/features/helpdesk/transcriber` e chama `POST {TRANSCRIBER_URL}/transcribe`, com os bytes do áudio no corpo e a resposta `{"text": "..."}`; resposta de erro, resposta inválida e demora viram falha. O serviço em si (Python, Whisper small, contêiner com 2 núcleos e 2 GB) é o [ticket #571](https://github.com/gcaspp-labs/xet/issues/571), descrito junto com as bibliotecas Python e o `deploy/compose.yml`.
+- **Configuração:** `TRANSCRIBER_URL` aponta para o serviço. Vazia quer dizer função desligada: a rota responde que está desligada e nada entra na fila. Nos testes de integração e no servidor dos testes ponta a ponta, um serviço falso em `internal/testapi` (que também usa o cliente HTTP real) responde no lugar do modelo; com `MESSAGING_PROVIDER=fake`, os controles do falso ficam em `/api/test/transcriber` (`/hold`, `/release`, `/fail`, `/invalid`), como a API de CNPJ falsa.
+- **Tempo real:** cada mudança de estado publica o aviso de chamado do hub (`{"type": "ticket", ...}`) depois do commit; o aviso não leva o texto, e a tela busca a conversa de novo (ADR 0003).
+
 ## Consulta de CNPJ
 
 O formulário de órgão consulta o CNPJ na [BrasilAPI](https://brasilapi.com.br/docs) (`GET /api/cnpj/v1/{cnpj}`), pelo backend e fora de qualquer transação. Não há adaptador, porque não há segunda implementação prevista: o pacote `directory` chama a API com `net/http`, na URL de `CNPJ_API_URL`, que aponta para um servidor falso nos testes.
