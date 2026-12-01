@@ -16,7 +16,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/audio"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
-	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
 // MaxFileSize is the largest attachment sent through the panel (spec.md, Conversa).
@@ -145,7 +145,7 @@ func (s *Service) Send(ctx context.Context, provider messaging.Provider, actor a
 		}
 		// The voice message and the card go without caption, so they have
 		// no prefix.
-		body := httpx.NullIfEmpty(out.Body)
+		body := nullable.String(out.Body)
 		if msgType != messaging.TypeAudio && msgType != messaging.TypeContact {
 			prefixed, err := withNickname(ctx, q, actor.ID, out.Body)
 			if err != nil {
