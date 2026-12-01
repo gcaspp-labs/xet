@@ -29,6 +29,7 @@ Um PR que toca qualquer um destes caminhos nunca entra sem a pessoa, a não ser 
 ^\.github/
 ^\.claude/
 ^scripts/verify/
+^scripts/check-sensitive-paths\.sh$
 ^AGENTS\.md$
 ^CLAUDE\.md$
 ^docs/agents/
@@ -36,7 +37,9 @@ Um PR que toca qualquer um destes caminhos nunca entra sem a pessoa, a não ser 
 ^frontend/playwright\.config\.ts$
 ```
 
-São as migrações, o login e as permissões, a integração com o WhatsApp (Whatsmeow), a implantação, o CI, as regras dos agentes, a configuração dos testes e o kit de verificação (`scripts/verify/`), para uma jornada não ser enfraquecida no mesmo PR que ela prova.
+São as migrações, o login e as permissões, a integração com o WhatsApp (Whatsmeow), a implantação, o CI, as regras dos agentes, a configuração dos testes, o kit de verificação (`scripts/verify/`) e o próprio script da checagem dos caminhos sensíveis, para uma jornada não ser enfraquecida no mesmo PR que ela prova nem a checagem ser afrouxada sem a pessoa ver.
+
+O bloco é conferido pelo `make check-sensitive-paths`, que roda no `make lint` (job **Lint** do CI): se uma expressão não casar com nenhum arquivo versionado ou tiver sintaxe inválida, o lint falha e lista cada uma. A única exceção é `^\.claude/`, que fica de propósito fora do git.
 
 ## Regra de risco
 
