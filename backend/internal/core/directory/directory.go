@@ -4,10 +4,8 @@ package directory
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -48,36 +46,4 @@ func NewService(pool *pgxpool.Pool, cnpjAPIURL string) *Service {
 		pool: pool, q: db.New(pool),
 		cnpjAPIURL: cnpjAPIURL, cnpjClient: &http.Client{Timeout: cnpjLookupTimeout},
 	}
-}
-
-// ConstraintError converts constraint violations into domain errors.
-func ConstraintError(op string, err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		switch pgErr.ConstraintName {
-		case "organizations_cnpj_key":
-			return ErrCNPJTaken
-		case "organizations_cnpj_check":
-			return ErrInvalidCNPJ
-		case "organizations_municipality_name_key":
-			return ErrOrganizationNameTaken
-		case "organizations_municipality_id_fkey":
-			return ErrMunicipalityNotFound
-		case "contacts_phone_key":
-			return ErrPhoneTaken
-		case "contacts_phone_check":
-			return ErrInvalidPhone
-		case "contacts_organization_id_fkey":
-			return ErrOrganizationNotFound
-		case "contacts_registered_organization":
-			return ErrOrganizationRequired
-		case "organizations_name_check", "contacts_name_check":
-			return ErrInvalidName
-		case "contact_modules_contact_id_sector_id_key":
-			return ErrOneModulePerSector
-		case "contact_modules_module_sector_fkey", "contact_modules_contact_sector_fkey":
-			return ErrInvalidModules
-		}
-	}
-	return fmt.Errorf("%s: %w", op, err)
 }
