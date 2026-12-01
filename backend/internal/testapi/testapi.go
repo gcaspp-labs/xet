@@ -4,6 +4,7 @@ package testapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -25,6 +26,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/fake"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/server"
@@ -59,7 +61,28 @@ type Env struct {
 	Files storage.Storage
 	// CNPJAPI takes the place of the CNPJ lookup API.
 	CNPJAPI *FakeCNPJAPI
+	// Transcriber takes the place of the transcription service; nil when the
+	// test starts the API with the feature off.
+	Transcriber *FakeTranscriber
+
+	stop func()
 }
+
+// Options changes what the test API starts with.
+type Options struct {
+	// WithoutTranscriber starts the API with the transcription feature off,
+	// as an empty TRANSCRIBER_URL does.
+	WithoutTranscriber bool
+	// TranscriptionTimeout shortens the time limit of one audio, so a test
+	// sees the failure.
+	TranscriptionTimeout time.Duration
+	// Storage holds the message files; without it, a new temporary directory.
+	Storage storage.Storage
+}
+
+// Stop shuts the server and the background work it started; it is safe to call
+// more than once.
+func (e *Env) Stop() { e.stop() }
 
 // RouterWith is the router of the API on the same database with another
 // provider, for a test of what a provider may not offer.
@@ -76,18 +99,45 @@ func New(t *testing.T, extra func(a *auth.Handler, r chi.Router)) *Env {
 	return Start(t, testdb.New(t), extra)
 }
 
+// NewWith starts the API on a fresh database with the given options.
+func NewWith(t *testing.T, extra func(a *auth.Handler, r chi.Router), opts Options) *Env {
+	t.Helper()
+	return StartWith(t, testdb.New(t), extra, opts)
+}
+
 // Start starts the API on the database; a second call on the same database
 // simulates a restart of the service.
 func Start(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r chi.Router)) *Env {
 	t.Helper()
+	return StartWith(t, pool, extra, Options{})
+}
+
+// StartWith starts the API on the database with the given options.
+func StartWith(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r chi.Router), opts Options) *Env {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	hub := realtime.NewHub()
 	sectorService := sectors.NewService(pool)
-	files := storage.NewDisk(t.TempDir())
+	files := opts.Storage
+	if files == nil {
+		files = storage.NewDisk(t.TempDir())
+	}
 	tickets := helpdesk.NewService(pool, files, hub)
 	whatsapp := fake.New(tickets.HandleEvent)
 	tickets.SetProvider(whatsapp)
 	t.Cleanup(tickets.Wait)
+	// The transcription is on with a fake service, as the end-to-end server
+	// with MESSAGING_PROVIDER=fake; a test may turn it off.
+	var transcription *FakeTranscriber
+	if !opts.WithoutTranscriber {
+		transcription = newFakeTranscriber(t)
+		tickets.SetTranscriber(transcriber.NewClient(transcription.URL()))
+		if opts.TranscriptionTimeout > 0 {
+			tickets.SetTranscriptionTimeout(opts.TranscriptionTimeout)
+		}
+	}
+	queueCtx, stopQueue := context.WithCancel(context.Background())
+	tickets.RunTranscriptions(queueCtx)
 	cnpjAPI := newFakeCNPJAPI(t)
 	handler := server.NewRouter(logger, server.Services{
 		Auth: auth.NewService(pool), Users: users.NewService(pool, tickets), Sectors: sectorService, Directory: directory.NewService(pool, cnpjAPI.URL()), Helpdesk: tickets, Hub: hub,
@@ -102,8 +152,10 @@ func Start(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r chi.R
 		handler = r
 	}
 	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
-	return &Env{T: t, Pool: pool, Q: db.New(pool), URL: srv.URL, Sectors: sectorService, TicketService: tickets, WhatsApp: whatsapp, Files: files, CNPJAPI: cnpjAPI}
+	var once sync.Once
+	stop := func() { once.Do(func() { stopQueue(); tickets.WaitTranscriptions(); srv.Close() }) }
+	t.Cleanup(stop)
+	return &Env{T: t, Pool: pool, Q: db.New(pool), URL: srv.URL, Sectors: sectorService, TicketService: tickets, WhatsApp: whatsapp, Files: files, CNPJAPI: cnpjAPI, Transcriber: transcription, stop: stop}
 }
 
 func (e *Env) Sector(name string) db.Sector {

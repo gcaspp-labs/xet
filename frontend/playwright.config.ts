@@ -4,6 +4,10 @@ import { defineConfig, devices } from '@playwright/test'
 const backendPort = 18080
 const frontendPort = 15173
 const cnpjApiPort = 18081
+// O servidor dos testes sobe com a transcrição ligada num serviço falso: a
+// própria API serve o falso em /api/test/transcriber (só com MESSAGING_PROVIDER=fake),
+// e as rotas /hold, /release, /fail e /invalid seguram a resposta e forçam falha.
+const transcriberUrl = `http://localhost:${backendPort}/api/test/transcriber`
 
 export default defineConfig({
   testDir: './e2e',
@@ -50,6 +54,8 @@ export default defineConfig({
         // WhatsApp simulado; as rotas /api/test/messaging controlam o celular falso.
         MESSAGING_PROVIDER: 'fake',
         CNPJ_API_URL: `http://localhost:${cnpjApiPort}/cnpj`,
+        // Transcrição ligada no serviço falso da própria API (acima).
+        TRANSCRIBER_URL: transcriberUrl,
       },
     },
     {
