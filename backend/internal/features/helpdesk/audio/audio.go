@@ -65,6 +65,16 @@ func ToVoice(ctx context.Context, recording []byte) ([]byte, int, error) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
 		"-i", in.Name(), "-map", "0:a:0", "-vn",
 		"-c:a", "libopus", "-b:a", "32k", "-ac", "1", "-ar", strconv.Itoa(voiceRate), "-application", "voip",
+		// 20 ms frames: the frame size is what a sample counts by when reading
+		// where the note starts, so it stays written here instead of following
+		// the ffmpeg default (#587).
+		"-frame_duration", "20",
+		// The encoder delay of the input becomes a non-zero (or negative) start
+		// in the OGG, and WhatsApp Web and the desktop apps refuse an audio
+		// message that does not start at zero ("This audio is no longer
+		// available"). Shifting the timestamps to zero makes the note start
+		// where a note recorded by the phone starts (#587).
+		"-avoid_negative_ts", "make_zero",
 		"-f", "ogg", "pipe:1")
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
@@ -82,6 +92,18 @@ func ToVoice(ctx context.Context, recording []byte) ([]byte, int, error) {
 	return out.Bytes(), seconds, nil
 }
 
+// OpusPreSkip reads the pre-skip of an OGG/Opus file from its OpusHead
+// header, in 48 kHz samples: the samples a decoder drops at the start of the
+// stream before the audio the file holds. It reports false when the file has
+// no OpusHead header.
+func OpusPreSkip(ogg []byte) (int, bool) {
+	head := bytes.Index(ogg, []byte("OpusHead"))
+	if head < 0 || len(ogg) < head+12 {
+		return 0, false
+	}
+	return int(binary.LittleEndian.Uint16(ogg[head+10 : head+12])), true
+}
+
 // duration reads the length of an OGG/Opus file from the granule position
 // of its last page, counted in 48 kHz samples after the pre-skip of the
 // Opus header. Any audio at all counts as at least one second.
@@ -91,8 +113,8 @@ func duration(ogg []byte) int {
 		return 0
 	}
 	samples := int64(binary.LittleEndian.Uint64(ogg[last+6 : last+14]))
-	if head := bytes.Index(ogg, []byte("OpusHead")); head >= 0 && len(ogg) >= head+12 {
-		samples -= int64(binary.LittleEndian.Uint16(ogg[head+10 : head+12]))
+	if preSkip, ok := OpusPreSkip(ogg); ok {
+		samples -= int64(preSkip)
 	}
 	if samples <= 0 {
 		return 0
