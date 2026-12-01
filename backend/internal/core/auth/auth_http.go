@@ -116,6 +116,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusTooManyRequests, "Login bloqueado por excesso de tentativas. Aguarde até 15 minutos e tente novamente.")
 		return
 	}
+	if errors.Is(err, ErrLoginBusy) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "Muitos acessos ao mesmo tempo. Tente de novo em instantes.")
+		return
+	}
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
