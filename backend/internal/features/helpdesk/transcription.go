@@ -40,7 +40,7 @@ func (e NotTranscribableError) Error() string { return "audio cannot be transcri
 // Why a message cannot be transcribed, shown to the agent.
 const (
 	transcriptionNotAudio  = "Só é possível transcrever um áudio recebido do cliente."
-	transcriptionSentAudio = "Só é possível transcrever áudio recebido do cliente. O áudio enviado por você não é transcrito."
+	transcriptionSentAudio = "Só é possível transcrever áudio recebido do cliente. O áudio enviado por você não passa por transcrição."
 	transcriptionDeleted   = "Esta mensagem foi excluída."
 	transcriptionNoMedia   = "O arquivo deste áudio não está disponível."
 	transcriptionTooLong   = "Áudio longo demais para transcrever."

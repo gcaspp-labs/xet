@@ -337,7 +337,7 @@ func TestProcessingTranscriptionIsResumedOnStart(t *testing.T) {
 	}
 }
 
-// Só um áudio é transcrito por vez, mesmo com vários pedidos na fila.
+// Só um áudio passa pela fila por vez, mesmo com vários pedidos.
 func TestOnlyOneTranscriptionRunsAtATime(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
