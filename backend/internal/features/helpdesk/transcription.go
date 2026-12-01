@@ -140,6 +140,50 @@ func (s *Service) Transcribe(ctx context.Context, actor auth.User, messageID int
 	return row, nil
 }
 
+// TranscriptionStatus is the state of the transcription of an audio as the
+// conversation shows it: the recorded states, plus none (an eligible received
+// audio never asked) and too_long (over the limit of the route).
+type TranscriptionStatus string
+
+const (
+	TranscriptionNone    TranscriptionStatus = "none"
+	TranscriptionTooLong TranscriptionStatus = "too_long"
+)
+
+// Transcription is the block the conversation shows for a message: nil when
+// there is nothing to show, otherwise the state and the text, filled only when
+// done. The failure reason never leaves the backend.
+type Transcription struct {
+	Status TranscriptionStatus
+	Text   *string
+}
+
+// ConversationTranscription returns the transcription block of a message of
+// the conversation. Every one who sees the ticket gets the same block: it
+// depends on the message and on the recorded transcription, never on who
+// asked.
+func (s *Service) ConversationTranscription(m db.ListTicketMessagesRow) *Transcription {
+	if s.transcriberURL == "" {
+		return nil
+	}
+	if err := transcribable(db.Message{
+		Type: m.Type, Direction: m.Direction, DeletedAt: m.DeletedAt, MediaID: m.MediaID,
+	}); err != nil {
+		return nil
+	}
+	if m.MediaDurationSeconds != nil && *m.MediaDurationSeconds > maxTranscriptionSeconds {
+		return &Transcription{Status: TranscriptionTooLong}
+	}
+	if !m.TranscriptionStatus.Valid {
+		return &Transcription{Status: TranscriptionNone}
+	}
+	out := &Transcription{Status: TranscriptionStatus(m.TranscriptionStatus.MessageTranscriptionStatus)}
+	if out.Status == TranscriptionStatus(db.MessageTranscriptionStatusDone) {
+		out.Text = m.TranscriptionText
+	}
+	return out
+}
+
 // transcribable checks that the message is a received audio that can be
 // transcribed: audio, inbound, not deleted and with a file.
 func transcribable(m db.Message) error {
