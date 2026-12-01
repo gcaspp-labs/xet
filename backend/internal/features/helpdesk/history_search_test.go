@@ -442,3 +442,145 @@ func TestContactHistorySearchOneHitPerTicket(t *testing.T) {
 		t.Errorf("assunto e resolução: campo %v", field)
 	}
 }
+
+// audio records an audio received from the customer, without a body.
+func (h *historySearch) audio(ticketID int64, sentAt time.Time) int64 {
+	h.e.T.Helper()
+	var id int64
+	err := h.e.Pool.QueryRow(h.e.T.Context(), `
+		insert into messages (ticket_id, sector_id, contact_id, direction, origin, type, media_id, status, sent_at)
+		values ($1, $2, $3, 'inbound', 'customer', 'audio', $4, 'sent', $5)
+		returning id`,
+		ticketID, h.sector.ID, h.ticket.ContactID,
+		h.e.MediaFile(fmt.Sprintf("history-%d-%d.ogg", ticketID, sentAt.UnixNano())), sentAt).Scan(&id)
+	if err != nil {
+		h.e.T.Fatal(err)
+	}
+	return id
+}
+
+// transcription records the state of the transcription of an audio, as the
+// queue of the backend would: done carries the text, failed the short reason.
+func (h *historySearch) transcription(messageID int64, status, text string) {
+	h.e.T.Helper()
+	if _, err := h.e.Pool.Exec(h.e.T.Context(), `
+		insert into message_transcriptions (message_id, status, text, failure_reason, requested_by_id, requested_at, finished_at)
+		values ($1, $2::text::message_transcription_status,
+		    case when $2::text = 'done' then $3::text end,
+		    case when $2::text = 'failed' then $3::text end,
+		    $4, now(),
+		    case when $2::text in ('done', 'failed') then now() end)`,
+		messageID, status, text, h.ana.ID); err != nil {
+		h.e.T.Fatal(err)
+	}
+}
+
+// O termo dito num áudio com a transcrição pronta filtra o histórico e volta como
+// transcrição, com o trecho do texto da transcrição.
+func TestContactHistorySearchFindsTranscription(t *testing.T) {
+	t.Parallel()
+	h := newHistorySearch(t)
+	spoken := h.addTicket("Outro assunto", "Enviada por e-mail")
+	h.transcription(h.audio(spoken, time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC)),
+		"done", "O alvará da obra venceu no mês passado")
+	other := h.addTicket("Contracheque", "Enviada por e-mail")
+	h.message(other, "Bom dia, tudo bem?", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
+
+	items := h.search(h.anaToken, "ALVARA")
+	if got := protocols(items); got != fmt.Sprint([]string{ticketProtocol(1)}) {
+		t.Fatalf("chamados: %s", got)
+	}
+	if field := match(t, items, ticketProtocol(1))["field"]; field != "transcription" {
+		t.Errorf("campo %v", field)
+	}
+	if text := excerpt(t, items, ticketProtocol(1)); !strings.Contains(text, "alvará") {
+		t.Errorf("trecho %q sem a transcrição como foi escrita", text)
+	}
+
+	// Sem a busca, o histórico é o de sempre, sem match.
+	items = h.page(h.anaToken, "")
+	if len(items) != 3 || items[0]["match"] != nil {
+		t.Fatalf("sem busca: %v", items)
+	}
+}
+
+// Transcrição que ainda não terminou não casa: o texto só existe em done, e o
+// motivo da falha não é buscado.
+func TestContactHistorySearchSkipsUnfinishedTranscriptions(t *testing.T) {
+	t.Parallel()
+	h := newHistorySearch(t)
+	for _, status := range []string{"pending", "processing"} {
+		ticket := h.addTicket("Assunto", "Resolução")
+		h.transcription(h.audio(ticket, time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC)), status, "")
+	}
+	failed := h.addTicket("Assunto", "Resolução")
+	h.transcription(h.audio(failed, time.Date(2026, 1, 5, 11, 0, 0, 0, time.UTC)),
+		"failed", "falha com o alvo dentro")
+
+	if items := h.search(h.anaToken, "alvo"); len(items) != 0 {
+		t.Errorf("transcrição não concluída veio: %v", protocols(items))
+	}
+}
+
+// Áudio excluído não casa pela transcrição, mesmo com a linha da transcrição
+// ainda no banco.
+func TestContactHistorySearchSkipsTranscriptionOfDeletedAudio(t *testing.T) {
+	t.Parallel()
+	h := newHistorySearch(t)
+	ticket := h.addTicket("Assunto", "Resolução")
+	audio := h.audio(ticket, time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
+	h.transcription(audio, "done", "O alvo estava neste áudio")
+	if _, err := h.e.Pool.Exec(h.e.T.Context(), `
+		update messages set deleted_at = now(), deletion_scope = 'local', deletion_origin = 'customer'
+		where id = $1`, audio); err != nil {
+		t.Fatal(err)
+	}
+
+	if items := h.search(h.anaToken, "alvo"); len(items) != 0 {
+		t.Errorf("áudio excluído veio pela transcrição: %v", protocols(items))
+	}
+}
+
+// A mensagem continua na frente da transcrição, que vem antes do assunto e da
+// resolução.
+func TestContactHistorySearchTranscriptionOrderInTheHit(t *testing.T) {
+	t.Parallel()
+	h := newHistorySearch(t)
+
+	// Mensagem e transcrição: vale a mensagem.
+	both := h.addTicket("Assunto", "Resolução")
+	h.message(both, "o alvo na mensagem", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
+	h.transcription(h.audio(both, time.Date(2026, 1, 5, 10, 1, 0, 0, time.UTC)),
+		"done", "o alvo no áudio")
+
+	// Transcrição e assunto: vale a transcrição.
+	withSubject := h.addTicket("o alvo no assunto", "Resolução")
+	h.transcription(h.audio(withSubject, time.Date(2026, 1, 5, 10, 2, 0, 0, time.UTC)),
+		"done", "o alvo no áudio")
+
+	// Transcrição e resolução: vale a transcrição.
+	withResolution := h.addTicket("Assunto", "o alvo na resolução")
+	h.transcription(h.audio(withResolution, time.Date(2026, 1, 5, 10, 3, 0, 0, time.UTC)),
+		"done", "o alvo no áudio")
+
+	items := h.search(h.anaToken, "alvo")
+	if got := protocols(items); got != fmt.Sprint([]string{ticketProtocol(3), ticketProtocol(2), ticketProtocol(1)}) {
+		t.Fatalf("chamados: %s", got)
+	}
+	for _, tc := range []struct {
+		protocol int
+		field    string
+		excerpt  string
+	}{
+		{1, "message", "na mensagem"},
+		{2, "transcription", "no áudio"},
+		{3, "transcription", "no áudio"},
+	} {
+		if field := match(t, items, ticketProtocol(tc.protocol))["field"]; field != tc.field {
+			t.Errorf("chamado %d: campo %v, esperado %s", tc.protocol, field, tc.field)
+		}
+		if text := excerpt(t, items, ticketProtocol(tc.protocol)); !strings.Contains(text, tc.excerpt) {
+			t.Errorf("chamado %d: trecho %q não é de %s", tc.protocol, text, tc.field)
+		}
+	}
+}

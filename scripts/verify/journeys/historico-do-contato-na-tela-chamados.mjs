@@ -84,6 +84,54 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
           'encerrar o chamado do histórico',
         )
       }
+      // Um encerrado cujo termo só existe na transcrição de um áudio recebido.
+      await t.apiOk(
+        t.admin.post(`/api/test/messaging/sectors/${seeded.id}/receive`, {
+          data: {
+            externalMessageId: `VERIFY-AUDIO-${seeded.id}`,
+            phone: customer.phone,
+            contactName: customer.name,
+            type: 'audio',
+            media: { data: 'T2dnUw==', mimeType: 'audio/ogg; codecs=opus', durationSeconds: 7 },
+          },
+        }),
+        'receber o áudio do histórico',
+      )
+      const withAudio = await ticketOf(customer.name)
+      await t.apiOk(agentApi.post(`/api/tickets/${withAudio.id}/assign`), 'assumir o áudio')
+      const audioMessage = Number(
+        t.sql(`select id from messages where ticket_id = ${withAudio.id} and type = 'audio'`)[0].id,
+      )
+      await t.apiOk(
+        agentApi.post(`/api/messages/${audioMessage}/transcribe`),
+        'pedir a transcrição do áudio',
+      )
+      // A fila do backend transcreve em seguida; espera o texto ficar pronto.
+      await expect
+        .poll(
+          async () =>
+            (
+              await (
+                await t.apiOk(
+                  agentApi.get(`/api/tickets/${withAudio.id}/messages`),
+                  'ler as mensagens do áudio',
+                )
+              ).json()
+            ).find((message) => message.id === audioMessage)?.transcription?.status,
+          { timeout: 15_000 },
+        )
+        .toBe('done')
+      await t.apiOk(
+        agentApi.post(`/api/tickets/${withAudio.id}/close`, {
+          data: {
+            subject: 'Gravação recebida',
+            resolution: 'Ouvida pela equipe.',
+            moduleIds: [moduleId],
+            organizationId,
+          },
+        }),
+        'encerrar o chamado do áudio',
+      )
       await t.phone(seeded.id).receive(customer, 'O boleto veio com valor errado')
       const current = await ticketOf(customer.name)
       await t.phone(seeded.id).receive(otherCustomer, 'Preciso de ajuda')
@@ -114,7 +162,7 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
     await expect(page).toHaveURL(/\/chamados\/\d+$/)
     await expect(conversationOf(page)).toBeVisible()
     await historyTab.click()
-    await expect(list.getByRole('listitem')).toHaveCount(5)
+    await expect(list.getByRole('listitem')).toHaveCount(6)
     await expect(list.getByRole('listitem').filter({ hasText: 'Este chamado' })).toContainText(
       'Em atendimento',
     )
@@ -132,17 +180,20 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
     await expect(list).toContainText('Assunto: Cadastro desatualizado no portal')
     await search.fill('certidao')
     await expect(list).toContainText('Resolução: Certidão enviada por e-mail.')
+    await search.fill('teste do audio')
+    await expect(list.getByRole('listitem')).toHaveCount(1)
+    await expect(list).toContainText('Transcrição: Transcrição de teste do áudio.')
     await t.shot(page, 'busca-com-trecho')
   })
 
   await t.step('Um caractere mantém a lista completa e o vazio limpa a busca', async () => {
     await search.fill('b')
-    await expect(list.getByRole('listitem')).toHaveCount(5)
+    await expect(list.getByRole('listitem')).toHaveCount(6)
     await search.fill('inexistente')
     await expect(panel).toContainText('Nenhum chamado com “inexistente”')
     await panel.getByRole('button', { name: 'Limpar busca' }).last().click()
     await expect(search).toHaveValue('')
-    await expect(list.getByRole('listitem')).toHaveCount(5)
+    await expect(list.getByRole('listitem')).toHaveCount(6)
     await t.shot(page, 'vazio-e-limpar')
   })
 
@@ -188,7 +239,7 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
     const open = t.sql(
       `select id, status from tickets where contact_id = ${contact.id} and status <> 'closed'`,
     )
-    expect(Number(closed[0].n)).toBe(4)
+    expect(Number(closed[0].n)).toBe(5)
     expect(open).toHaveLength(1)
     t.observe('Chamados do contato', {
       encerrados: Number(closed[0].n),

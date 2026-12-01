@@ -12,8 +12,9 @@ import {
 
 type Ticket = { id: number; protocol: string; status: string; contact: { name: string } }
 
-// Um contato com seis chamados no mesmo setor: quatro encerrados, cada um com o termo
-// buscado num lugar diferente, um pendente e outro na fila, o chamado "Este chamado" da aba.
+// Um contato com sete chamados no mesmo setor: quatro encerrados, cada um com o termo
+// buscado num lugar diferente, um encerrado com áudio transcrito, um pendente e outro na
+// fila, o chamado "Este chamado" da aba.
 // Um segundo contato fica com um chamado na fila para conferir a troca de chamado.
 async function seedContactHistory(baseURL: string) {
   const { sector, agent } = await seedSector(baseURL)
@@ -90,6 +91,46 @@ async function seedContactHistory(baseURL: string) {
     tickets.push({ id: current.id, protocol: current.protocol })
   }
 
+  // Um encerrado cujo termo só existe na transcrição de um áudio recebido: o backend
+  // transcreve pelo serviço falso e a aba precisa mostrar o achado como transcrição.
+  ok(
+    await api.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+      data: {
+        externalMessageId: `E2E-${id}-audio`,
+        phone,
+        contactName,
+        type: 'audio',
+        media: { data: 'T2dnUw==', mimeType: 'audio/ogg; codecs=opus', durationSeconds: 7 },
+      },
+    }),
+  )
+  const [withAudio] = await queued()
+  ok(await agentApi.post(`/api/tickets/${withAudio.id}/assign`))
+  const messages = await json<{ id: number; type: string }[]>(
+    await agentApi.get(`/api/tickets/${withAudio.id}/messages`),
+  )
+  const audio = messages.find((message) => message.type === 'audio')!
+  ok(await agentApi.post(`/api/messages/${audio.id}/transcribe`))
+  // A fila do backend transcreve em seguida: espera o estado done antes de encerrar.
+  await expect
+    .poll(async () => {
+      const list = await json<{ id: number; transcription: { status: string } | null }[]>(
+        await agentApi.get(`/api/tickets/${withAudio.id}/messages`),
+      )
+      return list.find((message) => message.id === audio.id)?.transcription?.status
+    })
+    .toBe('done')
+  ok(
+    await agentApi.post(`/api/tickets/${withAudio.id}/close`, {
+      data: {
+        subject: 'Gravação recebida',
+        resolution: 'Ouvida pela equipe.',
+        moduleIds: [module.id],
+        organizationId: organization.id,
+      },
+    }),
+  )
+
   // Um segundo chamado aberto do mesmo contato: o pendente, que a aba abre em Chamados e o
   // "Voltar ao histórico" devolve ao chamado de onde saiu.
   await receive('Preciso de ajuda com o alvará')
@@ -135,6 +176,7 @@ async function seedContactHistory(baseURL: string) {
     currentProtocol: current.protocol,
     closed,
     tickets,
+    audioTicket: { id: withAudio.id, protocol: withAudio.protocol },
     pendingId: pending.id,
     pendingProtocol: pending.protocol,
     otherName,
@@ -161,7 +203,7 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
   const panel = panelOf(page)
   await panel.getByRole('tab', { name: 'Histórico' }).click()
   const list = panel.getByRole('list', { name: 'Chamados do contato' })
-  await expect(list.getByRole('listitem')).toHaveCount(6)
+  await expect(list.getByRole('listitem')).toHaveCount(7)
 
   // O chamado aberto vem marcado, com o rótulo acima do protocolo.
   const current = list.getByRole('listitem').filter({ hasText: seed.currentProtocol })
@@ -187,9 +229,15 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
   await expect(list.getByRole('listitem')).toHaveCount(1)
   await expect(list).toContainText('Resolução: Certidão enviada por e-mail.')
 
+  // A transcrição de um áudio recebido também é buscada.
+  await search.fill('teste do audio')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(list).toContainText('Transcrição: Transcrição de teste do áudio.')
+  await expect(panel).toContainText('1 chamado com')
+
   // Com um caractere a lista continua completa.
   await search.fill('b')
-  await expect(list.getByRole('listitem')).toHaveCount(6)
+  await expect(list.getByRole('listitem')).toHaveCount(7)
 
   // Sem resultado, a mensagem mostra o termo e limpar volta à lista completa.
   await search.fill('inexistente')
@@ -198,7 +246,7 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
   // O campo também tem o X "Limpar busca"; o botão do estado vazio é o último.
   await panel.getByRole('button', { name: 'Limpar busca' }).last().click()
   await expect(search).toHaveValue('')
-  await expect(list.getByRole('listitem')).toHaveCount(6)
+  await expect(list.getByRole('listitem')).toHaveCount(7)
 
   // O encerrado abre a ficha com o Voltar para a conversa de onde saiu.
   await search.fill('cadastro')

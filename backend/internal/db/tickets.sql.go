@@ -419,7 +419,11 @@ where t.contact_id = $1
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent($3::text))) > 0
       or exists (select 1 from messages m
           where m.ticket_id = t.id and m.deleted_at is null
-            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent($3::text))) > 0))
+            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent($3::text))) > 0)
+      or exists (select 1 from messages m
+          join message_transcriptions mt on mt.message_id = m.id
+          where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+            and strpos(lower(unaccent(coalesce(mt.text, ''))), lower(unaccent($3::text))) > 0))
 `
 
 type CountContactTicketsParams struct {
@@ -428,10 +432,11 @@ type CountContactTicketsParams struct {
 	Search    *string
 }
 
-// The optional search keeps one ticket for each one whose subject, resolution
-// or a message that is not deleted contains the term, ignoring case and
-// accents, as in the other searches. An edited message counts by its current
-// body, never by the old version.
+// The optional search keeps one ticket for each one whose subject, resolution,
+// a message that is not deleted or the transcription of a received audio that
+// is done contains the term, ignoring case and accents, as in the other
+// searches. An edited message counts by its current body, never by the old
+// version; a deleted audio does not count by its transcription.
 func (q *Queries) CountContactTickets(ctx context.Context, arg CountContactTicketsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countContactTickets, arg.ContactID, arg.SectorID, arg.Search)
 	var count int64
@@ -1218,12 +1223,14 @@ select
     case
         when $1::text is null then ''
         when hit.body is not null then 'message'
+        when transcribed.text is not null then 'transcription'
         when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($1::text))) > 0 then 'subject'
         when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent($1::text))) > 0 then 'resolution'
     end::text as match_field,
     case
         when $1::text is null then ''
         when hit.body is not null then hit.body
+        when transcribed.text is not null then transcribed.text
         when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($1::text))) > 0 then t.subject
         when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent($1::text))) > 0 then t.resolution
     end::text as match_text
@@ -1242,6 +1249,16 @@ left join lateral (
     order by msg.sent_at desc, msg.id desc
     limit 1
 ) hit on true
+left join lateral (
+    select mt.text
+    from messages msg
+    join message_transcriptions mt on mt.message_id = msg.id
+    where $1::text is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null and mt.status = 'done'
+      and strpos(lower(unaccent(coalesce(mt.text, ''))), lower(unaccent($1::text))) > 0
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) transcribed on true
 where t.contact_id = $2
   and ($3::bigint is null or t.sector_id = $3)
   and ($1::text is null
@@ -1249,7 +1266,11 @@ where t.contact_id = $2
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent($1::text))) > 0
       or exists (select 1 from messages m
           where m.ticket_id = t.id and m.deleted_at is null
-            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent($1::text))) > 0))
+            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent($1::text))) > 0)
+      or exists (select 1 from messages m
+          join message_transcriptions mt on mt.message_id = m.id
+          where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+            and strpos(lower(unaccent(coalesce(mt.text, ''))), lower(unaccent($1::text))) > 0))
 order by
     case when $4::text = 'protocol' and $5::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
     case when $4::text = 'protocol' and $5::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
@@ -1297,11 +1318,11 @@ type ListContactTicketsRow struct {
 
 // The optional search narrows the list to the tickets the count query found and
 // adds where the term appeared: one hit for each ticket, in the order message,
-// subject and resolution, and the most recent matching message
-// (sent_at, then id). The body comes along so the excerpt is built with the
-// text as it is, with the accents; the position is found there, in the app,
-// because unaccent does not keep the length of the text. Without the search,
-// the hit is empty.
+// transcription, subject and resolution, and the most recent matching message
+// (sent_at, then id) of each kind. The body or the transcription comes along so
+// the excerpt is built with the text as it is, with the accents; the position is
+// found there, in the app, because unaccent does not keep the length of the
+// text. Without the search, the hit is empty.
 func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTicketsParams) ([]ListContactTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listContactTickets,
 		arg.Search,

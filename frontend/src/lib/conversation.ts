@@ -178,7 +178,7 @@ export type MessageReactions = {
 // Onde o termo da busca do histórico apareceu, com um trecho curto do texto. A tela
 // mostra o achado que o backend escolheu, na ordem mensagem, assunto e resolução.
 export type HistoryMatch = {
-  field: 'message' | 'subject' | 'resolution'
+  field: 'message' | 'transcription' | 'subject' | 'resolution'
   excerpt: string
 }
 

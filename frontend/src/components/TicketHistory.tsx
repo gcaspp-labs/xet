@@ -1,4 +1,4 @@
-import { CircleCheck, History, MessageSquare, Tag } from 'lucide-react'
+import { CircleCheck, History, MessageSquare, Mic, Tag } from 'lucide-react'
 import { useEffect } from 'react'
 import { Pagination } from '@/components/Pagination'
 import { SortableTableHead } from '@/components/SortableTableHead'
@@ -60,12 +60,14 @@ function Highlighted({ text, term }: { text: string; term: string }) {
 
 const matchLabels: Record<HistoryMatch['field'], { label: string; Icon: typeof Tag }> = {
   message: { label: 'Mensagem', Icon: MessageSquare },
+  transcription: { label: 'Transcrição', Icon: Mic },
   subject: { label: 'Assunto', Icon: Tag },
   resolution: { label: 'Resolução', Icon: CircleCheck },
 }
 
 // O achado da busca numa linha, como no protótipo aprovado (versão B): a origem e o
-// trecho, cortado em duas linhas. A mensagem vai entre aspas; assunto e resolução, não.
+// trecho, cortado em duas linhas. A mensagem vai entre aspas; transcrição, assunto e
+// resolução, não.
 function MatchLine({ match, term }: { match: HistoryMatch; term: string }) {
   const { label, Icon } = matchLabels[match.field]
   return (
