@@ -135,10 +135,11 @@ left join tickets mt on mt.id = t.merged_into_ticket_id
 where t.id = @id;
 
 -- name: CountContactTickets :one
--- The optional search keeps one ticket for each one whose subject, resolution
--- or a message that is not deleted contains the term, ignoring case and
--- accents, as in the other searches. An edited message counts by its current
--- body, never by the old version.
+-- The optional search keeps one ticket for each one whose subject, resolution,
+-- a message that is not deleted or the transcription of a received audio that
+-- is done contains the term, ignoring case and accents, as in the other
+-- searches. An edited message counts by its current body, never by the old
+-- version; a deleted audio does not count by its transcription.
 select count(*) from tickets t
 where t.contact_id = @contact_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
@@ -147,28 +148,34 @@ where t.contact_id = @contact_id
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
       or exists (select 1 from messages m
           where m.ticket_id = t.id and m.deleted_at is null
-            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0));
+            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0)
+      or exists (select 1 from messages m
+          join message_transcriptions mt on mt.message_id = m.id
+          where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+            and strpos(lower(unaccent(coalesce(mt.text, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0));
 
 -- name: ListContactTickets :many
 -- The optional search narrows the list to the tickets the count query found and
 -- adds where the term appeared: one hit for each ticket, in the order message,
--- subject and resolution, and the most recent matching message
--- (sent_at, then id). The body comes along so the excerpt is built with the
--- text as it is, with the accents; the position is found there, in the app,
--- because unaccent does not keep the length of the text. Without the search,
--- the hit is empty.
+-- transcription, subject and resolution, and the most recent matching message
+-- (sent_at, then id) of each kind. The body or the transcription comes along so
+-- the excerpt is built with the text as it is, with the accents; the position is
+-- found there, in the app, because unaccent does not keep the length of the
+-- text. Without the search, the hit is empty.
 select
     t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
     c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
     case
         when sqlc.narg(search)::text is null then ''
         when hit.body is not null then 'message'
+        when transcribed.text is not null then 'transcription'
         when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then 'subject'
         when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then 'resolution'
     end::text as match_field,
     case
         when sqlc.narg(search)::text is null then ''
         when hit.body is not null then hit.body
+        when transcribed.text is not null then transcribed.text
         when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then t.subject
         when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then t.resolution
     end::text as match_text
@@ -187,6 +194,16 @@ left join lateral (
     order by msg.sent_at desc, msg.id desc
     limit 1
 ) hit on true
+left join lateral (
+    select mt.text
+    from messages msg
+    join message_transcriptions mt on mt.message_id = msg.id
+    where sqlc.narg(search)::text is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null and mt.status = 'done'
+      and strpos(lower(unaccent(coalesce(mt.text, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) transcribed on true
 where t.contact_id = @contact_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
   and (sqlc.narg(search)::text is null
@@ -194,7 +211,11 @@ where t.contact_id = @contact_id
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
       or exists (select 1 from messages m
           where m.ticket_id = t.id and m.deleted_at is null
-            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0))
+            and strpos(lower(unaccent(coalesce(m.body, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0)
+      or exists (select 1 from messages m
+          join message_transcriptions mt on mt.message_id = m.id
+          where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+            and strpos(lower(unaccent(coalesce(mt.text, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0))
 order by
     case when @sort::text = 'protocol' and @direction::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
     case when @sort::text = 'protocol' and @direction::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,

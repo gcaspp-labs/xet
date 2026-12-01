@@ -12,7 +12,8 @@ const searchDelay = 250
 
 // A aba Histórico do painel da direita da tela Chamados: os chamados do contato do
 // chamado aberto, com busca por texto. O achado de cada resultado vem do backend
-// (mensagem → assunto → resolução), que também aplica o filtro de setores do usuário.
+// (mensagem → transcrição → assunto → resolução), que também aplica o filtro de setores
+// do usuário.
 export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
   const [term, setTerm] = useState('')
   const [search, setSearch] = useState('')
@@ -77,7 +78,8 @@ export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
               </EmptyMedia>
               <EmptyDescription>
                 <span className="body-strong block text-ink">Nenhum chamado com “{active}”</span>A
-                busca olha as mensagens, as legendas, o assunto e a resolução deste contato.
+                busca olha as mensagens, as transcrições dos áudios, as legendas, o assunto e a
+                resolução deste contato.
               </EmptyDescription>
               <Button variant="outline" size="sm" onClick={clear}>
                 Limpar busca
