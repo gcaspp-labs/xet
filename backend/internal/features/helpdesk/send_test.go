@@ -18,6 +18,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/audio"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
@@ -443,11 +444,10 @@ func opusInputRate(t *testing.T, ogg []byte) int {
 // "This audio is no longer available" (#587).
 func voiceStart(t *testing.T, ogg []byte) int {
 	t.Helper()
-	head := bytes.Index(ogg, []byte("OpusHead"))
-	if head < 0 || len(ogg) < head+12 {
+	preSkip, ok := audio.OpusPreSkip(ogg)
+	if !ok {
 		t.Fatalf("no OpusHead in the voice file")
 	}
-	preSkip := int(binary.LittleEndian.Uint16(ogg[head+10 : head+12]))
 	page := 0
 	for i := 0; i+27 <= len(ogg); {
 		if string(ogg[i:i+4]) != "OggS" {
