@@ -31,9 +31,23 @@ func newTestEnv(t *testing.T, extra func(a *auth.Handler, r chi.Router)) *testEn
 	return &testEnv{testapi.New(t, extra)}
 }
 
+// newTestEnvWith starts the API with the options of the test, such as the
+// transcription feature off or a short time limit.
+func newTestEnvWith(t *testing.T, opts testapi.Options) *testEnv {
+	t.Helper()
+	return &testEnv{testapi.NewWith(t, nil, opts)}
+}
+
 func startServer(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r chi.Router)) *testEnv {
 	t.Helper()
 	return &testEnv{testapi.Start(t, pool, extra)}
+}
+
+// startServerWith starts the API on the same database with the options of the
+// test, such as the storage of the previous run.
+func startServerWith(t *testing.T, pool *pgxpool.Pool, opts testapi.Options) *testEnv {
+	t.Helper()
+	return &testEnv{testapi.StartWith(t, pool, nil, opts)}
 }
 
 // editMessage asks for the edit of a message, as the panel does.

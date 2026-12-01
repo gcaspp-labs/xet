@@ -13,7 +13,7 @@ Nomes de tabelas, colunas e valores estão em inglês, como no código. Todas as
 | Acesso | `internal/core/auth`, `internal/core/users` | Usuário, Sessão, Tentativas de login | Login, papéis e permissões; cadastro de usuários e senhas |
 | Cadastro de clientes | `internal/core/directory` | Município, Órgão, Contato | Pessoas atendidas, os órgãos a que pertencem e os municípios desses órgãos |
 | Atendimento | `internal/features/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos e soluções do formulário; situação do lançamento no legado e configuração do automático |
-| Mensagens | `internal/features/helpdesk` | Mensagem, Arquivo | Histórico de mensagens e anexos |
+| Mensagens | `internal/features/helpdesk` | Mensagem, Arquivo, Transcrição | Histórico de mensagens, anexos e transcrições de áudio |
 | Mensageria | `internal/features/helpdesk/messaging` | — (sessões do Whatsmeow) | Interface de envio e recebimento e implementação com Whatsmeow |
 | Auditoria | `internal/core/audit` | Registro de auditoria | Histórico de alterações relevantes |
 
@@ -49,6 +49,7 @@ erDiagram
     media_files ||--o| messages : "anexo e miniatura da prévia"
     media_files ||--o| contacts : "foto e miniatura"
     messages ||--o{ message_reactions : "reação atual (uma por lado)"
+    messages ||--o| message_transcriptions : "transcrição do áudio"
     messages |o--o{ message_changes : "versões e exclusão"
     messages |o--o{ messages : "citação (só do mesmo chamado)"
     users ||--o{ message_reactions : "autor (reação pelo sistema)"
@@ -572,6 +573,28 @@ Regras de gravação (`helpdesk/message_actions.go`):
 | `duration_seconds` | integer | Áudio e vídeo |
 
 O arquivo é gravado no armazenamento antes de a mensagem ser confirmada no banco. Também guarda a foto de perfil do contato (`contacts.photo_media_id` e `contacts.photo_thumbnail_media_id`), gravada antes de o contato ser atualizado, e a miniatura da prévia do link (`messages.preview_media_id`), gravada antes da mensagem. Quando a foto é trocada ou o contato fica sem foto, as linhas antigas de `media_files` saem na mesma transação da troca, e os arquivos correspondentes são removidos depois do commit; uma falha nessa remoção só deixa um arquivo sem dono.
+
+### `message_transcriptions` — Transcrição de um áudio
+
+Uma linha por mensagem de áudio recebida, criada só quando o atendente clica em **Transcrever** (spec [#569](https://github.com/gcaspp-labs/xet/issues/569), ticket [#570](https://github.com/gcaspp-labs/xet/issues/570)). Não existe transcrição automática nem em lote: o áudio só entra na fila por clique, inclusive os recebidos antes desta funcionalidade.
+
+| Coluna | Tipo | Regras |
+| --- | --- | --- |
+| `message_id` | bigint → `messages` | Chave primária: uma transcrição por mensagem |
+| `status` | message_transcription_status | `pending`, `processing`, `done` ou `failed` |
+| `text` | text | Texto transcrito, preenchido só em `done` |
+| `failure_reason` | text | Motivo curto da falha, só para log e diagnóstico, nunca mostrado ao usuário; preenchido só em `failed` |
+| `requested_by_id` | bigint → `users` | Quem pediu; atualizado no "Tentar de novo" |
+| `requested_at` | timestamptz | Quando o pedido foi feito; a fila pega o `pending` mais antigo primeiro |
+| `finished_at` | timestamptz | Quando terminou, em `done` ou `failed` |
+
+Restrições: `done` ⇔ `text` preenchido (`message_transcriptions_text`); `failed` ⇔ `failure_reason` preenchido (`message_transcriptions_failure`); `pending` e `processing` sem `finished_at`, e os dois estados terminados com ele (`message_transcriptions_finished`).
+
+Índices: único em `(true) where status = 'processing'` (`message_transcriptions_one_processing`): nunca há duas transcrições em `processing` ao mesmo tempo, e a fila marca uma por vez; e `(requested_at, message_id) where status = 'pending'` para pegar o pedido mais antigo sem varrer a tabela.
+
+A fila é um único processo em segundo plano no backend: pega o `pending` mais antigo, marca `processing`, lê o arquivo do áudio em `media_files`, chama o serviço de transcrição e grava `done` com o texto ou `failed` com o motivo. Tempo limite de 5 minutos por áudio; passou, vira `failed`. Ao iniciar, o que ficou `processing` volta para `pending` e é processado sem um clique novo. Clicar em Transcrever de novo sobre `pending`, `processing` ou `done` devolve o estado atual sem criar outra linha; `failed` reabre a mesma linha em `pending`. O aviso de chamado do realtime sai depois do commit, a cada mudança de estado, e não leva o dado (ADR 0003).
+
+A mensagem de áudio recebida elegível é do tipo `audio`, da direção `inbound`, sem exclusão, com arquivo e com até 10 minutos de duração (a que o WhatsApp informa em `media_files.duration_seconds`; sem duração, o áudio é aceito e o tempo limite da fila protege). A duração acima de 10 minutos não cria linha: a rota recusa. O texto fica salvo para todos que veem o chamado, aberto ou encerrado.
 
 ## Auditoria
 

@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -30,13 +32,30 @@ type Service struct {
 	// reported it; background tracks that work.
 	provider   messaging.Provider
 	background sync.WaitGroup
+	// queue tracks the transcription worker, which ends only with its context.
+	queue sync.WaitGroup
 
 	// changeTimeout bounds an edit or deletion handed to the provider.
 	changeTimeout time.Duration
+
+	// transcriberURL is the transcription service; empty turns the feature
+	// off, and transcriberHTTP calls it. They are set before the queue starts.
+	transcriberURL  string
+	transcriberHTTP *http.Client
+	// transcriptionTimeout bounds one audio, in nanoseconds.
+	transcriptionTimeout atomic.Int64
+	// transcriptionBusyWait is how long the queue waits before trying again an
+	// audio the service refused as busy, in nanoseconds.
+	transcriptionBusyWait atomic.Int64
+	// transcriptionWake wakes the queue after a new request.
+	transcriptionWake chan struct{}
 }
 
 func NewService(pool *pgxpool.Pool, files storage.Storage, hub *realtime.Hub) *Service {
-	return &Service{pool: pool, q: db.New(pool), storage: files, hub: hub, changeTimeout: sendTimeout}
+	s := &Service{pool: pool, q: db.New(pool), storage: files, hub: hub, changeTimeout: sendTimeout, transcriberHTTP: &http.Client{}, transcriptionWake: make(chan struct{}, 1)}
+	s.transcriptionTimeout.Store(int64(transcriptionTimeout))
+	s.transcriptionBusyWait.Store(int64(transcriptionBusyWait))
+	return s
 }
 
 func recordTicket(ctx context.Context, q *db.Queries, ticketID int64, action string, actorID int64, changes audit.Changes) error {

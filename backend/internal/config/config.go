@@ -22,6 +22,9 @@ type Config struct {
 	StorageDir string
 	// CNPJAPIURL is the base URL of the CNPJ lookup API (docs/architecture.md).
 	CNPJAPIURL string
+	// TranscriberURL is the base URL of the transcription service; empty
+	// means the transcription of audio is disabled (docs/architecture.md).
+	TranscriberURL string
 }
 
 func Load() (Config, error) {
@@ -31,6 +34,7 @@ func Load() (Config, error) {
 		MessagingProvider: getEnv("MESSAGING_PROVIDER", "whatsmeow"),
 		StorageDir:        getEnv("STORAGE_DIR", "data/media"),
 		CNPJAPIURL:        getEnv("CNPJ_API_URL", "https://brasilapi.com.br/api/cnpj/v1"),
+		TranscriberURL:    os.Getenv("TRANSCRIBER_URL"),
 	}
 
 	if cfg.DatabaseURL == "" {
