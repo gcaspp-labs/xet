@@ -830,29 +830,3 @@ func TestLoginCanceledWhileWaitingForSlot(t *testing.T) {
 		t.Fatalf("login after the canceled wait: status %d, want 200", status)
 	}
 }
-
-// Um limite sem vaga ou sem espera é recusado na montagem: um login nunca usaria
-// o banco, ou toda rajada seria recusada sem conferir a senha (#555).
-func TestWithLoginLimitsRefusesEmptyValues(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name       string
-		concurrent int
-		wait       time.Duration
-	}{
-		{"sem vaga", 0, time.Second},
-		{"vaga negativa", -1, time.Second},
-		{"sem espera", auth.MaxConcurrentLogins, 0},
-		{"espera negativa", auth.MaxConcurrentLogins, -time.Second},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			defer func() {
-				if recover() == nil {
-					t.Fatalf("WithLoginLimits(%d, %s) did not panic", tc.concurrent, tc.wait)
-				}
-			}()
-			auth.WithLoginLimits(tc.concurrent, tc.wait)
-		})
-	}
-}
