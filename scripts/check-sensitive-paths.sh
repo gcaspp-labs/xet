@@ -34,10 +34,19 @@ while IFS= read -r -d '' file; do
 done < <(git -C "$root" ls-files -z)
 
 orphans=()
+invalid=()
 checked=0
 for pattern in "${patterns[@]}"; do
   # ^\.claude/ é a única exceção: a pasta fica de propósito fora do git.
   [[ "$pattern" == '^\.claude/' ]] && continue
+  # Expressão regular inválida: o [[ =~ ]] sai com 2 e o bash já reclama na
+  # entrada de erro; aqui a mensagem é nossa, antes de procurar arquivo.
+  probe=0
+  [[ "" =~ $pattern ]] 2>/dev/null || probe=$?
+  if ((probe == 2)); then
+    invalid+=("$pattern")
+    continue
+  fi
   checked=$((checked + 1))
   found=0
   for file in "${files[@]}"; do
@@ -49,6 +58,18 @@ for pattern in "${patterns[@]}"; do
   ((found)) || orphans+=("$pattern")
 done
 
+if ((${#invalid[@]} > 0)); then
+  {
+    echo "Expressões inválidas no bloco sensitive-paths de docs/agents/merge-gate.md:"
+    for pattern in "${invalid[@]}"; do
+      echo "  $pattern"
+    done
+    echo
+    echo "Uma expressão inválida não casa com arquivo algum e deixaria a área sensível sem proteção."
+    echo "Corrija a sintaxe da expressão regular (ou tire a linha) no bloco sensitive-paths."
+  } >&2
+fi
+
 if ((${#orphans[@]} > 0)); then
   {
     echo "Caminhos sensíveis órfãos no bloco sensitive-paths de docs/agents/merge-gate.md:"
@@ -59,6 +80,9 @@ if ((${#orphans[@]} > 0)); then
     echo "Nenhuma expressão acima casa com um arquivo versionado (git ls-files)."
     echo "Atualize o caminho no bloco sensitive-paths ou tire a linha, para nenhuma área sensível ficar sem proteção."
   } >&2
+fi
+
+if ((${#invalid[@]} > 0 || ${#orphans[@]} > 0)); then
   exit 1
 fi
 
