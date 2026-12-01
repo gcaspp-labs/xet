@@ -153,9 +153,10 @@ where t.contact_id = @contact_id
 -- The optional search narrows the list to the tickets the count query found and
 -- adds where the term appeared: one hit for each ticket, in the order message,
 -- subject and resolution, and the most recent matching message
--- (sent_at, then id). The body and the position come along so the excerpt is
--- built with the text as it is, with the accents. Without the search, the hit
--- is empty.
+-- (sent_at, then id). The body comes along so the excerpt is built with the
+-- text as it is, with the accents; the position is found there, in the app,
+-- because unaccent does not keep the length of the text. Without the search,
+-- the hit is empty.
 select
     t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
     c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
@@ -170,15 +171,7 @@ select
         when hit.body is not null then hit.body
         when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then t.subject
         when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0 then t.resolution
-    end::text as match_text,
-    case
-        when sqlc.narg(search)::text is null then 0
-        when hit.body is not null then strpos(lower(unaccent(hit.body)), lower(unaccent(sqlc.narg(search)::text)))
-        when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
-            then strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(search)::text)))
-        when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
-            then strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent(sqlc.narg(search)::text)))
-    end::integer as match_position
+    end::text as match_text
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id

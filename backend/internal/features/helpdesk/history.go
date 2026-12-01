@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -64,15 +65,85 @@ func historySearch(search string) *string {
 	return &term
 }
 
+// historyFolded maps a character to what the database compares it as: lower
+// case and without accent, like unaccent. A few characters become more than
+// one: unaccent turns "…" into "...", which changes the length of the text.
+var historyFolded = map[rune]string{
+	'á': "a", 'à': "a", 'â': "a", 'ã': "a", 'ä': "a", 'å': "a", 'ā': "a", 'ă': "a", 'ą': "a",
+	'ç': "c", 'ć': "c", 'ĉ': "c", 'ċ': "c", 'č': "c",
+	'ď': "d", 'đ': "d",
+	'é': "e", 'è': "e", 'ê': "e", 'ë': "e", 'ē': "e", 'ĕ': "e", 'ė': "e", 'ę': "e", 'ě': "e",
+	'ğ': "g", 'ĝ': "g", 'ġ': "g", 'ģ': "g",
+	'ĥ': "h", 'ħ': "h",
+	'í': "i", 'ì': "i", 'î': "i", 'ï': "i", 'ī': "i", 'ĭ': "i", 'į': "i", 'ı': "i",
+	'ĵ': "j", 'ķ': "k",
+	'ĺ': "l", 'ļ': "l", 'ľ': "l", 'ł': "l",
+	'ñ': "n", 'ń': "n", 'ņ': "n", 'ň': "n",
+	'ó': "o", 'ò': "o", 'ô': "o", 'õ': "o", 'ö': "o", 'ø': "o", 'ō': "o", 'ŏ': "o", 'ő': "o",
+	'ŕ': "r", 'ŗ': "r", 'ř': "r",
+	'ś': "s", 'ŝ': "s", 'ş': "s", 'š': "s",
+	'ţ': "t", 'ť': "t", 'ŧ': "t",
+	'ú': "u", 'ù': "u", 'û': "u", 'ü': "u", 'ū': "u", 'ŭ': "u", 'ů': "u", 'ű': "u", 'ų': "u",
+	'ŵ': "w", 'ý': "y", 'ÿ': "y", 'ŷ': "y",
+	'ź': "z", 'ż': "z", 'ž': "z",
+	'æ': "ae", 'œ': "oe", 'ß': "ss", '½': "1/2", '¼': "1/4", '¾': "3/4", '©': "c", '®': "r", '…': "...",
+}
+
+// historyFold is the text the database compares a character as.
+func historyFold(r rune) string {
+	r = unicode.ToLower(r)
+	if folded, ok := historyFolded[r]; ok {
+		return folded
+	}
+	return string(r)
+}
+
+// historyPosition returns where the term is in the text, counted in characters
+// from one, comparing as the search does, without case and accents. It looks
+// at the text as it was written: unaccent may change the length ("…" becomes
+// "..."), so the position the database could give does not match the text. It
+// returns 0 when the term is not there.
+func historyPosition(text, term string) int {
+	folded := make([]rune, 0, len(text))
+	origin := make([]int, 0, len(text))
+	for i, r := range []rune(text) {
+		for _, f := range historyFold(r) {
+			folded = append(folded, f)
+			origin = append(origin, i)
+		}
+	}
+	wanted := make([]rune, 0, len(term))
+	for _, r := range term {
+		wanted = append(wanted, []rune(historyFold(r))...)
+	}
+	if len(wanted) == 0 || len(wanted) > len(folded) {
+		return 0
+	}
+	for i := 0; i+len(wanted) <= len(folded); i++ {
+		found := true
+		for j, w := range wanted {
+			if folded[i+j] != w {
+				found = false
+				break
+			}
+		}
+		if found {
+			return origin[i] + 1
+		}
+	}
+	return 0
+}
+
 // historyExcerpt returns the piece of the text around the term, at most
 // historyExcerptLimit characters, with an ellipsis where the text was cut.
-// The position is the first character of the term, counted from one, in the
-// text without accents, which keeps the same length for the letters of the
-// Portuguese alphabet.
-func historyExcerpt(text string, position int) string {
+func historyExcerpt(text, term string) string {
 	runes := []rune(text)
 	if len(runes) <= historyExcerptLimit {
 		return text
+	}
+	position := historyPosition(text, term)
+	if position < 1 {
+		position = 1
 	}
 	start := max(0, position-1-historyExcerptLead)
 	size := historyExcerptLimit
@@ -110,7 +181,7 @@ func (s *Service) ContactHistory(ctx context.Context, actor auth.User, contactID
 	for i, r := range rows {
 		out[i] = HistoryEntry{ListContactTicketsRow: r}
 		if r.MatchField != "" {
-			out[i].Match = &HistoryMatch{Field: r.MatchField, Excerpt: historyExcerpt(r.MatchText, int(r.MatchPosition))}
+			out[i].Match = &HistoryMatch{Field: r.MatchField, Excerpt: historyExcerpt(r.MatchText, *term)}
 		}
 	}
 	return out, total, page, nil

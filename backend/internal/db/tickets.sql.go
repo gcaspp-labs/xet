@@ -1226,15 +1226,7 @@ select
         when hit.body is not null then hit.body
         when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($1::text))) > 0 then t.subject
         when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent($1::text))) > 0 then t.resolution
-    end::text as match_text,
-    case
-        when $1::text is null then 0
-        when hit.body is not null then strpos(lower(unaccent(hit.body)), lower(unaccent($1::text)))
-        when strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($1::text))) > 0
-            then strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($1::text)))
-        when strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent($1::text))) > 0
-            then strpos(lower(unaccent(coalesce(t.resolution, ''))), lower(unaccent($1::text)))
-    end::integer as match_position
+    end::text as match_text
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -1301,15 +1293,15 @@ type ListContactTicketsRow struct {
 	AssigneeName     *string
 	MatchField       string
 	MatchText        string
-	MatchPosition    int32
 }
 
 // The optional search narrows the list to the tickets the count query found and
 // adds where the term appeared: one hit for each ticket, in the order message,
 // subject and resolution, and the most recent matching message
-// (sent_at, then id). The body and the position come along so the excerpt is
-// built with the text as it is, with the accents. Without the search, the hit
-// is empty.
+// (sent_at, then id). The body comes along so the excerpt is built with the
+// text as it is, with the accents; the position is found there, in the app,
+// because unaccent does not keep the length of the text. Without the search,
+// the hit is empty.
 func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTicketsParams) ([]ListContactTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listContactTickets,
 		arg.Search,
@@ -1342,7 +1334,6 @@ func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTickets
 			&i.AssigneeName,
 			&i.MatchField,
 			&i.MatchText,
-			&i.MatchPosition,
 		); err != nil {
 			return nil, err
 		}

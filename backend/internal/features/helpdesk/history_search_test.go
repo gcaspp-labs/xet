@@ -383,6 +383,41 @@ func TestContactHistorySearchExcerpt(t *testing.T) {
 	}
 }
 
+// O trecho é contado no texto como foi escrito, não no texto sem acentos: um
+// caractere que o unaccent transforma em vários ("…" vira "...") não desloca
+// a posição, e o termo sai no trecho mesmo com muitos deles antes.
+func TestContactHistorySearchExcerptPosition(t *testing.T) {
+	t.Parallel()
+	h := newHistorySearch(t)
+
+	// Termo no fim: nada foi cortado depois dele.
+	end := h.addTicket("Assunto", "Resolução")
+	h.message(end, strings.Repeat("b", 200)+"assunto do fim", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
+	text := excerpt(t, h.search(h.anaToken, "assunto do fim"), ticketProtocol(1))
+	if !strings.HasPrefix(text, "…") || strings.HasSuffix(text, "…") || !strings.Contains(text, "assunto do fim") {
+		t.Errorf("termo no fim: %q", text)
+	}
+
+	// Texto de exatamente 120 caracteres volta inteiro, sem reticências.
+	exact := h.addTicket("Assunto", "Resolução")
+	body := "alvo " + strings.Repeat("x", 120-5)
+	if n := utf8.RuneCountInString(body); n != 120 {
+		t.Fatalf("corpo com %d caracteres", n)
+	}
+	h.message(exact, body, time.Date(2026, 1, 5, 11, 0, 0, 0, time.UTC))
+	if text := excerpt(t, h.search(h.anaToken, "alvo"), ticketProtocol(2)); text != body {
+		t.Errorf("texto de 120 caracteres mudou: %q", text)
+	}
+
+	// Muitos "…" antes do termo: a posição continua no texto original.
+	punct := h.addTicket("Assunto", "Resolução")
+	h.message(punct, strings.Repeat("…", 200)+"alvo certo", time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	text = excerpt(t, h.search(h.anaToken, "alvo certo"), ticketProtocol(3))
+	if !strings.Contains(text, "alvo certo") {
+		t.Errorf("reticências antes do termo: trecho %q sem o termo", text)
+	}
+}
+
 // Um achado por chamado: com o termo na mensagem e no assunto, vale a
 // mensagem.
 func TestContactHistorySearchOneHitPerTicket(t *testing.T) {
