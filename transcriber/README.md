@@ -44,8 +44,15 @@ o serviço não publica porta.
 ## Testes
 
 A suíte comum usa um motor falso e um tom gerado pelo ffmpeg: não precisa do
-modelo. Ela roda no estágio `test` da imagem, que é o único que leva a pasta
-`tests/` — a imagem de produção não a tem:
+modelo. Ela roda no estágio `test` da imagem, que leva a pasta `tests/` e não
+baixa o Whisper — a imagem de produção não tem a suíte. O mesmo alvo roda no
+local e no CI:
+
+```bash
+make test-transcriber
+```
+
+que faz, por baixo:
 
 ```bash
 docker build --target test -t xet-transcriber-test transcriber/
@@ -54,10 +61,13 @@ docker run --rm xet-transcriber-test python -m unittest discover -s tests -t .
 
 O teste com o modelo real fica fora da suíte comum e só roda com
 `TRANSCRIBER_MODEL_TEST=1`. Ele usa o modelo embutido na imagem e gera uma fala
-sintetizada com o filtro `flite` do ffmpeg (nenhum dado de cliente):
+sintetizada com o filtro `flite` do ffmpeg (nenhum dado de cliente). Como o
+estágio `test` não leva o modelo, ele usa o estágio `test-model`, que tem o
+modelo e a pasta `tests/`:
 
 ```bash
-docker run --rm -e TRANSCRIBER_MODEL_TEST=1 xet-transcriber-test python -m unittest tests.test_model
+docker build --target test-model -t xet-transcriber-model-test transcriber/
+docker run --rm -e TRANSCRIBER_MODEL_TEST=1 xet-transcriber-model-test python -m unittest tests.test_model
 ```
 
 ## Limites
