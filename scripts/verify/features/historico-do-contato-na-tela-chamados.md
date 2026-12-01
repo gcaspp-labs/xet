@@ -14,7 +14,8 @@ As regras de produto estão em `docs/features/queue.md` (regra 21) e `docs/featu
 - [jornada] Clicar num encerrado abre `/atendimentos/:id` com o "Voltar" para a conversa; trocar de chamado atualiza o contato e limpa a busca.
 - [não coberto] A paginação de 20 com "Carregar mais" num contato com mais de 20 chamados (`historico-contato.spec.ts` usa 5).
 - [não coberto] O contato só com o chamado aberto e a lista vazia devolvida pelo backend, o filtro de setores do usuário e o administrador vendo todos (`historico-contato.spec.ts` cobre o primeiro chamado).
-- [jornada] A busca acha o termo dito num áudio recebido cuja transcrição está pronta, e o resultado mostra "Transcrição: <trecho>"; áudio sem transcrição não casa pela transcrição.
+- [jornada] A busca acha o termo dito num áudio recebido cuja transcrição está pronta, e o resultado mostra "Transcrição: <trecho>".
+- [não coberto] Áudio sem transcrição concluída não casa pela transcrição (`TestContactHistorySearchSkipsUnfinishedTranscriptions` e `TestContactHistorySearchSkipsTranscriptionOfDeletedAudio`, só integração).
 
 ## How to get to it
 
