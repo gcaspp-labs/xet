@@ -35,6 +35,16 @@ const (
 // CleanupInterval is how often the expired login data is removed.
 const CleanupInterval = time.Hour
 
+// MaxConcurrentLogins is how many logins one process checks at the same time.
+// Each login that reaches the database holds a connection, so a burst against
+// the same e-mail could occupy the whole pool; the slot is taken before the
+// first query and given back at the end (#555).
+const MaxConcurrentLogins = 4
+
+// LoginSlotWait is how long a login waits for a free slot before being refused.
+// The wait happens outside the database and holds no connection (#555).
+const LoginSlotWait = 5 * time.Second
+
 const (
 	scopeEmail = "email"
 	scopeIP    = "ip"
@@ -44,6 +54,9 @@ var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrInvalidSession     = errors.New("invalid session")
 	ErrLoginLocked        = errors.New("login temporarily locked")
+	// ErrLoginBusy is the refusal of a login that waited LoginSlotWait for a
+	// free slot. It is not a failed attempt: it is not counted anywhere.
+	ErrLoginBusy = errors.New("login busy")
 )
 
 // User is the authenticated user attached to a request.
@@ -81,16 +94,93 @@ type Service struct {
 	// read it to prove that simultaneous attempts do not check more than the
 	// limit allows (#551).
 	passwordChecks atomic.Int64
+	// loginSlots limits how many logins use the database at the same time. Its
+	// capacity is MaxConcurrentLogins (#555).
+	loginSlots chan struct{}
+	// loginWait is how long a login waits for a free slot (#555).
+	loginWait time.Duration
+	// loginWaitStarted, when set, is called as soon as a login starts waiting
+	// for a free slot. It exists only for the tests: they wait for this signal
+	// instead of a fixed delay to prove the wait (#555).
+	loginWaitStarted func()
+	// compareHash compares the password with the hash, counting the comparison.
+	// bcrypt in production; the tests replace it to hold the check (#555).
+	compareHash func(hash, password []byte) error
 }
 
-func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{pool: pool, q: db.New(pool)}
+// Option changes how the service limits the simultaneous logins. It exists for
+// the tests, like the other dependencies of the service (#555).
+type Option func(*Service)
+
+// WithLoginLimits sets how many logins run at the same time and how long one
+// waits for a free slot, replacing MaxConcurrentLogins and LoginSlotWait.
+//
+// A limit without slots or without a wait is refused at assembly: it would
+// either never let a login use the database or turn every burst into a refusal
+// without looking at the credentials at all.
+func WithLoginLimits(concurrent int, wait time.Duration) Option {
+	if concurrent <= 0 {
+		panic("auth: WithLoginLimits needs at least one slot")
+	}
+	if wait <= 0 {
+		panic("auth: WithLoginLimits needs a positive wait")
+	}
+	return func(s *Service) {
+		s.loginSlots = make(chan struct{}, concurrent)
+		s.loginWait = wait
+	}
+}
+
+func NewService(pool *pgxpool.Pool, opts ...Option) *Service {
+	s := &Service{
+		pool:        pool,
+		q:           db.New(pool),
+		loginSlots:  make(chan struct{}, MaxConcurrentLogins),
+		loginWait:   LoginSlotWait,
+		compareHash: bcrypt.CompareHashAndPassword,
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // checkPassword compares the password with the hash, counting the comparison.
 func (s *Service) checkPassword(hash, password []byte) error {
 	s.passwordChecks.Add(1)
-	return bcrypt.CompareHashAndPassword(hash, password)
+	return s.compareHash(hash, password)
+}
+
+// acquireLoginSlot takes the slot that limits how many logins use the database
+// at the same time. A queued login waits outside the database, holding no
+// connection; if it does not get a slot within loginWait, or the request is
+// canceled, it is refused with ErrLoginBusy. The returned function gives the
+// slot back and must run however the login ends.
+func (s *Service) acquireLoginSlot(ctx context.Context) (func(), error) {
+	select {
+	case s.loginSlots <- struct{}{}:
+		return s.releaseLoginSlot, nil
+	default:
+	}
+	if s.loginWaitStarted != nil {
+		s.loginWaitStarted()
+	}
+	timer := time.NewTimer(s.loginWait)
+	defer timer.Stop()
+	select {
+	case s.loginSlots <- struct{}{}:
+		return s.releaseLoginSlot, nil
+	case <-timer.C:
+		return nil, ErrLoginBusy
+	case <-ctx.Done():
+		return nil, ErrLoginBusy
+	}
+}
+
+// releaseLoginSlot gives the slot back after the login ends, even with an
+// error or a panic.
+func (s *Service) releaseLoginSlot() {
+	<-s.loginSlots
 }
 
 // dummyHash keeps login timing similar when the e-mail does not exist.
@@ -108,8 +198,19 @@ var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("dummy-password"), bcrypt.
 // so the row is not locked during bcrypt, and given back when the password is
 // right: an office shares one IP, so the limit has to hold for simultaneous
 // attempts without making simultaneous right logins fail (#535, #551).
+//
+// At most MaxConcurrentLogins logins use the database at once: a burst would
+// otherwise keep one connection per login while each waits for the e-mail lock,
+// occupying the whole pool (#555). The wait for a slot is outside the database,
+// and a login that does not get one is refused with ErrLoginBusy.
 func (s *Service) Login(ctx context.Context, email, password, ip string) (string, User, time.Time, error) {
 	email = normalizeEmail(email)
+
+	release, err := s.acquireLoginSlot(ctx)
+	if err != nil {
+		return "", User{}, time.Time{}, err
+	}
+	defer release()
 
 	if err := s.countIPCheck(ctx, ip); err != nil {
 		return "", User{}, time.Time{}, err
