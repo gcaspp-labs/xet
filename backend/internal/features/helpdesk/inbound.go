@@ -16,7 +16,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
-	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
@@ -234,7 +234,7 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 			Direction:         db.MessageDirectionInbound,
 			Origin:            origin,
 			Type:              db.MessageType(msg.Type),
-			Body:              httpx.NullIfEmpty(msg.Body),
+			Body:              nullable.String(msg.Body),
 			MediaID:           mediaID,
 			ExternalMessageID: &msg.ExternalMessageID,
 			SentAt:            sentAt,
@@ -243,7 +243,7 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		if preview != nil {
 			params.PreviewUrl = &preview.URL
 			params.PreviewTitle = &preview.Title
-			params.PreviewDescription = httpx.NullIfEmpty(preview.Description)
+			params.PreviewDescription = nullable.String(preview.Description)
 			params.PreviewMediaID = previewMediaID
 		}
 		if err := setQuote(ctx, q, &params, msg.Quote); err != nil {
@@ -313,7 +313,7 @@ func setQuote(ctx context.Context, q *db.Queries, params *db.CreateProviderMessa
 			t = db.MessageTypeUnsupported
 		}
 		params.QuotedType = db.NullMessageType{MessageType: t, Valid: true}
-		params.QuotedBody = httpx.NullIfEmpty(quote.Snippet.Text)
+		params.QuotedBody = nullable.String(quote.Snippet.Text)
 	}
 	return nil
 }
@@ -351,7 +351,7 @@ func (s *Service) storeMedia(ctx context.Context, media messaging.Media, now tim
 		StorageKey: key,
 		MimeType:   mimeType,
 		SizeBytes:  int64(len(media.Data)),
-		FileName:   httpx.NullIfEmpty(media.FileName),
+		FileName:   nullable.String(media.FileName),
 		Sha256:     hex.EncodeToString(sum[:]),
 	}
 	if media.DurationSeconds > 0 {
@@ -408,7 +408,7 @@ func findOrCreateContact(ctx context.Context, q *db.Queries, msg messaging.Messa
 		}
 		contact, err = q.CreateUnregisteredContact(ctx, db.CreateUnregisteredContactParams{
 			Name:              name,
-			Phone:             httpx.NullIfEmpty(phone),
+			Phone:             nullable.String(phone),
 			ExternalContactID: &msg.ExternalContactID,
 		})
 		if err == nil {

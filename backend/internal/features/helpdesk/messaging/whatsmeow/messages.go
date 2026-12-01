@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
 const (
@@ -569,7 +570,7 @@ func quotedMessage(sn *messaging.QuoteSnippet) *waE2E.Message {
 	if sn == nil {
 		return &waE2E.Message{Conversation: proto.String("")}
 	}
-	text := optional(sn.Text)
+	text := nullable.String(sn.Text)
 	switch sn.Type {
 	case messaging.TypeImage:
 		return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: text}}
@@ -611,7 +612,7 @@ func (a *Adapter) SendMedia(ctx context.Context, msg messaging.MediaMessage) (st
 			return nil, fmt.Errorf("upload media: %w", err)
 		}
 		uploaded = up
-		caption := optional(msg.Caption)
+		caption := nullable.String(msg.Caption)
 		mime := proto.String(msg.Media.MimeType)
 		length := proto.Uint64(up.FileLength)
 		seconds := proto.Uint32(uint32(max(msg.Media.DurationSeconds, 0)))
@@ -639,7 +640,7 @@ func (a *Adapter) SendMedia(ctx context.Context, msg messaging.MediaMessage) (st
 			return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
 				URL: &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
 				FileSHA256: up.FileSHA256, FileLength: length, Mimetype: mime, Caption: caption,
-				FileName: optional(msg.Media.FileName), Title: optional(msg.Media.FileName), ContextInfo: reply,
+				FileName: nullable.String(msg.Media.FileName), Title: nullable.String(msg.Media.FileName), ContextInfo: reply,
 			}}, nil
 		}
 	})
@@ -826,13 +827,6 @@ func (a *Adapter) send(ctx context.Context, sectorID int64, to, key string, buil
 		return "", fmt.Errorf("send message: %w", err)
 	}
 	return resp.ID, nil
-}
-
-func optional(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }
 
 // optionalBytes keeps an empty slice out of the message, as an absent field.

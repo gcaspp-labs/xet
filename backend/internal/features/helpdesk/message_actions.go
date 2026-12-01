@@ -15,7 +15,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
-	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
 var (
@@ -215,7 +215,7 @@ func (s *Service) ChangeMessage(ctx context.Context, provider messaging.Provider
 		}
 		ticketID = t.ID
 		finished, err := q.FinishMessageAction(ctx, db.FinishMessageActionParams{
-			ID: action.ID, Status: status, FailureReason: reason, ExternalEventID: httpx.NullIfEmpty(eventID),
+			ID: action.ID, Status: status, FailureReason: reason, ExternalEventID: nullable.String(eventID),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// The echo of the provider already settled it.
@@ -458,7 +458,7 @@ func acceptEchoedAction(ctx context.Context, q *db.Queries, messageID int64, c e
 	if err != nil {
 		return false, fmt.Errorf("find echoed message action: %w", err)
 	}
-	accepted, err := q.AcceptUncertainMessageAction(ctx, db.AcceptUncertainMessageActionParams{ID: a.ID, ExternalEventID: httpx.NullIfEmpty(c.eventID)})
+	accepted, err := q.AcceptUncertainMessageAction(ctx, db.AcceptUncertainMessageActionParams{ID: a.ID, ExternalEventID: nullable.String(c.eventID)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

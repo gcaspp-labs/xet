@@ -10,7 +10,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
-	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
 // Cancel finishes an open ticket without recording a service, for spam, scams
@@ -63,7 +63,7 @@ func (s *Service) Cancel(ctx context.Context, actor auth.User, ticketID int64, r
 			EntityID:   ticket.ID,
 			Action:     "ticket_cancelled",
 			ActorID:    &actor.ID,
-			Reason:     httpx.NullIfEmpty(reason),
+			Reason:     nullable.String(reason),
 			Changes:    raw,
 		})
 		if err != nil {

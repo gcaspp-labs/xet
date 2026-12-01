@@ -29,7 +29,7 @@ O desenho alvo do backend é um serviço Go só, com um banco só, dividido em t
 
 | Camada | O que é | Exemplos |
 | --- | --- | --- |
-| `platform` | O técnico, sem regra de negócio: HTTP, paginação, armazenamento e tempo real | `httpx` (leitura da requisição, respostas e erros), `paging` (paginação), `storage` (arquivos), `realtime` (conexões WebSocket e entrega dos avisos) |
+| `platform` | O técnico, sem regra de negócio: HTTP, paginação, armazenamento e tempo real | `httpx` (leitura da requisição, respostas e erros), `nullable` (texto vazio vira nulo), `paging` (paginação), `storage` (arquivos), `realtime` (conexões WebSocket e entrega dos avisos) |
 | `core` | O negócio compartilhado: quem é a pessoa, o que ela pode, setores, órgãos e contatos | `auth`, `users`, `sectors`, `directory`, `audit` |
 | `features` | Um módulo do ERP: as regras de um assunto e as tabelas de que ele é dono | `helpdesk` (chamados, mensagens, WhatsApp, áudio) |
 | `server` | Monta o roteador e liga as peças; é o único que conhece várias features | `internal/server`; `cmd/server` sobe o processo |
@@ -282,6 +282,7 @@ backend/                 Serviço Go
   cmd/server/            Ponto de entrada
   internal/platform/     Técnico, sem regra de negócio
     httpx/               Leitura da requisição, respostas e erros
+    nullable/            Texto vazio vira nulo
     paging/              Paginação
     storage/             Armazenamento de arquivos
     realtime/            Conexões WebSocket e entrega dos avisos (os eventos são do helpdesk)
@@ -313,6 +314,7 @@ backend/                 Serviço Go
   cmd/server/            Ponto de entrada; monta as peças
   internal/platform/     Técnico, sem regra de negócio
     httpx/               Leitura da requisição, respostas e erros
+    nullable/            Texto vazio vira nulo
     paging/              Paginação
     storage/             Armazenamento de arquivos
     realtime/            Hub das conexões WebSocket (os eventos são do helpdesk)
