@@ -130,7 +130,7 @@ func saveModules(ctx context.Context, q *db.Queries, actor auth.User, contactID 
 		return nil, fmt.Errorf("remove contact modules: %w", err)
 	}
 	if err := q.AddContactModules(ctx, db.AddContactModulesParams{ContactID: contactID, ModuleIds: added}); err != nil {
-		return nil, ConstraintError("add contact modules", err)
+		return nil, ContactConstraintError("add contact modules", err)
 	}
 	return after, nil
 }
