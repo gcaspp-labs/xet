@@ -1,8 +1,8 @@
-// Package fake stands in for the transcription service in the tests and in the
-// end-to-end server (MESSAGING_PROVIDER=fake). It answers a fixed text and lets
-// a test hold the answer, force an error or an invalid response, and read how
-// many transcriptions were asked.
-package fake
+// Package transcriberfake stands in for the transcription service in the tests
+// and in the end-to-end server (MESSAGING_PROVIDER=fake). It answers a fixed
+// text and lets a test hold the answer, force an error or an invalid response,
+// and read how many transcriptions were asked.
+package transcriberfake
 
 import (
 	"context"
@@ -13,12 +13,21 @@ import (
 	"sync"
 
 	"github.com/go-chi/chi/v5"
-
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber"
 )
 
 // DefaultText is the text a fake transcription returns until a test changes it.
 const DefaultText = "Transcrição de teste do áudio."
+
+// maxBodyBytes bounds the audio read from the caller: the tests send a few
+// bytes, and the real service never accepts ten minutes of audio past this.
+const maxBodyBytes = 1 << 20
+
+// What a test can force the fake to answer.
+var (
+	errFail            = errors.New("fake transcriber failure")
+	errInvalidResponse = errors.New("fake transcriber invalid response")
+	errBusy            = errors.New("fake transcriber busy")
+)
 
 // Fake is the controllable transcription service.
 type Fake struct {
@@ -65,13 +74,13 @@ func (f *Fake) Transcribe(ctx context.Context, audio []byte) (string, error) {
 		}
 	}
 	if busy {
-		return "", transcriber.StatusError{Code: http.StatusTooManyRequests}
+		return "", errBusy
 	}
 	if fail {
-		return "", errors.New("fake transcriber failure")
+		return "", errFail
 	}
 	if invalid {
-		return "", transcriber.ErrInvalidResponse
+		return "", errInvalidResponse
 	}
 	return text, nil
 }
@@ -157,10 +166,10 @@ func (f *Fake) MaxRunning() int {
 func (f *Fake) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Post("/transcribe", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, transcriber.MaxResponseBytes))
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxBodyBytes))
 		text, err := f.Transcribe(r.Context(), nil)
 		switch {
-		case errors.Is(err, transcriber.ErrInvalidResponse):
+		case errors.Is(err, errInvalidResponse):
 			// The client sees an invalid answer, as from a broken service.
 			writeJSON(w, http.StatusOK, map[string]string{"text": ""})
 		case isBusy(err):
@@ -203,10 +212,7 @@ func (f *Fake) Handler() http.Handler {
 }
 
 // isBusy reports the service answered it is working on another audio.
-func isBusy(err error) bool {
-	var status transcriber.StatusError
-	return errors.As(err, &status) && status.Code == http.StatusTooManyRequests
-}
+func isBusy(err error) bool { return errors.Is(err, errBusy) }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")

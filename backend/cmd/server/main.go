@@ -24,11 +24,10 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/whatsmeow"
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber"
-	transcriberfake "github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/server"
+	"github.com/gcaspp-labs/xet/backend/internal/testapi/transcriberfake"
 )
 
 func main() {
@@ -90,7 +89,7 @@ func run() error {
 	defer tickets.Wait()
 	// An empty TRANSCRIBER_URL turns the transcription of audio off.
 	if cfg.TranscriberURL != "" {
-		tickets.SetTranscriber(transcriber.NewClient(cfg.TranscriberURL))
+		tickets.SetTranscriber(cfg.TranscriberURL)
 	}
 	// Messages left pending by the previous run are not resent automatically.
 	failed, err := tickets.FailPending(ctx)
@@ -133,11 +132,13 @@ func run() error {
 	tickets.SetProvider(opts.Messaging)
 
 	// The transcription queue runs in the background, one audio at a time; it
-	// ends with its own context, canceled on shutdown.
+	// ends with its own context, canceled on shutdown. Called without a
+	// goroutine: it registers the worker before returning, so a shutdown right
+	// after the start waits for the queue.
 	queueCtx, stopQueue := context.WithCancel(ctx)
 	defer tickets.WaitTranscriptions()
 	defer stopQueue()
-	go tickets.RunTranscriptions(queueCtx)
+	tickets.RunTranscriptions(queueCtx)
 
 	// Reconnects the sector numbers in the background, so a slow WhatsApp
 	// does not hold the API.

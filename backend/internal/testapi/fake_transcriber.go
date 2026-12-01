@@ -4,7 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber/fake"
+	"github.com/gcaspp-labs/xet/backend/internal/testapi/transcriberfake"
 )
 
 // FakeTranscriber stands in for the transcription service over HTTP, as the
@@ -12,13 +12,13 @@ import (
 // holds the answer, forces an error or an invalid response and reads how many
 // transcriptions were asked.
 type FakeTranscriber struct {
-	*fake.Fake
+	*transcriberfake.Fake
 	srv *httptest.Server
 }
 
 func newFakeTranscriber(t *testing.T) *FakeTranscriber {
 	t.Helper()
-	f := fake.New()
+	f := transcriberfake.New()
 	srv := httptest.NewServer(f.Handler())
 	t.Cleanup(srv.Close)
 	return &FakeTranscriber{Fake: f, srv: srv}

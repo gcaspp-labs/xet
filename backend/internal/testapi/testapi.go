@@ -26,7 +26,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/fake"
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/server"
@@ -131,7 +130,7 @@ func StartWith(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r c
 	var transcription *FakeTranscriber
 	if !opts.WithoutTranscriber {
 		transcription = newFakeTranscriber(t)
-		tickets.SetTranscriber(transcriber.NewClient(transcription.URL()))
+		tickets.SetTranscriber(transcription.URL())
 		if opts.TranscriptionTimeout > 0 {
 			tickets.SetTranscriptionTimeout(opts.TranscriptionTimeout)
 		}

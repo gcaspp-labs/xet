@@ -14,8 +14,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/testapi"
+	"github.com/gcaspp-labs/xet/backend/internal/testapi/transcriberfake"
 )
 
 // transcriptionRow is the row of message_transcriptions as the test reads it.
@@ -103,7 +103,7 @@ func TestTranscribeAudioSavesTheTextAndNotifiesTheTicket(t *testing.T) {
 	}
 
 	row := e.waitTranscription(audio, "done")
-	if row.Text == nil || *row.Text != fake.DefaultText {
+	if row.Text == nil || *row.Text != transcriberfake.DefaultText {
 		t.Fatalf("transcription = %+v", row)
 	}
 	if row.RequestedBy != c.ana.ID || row.FinishedAt == nil || row.Reason != nil {
@@ -248,6 +248,40 @@ func TestRepeatedTranscribeClicksDoNotCreateASecondTranscription(t *testing.T) {
 	}
 }
 
+// Clicar de novo numa transcrição que não muda de estado não avisa o chamado
+// pelo hub: o primeiro aviso recebido é o do pedido seguinte, de outro chamado.
+func TestRepeatedTranscribeWithoutChangeDoesNotNotify(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e := c.e
+	audio := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-1", transcriptionPhone, 7)
+	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transcribe: status %d, body %v", resp.Status, resp.Body)
+	}
+	e.waitTranscription(audio, "done")
+
+	// Outro chamado do mesmo setor, já com áudio: o aviso dele é diferente do
+	// primeiro e prova o que veio antes.
+	const otherPhone = "5511977776666"
+	other := e.queuedTicket(c.sector.ID, "MSG-2", otherPhone)
+	otherAudio := e.receiveAudio(other.ID, c.sector.ID, "AUD-2", otherPhone, 7)
+
+	events := e.subscribe(c.anaToken)
+	// Concluída: o clique repetido devolve o texto e não muda nada.
+	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK ||
+		resp.Body["status"] != "done" || resp.Body["text"] != transcriberfake.DefaultText {
+		t.Fatalf("repeated click: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := e.transcribe(otherAudio, c.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("next transcribe: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	want := fmt.Sprintf(`{"type":"ticket","sectorId":%d,"ticketId":%d}`, c.sector.ID, other.ID)
+	if got := e.nextFrame(events); got != want {
+		t.Fatalf("first notice = %s, want %s: the repeated click notified the ticket", got, want)
+	}
+}
+
 // Serviço falso com erro, resposta inválida e demora levam a failed; Tentar de
 // novo volta a pending e uma nova execução conclui.
 func TestTranscribeFailureAndRetry(t *testing.T) {
@@ -274,7 +308,7 @@ func TestTranscribeFailureAndRetry(t *testing.T) {
 	if err := e.Pool.QueryRow(e.T.Context(), `select id from users where email = 'bia@exemplo.com'`).Scan(&biaID); err != nil {
 		e.T.Fatal(err)
 	}
-	if row.Text == nil || *row.Text != fake.DefaultText || row.RequestedBy != biaID {
+	if row.Text == nil || *row.Text != transcriberfake.DefaultText || row.RequestedBy != biaID {
 		t.Fatalf("retry transcription = %+v, requested by %d", row, biaID)
 	}
 
@@ -307,7 +341,7 @@ func TestTranscribeBusyServiceIsRetried(t *testing.T) {
 		t.Fatalf("transcribe: status %d, body %v", resp.Status, resp.Body)
 	}
 	row := e.waitTranscription(audio, "done")
-	if row.Text == nil || *row.Text != fake.DefaultText || row.Reason != nil {
+	if row.Text == nil || *row.Text != transcriberfake.DefaultText || row.Reason != nil {
 		t.Fatalf("transcription = %+v", row)
 	}
 	// Duas respostas de ocupado e a que conclui: o 429 não foi contado como falha.
@@ -358,7 +392,7 @@ func TestProcessingTranscriptionIsResumedOnStart(t *testing.T) {
 	e.Stop()
 	restarted := startServerWith(t, e.Pool, testapi.Options{Storage: e.Files})
 	row := restarted.waitTranscription(audio, "done")
-	if row.Text == nil || *row.Text != fake.DefaultText {
+	if row.Text == nil || *row.Text != transcriberfake.DefaultText {
 		t.Fatalf("resumed transcription = %+v", row)
 	}
 }

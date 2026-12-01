@@ -7,22 +7,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
-
-// Transcriber is the transcription service: it receives the bytes of a
-// received audio and returns its text. The HTTP client is in the transcriber
-// package; the tests use a fake service (spec #569).
-type Transcriber interface {
-	Transcribe(ctx context.Context, audio []byte) (string, error)
-}
 
 var (
 	// ErrTranscriptionDisabled is the feature turned off: TRANSCRIBER_URL is
@@ -74,10 +67,10 @@ const (
 	transcriptionBusyWait = 5 * time.Second
 )
 
-// SetTranscriber turns the transcription feature on with the given service, or
-// off with nil. It is called before RunTranscriptions.
-func (s *Service) SetTranscriber(t Transcriber) {
-	s.transcriber = t
+// SetTranscriber turns the transcription feature on with the service at url,
+// or off with an empty url. It is called before RunTranscriptions.
+func (s *Service) SetTranscriber(url string) {
+	s.transcriberURL = strings.TrimRight(url, "/")
 }
 
 // SetTranscriptionTimeout changes the time limit of one audio. The default is
@@ -97,7 +90,7 @@ func (s *Service) SetTranscriptionBusyWait(d time.Duration) {
 // novo: a request over pending, processing or done returns what exists without
 // a second transcription; failed reopens the same row.
 func (s *Service) Transcribe(ctx context.Context, actor auth.User, messageID int64) (db.MessageTranscription, error) {
-	if s.transcriber == nil {
+	if s.transcriberURL == "" {
 		return db.MessageTranscription{}, ErrTranscriptionDisabled
 	}
 	m, err := s.q.GetMessage(ctx, messageID)
@@ -128,12 +121,18 @@ func (s *Service) Transcribe(ctx context.Context, actor auth.User, messageID int
 	row, err := s.q.StartMessageTranscription(ctx, db.StartMessageTranscriptionParams{
 		MessageID: m.ID, RequestedByID: actor.ID,
 	})
+	changed := err == nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Already pending, processing or done: the current state, no new row.
 		row, err = s.q.GetMessageTranscription(ctx, m.ID)
 	}
 	if err != nil {
 		return db.MessageTranscription{}, fmt.Errorf("start message transcription: %w", err)
+	}
+	if !changed {
+		// A repeated click over pending, processing or done changes nothing:
+		// there is no state change to notice and nothing to wake.
+		return row, nil
 	}
 	// After the commit: the notice does not carry the data (ADR 0003).
 	s.hub.Publish(TicketChanged(m.SectorID, m.TicketID))
@@ -161,9 +160,11 @@ func transcribable(m db.Message) error {
 
 // RunTranscriptions starts the single background worker of the transcription
 // queue: it resumes what a previous run left processing, then takes the oldest
-// pending request, one at a time, until ctx ends.
+// pending request, one at a time, until ctx ends. It must be called without a
+// goroutine: it registers the worker before returning, so a shutdown right
+// after the start waits for the queue instead of racing it.
 func (s *Service) RunTranscriptions(ctx context.Context) {
-	if s.transcriber == nil {
+	if s.transcriberURL == "" {
 		return
 	}
 	if n, err := s.q.ResumeProcessingTranscriptions(ctx); err != nil {
@@ -257,7 +258,7 @@ func (s *Service) transcribeClaimed(ctx context.Context, row db.MessageTranscrip
 	audio, err := s.audioOf(jobCtx, m)
 	if err == nil {
 		var text string
-		text, err = s.transcriber.Transcribe(jobCtx, audio)
+		text, err = s.transcribeAudio(jobCtx, audio)
 		if err == nil {
 			s.finishTranscription(ctx, m.ID, m.SectorID, m.TicketID, db.MessageTranscriptionStatusDone, &text, nil)
 			return false
@@ -319,7 +320,7 @@ func (s *Service) finishTranscription(ctx context.Context, messageID, sectorID, 
 // working on another one (429): the queue tries again later instead of
 // recording a failure.
 func transcriberBusy(err error) bool {
-	var status transcriber.StatusError
+	var status TranscriberStatusError
 	return errors.As(err, &status) && status.Code == http.StatusTooManyRequests
 }
 
@@ -328,7 +329,7 @@ func transcriptionFailure(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return transcriptionFailureTimeout
-	case errors.Is(err, transcriber.ErrInvalidResponse):
+	case errors.Is(err, ErrTranscriberInvalidResponse):
 		return transcriptionFailureInvalid
 	case errors.Is(err, storage.ErrNotFound):
 		return transcriptionFailureMedia
