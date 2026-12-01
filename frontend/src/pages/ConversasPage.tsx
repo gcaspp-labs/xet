@@ -20,6 +20,7 @@ import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
 import { ClosingSheet } from '@/components/ClosingSheet'
 import { ContactAvatar } from '@/components/ContactAvatar'
+import { ContactHistoryTab } from '@/components/ContactHistoryTab'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { PhoneCopy } from '@/components/PhoneCopy'
@@ -92,6 +93,7 @@ import { useConversasSearch } from '@/pages/ticket/useTicketView'
 
 import type { TicketDetail } from '@/lib/conversation'
 import type { User } from '@/lib/auth'
+import type { HistoryReturnState } from '@/lib/history-return'
 
 type Action = 'cancel' | 'return' | 'pending' | 'transfer' | 'sector' | 'close' | 'resume-pending'
 
@@ -374,6 +376,12 @@ export default function ConversasPage() {
   const { cancel, cancelFromQueue } = useCancelFromQueue(() => setConfirming(null))
   const navigate = useNavigate()
   const location = useLocation()
+  // O chamado aberto pelo histórico (aba Histórico, da ficha ou de Contatos) oferece a seta
+  // de voltar para a tela de onde saiu, inclusive quando o chamado é ativo (#582).
+  const origin = location.state as Partial<HistoryReturnState> | null
+  const back = origin?.historyReturn
+    ? { to: origin.historyReturn, label: 'Voltar ao histórico', state: origin.historyBefore }
+    : undefined
   // Abrir a tela já na aba Pendentes (o "Ver todos" do Dashboard): /chamados?aba=pendentes.
   // A aba padrão continua Fila, e o parâmetro não é reaplicado ao trocar de chamado.
   const [tab, setTab] = useState(() =>
@@ -439,8 +447,12 @@ export default function ConversasPage() {
     .filter((item) => user?.role !== 'admin' || activeSectorIds.has(item.sectorId))
     .sort((a, b) => Date.parse(a.pendingAt ?? '') - Date.parse(b.pendingAt ?? ''))
   const showSubjects = !!ticket && !!user && canClose(ticket, user)
-  // A aba Assuntos some quando o chamado aberto não pode ser encerrado; Fila e Pendentes ficam.
-  const currentTab = tab === 'subjects' && !showSubjects ? 'queue' : tab
+  // A aba Histórico só existe com um chamado aberto: sem chamado não há contato.
+  const showHistory = !!ticket
+  // A aba Assuntos some quando o chamado aberto não pode ser encerrado, e a Histórico sem
+  // chamado; Fila e Pendentes ficam.
+  const currentTab =
+    (tab === 'subjects' && !showSubjects) || (tab === 'history' && !showHistory) ? 'queue' : tab
   const leave = () => void navigate('/chamados')
   const show = (which: Panel) => (panel === which ? undefined : 'max-xl:hidden')
   // A coluna da direita é uma só: Fila, Pendentes e Assuntos são abas dela, e cada uma ocupa o bloco
@@ -504,6 +516,7 @@ export default function ConversasPage() {
   return (
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
       <Topbar
+        back={back}
         wrapTitle
         breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
         title={ticket ? contactHeading(ticket.contact.name, ticket.organization) : 'Chamados'}
@@ -728,7 +741,7 @@ export default function ConversasPage() {
           )}
           <Card
             role="region"
-            aria-label="Fila, assuntos e pendentes"
+            aria-label="Fila, pendentes, assuntos e histórico"
             className={cn('min-h-0', rightPanel ? undefined : 'max-xl:hidden')}
           >
             <Tabs
@@ -741,16 +754,19 @@ export default function ConversasPage() {
               }}
               className="min-h-0 flex-1 p-5"
             >
-              <TabsList>
+              {/* Quatro abas em 320px: o espaço entre elas é 12px e o contador fica sem
+                  margem extra, porque o gap do próprio botão já separa. */}
+              <TabsList className="gap-3">
                 <TabsTrigger
                   value="queue"
+                  className="gap-1"
                   aria-label={queue.length ? `Fila, ${queue.length} a assumir` : 'Fila'}
                 >
                   Fila
                   {currentTab !== 'queue' && queue.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num ml-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
                     >
                       {queue.length}
                     </span>
@@ -758,6 +774,7 @@ export default function ConversasPage() {
                 </TabsTrigger>
                 <TabsTrigger
                   value="pending"
+                  className="gap-1"
                   aria-label={
                     pendings.length ? `Pendentes, ${pendings.length} para retomar` : 'Pendentes'
                   }
@@ -766,13 +783,14 @@ export default function ConversasPage() {
                   {currentTab !== 'pending' && pendings.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num ml-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
                     >
                       {pendings.length}
                     </span>
                   )}
                 </TabsTrigger>
                 {showSubjects && <TabsTrigger value="subjects">Assuntos</TabsTrigger>}
+                {showHistory && <TabsTrigger value="history">Histórico</TabsTrigger>}
               </TabsList>
               <TabsContent value="queue" className="min-h-0 overflow-y-auto">
                 {assign.error && (
@@ -879,6 +897,12 @@ export default function ConversasPage() {
                     query={query}
                     onQueryChange={setQuery}
                   />
+                </TabsContent>
+              )}
+              {showHistory && (
+                <TabsContent value="history" className="flex min-h-0 flex-col">
+                  {/* A chave no chamado limpa a busca ao trocar de chamado. */}
+                  <ContactHistoryTab key={ticket.id} ticket={ticket} />
                 </TabsContent>
               )}
             </Tabs>

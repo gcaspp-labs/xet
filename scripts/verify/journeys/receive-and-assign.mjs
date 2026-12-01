@@ -17,7 +17,7 @@ await journey('receive-and-assign', async (t) => {
   const maria = t.customer('Maria Cliente')
 
   const agentPage = await t.signIn(agent)
-  // A fila é a aba Fila do cartão "Fila, assuntos e pendentes" da tela Chamados; cada chamado é um item da lista.
+  // A fila é a aba Fila do cartão "Fila, pendentes, assuntos e histórico" da tela Chamados; cada chamado é um item da lista.
   const queue = panelOf(agentPage)
   const mariaRow = queueRowOf(agentPage, maria)
   const mine = mineOf(agentPage)
