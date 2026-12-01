@@ -200,12 +200,7 @@ func (s *Service) OrganizationHistory(ctx context.Context, actor auth.User, orga
 	}
 	out := make([]HistoryEntry, len(rows))
 	for i, r := range rows {
-		out[i] = HistoryEntry{ListContactTicketsRow: db.ListContactTicketsRow{
-			ID: r.ID, Protocol: r.Protocol, Status: r.Status, ClosureType: r.ClosureType, Channel: r.Channel,
-			SectorName: r.SectorName, ArrivedAt: r.ArrivedAt, ClosedAt: r.ClosedAt, Subject: r.Subject,
-			ContactName: r.ContactName, OrganizationName: r.OrganizationName, MunicipalityName: r.MunicipalityName,
-			AssigneeName: r.AssigneeName,
-		}}
+		out[i] = HistoryEntry{ListContactTicketsRow: db.ListContactTicketsRow(r)}
 	}
 	return out, total, page, nil
 }
