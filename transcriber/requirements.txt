@@ -1,0 +1,6 @@
+# Versões fixas: o faster-whisper precisa de um PyAV compatível. O PyAV 14 tirou
+# o argumento `metadata_errors` que o `decode_audio` do faster-whisper usa; o
+# serviço não chama `decode_audio` (converte com ffmpeg), mas as duas versões
+# ficam presas na combinação que já se mostrou compatível.
+faster-whisper==1.2.1
+av==13.1.0
