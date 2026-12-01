@@ -38,6 +38,8 @@ Um PR que toca qualquer um destes caminhos nunca entra sem a pessoa, a não ser 
 
 São as migrações, o login e as permissões, a integração com o WhatsApp (Whatsmeow), a implantação, o CI, as regras dos agentes, a configuração dos testes e o kit de verificação (`scripts/verify/`), para uma jornada não ser enfraquecida no mesmo PR que ela prova.
 
+O bloco é conferido pelo `make check-sensitive-paths`, que roda no `make lint` (job **Lint** do CI): se uma expressão não casar com nenhum arquivo versionado, o lint falha e lista cada uma. A única exceção é `^\.claude/`, que fica de propósito fora do git.
+
 ## Regra de risco
 
 O papel de risco é aplicado ao ticket quando ele é criado, antes da implementação. A trava confere os caminhos de novo no diff real.

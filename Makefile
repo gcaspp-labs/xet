@@ -77,7 +77,7 @@ define run-e2e
 	cd ../frontend && DATABASE_URL="$(E2E_DATABASE_URL)" $(1)
 endef
 
-.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify ci-ffmpeg up down logs create-admin dev-create-admin
+.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
 
 ## Desenvolvimento: banco em :5440, backend em :8090 e frontend em :5173 (com proxy para o backend).
 ## Portas fora das padrão (5432/5433/8080/8081) para conviver com outros projetos rodando na mesma máquina.
@@ -170,8 +170,13 @@ test-e2e-stress:
 	$(call run-e2e,npx playwright test $(E2E_STRESS_SPECS) --retries=0 --repeat-each=$(E2E_STRESS_REPEAT) --workers=$(E2E_STRESS_WORKERS))
 
 ## Lint: golangci-lint (via Docker) no backend; oxlint, Prettier e os tipos do E2E no
-## frontend e Prettier no kit de verificação.
-lint: lint-backend lint-frontend lint-verify
+## frontend, Prettier no kit de verificação e os caminhos sensíveis do merge-gate.
+lint: check-sensitive-paths lint-backend lint-frontend lint-verify
+
+## Confere que cada expressão do bloco sensitive-paths de docs/agents/merge-gate.md
+## casa com algum arquivo versionado (^\.claude/ é exceção: fica fora do git).
+check-sensitive-paths:
+	@bash scripts/check-sensitive-paths.sh
 
 lint-backend:
 	@mkdir -p "$(LINT_CACHE_DIR)"
