@@ -1,7 +1,7 @@
 // Package architecture_test confere a regra de importação entre as camadas do
 // backend (docs/architecture.md, "Monólito modular"): o platform não importa o
-// core nem as features, o core não importa as features e uma feature não importa
-// outra feature.
+// core nem as features, o core não importa as features, uma feature não importa
+// outra feature e nenhuma das três camadas importa o server.
 //
 // O teste lê os imports direto dos arquivos, com a biblioteca padrão, então roda
 // no mesmo job "Testes do backend" do CI, sem ferramenta externa.
@@ -136,6 +136,12 @@ func brokenRule(module, layer, feature, imp string) string {
 	rest, ok := strings.CutPrefix(imp, module+"/internal/")
 	if !ok {
 		return ""
+	}
+	if within(rest, "server") {
+		if layer == "features" {
+			return fmt.Sprintf("a feature %s não importa o server: importa %q", feature, imp)
+		}
+		return fmt.Sprintf("%s não importa o server: importa %q", layer, imp)
 	}
 	switch layer {
 	case "platform":
