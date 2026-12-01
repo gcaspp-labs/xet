@@ -65,6 +65,12 @@ func ToVoice(ctx context.Context, recording []byte) ([]byte, int, error) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
 		"-i", in.Name(), "-map", "0:a:0", "-vn",
 		"-c:a", "libopus", "-b:a", "32k", "-ac", "1", "-ar", strconv.Itoa(voiceRate), "-application", "voip",
+		// The encoder delay of the input becomes a non-zero (or negative) start
+		// in the OGG, and WhatsApp Web and the desktop apps refuse an audio
+		// message that does not start at zero ("This audio is no longer
+		// available"). Shifting the timestamps to zero makes the note start
+		// where a note recorded by the phone starts (#587).
+		"-avoid_negative_ts", "make_zero",
 		"-f", "ogg", "pipe:1")
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
