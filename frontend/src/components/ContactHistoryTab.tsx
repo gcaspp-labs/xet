@@ -41,12 +41,19 @@ export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
         placeholder="Buscar no histórico"
         className="max-w-none"
       />
-      {active && total > 0 && (
-        <p className="caption -mt-1 text-ink-soft" aria-live="polite">
-          {total === 1 ? '1 chamado' : `${total} chamados`} com{' '}
-          <strong className="font-medium text-ink">“{active}”</strong>
-        </p>
-      )}
+      {/* A região do leitor de tela fica sempre na página, mesmo vazia: criada só com o
+          resultado, o aviso às vezes não é anunciado. */}
+      <p
+        className={`caption -mt-1 text-ink-soft ${active && total > 0 ? '' : 'sr-only'}`}
+        aria-live="polite"
+      >
+        {active && total > 0 && (
+          <>
+            {total === 1 ? '1 chamado' : `${total} chamados`} com{' '}
+            <strong className="font-medium text-ink">“{active}”</strong>
+          </>
+        )}
+      </p>
       {!active && total === 1 && entries[0]?.id === ticket.id && (
         <p className="caption -mt-1 text-ink-soft">
           Primeiro chamado deste contato. O histórico começa aqui.
