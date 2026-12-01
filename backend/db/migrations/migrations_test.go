@@ -1001,3 +1001,85 @@ func TestStickerMessageTypeKeepsExistingMessages(t *testing.T) {
 		t.Fatalf("stickers = %d, unsupported = %d", stickers, unsupported)
 	}
 }
+
+// A transcrição de áudio (#570) tem uma linha por mensagem e, no máximo, uma
+// em processamento: o índice parcial único garante a fila de um áudio por vez,
+// e os estados terminados exigem o dado do estado. A volta desfaz só a tabela.
+func TestMessageTranscriptionsKeepOnePerMessageAndOneProcessing(t *testing.T) {
+	db, err := sql.Open("pgx", testdb.NewEmptyDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := migrations.NewProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := p.UpTo(ctx, 45); err != nil {
+		t.Fatalf("up to 45: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		insert into sectors (name, provider) values ('Contabilidade', 'whatsmeow');
+		insert into contacts (name, registered) values ('Maria', false);
+		insert into users (name, nickname, email, password_hash, role, sector_id)
+		values ('Ana', 'Ana', 'ana@exemplo.com', 'x', 'agent', 1);
+		insert into tickets (protocol, sector_id, contact_id, status, arrived_at, started_at)
+		values ('2026-000001', 1, 1, 'queued', now(), now());
+		insert into messages (ticket_id, sector_id, contact_id, direction, origin, type, body, external_message_id, sent_at)
+		values (1, 1, 1, 'inbound', 'customer', 'text', 'Oi', 'IN-1', now()),
+		       (1, 1, 1, 'inbound', 'customer', 'text', 'Oi de novo', 'IN-2', now());`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := p.UpTo(ctx, 46); err != nil {
+		t.Fatalf("up to 46: %v", err)
+	}
+
+	const insert = `insert into message_transcriptions (message_id, status, text, failure_reason, requested_by_id, requested_at, finished_at)
+		values ($1, $2::message_transcription_status, $3::text, $4::text, 1, now(),
+			case when $2::message_transcription_status in ('done', 'failed') then now() end)`
+	if _, err := db.ExecContext(ctx, insert, 1, "pending", nil, nil); err != nil {
+		t.Fatalf("pending: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, insert, 1, "pending", nil, nil); err == nil {
+		t.Fatal("second transcription of the same message: accepted")
+	}
+	if _, err := db.ExecContext(ctx, `update message_transcriptions set status = 'processing' where message_id = 1`); err != nil {
+		t.Fatalf("processing: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, insert, 2, "processing", nil, nil); err == nil {
+		t.Fatal("second transcription in processing: accepted")
+	}
+
+	// Estados terminados exigem o dado do estado, e não aceitam o contrário.
+	for name, args := range map[string][]any{
+		"done without text":     {1, "done", nil, nil},
+		"failed without reason": {1, "failed", nil, nil},
+		"pending with text":     {1, "pending", "texto", nil},
+	} {
+		if _, err := db.ExecContext(ctx, insert, args...); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `update message_transcriptions set status = 'pending' where message_id = 1`); err != nil {
+		t.Fatalf("back to pending: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, insert, 2, "processing", nil, nil); err != nil {
+		t.Fatalf("processing after the first left it: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `update message_transcriptions
+		set status = 'done', text = 'Texto', finished_at = now() where message_id = 2`); err != nil {
+		t.Fatalf("done: %v", err)
+	}
+
+	if _, err := p.DownTo(ctx, 45); err != nil {
+		t.Fatalf("down to 45: %v", err)
+	}
+	var messages int
+	if err := db.QueryRowContext(ctx, `select count(*) from messages`).Scan(&messages); err != nil {
+		t.Fatal(err)
+	}
+	if messages != 2 {
+		t.Fatalf("messages after down = %d, want 2", messages)
+	}
+}
