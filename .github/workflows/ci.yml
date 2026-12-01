@@ -101,8 +101,31 @@ jobs:
       - name: Instalar ffmpeg (conversão de áudio)
         timeout-minutes: 3
         run: make ci-ffmpeg
-      - run: npx playwright install --with-deps chromium
+      - name: Ler a versão do @playwright/test
+        id: playwright-version
         working-directory: frontend
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Baixar o Chromium leva ~4 min por execução e não muda enquanto a versão
+      # do @playwright/test for a mesma. Os pacotes do sistema não entram no
+      # cache: por isso o install-deps roda sempre.
+      - name: Cache dos navegadores do Playwright
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+      - name: Instalar o Chromium do Playwright
+        working-directory: frontend
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
       - run: make test-e2e
       - uses: actions/upload-artifact@v4
         if: failure()
