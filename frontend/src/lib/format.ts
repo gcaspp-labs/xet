@@ -1,6 +1,7 @@
 import { format, isToday } from 'date-fns'
 import type { Sector } from '@/lib/admin'
 import type { Role } from '@/lib/auth'
+import type { TicketDetail } from '@/lib/conversation'
 
 // Telefone com DDI no formato pt-BR: 5511999990000 → +55 (11) 99999-0000.
 const brazilianPhone = /^55(\d{2})(\d{4,5})(\d{4})$/
@@ -37,6 +38,14 @@ export function formatCnpj(cnpj: string) {
 // O nome sozinho é ambíguo entre cidades (spec.md, Órgãos e contatos).
 export function organizationLabel(name: string, municipality: string | null) {
   return municipality ? `${name} — ${municipality}` : name
+}
+
+// Nome do contato e, na mesma linha, o órgão do chamado com o município, no cabeçalho da
+// conversa e da ficha (#578). Chamado sem órgão mostra só o nome, sem o separador.
+export function contactHeading(name: string, organization: TicketDetail['organization']) {
+  return organization
+    ? `${name} · ${organizationLabel(organization.name, organization.municipality.name)}`
+    : name
 }
 
 // Para comparar textos sem diferenciar maiúsculas e acentos.

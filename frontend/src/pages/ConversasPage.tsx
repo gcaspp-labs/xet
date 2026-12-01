@@ -58,7 +58,13 @@ import { useSectors } from '@/lib/admin'
 import { isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { ticketKey, useAssignTicket, useResumeTicket, useTicket } from '@/lib/conversation'
-import { formatDateTime, formatElapsed, formatMessageTime, organizationLabel } from '@/lib/format'
+import {
+  contactHeading,
+  formatDateTime,
+  formatElapsed,
+  formatMessageTime,
+  organizationLabel,
+} from '@/lib/format'
 import { setOpenTicket } from '@/lib/notifications'
 import {
   lastMessagePreview,
@@ -500,7 +506,7 @@ export default function ConversasPage() {
       <Topbar
         wrapTitle
         breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
-        title={ticket?.contact.name ?? 'Chamados'}
+        title={ticket ? contactHeading(ticket.contact.name, ticket.organization) : 'Chamados'}
         avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
         subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}
         action={
