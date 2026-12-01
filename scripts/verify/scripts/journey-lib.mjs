@@ -277,6 +277,16 @@ class Journey {
     return response
   }
 
+  // O serviço falso de transcrição da instância: segura a resposta (hold), solta (release), força
+  // a próxima a falhar (fail) e volta ao normal (reset). É o mesmo falso que o TRANSCRIBER_URL da
+  // verificação aponta, para provar o Transcrevendo… e a falha sem depender do tempo.
+  async transcriber(action) {
+    await this.apiOk(
+      this.admin.post(`/api/test/transcriber/${action}`),
+      `serviço de transcrição falso: ${action}`,
+    )
+  }
+
   // Cria setor e pessoas pela API, como o administrador faria: é pré-condição, não o que se prova.
   async seedSector({ agents = 1, connected = true, modules = [] } = {}) {
     const id = uniqueId()
@@ -354,6 +364,23 @@ class Journey {
           phone: customer.phone,
           contactName: customer.name,
           body,
+        })
+        return externalMessageId
+      },
+      // Áudio recebido do contato: o conteúdo é um OGG/Opus mínimo e a duração é a que o WhatsApp
+      // informa na mensagem (é ela que a regra dos 10 minutos da transcrição lê). Devolve o
+      // identificador, como o receive.
+      receiveAudio: async (
+        customer,
+        { durationSeconds = 7, data = 'T2dnUw==' } = {},
+        externalMessageId = `VERIFY-${uniqueId()}`,
+      ) => {
+        await call('receive', {
+          externalMessageId,
+          phone: customer.phone,
+          contactName: customer.name,
+          type: 'audio',
+          media: { data, mimeType: 'audio/ogg; codecs=opus', durationSeconds },
         })
         return externalMessageId
       },

@@ -193,6 +193,9 @@ BACKEND_ENV=(
   COOKIE_SECURE=false
   MESSAGING_PROVIDER=fake
   CNPJ_API_URL="http://127.0.0.1:$CNPJ_PORT/cnpj"
+  # Transcrição ligada no serviço falso da própria API, como no make test-e2e. As jornadas usam os
+  # controles em /api/test/transcriber; sem esta variável, o botão Transcrever não aparece.
+  TRANSCRIBER_URL="http://127.0.0.1:$BACKEND_PORT/api/test/transcriber"
   STORAGE_DIR="$RUN_DIR/data/media"
 )
 printf '%s\n' "$ADMIN_PASSWORD" | env "${BACKEND_ENV[@]}" "$BUILD_DIR/server" create-admin \
