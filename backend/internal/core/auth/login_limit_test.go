@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -27,11 +27,46 @@ const wrongPassword = "Errada#Azul47"
 func loginServer(t *testing.T, e *testEnv, opts ...auth.Option) (*httptest.Server, *auth.Service) {
 	t.Helper()
 	svc := auth.NewService(e.Pool, opts...)
+	return serveLogin(t, svc, nil), svc
+}
+
+// serveLogin starts the login route of the service behind the middleware. When
+// logw is set, the server writes its own log (a panic, for example) there.
+func serveLogin(t *testing.T, svc *auth.Service, logw io.Writer, middleware ...func(http.Handler) http.Handler) *httptest.Server {
+	t.Helper()
 	r := chi.NewRouter()
+	for _, m := range middleware {
+		r.Use(m)
+	}
 	auth.NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, true, true).Routes(r)
-	srv := httptest.NewServer(r)
+	srv := httptest.NewUnstartedServer(r)
+	if logw != nil {
+		srv.Config.ErrorLog = log.New(logw, "", 0)
+	}
+	srv.Start()
 	t.Cleanup(srv.Close)
-	return srv, svc
+	return srv
+}
+
+// cancelRequestOn cancels the context of the requests of this server when the
+// test closes the signal, as a client that disconnects in the middle does. The
+// context is the only thing the cancellation changes: the response still goes
+// to the client, so the test can read the refusal (#555).
+func cancelRequestOn(signal <-chan struct{}) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			go func() {
+				select {
+				case <-signal:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
 // postLogin returns the status of a login. It does not touch testing.T, so it
@@ -596,7 +631,13 @@ func TestLoginWaitsForSlotWithinDeadline(t *testing.T) {
 	e := newTestEnv(t, nil)
 	sector := e.Sector("Contabilidade")
 	e.User("ana@exemplo.com", db.UserRoleAgent, &sector.ID)
-	srv, svc := loginServer(t, e, auth.WithLoginLimits(auth.MaxConcurrentLogins, time.Minute))
+	// O sinal da fila é o próprio serviço que dá: sem espera fixa, o teste só
+	// solta uma vaga depois de saber que o login certo está esperando (#555).
+	waiting := make(chan struct{}, 1)
+	srv, svc := loginServer(t, e,
+		auth.WithLoginLimits(auth.MaxConcurrentLogins, time.Minute),
+		auth.WithLoginWaitStarted(func() { waiting <- struct{}{} }),
+	)
 	hold := newHoldPasswordCheck(svc, wrongPassword)
 	var releaseOnce sync.Once
 	releaseAll := func() { releaseOnce.Do(func() { hold.ReleaseAll(64) }) }
@@ -616,7 +657,11 @@ func TestLoginWaitsForSlotWithinDeadline(t *testing.T) {
 	go func() {
 		done <- postLogin(t.Context(), srv.URL, "ana@exemplo.com", testPassword)
 	}()
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-waiting:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the right login did not wait for a free slot")
+	}
 
 	hold.ReleaseOne()
 	select {
@@ -670,25 +715,144 @@ func TestLoginGivesBackSlotAfterFailure(t *testing.T) {
 }
 
 // A vaga também volta quando o login termina em pânico: o defer a devolve
-// durante a desmontagem da pilha (#555).
+// durante a desmontagem da pilha (#555). O pedido passa pela API, como os
+// demais: o pânico sobe até o servidor HTTP, que fecha a conexão sem resposta.
 func TestLoginGivesBackSlotOnPanic(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
+	// Uma senha só provoca o pânico; as outras seguem o bcrypt de sempre.
+	const panickingPassword = "Panico#Azul47"
 	// Uma vaga só: se ela não voltar, o login seguinte espera e é recusado.
-	svc := auth.NewService(e.Pool, auth.WithLoginLimits(1, time.Second))
-	svc.SetPasswordCheck(func(_, _ []byte) error { panic("password check panic") })
+	svc := auth.NewService(e.Pool, auth.WithLoginLimits(1, 200*time.Millisecond))
+	svc.SetPasswordCheck(func(hash, given []byte) error {
+		if string(given) == panickingPassword {
+			panic("password check panic")
+		}
+		return bcrypt.CompareHashAndPassword(hash, given)
+	})
+	// O pânico é proposital: o log do servidor não interessa ao teste.
+	srv := serveLogin(t, svc, io.Discard)
 
-	func() {
-		defer func() { _ = recover() }()
-		_, _, _, _ = svc.Login(t.Context(), "nao@exemplo.com", wrongPassword, "127.0.0.1")
-	}()
-
-	svc.SetPasswordCheck(func(_, _ []byte) error { return bcrypt.ErrMismatchedHashAndPassword })
-	_, _, _, err := svc.Login(t.Context(), "nao@exemplo.com", wrongPassword, "127.0.0.1")
-	if errors.Is(err, auth.ErrLoginBusy) {
-		t.Fatal("the slot was not given back after the panic")
+	if status := postLogin(t.Context(), srv.URL, "nao@exemplo.com", panickingPassword); status != 0 {
+		t.Fatalf("panicking login: status %d, want the connection closed by the panic", status)
 	}
-	if !errors.Is(err, auth.ErrInvalidCredentials) {
-		t.Fatalf("login after the panic: %v, want the wrong password refusal", err)
+
+	// Sem a vaga devolvida, o segundo login esperaria os 200 ms e sairia com 429.
+	status, _ := postLoginBody(t.Context(), srv.URL, "nao@exemplo.com", wrongPassword)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("login after the panic: status %d, want 401", status)
+	}
+}
+
+// Com as vagas ocupadas, um pedido cancelado enquanto espera é recusado com o
+// aviso próprio, não deixa vaga presa e não conta como tentativa (#555).
+func TestLoginCanceledWhileWaitingForSlot(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	sector := e.Sector("Contabilidade")
+	e.User("ana@exemplo.com", db.UserRoleAgent, &sector.ID)
+
+	waiting := make(chan struct{}, 1)
+	svc := auth.NewService(e.Pool,
+		auth.WithLoginLimits(auth.MaxConcurrentLogins, time.Minute),
+		auth.WithLoginWaitStarted(func() { waiting <- struct{}{} }),
+	)
+	// Os bloqueadores seguram as vagas num servidor comum; só o pedido que
+	// espera passa pelo servidor que o teste cancela.
+	busy := serveLogin(t, svc, nil)
+	cancel := make(chan struct{})
+	queued := serveLogin(t, svc, nil, cancelRequestOn(cancel))
+
+	hold := newHoldPasswordCheck(svc, wrongPassword)
+	var releaseOnce sync.Once
+	releaseAll := func() { releaseOnce.Do(func() { hold.ReleaseAll(64) }) }
+	t.Cleanup(releaseAll)
+
+	var wg sync.WaitGroup
+	for i := range auth.MaxConcurrentLogins {
+		e.User(fmt.Sprintf("bloqueia%d@exemplo.com", i), db.UserRoleAgent, &sector.ID)
+		wg.Go(func() {
+			postLogin(t.Context(), busy.URL, fmt.Sprintf("bloqueia%d@exemplo.com", i), wrongPassword)
+		})
+	}
+	hold.WaitStarted(t, auth.MaxConcurrentLogins)
+
+	type login struct {
+		status int
+		body   map[string]string
+	}
+	done := make(chan login, 1)
+	go func() {
+		status, body := postLoginBody(t.Context(), queued.URL, "ana@exemplo.com", testPassword)
+		done <- login{status, body}
+	}()
+	select {
+	case <-waiting:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the login did not wait for a free slot")
+	}
+
+	close(cancel)
+	select {
+	case got := <-done:
+		if got.status != http.StatusTooManyRequests || got.body["error"] != loginBusyMessage {
+			t.Fatalf("canceled login: status %d, body %v, want 429 with the busy message", got.status, got.body)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the canceled login did not return")
+	}
+
+	// Só dá para consultar o banco depois de soltar as vagas: elas ocupam o pool
+	// inteiro nas máquinas de 4 CPUs.
+	releaseAll()
+	wg.Wait()
+
+	// A recusa não contou tentativa: só as dos bloqueadores ficaram, nenhuma do
+	// e-mail que esperava.
+	var ipFailures, emailAttempts int
+	if err := e.Pool.QueryRow(t.Context(),
+		"select coalesce((select failures from login_attempts where scope = 'ip' and subject = $1), 0)", "127.0.0.1").Scan(&ipFailures); err != nil {
+		t.Fatal(err)
+	}
+	if ipFailures != auth.MaxConcurrentLogins {
+		t.Fatalf("IP attempts after the canceled wait: %d, want only the %d of the blockers", ipFailures, auth.MaxConcurrentLogins)
+	}
+	if err := e.Pool.QueryRow(t.Context(),
+		"select count(*) from login_attempts where scope = 'email' and subject = $1", "ana@exemplo.com").Scan(&emailAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if emailAttempts != 0 {
+		t.Fatalf("e-mail attempts of the canceled wait: %d, want 0", emailAttempts)
+	}
+
+	// Nenhuma vaga ficou presa: o login certo ainda passa.
+	if status := postLogin(t.Context(), busy.URL, "ana@exemplo.com", testPassword); status != http.StatusOK {
+		t.Fatalf("login after the canceled wait: status %d, want 200", status)
+	}
+}
+
+// Um limite sem vaga ou sem espera é recusado na montagem: um login nunca usaria
+// o banco, ou toda rajada seria recusada sem conferir a senha (#555).
+func TestWithLoginLimitsRefusesEmptyValues(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		concurrent int
+		wait       time.Duration
+	}{
+		{"sem vaga", 0, time.Second},
+		{"vaga negativa", -1, time.Second},
+		{"sem espera", auth.MaxConcurrentLogins, 0},
+		{"espera negativa", auth.MaxConcurrentLogins, -time.Second},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatalf("WithLoginLimits(%d, %s) did not panic", tc.concurrent, tc.wait)
+				}
+			}()
+			auth.WithLoginLimits(tc.concurrent, tc.wait)
+		})
 	}
 }

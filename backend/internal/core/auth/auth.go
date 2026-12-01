@@ -99,6 +99,10 @@ type Service struct {
 	loginSlots chan struct{}
 	// loginWait is how long a login waits for a free slot (#555).
 	loginWait time.Duration
+	// loginWaitStarted, when set, is called as soon as a login starts waiting
+	// for a free slot. It exists only for the tests: they wait for this signal
+	// instead of a fixed delay to prove the wait (#555).
+	loginWaitStarted func()
 	// compareHash compares the password with the hash, counting the comparison.
 	// bcrypt in production; the tests replace it to hold the check (#555).
 	compareHash func(hash, password []byte) error
@@ -110,7 +114,17 @@ type Option func(*Service)
 
 // WithLoginLimits sets how many logins run at the same time and how long one
 // waits for a free slot, replacing MaxConcurrentLogins and LoginSlotWait.
+//
+// A limit without slots or without a wait is refused at assembly: it would
+// either never let a login use the database or turn every burst into a refusal
+// without looking at the credentials at all.
 func WithLoginLimits(concurrent int, wait time.Duration) Option {
+	if concurrent <= 0 {
+		panic("auth: WithLoginLimits needs at least one slot")
+	}
+	if wait <= 0 {
+		panic("auth: WithLoginLimits needs a positive wait")
+	}
 	return func(s *Service) {
 		s.loginSlots = make(chan struct{}, concurrent)
 		s.loginWait = wait
@@ -147,6 +161,9 @@ func (s *Service) acquireLoginSlot(ctx context.Context) (func(), error) {
 	case s.loginSlots <- struct{}{}:
 		return s.releaseLoginSlot, nil
 	default:
+	}
+	if s.loginWaitStarted != nil {
+		s.loginWaitStarted()
 	}
 	timer := time.NewTimer(s.loginWait)
 	defer timer.Stop()
