@@ -213,21 +213,35 @@ function MessageMedia({ message }: { message: Message }) {
 // é selecionável e copiável como qualquer texto do balão.
 function TranscriptionBlock({
   transcription,
+  pending,
   onTranscribe,
 }: {
   transcription: MessageTranscription
+  // O pedido deste áudio está em andamento: o botão fica desabilitado (um clique duplo não pede
+  // duas vezes) e o bloco recebe o foco, que o botão desabilitado perde. O foco fica no bloco, e
+  // não no aviso, porque o aviso some quando o texto chega; o andamento é anunciado pelo aria-live.
+  pending: boolean
   onTranscribe: () => void
 }) {
+  const block = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (pending) {
+      block.current?.focus({ preventScroll: true })
+    }
+  }, [pending])
   return (
     <div
+      ref={block}
+      tabIndex={-1}
       data-slot="audio-transcription"
-      className="mt-0.5 flex flex-col gap-1.5 border-t border-line-soft pt-2"
+      className="mt-0.5 flex flex-col gap-1.5 border-t border-line-soft pt-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
     >
       {transcription.status === 'none' && (
         <Button
           variant="ghost"
           size="sm"
           className="-ml-2.5 self-start text-ink-soft hover:text-foreground"
+          disabled={pending}
           onClick={onTranscribe}
         >
           <AudioLines strokeWidth={1.7} aria-hidden />
@@ -262,7 +276,7 @@ function TranscriptionBlock({
             />
             Não foi possível transcrever.
           </p>
-          <Button variant="outline" size="sm" onClick={onTranscribe}>
+          <Button variant="outline" size="sm" disabled={pending} onClick={onTranscribe}>
             <RotateCcw strokeWidth={1.7} aria-hidden />
             Tentar de novo
           </Button>
@@ -426,6 +440,7 @@ function MessageBubble({
   onDelete,
   onShowChanges,
   onTranscribe,
+  transcribing,
   hideDeleted = false,
   quoted,
   modern = false,
@@ -446,6 +461,8 @@ function MessageBubble({
   // Transcrever o áudio recebido e tentar de novo: qualquer um que vê o chamado pode, também no
   // atendimento encerrado.
   onTranscribe: () => void
+  // O pedido de transcrição desta mensagem está em andamento.
+  transcribing: boolean
   // Em Chamados, o conteúdo excluído pelo XET (para todos ou para mim) vira um aviso.
   hideDeleted?: boolean
   // A mensagem do XET que esta cita, quando está na conversa.
@@ -466,9 +483,11 @@ function MessageBubble({
   // O cartão da prévia só existe na mensagem recebida e visível (regra 48). Com ele, o balão fica
   // do tamanho do cartão (320 px de conteúdo) e o texto quebra nessa largura, como no WhatsApp.
   const preview = !hidden && !outbound ? message.preview : null
-  // O balão do áudio recebido também usa a largura do cartão da prévia (21,5 rem), para o texto da
-  // transcrição ter linha de leitura; o áudio enviado continua na largura do player (18 rem).
-  const wide = preview !== null || (message.type === 'audio' && !outbound)
+  // O balão do áudio recebido com player usa a largura do cartão da prévia (21,5 rem), para o
+  // texto da transcrição ter linha de leitura; o áudio enviado continua na largura do player
+  // (18 rem) e o aviso da mensagem apagada fica na largura do próprio texto.
+  const wide =
+    preview !== null || (!hidden && message.type === 'audio' && message.media !== null && !outbound)
 
   return (
     <li
@@ -526,7 +545,11 @@ function MessageBubble({
           )}
           {!hidden && <MessageMedia message={message} />}
           {!hidden && message.transcription && (
-            <TranscriptionBlock transcription={message.transcription} onTranscribe={onTranscribe} />
+            <TranscriptionBlock
+              transcription={message.transcription}
+              pending={transcribing}
+              onTranscribe={onTranscribe}
+            />
           )}
           {!hidden && message.type === 'media_unavailable' && (
             <p className="italic text-ink-soft">Arquivo não pôde ser baixado</p>
@@ -1455,6 +1478,7 @@ export function ConversationCard({
                     }
                     onDelete={canReply ? () => setDeletingId(item.message.id) : undefined}
                     onTranscribe={() => transcribe.mutate(item.message.id)}
+                    transcribing={transcribe.isPending && transcribe.variables === item.message.id}
                     hideDeleted
                   />
                 ) : (
@@ -1901,6 +1925,7 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
                     retrying={false}
                     onRetry={() => {}}
                     onTranscribe={() => transcribe.mutate(item.message.id)}
+                    transcribing={transcribe.isPending && transcribe.variables === item.message.id}
                     onShowChanges={
                       item.message.editedAt || item.message.deletion
                         ? () => setChangesId(item.message.id)
