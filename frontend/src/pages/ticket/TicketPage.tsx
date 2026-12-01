@@ -103,6 +103,7 @@ import {
   useTicketModules,
 } from '@/lib/conversation'
 import {
+  contactHeading,
   formatAverageTime,
   formatDateTime,
   formatDuration,
@@ -1992,7 +1993,7 @@ export default function TicketPage() {
       <Topbar
         back={back}
         breadcrumb={`${ticket.sector.name} · ${ticket.protocol}`}
-        title={ticket.contact.name}
+        title={contactHeading(ticket.contact.name, ticket.organization)}
         avatar={<ContactPhotoButton contact={ticket.contact} />}
         action={
           // As ações da ficha, visíveis e sem menu ⋯: Corrigir é primária e, quando o contato tem

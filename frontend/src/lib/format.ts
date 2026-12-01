@@ -39,6 +39,17 @@ export function organizationLabel(name: string, municipality: string | null) {
   return municipality ? `${name} — ${municipality}` : name
 }
 
+// Nome do contato e, na mesma linha, o órgão do chamado com o município, no cabeçalho da
+// conversa e da ficha (#578). Chamado sem órgão mostra só o nome, sem o separador.
+export function contactHeading(
+  name: string,
+  organization: { name: string; municipality: { name: string } } | null,
+) {
+  return organization
+    ? `${name} · ${organizationLabel(organization.name, organization.municipality.name)}`
+    : name
+}
+
 // Para comparar textos sem diferenciar maiúsculas e acentos.
 export function normalizeSearch(value: string) {
   return value
