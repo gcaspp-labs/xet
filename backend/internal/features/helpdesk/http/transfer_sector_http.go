@@ -1,10 +1,11 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
 	"net/http"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -33,13 +34,13 @@ func (h *Handler) sectorTransfer(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, transferSectorResponse{ID: next.ID, Protocol: next.Protocol})
-	case errors.Is(err, ErrNotAssignee):
+	case errors.Is(err, helpdesk.ErrNotAssignee):
 		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado pode transferi-lo para outro setor.")
-	case errors.Is(err, ErrNotInProgress):
+	case errors.Is(err, helpdesk.ErrNotInProgress):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está na fila. Assuma o chamado antes de transferir.")
-	case errors.Is(err, ErrInvalidSector):
+	case errors.Is(err, helpdesk.ErrInvalidSector):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha outro setor ativo.")
-	case errors.Is(err, ErrOpenInSector):
+	case errors.Is(err, helpdesk.ErrOpenInSector):
 		httpx.WriteError(w, http.StatusConflict, "O contato já tem chamado aberto no setor de destino. Nada foi transferido.")
 	default:
 		h.ticketError(w, r, err)

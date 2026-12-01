@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"net/http"

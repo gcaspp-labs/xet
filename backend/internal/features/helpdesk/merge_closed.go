@@ -12,7 +12,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// mergeRefusal tells why a closed ticket with this situation is not merged into
+// MergeRefusal tells why a closed ticket with this situation is not merged into
 // a pending one, or nil when it may be (#341, spec #332): only a resolved or a
 // cancelled one, and never a ticket registered by phone (#440) — it is born
 // closed and resolved, and the merge would write it as merged, which the
@@ -21,7 +21,7 @@ import (
 // one are refused. The detail of the ticket and the merge both ask here, so a
 // new situation never shows the action and refuses the merge, or the other way
 // around.
-func mergeRefusal(channel db.TicketChannel, closureType db.ClosureType) error {
+func MergeRefusal(channel db.TicketChannel, closureType db.ClosureType) error {
 	if channel == db.TicketChannelPhone {
 		return ErrPhoneNotMergeable
 	}
@@ -79,7 +79,7 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		if b.Status != db.TicketStatusClosed {
 			return ErrNotClosed
 		}
-		if err := mergeRefusal(b.Channel, b.ClosureType.ClosureType); err != nil {
+		if err := MergeRefusal(b.Channel, b.ClosureType.ClosureType); err != nil {
 			return err
 		}
 		if !mayCorrect(b, actor) {

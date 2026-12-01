@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -22,19 +23,19 @@ func (h *Handler) dashboardTickets(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return
 	}
-	filter, err := h.service.checkDashboardFilter(r.Context(), auth.CurrentUser(r.Context()), DashboardFilter{SectorID: sector, AssigneeID: assignee, OrganizationID: organization})
+	filter, err := h.service.CheckDashboardFilter(r.Context(), auth.CurrentUser(r.Context()), helpdesk.DashboardFilter{SectorID: sector, AssigneeID: assignee, OrganizationID: organization})
 	switch {
-	case errors.Is(err, ErrForbidden):
+	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
 		return
-	case errors.Is(err, ErrInvalidDashboardFilter):
+	case errors.Is(err, helpdesk.ErrInvalidDashboardFilter):
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return
 	case err != nil:
 		httpx.InternalError(h.logger, w, r, err)
 		return
 	}
-	rows, err := h.service.q.ListDashboardTickets(r.Context(), db.ListDashboardTicketsParams{SectorID: filter.SectorID, AssigneeID: filter.AssigneeID, OrganizationID: filter.OrganizationID})
+	rows, err := h.service.DashboardTickets(r.Context(), filter)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return

@@ -12,6 +12,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 // TransferToSector closes the ticket as transferred, without the closing
@@ -26,7 +27,7 @@ func (s *Service) TransferToSector(ctx context.Context, actor auth.User, ticketI
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err
 	}
-	transferReason := optional(strings.TrimSpace(reason))
+	transferReason := httpx.NullIfEmpty(strings.TrimSpace(reason))
 
 	var closed, next db.Ticket
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

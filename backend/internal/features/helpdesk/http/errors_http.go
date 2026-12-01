@@ -1,9 +1,10 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
 	"net/http"
 
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -25,37 +26,37 @@ func urlTicketID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 // ticketError answers the errors shared by the conversation routes.
 func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error) {
-	var notSent ReactionNotSentError
-	var notChangeable NotChangeableError
-	var notApplied ChangeNotAppliedError
+	var notSent helpdesk.ReactionNotSentError
+	var notChangeable helpdesk.NotChangeableError
+	var notApplied helpdesk.ChangeNotAppliedError
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, helpdesk.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
-	case errors.Is(err, ErrMessageNotFound):
+	case errors.Is(err, helpdesk.ErrMessageNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Mensagem não encontrada.")
-	case errors.Is(err, ErrMediaNotFound):
+	case errors.Is(err, helpdesk.ErrMediaNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Arquivo não encontrado.")
-	case errors.Is(err, ErrPhotoNotFound):
+	case errors.Is(err, helpdesk.ErrPhotoNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Foto não encontrada.")
-	case errors.Is(err, ErrForbidden):
+	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
-	case errors.Is(err, ErrNotAssignee):
+	case errors.Is(err, helpdesk.ErrNotAssignee):
 		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado pode responder. Assuma o chamado ou peça a transferência.")
-	case errors.Is(err, ErrClosed):
+	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
-	case errors.Is(err, ErrPending):
+	case errors.Is(err, helpdesk.ErrPending):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está pendente. Retome o chamado para continuar.")
-	case errors.Is(err, ErrRequestReused):
+	case errors.Is(err, helpdesk.ErrRequestReused):
 		httpx.WriteError(w, http.StatusConflict, "Este envio já foi usado em outra mensagem. Tente novamente.")
-	case errors.Is(err, ErrNotFailed):
+	case errors.Is(err, helpdesk.ErrNotFailed):
 		httpx.WriteError(w, http.StatusConflict, "Esta mensagem não está com falha.")
-	case errors.Is(err, ErrNotQuotable):
+	case errors.Is(err, helpdesk.ErrNotQuotable):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Não é possível responder citando esta mensagem.")
-	case errors.Is(err, ErrInvalidAudio):
+	case errors.Is(err, helpdesk.ErrInvalidAudio):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Não foi possível ler o áudio gravado. Grave novamente.")
-	case errors.Is(err, ErrInvalidEmoji):
+	case errors.Is(err, helpdesk.ErrInvalidEmoji):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha um emoji para reagir.")
-	case errors.Is(err, ErrNotReactable):
+	case errors.Is(err, helpdesk.ErrNotReactable):
 		httpx.WriteError(w, http.StatusConflict, "Não é possível reagir a esta mensagem.")
 	case errors.As(err, &notSent):
 		httpx.WriteError(w, http.StatusBadGateway, notSent.Reason)
@@ -63,9 +64,9 @@ func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error)
 		httpx.WriteError(w, http.StatusConflict, notChangeable.Reason)
 	case errors.As(err, &notApplied):
 		httpx.WriteError(w, http.StatusBadGateway, notApplied.Reason)
-	case errors.Is(err, ErrChangeInProgress):
+	case errors.Is(err, helpdesk.ErrChangeInProgress):
 		httpx.WriteError(w, http.StatusConflict, "Esta mensagem já tem uma alteração em andamento. Aguarde a resposta do WhatsApp.")
-	case errors.Is(err, ErrEmptyEdit):
+	case errors.Is(err, helpdesk.ErrEmptyEdit):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escreva a mensagem.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)
@@ -76,13 +77,13 @@ func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error)
 // closing, the transfer between sectors and the correction.
 func (h *Handler) closingError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, ErrIncompleteClosing):
+	case errors.Is(err, helpdesk.ErrIncompleteClosing):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Preencha o assunto, a resolução e ao menos um módulo.")
-	case errors.Is(err, ErrInvalidOrganization):
+	case errors.Is(err, helpdesk.ErrInvalidOrganization):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha um órgão cadastrado.")
-	case errors.Is(err, ErrInvalidModules):
+	case errors.Is(err, helpdesk.ErrInvalidModules):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha módulos ativos do setor do chamado.")
-	case errors.Is(err, ErrInvalidPeriod):
+	case errors.Is(err, helpdesk.ErrInvalidPeriod):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "O fim precisa ser depois do início e não pode estar no futuro.")
 	default:
 		h.ticketError(w, r, err)

@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -51,9 +52,9 @@ func (h *Handler) phoneForm(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, toClosingFormResponse(form))
-	case errors.Is(err, ErrSectorNotFound):
+	case errors.Is(err, helpdesk.ErrSectorNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Setor não encontrado.")
-	case errors.Is(err, ErrUnknownContact):
+	case errors.Is(err, helpdesk.ErrUnknownContact):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Contato não encontrado.")
 	default:
 		h.ticketError(w, r, err)
@@ -78,7 +79,7 @@ func (h *Handler) registerPhoneTicket(w http.ResponseWriter, r *http.Request) {
 	if !parseRequestID(w, req.ClientRequestID, &requestID) {
 		return
 	}
-	t, err := h.service.RegisterPhone(r.Context(), auth.CurrentUser(r.Context()), sectorID, requestID, PhoneRegistration{
+	t, err := h.service.RegisterPhone(r.Context(), auth.CurrentUser(r.Context()), sectorID, requestID, helpdesk.PhoneRegistration{
 		ContactID:        req.ContactID,
 		OrganizationID:   req.OrganizationID,
 		ModuleIDs:        req.ModuleIDs,
@@ -94,13 +95,13 @@ func (h *Handler) registerPhoneTicket(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusCreated, phoneTicketResponse{ID: t.ID, Protocol: t.Protocol})
-	case errors.Is(err, ErrSectorNotFound):
+	case errors.Is(err, helpdesk.ErrSectorNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Setor não encontrado.")
-	case errors.Is(err, ErrUnknownContact):
+	case errors.Is(err, helpdesk.ErrUnknownContact):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Contato não encontrado.")
-	case errors.Is(err, ErrContactNotRegistered):
+	case errors.Is(err, helpdesk.ErrContactNotRegistered):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Cadastre o contato e vincule-o a um órgão antes de registrar.")
-	case errors.Is(err, ErrRequestReused):
+	case errors.Is(err, helpdesk.ErrRequestReused):
 		httpx.WriteError(w, http.StatusConflict, "Este registro já foi usado por outra pessoa. Tente novamente.")
 	default:
 		h.closingError(w, r, err)

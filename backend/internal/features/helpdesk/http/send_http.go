@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
@@ -96,15 +97,42 @@ type deletionResponse struct {
 	Origin db.MessageOrigin        `json:"origin"`
 }
 
+// contactCardResponse is a card of a contact message in the API.
+type contactCardResponse struct {
+	Name         string                 `json:"name"`
+	Organization *string                `json:"organization"`
+	Phones       []contactPhoneResponse `json:"phones"`
+}
+
+type contactPhoneResponse struct {
+	Phone      string  `json:"phone"`
+	WhatsAppID *string `json:"whatsAppId"`
+}
+
+// toContactCardResponses maps the recorded cards to the API shape.
+func toContactCardResponses(cards []helpdesk.ContactCard) []contactCardResponse {
+	if cards == nil {
+		return nil
+	}
+	out := make([]contactCardResponse, len(cards))
+	for i, c := range cards {
+		out[i] = contactCardResponse{Name: c.Name, Organization: c.Organization, Phones: make([]contactPhoneResponse, len(c.Phones))}
+		for j, p := range c.Phones {
+			out[i].Phones[j] = contactPhoneResponse{Phone: p.Phone, WhatsAppID: p.WhatsAppID}
+		}
+	}
+	return out
+}
+
 func toMessageResponse(m db.ListTicketMessagesRow) (messageResponse, error) {
-	cards, err := contactCardsResponse(m.ContactCards)
+	cards, err := helpdesk.ReadContactCards(m.ContactCards)
 	if err != nil {
 		return messageResponse{}, err
 	}
 	out := messageResponse{
 		ID: m.ID, TicketID: m.TicketID, Direction: m.Direction, Origin: m.Origin, Type: m.Type,
 		Body: m.Body, FailureReason: m.FailureReason, SentAt: m.SentAt, EditedAt: m.EditedAt,
-		ContactCards: cards,
+		ContactCards: toContactCardResponses(cards),
 	}
 	if m.DeletedAt != nil && m.DeletionScope.Valid && m.DeletionOrigin.Valid {
 		out.Deletion = &deletionResponse{At: *m.DeletedAt, Scope: m.DeletionScope.MessageDeletionScope, Origin: m.DeletionOrigin.MessageOrigin}
@@ -194,7 +222,7 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var out Outgoing
+	var out helpdesk.Outgoing
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaType == "multipart/form-data" {
 		if out, ok = h.readFileMessage(w, r); !ok {
@@ -242,16 +270,16 @@ func (h *Handler) sendContact(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	out := Outgoing{CardContactID: &req.ContactID, QuotedMessageID: req.QuotedMessageID}
+	out := helpdesk.Outgoing{CardContactID: &req.ContactID, QuotedMessageID: req.QuotedMessageID}
 	if !parseRequestID(w, req.ClientRequestID, &out.ClientRequestID) {
 		return
 	}
 	msg, err := h.service.Send(r.Context(), h.provider, auth.CurrentUser(r.Context()), ticketID, out)
 	switch {
-	case errors.Is(err, ErrUnknownContact):
+	case errors.Is(err, helpdesk.ErrUnknownContact):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Contato não encontrado.")
 		return
-	case errors.Is(err, ErrContactNotSendable):
+	case errors.Is(err, helpdesk.ErrContactNotSendable):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Só é possível enviar contatos cadastrados com telefone.")
 		return
 	case err != nil:
@@ -261,11 +289,11 @@ func (h *Handler) sendContact(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, toSentMessageResponse(msg))
 }
 
-func (h *Handler) readFileMessage(w http.ResponseWriter, r *http.Request) (Outgoing, bool) {
-	var out Outgoing
-	tooLarge := fmt.Sprintf("O arquivo passa de %d MB.", MaxFileSize>>20)
-	r.Body = http.MaxBytesReader(w, r.Body, MaxFileSize+multipartOverhead)
-	if err := r.ParseMultipartForm(MaxFileSize + multipartOverhead); err != nil {
+func (h *Handler) readFileMessage(w http.ResponseWriter, r *http.Request) (helpdesk.Outgoing, bool) {
+	var out helpdesk.Outgoing
+	tooLarge := fmt.Sprintf("O arquivo passa de %d MB.", helpdesk.MaxFileSize>>20)
+	r.Body = http.MaxBytesReader(w, r.Body, helpdesk.MaxFileSize+multipartOverhead)
+	if err := r.ParseMultipartForm(helpdesk.MaxFileSize + multipartOverhead); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			httpx.WriteError(w, http.StatusRequestEntityTooLarge, tooLarge)
@@ -298,7 +326,7 @@ func (h *Handler) readFileMessage(w http.ResponseWriter, r *http.Request) (Outgo
 		return out, false
 	}
 	defer func() { _ = file.Close() }()
-	if header.Size > MaxFileSize {
+	if header.Size > helpdesk.MaxFileSize {
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, tooLarge)
 		return out, false
 	}

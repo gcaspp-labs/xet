@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
@@ -56,7 +57,7 @@ type solutionRequest struct {
 // subjectModuleFilter reads the module filter of the list: empty or "all" for
 // every module, "none" for the subjects without one and the id of a module of
 // the sector for the ones in it.
-func subjectModuleFilter(w http.ResponseWriter, r *http.Request) (filter SubjectFilter, ok bool) {
+func subjectModuleFilter(w http.ResponseWriter, r *http.Request) (filter helpdesk.SubjectFilter, ok bool) {
 	module := r.URL.Query().Get("moduleId")
 	switch module {
 	case "", "all":
@@ -87,7 +88,7 @@ func (h *Handler) listSubjects(w http.ResponseWriter, r *http.Request) {
 	}
 	filter.Query = r.URL.Query().Get("q")
 	subjects, total, page, err := h.service.SearchSubjects(r.Context(), sectorID, filter,
-		paging.Parse(r, SubjectSortColumns, SortSubjectName, false))
+		paging.Parse(r, helpdesk.SubjectSortColumns, helpdesk.SortSubjectName, false))
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
@@ -222,25 +223,25 @@ func (h *Handler) deleteSolution(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) subjectError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, ErrInvalidModules):
+	case errors.Is(err, helpdesk.ErrInvalidModules):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha um módulo ativo do setor.")
-	case errors.Is(err, ErrInvalidSubject):
+	case errors.Is(err, helpdesk.ErrInvalidSubject):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o nome do assunto.")
-	case errors.Is(err, ErrSubjectTooLong):
+	case errors.Is(err, helpdesk.ErrSubjectTooLong):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "O assunto pode ter até 500 caracteres.")
-	case errors.Is(err, ErrSubjectNameTaken):
+	case errors.Is(err, helpdesk.ErrSubjectNameTaken):
 		httpx.WriteError(w, http.StatusConflict, "Já existe um assunto com este nome neste setor.")
-	case errors.Is(err, ErrSubjectNotFound):
+	case errors.Is(err, helpdesk.ErrSubjectNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Assunto não encontrado.")
-	case errors.Is(err, ErrInvalidSolution):
+	case errors.Is(err, helpdesk.ErrInvalidSolution):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o texto da solução.")
-	case errors.Is(err, ErrSolutionTooLong):
+	case errors.Is(err, helpdesk.ErrSolutionTooLong):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "A solução pode ter até 10.000 caracteres.")
-	case errors.Is(err, ErrSolutionTaken):
+	case errors.Is(err, helpdesk.ErrSolutionTaken):
 		httpx.WriteError(w, http.StatusConflict, "Esta solução já está na lista deste assunto.")
-	case errors.Is(err, ErrSolutionNotFound):
+	case errors.Is(err, helpdesk.ErrSolutionNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Solução não encontrada.")
-	case errors.Is(err, ErrSectorNotFound):
+	case errors.Is(err, helpdesk.ErrSectorNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Setor não encontrado.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)

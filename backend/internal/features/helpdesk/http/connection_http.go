@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -10,6 +10,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
@@ -97,7 +98,7 @@ func (h *Handler) disconnect(w http.ResponseWriter, r *http.Request) {
 	warning := ""
 	err := h.service.Disconnect(r.Context(), h.provider, auth.CurrentUser(r.Context()).ID, sectorID)
 	switch {
-	case errors.Is(err, ErrDeviceNotNotified):
+	case errors.Is(err, helpdesk.ErrDeviceNotNotified):
 		h.logger.Warn("unlink sector device", "sector_id", sectorID, "error", err)
 		warning = "Não foi possível avisar o aparelho. Remova-o também pelo celular, em Dispositivos conectados."
 	case err != nil:

@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
@@ -27,11 +28,11 @@ func (h *Handler) transferTicket(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpx.WriteJSON(w, http.StatusOK, assignResponse{ID: t.ID, Status: t.Status, AssigneeID: t.AssigneeID, AssignedAt: t.AssignedAt})
-	case errors.Is(err, ErrCannotTransfer):
+	case errors.Is(err, helpdesk.ErrCannotTransfer):
 		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado ou a supervisão do setor pode transferi-lo.")
-	case errors.Is(err, ErrNotInProgress):
+	case errors.Is(err, helpdesk.ErrNotInProgress):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está na fila. Assuma o chamado antes de transferir.")
-	case errors.Is(err, ErrInvalidTarget):
+	case errors.Is(err, helpdesk.ErrInvalidTarget):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha um atendente ativo do setor do chamado.")
 	default:
 		h.ticketError(w, r, err)

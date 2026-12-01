@@ -12,6 +12,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 // externalChange is an edit or a deletion for everyone received from the
@@ -252,8 +253,8 @@ func changeRecorded(ctx context.Context, q *db.Queries, c externalChange, messag
 func createChange(ctx context.Context, q *db.Queries, c externalChange, messageID *int64) (bool, error) {
 	params := db.CreateMessageChangeParams{
 		SectorID: c.sectorID, MessageID: messageID, TargetExternalMessageID: &c.target,
-		Kind: c.kind, Origin: c.origin(), ExternalContactID: optional(c.contactID), Phone: optional(c.phone),
-		Body: c.body, ExternalEventID: optional(c.eventID), OccurredAt: c.at,
+		Kind: c.kind, Origin: c.origin(), ExternalContactID: httpx.NullIfEmpty(c.contactID), Phone: httpx.NullIfEmpty(c.phone),
+		Body: c.body, ExternalEventID: httpx.NullIfEmpty(c.eventID), OccurredAt: c.at,
 	}
 	if c.kind == db.MessageChangeKindDeletion {
 		params.DeletionScope = db.NullMessageDeletionScope{MessageDeletionScope: db.MessageDeletionScopeEveryone, Valid: true}

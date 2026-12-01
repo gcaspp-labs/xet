@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
@@ -57,7 +58,7 @@ func (h *Handler) importContacts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := h.service.ImportContacts(r.Context(), h.provider, auth.CurrentUser(r.Context()), sectorID,
-		ImportInput(req))
+		helpdesk.ImportInput(req))
 	if err != nil {
 		h.contactImportError(w, r, err)
 		return
@@ -67,9 +68,9 @@ func (h *Handler) importContacts(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) contactImportError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, ErrNoContactsChosen):
+	case errors.Is(err, helpdesk.ErrNoContactsChosen):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Selecione ao menos um contato.")
-	case errors.Is(err, ErrNoContactBook):
+	case errors.Is(err, helpdesk.ErrNoContactBook):
 		httpx.WriteError(w, http.StatusConflict, "Este número não oferece a agenda de contatos. Cadastre os contatos manualmente.")
 	case errors.Is(err, messaging.ErrNotConnected):
 		httpx.WriteError(w, http.StatusConflict, "Número desconectado. Reconecte pelo QR code.")

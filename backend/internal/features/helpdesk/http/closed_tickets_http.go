@@ -1,4 +1,4 @@
-package helpdesk
+package helpdeskhttp
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
@@ -35,13 +36,13 @@ type closedTicketResponse struct {
 // or phone), ?module= and ?subject= (the last two are texts the name contains).
 // Without a period, it is every period. A situation is refused: the history only
 // has closed tickets.
-func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (ClosedTicketsFilter, bool) {
+func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.ClosedTicketsFilter, bool) {
 	query := r.URL.Query()
 	if query.Has("status") || query.Has("situation") || query.Has("closureType") {
 		httpx.WriteError(w, http.StatusBadRequest, "A lista só tem chamados encerrados: não há filtro de situação.")
-		return ClosedTicketsFilter{}, false
+		return helpdesk.ClosedTicketsFilter{}, false
 	}
-	filter := ClosedTicketsFilter{Search: query.Get("q"), Module: query.Get("module"), Subject: query.Get("subject")}
+	filter := helpdesk.ClosedTicketsFilter{Search: query.Get("q"), Module: query.Get("module"), Subject: query.Get("subject")}
 
 	period, rawFrom, rawTo := query.Get("period"), query.Get("from"), query.Get("to")
 	switch {
@@ -49,7 +50,7 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (ClosedTicketsF
 		httpx.WriteError(w, http.StatusBadRequest, "Período inválido.")
 		return filter, false
 	case period != "":
-		from, to, ok := DashboardDays(DashboardPeriod(period))
+		from, to, ok := helpdesk.DashboardDays(helpdesk.DashboardPeriod(period))
 		if !ok {
 			httpx.WriteError(w, http.StatusBadRequest, "Período inválido.")
 			return filter, false
@@ -58,7 +59,7 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (ClosedTicketsF
 		filter.ClosedFrom, filter.ClosedUntil = &from, &until
 	default:
 		if rawFrom != "" {
-			from, err := ParseDashboardDay(rawFrom)
+			from, err := helpdesk.ParseDashboardDay(rawFrom)
 			if err != nil {
 				httpx.WriteError(w, http.StatusBadRequest, "Período inválido.")
 				return filter, false
@@ -66,7 +67,7 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (ClosedTicketsF
 			filter.ClosedFrom = &from
 		}
 		if rawTo != "" {
-			to, err := ParseDashboardDay(rawTo)
+			to, err := helpdesk.ParseDashboardDay(rawTo)
 			if err != nil {
 				httpx.WriteError(w, http.StatusBadRequest, "Período inválido.")
 				return filter, false
@@ -94,9 +95,9 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (ClosedTicketsF
 // writeClosedTicketsError answers the errors of the scope and the filters.
 func (h *Handler) writeClosedTicketsError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, ErrForbidden):
+	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
-	case errors.Is(err, ErrInvalidDashboardFilter):
+	case errors.Is(err, helpdesk.ErrInvalidDashboardFilter):
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)
@@ -110,7 +111,7 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, total, page, err := h.service.ClosedTickets(r.Context(), auth.CurrentUser(r.Context()), filter, paging.Parse(r, ClosedTicketSortColumns, "date", true))
+	rows, total, page, err := h.service.ClosedTickets(r.Context(), auth.CurrentUser(r.Context()), filter, paging.Parse(r, helpdesk.ClosedTicketSortColumns, "date", true))
 	if err != nil {
 		h.writeClosedTicketsError(w, r, err)
 		return
