@@ -18,6 +18,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/audio"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
@@ -435,6 +436,48 @@ func opusInputRate(t *testing.T, ogg []byte) int {
 	return int(binary.LittleEndian.Uint32(ogg[head+12 : head+16]))
 }
 
+// voiceStart reads where the decoded stream of an OGG/Opus file starts, in
+// 48 kHz samples: the granule of the first audio page minus its packets
+// (ToVoice encodes 20 ms Opus frames, so each packet is 960 samples) minus
+// the pre-skip of the Opus header. A note recorded by the phone starts at 0;
+// a non-zero start is what WhatsApp Web and the desktop apps refuse with
+// "This audio is no longer available" (#587).
+func voiceStart(t *testing.T, ogg []byte) int {
+	t.Helper()
+	preSkip, ok := audio.OpusPreSkip(ogg)
+	if !ok {
+		t.Fatalf("no OpusHead in the voice file")
+	}
+	page := 0
+	for i := 0; i+27 <= len(ogg); {
+		if string(ogg[i:i+4]) != "OggS" {
+			t.Fatalf("no OGG page at byte %d of the voice file", i)
+		}
+		granule := int64(binary.LittleEndian.Uint64(ogg[i+6 : i+14]))
+		segments := int(ogg[i+26])
+		if i+27+segments > len(ogg) {
+			t.Fatalf("truncated OGG page at byte %d of the voice file", i)
+		}
+		lacing := ogg[i+27 : i+27+segments]
+		body, packets := 0, 0
+		for _, l := range lacing {
+			body += int(l)
+			if l < 255 {
+				packets++
+			}
+		}
+		i += 27 + segments + body
+		// The first two pages are OpusHead and OpusTags; the first page after
+		// them carries the audio.
+		if page >= 2 {
+			return int(granule) - packets*960 - preSkip
+		}
+		page++
+	}
+	t.Fatalf("no audio page in the voice file")
+	return 0
+}
+
 func TestRecordedAudioGoesAsVoiceMessage(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -481,6 +524,9 @@ func TestRecordedAudioGoesAsVoiceMessage(t *testing.T) {
 	}
 	if rate := opusInputRate(t, voice.Media.Data); rate != 16000 {
 		t.Fatalf("opus input rate = %d, want 16000", rate)
+	}
+	if start := voiceStart(t, voice.Media.Data); start != 0 {
+		t.Fatalf("voice starts at %d samples, want 0", start)
 	}
 	if len(voice.Media.Waveform) != 64 {
 		t.Fatalf("waveform has %d values, want 64", len(voice.Media.Waveform))
@@ -579,6 +625,9 @@ func TestSafariRecordingGoesAsVoiceMessage(t *testing.T) {
 	}
 	if rate := opusInputRate(t, voice.Media.Data); rate != 16000 {
 		t.Fatalf("opus input rate = %d, want 16000", rate)
+	}
+	if start := voiceStart(t, voice.Media.Data); start != 0 {
+		t.Fatalf("voice starts at %d samples, want 0", start)
 	}
 	if len(voice.Media.Waveform) != 64 || slices.Max(voice.Media.Waveform) != 100 {
 		t.Fatalf("waveform = %d values, loudest %d", len(voice.Media.Waveform), slices.Max(voice.Media.Waveform))
