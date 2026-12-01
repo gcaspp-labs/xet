@@ -59,10 +59,10 @@ import { isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { ticketKey, useAssignTicket, useResumeTicket, useTicket } from '@/lib/conversation'
 import {
+  contactHeading,
   formatDateTime,
   formatElapsed,
   formatMessageTime,
-  contactHeading,
   organizationLabel,
 } from '@/lib/format'
 import { setOpenTicket } from '@/lib/notifications'

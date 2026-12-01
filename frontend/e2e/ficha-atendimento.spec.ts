@@ -349,12 +349,14 @@ test('o cabeçalho da ficha mostra o órgão do chamado e, sem órgão, só o no
   await page.goto(`/atendimentos/${ticketId}`)
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
 
-  // No celular, o título trunca dentro do cabeçalho, sem estourar a largura da tela.
+  // No celular, o título trunca dentro do cabeçalho, sem estourar a largura da tela e sem
+  // empurrar as ações da ficha para fora.
   await page.setViewportSize({ width: 390, height: 800 })
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   )
+  await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 1280, height: 720 })
 
   // Cancelado dispensa órgão: o cabeçalho mostra só o nome, sem o separador.
