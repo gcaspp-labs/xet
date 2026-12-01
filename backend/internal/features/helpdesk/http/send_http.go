@@ -46,6 +46,17 @@ type messageResponse struct {
 	// Preview is the card of a link of a received message; null in the other
 	// messages.
 	Preview *previewResponse `json:"preview"`
+	// Transcription is the state of the audio transcription for the screen,
+	// null when there is nothing to show.
+	Transcription *messageTranscriptionResponse `json:"transcription"`
+}
+
+// messageTranscriptionResponse is the transcription block of a message of the
+// conversation. Status is the state the screen shows (none, pending,
+// processing, done, failed or too_long), and Text comes only when done.
+type messageTranscriptionResponse struct {
+	Status helpdesk.TranscriptionStatus `json:"status"`
+	Text   *string                      `json:"text"`
 }
 
 // previewResponse is the card of a link of a received message: the title and
@@ -124,7 +135,7 @@ func toContactCardResponses(cards []helpdesk.ContactCard) []contactCardResponse 
 	return out
 }
 
-func toMessageResponse(m db.ListTicketMessagesRow) (messageResponse, error) {
+func toMessageResponse(m db.ListTicketMessagesRow, transcription *helpdesk.Transcription) (messageResponse, error) {
 	cards, err := helpdesk.ReadContactCards(m.ContactCards)
 	if err != nil {
 		return messageResponse{}, err
@@ -133,6 +144,9 @@ func toMessageResponse(m db.ListTicketMessagesRow) (messageResponse, error) {
 		ID: m.ID, TicketID: m.TicketID, Direction: m.Direction, Origin: m.Origin, Type: m.Type,
 		Body: m.Body, FailureReason: m.FailureReason, SentAt: m.SentAt, EditedAt: m.EditedAt,
 		ContactCards: toContactCardResponses(cards),
+	}
+	if transcription != nil {
+		out.Transcription = &messageTranscriptionResponse{Status: transcription.Status, Text: transcription.Text}
 	}
 	if m.DeletedAt != nil && m.DeletionScope.Valid && m.DeletionOrigin.Valid {
 		out.Deletion = &deletionResponse{At: *m.DeletedAt, Scope: m.DeletionScope.MessageDeletionScope, Origin: m.DeletionOrigin.MessageOrigin}
@@ -200,7 +214,7 @@ func (h *Handler) listMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]messageResponse, len(rows))
 	for i, m := range rows {
-		if out[i], err = toMessageResponse(m); err != nil {
+		if out[i], err = toMessageResponse(m, h.service.ConversationTranscription(m)); err != nil {
 			httpx.InternalError(h.logger, w, r, err)
 			return
 		}

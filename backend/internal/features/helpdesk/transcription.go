@@ -104,7 +104,7 @@ func (s *Service) Transcribe(ctx context.Context, actor auth.User, messageID int
 	if _, err := s.viewable(ctx, actor, m.TicketID); err != nil {
 		return db.MessageTranscription{}, err
 	}
-	if err := transcribable(m); err != nil {
+	if err := transcribable(newTranscribableMessage(m.Type, m.Direction, m.DeletedAt, m.MediaID)); err != nil {
 		return db.MessageTranscription{}, err
 	}
 	media, err := s.q.GetMediaFile(ctx, *m.MediaID)
@@ -114,7 +114,7 @@ func (s *Service) Transcribe(ctx context.Context, actor auth.User, messageID int
 	if err != nil {
 		return db.MessageTranscription{}, fmt.Errorf("get media file: %w", err)
 	}
-	if media.DurationSeconds != nil && *media.DurationSeconds > maxTranscriptionSeconds {
+	if tooLongToTranscribe(media.DurationSeconds) {
 		return db.MessageTranscription{}, NotTranscribableError{Reason: transcriptionTooLong}
 	}
 
@@ -140,19 +140,87 @@ func (s *Service) Transcribe(ctx context.Context, actor auth.User, messageID int
 	return row, nil
 }
 
+// TranscriptionStatus is the state of the transcription of an audio as the
+// conversation shows it: the recorded states, plus none (an eligible received
+// audio never asked) and too_long (over the limit of the route).
+type TranscriptionStatus string
+
+const (
+	TranscriptionNone    TranscriptionStatus = "none"
+	TranscriptionTooLong TranscriptionStatus = "too_long"
+)
+
+// Transcription is the block the conversation shows for a message: nil when
+// there is nothing to show, otherwise the state and the text, filled only when
+// done. The failure reason never leaves the backend.
+type Transcription struct {
+	Status TranscriptionStatus
+	Text   *string
+}
+
+// ConversationTranscription returns the transcription block of a message of
+// the conversation. Every one who sees the ticket gets the same block: it
+// depends on the message and on the recorded transcription, never on who
+// asked.
+func (s *Service) ConversationTranscription(m db.ListTicketMessagesRow) *Transcription {
+	if s.transcriberURL == "" {
+		return nil
+	}
+	if err := transcribable(newTranscribableMessage(m.Type, m.Direction, m.DeletedAt, m.MediaID)); err != nil {
+		return nil
+	}
+	if tooLongToTranscribe(m.MediaDurationSeconds) {
+		return &Transcription{Status: TranscriptionTooLong}
+	}
+	if !m.TranscriptionStatus.Valid {
+		return &Transcription{Status: TranscriptionNone}
+	}
+	out := &Transcription{Status: TranscriptionStatus(m.TranscriptionStatus.MessageTranscriptionStatus)}
+	if out.Status == TranscriptionStatus(db.MessageTranscriptionStatusDone) {
+		out.Text = m.TranscriptionText
+	}
+	return out
+}
+
+// tooLongToTranscribe reports an audio over the limit of the route, by the
+// duration the provider informed on the message; nil means unknown and is
+// accepted. The route and the conversation both use it, so the limit lives in
+// one place.
+func tooLongToTranscribe(seconds *int32) bool {
+	return seconds != nil && *seconds > maxTranscriptionSeconds
+}
+
+// transcribableMessage holds exactly the fields the transcription rules read.
+// The route and the conversation build it from their row through
+// newTranscribableMessage, which takes them as arguments: a rule that starts
+// reading another field adds a parameter and stops compiling at every caller
+// until it is passed.
+type transcribableMessage struct {
+	messageType db.MessageType
+	direction   db.MessageDirection
+	deletedAt   *time.Time
+	mediaID     *int64
+}
+
+// newTranscribableMessage fills the fields transcribable reads, from any row
+// that carries them.
+func newTranscribableMessage(messageType db.MessageType, direction db.MessageDirection, deletedAt *time.Time, mediaID *int64) transcribableMessage {
+	return transcribableMessage{messageType: messageType, direction: direction, deletedAt: deletedAt, mediaID: mediaID}
+}
+
 // transcribable checks that the message is a received audio that can be
 // transcribed: audio, inbound, not deleted and with a file.
-func transcribable(m db.Message) error {
-	if m.Type != db.MessageTypeAudio {
+func transcribable(m transcribableMessage) error {
+	if m.messageType != db.MessageTypeAudio {
 		return NotTranscribableError{Reason: transcriptionNotAudio}
 	}
-	if m.Direction != db.MessageDirectionInbound {
+	if m.direction != db.MessageDirectionInbound {
 		return NotTranscribableError{Reason: transcriptionSentAudio}
 	}
-	if m.DeletedAt != nil {
+	if m.deletedAt != nil {
 		return NotTranscribableError{Reason: transcriptionDeleted}
 	}
-	if m.MediaID == nil {
+	if m.mediaID == nil {
 		return NotTranscribableError{Reason: transcriptionNoMedia}
 	}
 	return nil
