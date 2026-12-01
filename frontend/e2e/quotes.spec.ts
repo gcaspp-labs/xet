@@ -48,11 +48,12 @@ test('citação recebida do cliente chega pela API e continua depois de recarreg
   await connectSector(baseURL!, sector.id)
   await simulateMessaging(request, sector.id, 'pair')
   const { phone, id } = unique()
+  const contact = `Clara Cita ${id}`
   const receive = (externalMessageId: string, body: string, quote?: object) =>
     simulateMessaging(request, sector.id, 'receive', {
       externalMessageId,
       phone,
-      contactName: 'Clara Cita',
+      contactName: contact,
       body,
       quote,
     })
@@ -73,7 +74,7 @@ test('citação recebida do cliente chega pela API e continua depois de recarreg
   await receive(`E2E-QUOTE-${id}-4`, 'Oi?', { externalMessageId: `SEM-TRECHO-${id}` })
 
   await signIn(page, agent, userPassword)
-  const ticketId = await queuedTicketId(page, 'Clara Cita')
+  const ticketId = await queuedTicketId(page, phone)
 
   const quotes = async () => {
     const messages = await listMessages(page, ticketId)

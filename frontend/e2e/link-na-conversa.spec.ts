@@ -60,7 +60,7 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
   await receive('abc.www.x.com, abc-www.x.com e a/www.x.com ficam texto; (www.x.com) vira link')
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Lia Cliente')
+  await openQueued(page, 'Lia Cliente', number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
 

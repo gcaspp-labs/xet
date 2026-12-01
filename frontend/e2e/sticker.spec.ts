@@ -46,7 +46,7 @@ test('figurinha recebida aparece na conversa, recebe reação e é citada como a
   await signIn(page, agent, userPassword)
   await expect(page.getByText('Figurinha', { exact: true })).toBeVisible()
 
-  await openQueued(page, 'Clara Figurinha')
+  await openQueued(page, 'Clara Figurinha', number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })

@@ -59,7 +59,7 @@ test('transferência entre setores encerra a origem e o destino continua com o h
 
   // Na origem, o responsável abre "Outro setor": só o setor e o motivo, sem formulário de encerramento.
   await signIn(page, origin.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   await chooseAction(page, 'Outro setor')
@@ -110,7 +110,7 @@ test('transferência entre setores encerra a origem e o destino continua com o h
 
   // O destino recebe o chamado na fila, com a origem e a conversa anterior.
   await signIn(page, destination.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await expect(conversation).toContainText(
     `Transferido de ${origin.sector.name}. Assuma o chamado e envie a primeira mensagem ao cliente.`,
   )
@@ -189,7 +189,7 @@ for (const withReason of [true, false]) {
 
     // A origem assume e transfere pela rota nova, sem formulário.
     await signIn(page, origin.agent, userPassword)
-    const originId = await queuedTicketId(page, contact)
+    const originId = await queuedTicketId(page, phone)
     ok(await page.request.post(`/api/tickets/${originId}/assign`))
     const next = await json<{ id: number; protocol: string }>(
       await page.request.post(`/api/tickets/${originId}/sector-transfer`, {
@@ -268,7 +268,7 @@ test('contato não cadastrado transfere pela janela, com motivo', async ({
   const originName = origin.agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
 
   await signIn(page, origin.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   await chooseAction(page, 'Outro setor')
@@ -283,7 +283,7 @@ test('contato não cadastrado transfere pela janela, com motivo', async ({
   await clearSession(page)
 
   await signIn(page, destination.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await expect(
     page
       .getByRole('region', { name: 'Conversa', exact: true })
@@ -316,7 +316,7 @@ test('recusa por chamado aberto no destino mantém a janela e os campos', async 
   }
 
   await signIn(page, origin.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   const ticketUrl = page.url()
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
@@ -359,7 +359,7 @@ test('enviando, campos e Transferir ficam desabilitados e Cancelar continua clic
   )
 
   await signIn(page, origin.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   await chooseAction(page, 'Outro setor')
@@ -398,7 +398,7 @@ test('sem setores disponíveis, a janela só tem o botão Fechar', async ({
   )
 
   await signIn(page, origin.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   // Os outros testes criam setores no mesmo banco: a lista de destinos vazia vem da resposta.

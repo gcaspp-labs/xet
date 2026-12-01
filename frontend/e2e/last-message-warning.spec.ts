@@ -77,7 +77,7 @@ async function openAssigned(page: Page, request: APIRequestContext, baseURL: str
     ).ok(),
   ).toBeTruthy()
   await signIn(page, origin.agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   return { origin, destination, colleague, contact, organization, control }
@@ -139,7 +139,7 @@ test('avisa sobre a última mensagem de saída que falhou nas janelas', async ({
     })
   expect((await receive('Olá')).ok()).toBeTruthy()
   await signIn(page, agent, userPassword)
-  await openQueued(page, `Cliente ${id}`)
+  await openQueued(page, `Cliente ${id}`, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   expect((await request.post(`/api/test/messaging/sectors/${sector.id}/drop`)).ok()).toBeTruthy()
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Resposta')
