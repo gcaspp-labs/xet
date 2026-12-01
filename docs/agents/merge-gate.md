@@ -12,6 +12,7 @@ Os nomes exatos dos jobs do CI (`.github/workflows/ci.yml`) que precisam estar v
 Lint
 Código gerado
 Testes do backend
+Testes do transcriber
 Testes ponta a ponta
 ```
 

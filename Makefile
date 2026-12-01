@@ -77,7 +77,7 @@ define run-e2e
 	cd ../frontend && DATABASE_URL="$(E2E_DATABASE_URL)" $(1)
 endef
 
-.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
+.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-transcriber test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
 
 ## Desenvolvimento: banco em :5440, backend em :8090 e frontend em :5173 (com proxy para o backend).
 ## Portas fora das padrão (5432/5433/8080/8081) para conviver com outros projetos rodando na mesma máquina.
@@ -152,6 +152,13 @@ test: test-backend test-e2e
 
 test-backend:
 	cd backend && go test -race ./...
+
+## Testes do serviço de transcrição (transcriber/): builda o estágio `test` da imagem, que não
+## leva o modelo do Whisper, e roda a suíte comum (motor falso) dentro do contêiner. É o mesmo
+## alvo no local e no CI. O teste com o modelo real fica de fora (TRANSCRIBER_MODEL_TEST=1).
+test-transcriber:
+	docker build --target test -t xet-transcriber-test transcriber/
+	docker run --rm xet-transcriber-test python -m unittest discover -s tests -t .
 
 # Os testes ponta a ponta usam um banco próprio, criado do zero e removido ao final.
 # O backend é compilado antes para que o Playwright não espere a compilação ao subir o servidor.
