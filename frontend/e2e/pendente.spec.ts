@@ -94,7 +94,8 @@ const agentNameOf = (email: string) => {
   return match ? `${match[1]} ${match[2]}` : email
 }
 
-const pendingTab = (page: Page) => page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+const pendingTab = (page: Page) =>
+  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
 
 // Só o painel da aba Pendentes: a região também tem a Fila, e o mesmo contato pode estar nas duas.
 const pendingList = (page: Page) => pendingTab(page).locator('[role="tabpanel"]:visible')

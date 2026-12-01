@@ -34,7 +34,8 @@ async function receiveText(
 }
 
 // Fila da tela Chamados e o item de cada contato nela.
-const queueOf = (page: Page) => page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+const queueOf = (page: Page) =>
+  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
 const queuedItems = (page: Page, contactName: string) =>
   queueOf(page).getByRole('listitem').filter({ hasText: contactName })
 
@@ -127,9 +128,11 @@ test('assumir pela fila abre o chamado e permite consultar assuntos', async ({
   await page.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(page.getByRole('searchbox', { name: 'Buscar assuntos e soluções' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Ver chamado' })).toHaveCount(0)
-  for (const name of ['Detalhes', 'Notas', 'Histórico', 'Falou com']) {
+  for (const name of ['Detalhes', 'Notas', 'Falou com']) {
     await expect(page.getByRole('tab', { name })).toHaveCount(0)
   }
+  // Histórico é a aba nova do painel da direita (#582), não a antiga aba da conversa.
+  await expect(page.getByRole('tab', { name: 'Histórico' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Chamados', exact: true })).toHaveAttribute(
     'aria-current',
     'page',

@@ -1,4 +1,10 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import type { FormSubject } from '@/lib/closing'
@@ -169,6 +175,13 @@ export type MessageReactions = {
   } | null
 }
 
+// Onde o termo da busca do histórico apareceu, com um trecho curto do texto. A tela
+// mostra o achado que o backend escolheu, na ordem mensagem, assunto e resolução.
+export type HistoryMatch = {
+  field: 'message' | 'subject' | 'resolution'
+  excerpt: string
+}
+
 export type HistoryEntry = {
   id: number
   protocol: string
@@ -183,6 +196,8 @@ export type HistoryEntry = {
   organizationName: string | null
   municipalityName: string | null
   assigneeName: string | null
+  // Vem vazio sem busca; com a busca, traz o achado do chamado.
+  match: HistoryMatch | null
 }
 
 // Como o chamado ganhou o primeiro responsável (conversa iniciada ou assumido),
@@ -300,6 +315,34 @@ export function useContactHistory(contactId: number | undefined, request = defau
         `/contacts/${contactId}/tickets?${new URLSearchParams(pageParams(request))}`,
       ),
     enabled: contactId !== undefined,
+  })
+}
+
+// O histórico do contato em páginas contínuas, para a aba da tela Chamados: cada página de
+// 20 vem do servidor quando a lista chega ao fim. `search` vazio devolve a lista completa;
+// com 2 caracteres ou mais, o servidor filtra e devolve o achado de cada chamado. Mudar o
+// termo volta à página 1 e joga fora as páginas anteriores.
+export function useContactHistoryPages(
+  contactId: number | undefined,
+  search: string,
+  request = defaultHistoryRequest,
+) {
+  return useInfiniteQuery({
+    queryKey: [...historyKey, 'contact', contactId, 'pages', search, request],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => {
+      const params: Record<string, string> = { ...pageParams({ ...request, page: pageParam }) }
+      if (search) params.q = search
+      return api<Page<HistoryEntry>>(
+        `/contacts/${contactId}/tickets?${new URLSearchParams(params)}`,
+      )
+    },
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((total, page) => total + page.items.length, 0)
+      return loaded < last.total && last.items.length > 0 ? last.page + 1 : undefined
+    },
+    enabled: contactId !== undefined,
+    gcTime: 0,
   })
 }
 
