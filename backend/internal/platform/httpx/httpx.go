@@ -30,15 +30,6 @@ type OrganizationRef struct {
 	Municipality Ref    `json:"municipality"`
 }
 
-// NullIfEmpty turns an empty text into a null field: the response carries
-// null instead of "", and the database stores NULL instead of the empty string.
-func NullIfEmpty(text string) *string {
-	if text == "" {
-		return nil
-	}
-	return &text
-}
-
 // URLID parses a numeric URL parameter; on failure it answers 404 with the message.
 func URLID(w http.ResponseWriter, r *http.Request, param, notFound string) (int64, bool) {
 	id, err := strconv.ParseInt(chi.URLParam(r, param), 10, 64)

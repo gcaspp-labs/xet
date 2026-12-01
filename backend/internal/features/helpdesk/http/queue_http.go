@@ -9,6 +9,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
 type lastMessageResponse struct {
@@ -66,7 +67,7 @@ func toTicketSummaryResponse(t helpdesk.Summary) ticketSummaryResponse {
 	if m := t.LastMessage; m != nil {
 		out.LastMessage = &lastMessageResponse{Type: m.Type, Body: m.Body, Origin: m.Origin, SentAt: m.SentAt}
 		if m.Type == db.MessageTypeContact {
-			out.LastMessage.ContactName = httpx.NullIfEmpty(m.ContactName)
+			out.LastMessage.ContactName = nullable.String(m.ContactName)
 		}
 		if m.DeletionOrigin.Valid && m.DeletionOrigin.MessageOrigin == db.MessageOriginAgent {
 			out.LastMessage.Body, out.LastMessage.ContactName, out.LastMessage.Hidden = nil, nil, true
