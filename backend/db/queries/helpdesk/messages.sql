@@ -129,10 +129,12 @@ select
     rs.via_phone as sector_reaction_via_phone,
     m.quoted_external_message_id, m.quoted_message_id, m.quoted_type, m.quoted_body,
     m.edited_at, m.deleted_at, m.deletion_scope, m.deletion_origin, m.contact_cards,
-    m.preview_url, m.preview_title, m.preview_description, m.preview_media_id
+    m.preview_url, m.preview_title, m.preview_description, m.preview_media_id,
+    t.status as transcription_status, t.text as transcription_text
 from messages m
 left join users u on u.id = m.author_id
 left join media_files f on f.id = m.media_id
+left join message_transcriptions t on t.message_id = m.id
 left join message_reactions rc on rc.message_id = m.id and rc.side = 'customer'
 left join message_reactions rs on rs.message_id = m.id and rs.side = 'sector'
 left join users ru on ru.id = rs.author_id
