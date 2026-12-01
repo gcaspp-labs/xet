@@ -99,6 +99,9 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Post("/tickets/{ticketID}/messages", h.sendMessage)
 	r.Post("/tickets/{ticketID}/messages/contact", h.sendContact)
 	r.Post("/messages/{messageID}/retry", h.retryMessage)
+	// Transcrever um áudio recebido, ou tentar de novo: quem vê o chamado,
+	// aberto ou encerrado. Só cria ou reabre o pedido na fila.
+	r.Post("/messages/{messageID}/transcribe", h.transcribeMessage)
 	// Reação do setor: só o responsável, com o chamado aberto. O mesmo emoji remove.
 	r.Put("/messages/{messageID}/reaction", h.reactToMessage)
 	// Editar e excluir mensagem enviada pelo XET: só o responsável, com o chamado aberto.

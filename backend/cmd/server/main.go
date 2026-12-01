@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
@@ -23,6 +24,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/whatsmeow"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber"
+	transcriberfake "github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 	"github.com/gcaspp-labs/xet/backend/internal/server"
@@ -85,6 +88,10 @@ func run() error {
 	hub := realtime.NewHub()
 	tickets := helpdesk.NewService(pool, storage.NewDisk(cfg.StorageDir), hub)
 	defer tickets.Wait()
+	// An empty TRANSCRIBER_URL turns the transcription of audio off.
+	if cfg.TranscriberURL != "" {
+		tickets.SetTranscriber(transcriber.NewClient(cfg.TranscriberURL))
+	}
 	// Messages left pending by the previous run are not resent automatically.
 	failed, err := tickets.FailPending(ctx)
 	if err != nil {
@@ -105,7 +112,15 @@ func run() error {
 	switch cfg.MessagingProvider {
 	case "fake":
 		provider := fake.New(tickets.HandleEvent)
-		opts.Messaging, opts.TestRoutes = provider, provider.Handler()
+		opts.Messaging = provider
+		// The controls of the fake WhatsApp, and the fake transcription
+		// service behind TRANSCRIBER_URL, exist only in the end-to-end tests.
+		testRoutes := chi.NewRouter()
+		testRoutes.Mount("/", provider.Handler())
+		if cfg.TranscriberURL != "" {
+			testRoutes.Mount("/transcriber", transcriberfake.New().Handler())
+		}
+		opts.TestRoutes = testRoutes
 		logger.Warn("using the fake messaging provider: for end-to-end tests only")
 	default:
 		provider, err := whatsmeow.New(ctx, pool, tickets.HandleEvent, logger)
@@ -116,6 +131,13 @@ func run() error {
 		opts.Messaging = provider
 	}
 	tickets.SetProvider(opts.Messaging)
+
+	// The transcription queue runs in the background, one audio at a time; it
+	// ends with its own context, canceled on shutdown.
+	queueCtx, stopQueue := context.WithCancel(ctx)
+	defer tickets.WaitTranscriptions()
+	defer stopQueue()
+	go tickets.RunTranscriptions(queueCtx)
 
 	// Reconnects the sector numbers in the background, so a slow WhatsApp
 	// does not hold the API.

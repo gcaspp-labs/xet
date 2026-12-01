@@ -29,6 +29,7 @@ func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error)
 	var notSent helpdesk.ReactionNotSentError
 	var notChangeable helpdesk.NotChangeableError
 	var notApplied helpdesk.ChangeNotAppliedError
+	var notTranscribable helpdesk.NotTranscribableError
 	switch {
 	case errors.Is(err, helpdesk.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
@@ -68,6 +69,10 @@ func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error)
 		httpx.WriteError(w, http.StatusConflict, "Esta mensagem já tem uma alteração em andamento. Aguarde a resposta do WhatsApp.")
 	case errors.Is(err, helpdesk.ErrEmptyEdit):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escreva a mensagem.")
+	case errors.Is(err, helpdesk.ErrTranscriptionDisabled):
+		httpx.WriteError(w, http.StatusConflict, "A transcrição de áudio está desligada neste servidor.")
+	case errors.As(err, &notTranscribable):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, notTranscribable.Reason)
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}

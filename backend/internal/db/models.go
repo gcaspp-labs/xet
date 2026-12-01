@@ -701,6 +701,70 @@ func AllMessageStatusValues() []MessageStatus {
 	}
 }
 
+type MessageTranscriptionStatus string
+
+const (
+	MessageTranscriptionStatusPending    MessageTranscriptionStatus = "pending"
+	MessageTranscriptionStatusProcessing MessageTranscriptionStatus = "processing"
+	MessageTranscriptionStatusDone       MessageTranscriptionStatus = "done"
+	MessageTranscriptionStatusFailed     MessageTranscriptionStatus = "failed"
+)
+
+func (e *MessageTranscriptionStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MessageTranscriptionStatus(s)
+	case string:
+		*e = MessageTranscriptionStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MessageTranscriptionStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMessageTranscriptionStatus struct {
+	MessageTranscriptionStatus MessageTranscriptionStatus
+	Valid                      bool // Valid is true if MessageTranscriptionStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMessageTranscriptionStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MessageTranscriptionStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MessageTranscriptionStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMessageTranscriptionStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MessageTranscriptionStatus), nil
+}
+
+func (e MessageTranscriptionStatus) Valid() bool {
+	switch e {
+	case MessageTranscriptionStatusPending,
+		MessageTranscriptionStatusProcessing,
+		MessageTranscriptionStatusDone,
+		MessageTranscriptionStatusFailed:
+		return true
+	}
+	return false
+}
+
+func AllMessageTranscriptionStatusValues() []MessageTranscriptionStatus {
+	return []MessageTranscriptionStatus{
+		MessageTranscriptionStatusPending,
+		MessageTranscriptionStatusProcessing,
+		MessageTranscriptionStatusDone,
+		MessageTranscriptionStatusFailed,
+	}
+}
+
 type MessageType string
 
 const (
@@ -1174,6 +1238,16 @@ type MessageReaction struct {
 	AuthorID  *int64
 	ViaPhone  bool
 	ReactedAt time.Time
+}
+
+type MessageTranscription struct {
+	MessageID     int64
+	Status        MessageTranscriptionStatus
+	Text          *string
+	FailureReason *string
+	RequestedByID int64
+	RequestedAt   time.Time
+	FinishedAt    *time.Time
 }
 
 type Module struct {

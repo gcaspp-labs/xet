@@ -1,0 +1,302 @@
+package helpdesk
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
+	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/transcriber"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
+)
+
+// Transcriber is the transcription service: it receives the bytes of a
+// received audio and returns its text. The HTTP client is in the transcriber
+// package; the tests use a fake service (spec #569).
+type Transcriber interface {
+	Transcribe(ctx context.Context, audio []byte) (string, error)
+}
+
+var (
+	// ErrTranscriptionDisabled is the feature turned off: TRANSCRIBER_URL is
+	// empty, so nothing is queued and the route says it is unavailable.
+	ErrTranscriptionDisabled = errors.New("audio transcription is disabled")
+)
+
+// NotTranscribableError is a message the route refuses to transcribe; nothing
+// is recorded. Reason is the text shown to the agent.
+type NotTranscribableError struct {
+	Reason string
+}
+
+func (e NotTranscribableError) Error() string { return "audio cannot be transcribed: " + e.Reason }
+
+// Why a message cannot be transcribed, shown to the agent.
+const (
+	transcriptionNotAudio  = "Só é possível transcrever um áudio recebido do cliente."
+	transcriptionSentAudio = "Só é possível transcrever áudio recebido do cliente. O áudio enviado por você não é transcrito."
+	transcriptionDeleted   = "Esta mensagem foi excluída."
+	transcriptionNoMedia   = "O arquivo deste áudio não está disponível."
+	transcriptionTooLong   = "Áudio longo demais para transcrever."
+)
+
+// Why a transcription failed; short, only for the log and the diagnosis,
+// never shown in detail to the agent.
+const (
+	transcriptionFailureTimeout = "timeout"
+	transcriptionFailureInvalid = "invalid response"
+	transcriptionFailureMedia   = "media unavailable"
+	transcriptionFailureService = "service error"
+	transcriptionFailureMessage = "message unavailable"
+)
+
+const (
+	// maxTranscriptionSeconds is the longest audio accepted by the route: the
+	// duration WhatsApp informs on the message. Without it, the audio is
+	// accepted and the timeout of the queue protects.
+	maxTranscriptionSeconds = 10 * 60
+	// transcriptionTimeout bounds one audio, reading the file and calling the
+	// service. Past it, the transcription fails.
+	transcriptionTimeout = 5 * time.Minute
+	// transcriptionPoll is how often the queue looks for a pending request
+	// when nothing wakes it.
+	transcriptionPoll = time.Second
+)
+
+// SetTranscriber turns the transcription feature on with the given service, or
+// off with nil. It is called before RunTranscriptions.
+func (s *Service) SetTranscriber(t Transcriber) {
+	s.transcriber = t
+}
+
+// SetTranscriptionTimeout changes the time limit of one audio. The default is
+// five minutes; the tests shorten it to see the failure.
+func (s *Service) SetTranscriptionTimeout(d time.Duration) {
+	s.transcriptionTimeout.Store(int64(d))
+}
+
+// Transcribe creates or reopens the transcription of a received audio, in
+// pending, and returns its current state. It serves Transcrever and Tentar de
+// novo: a request over pending, processing or done returns what exists without
+// a second transcription; failed reopens the same row.
+func (s *Service) Transcribe(ctx context.Context, actor auth.User, messageID int64) (db.MessageTranscription, error) {
+	if s.transcriber == nil {
+		return db.MessageTranscription{}, ErrTranscriptionDisabled
+	}
+	m, err := s.q.GetMessage(ctx, messageID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.MessageTranscription{}, ErrMessageNotFound
+	}
+	if err != nil {
+		return db.MessageTranscription{}, fmt.Errorf("get message: %w", err)
+	}
+	// Whoever sees the conversation may transcribe, also in a closed ticket.
+	if _, err := s.viewable(ctx, actor, m.TicketID); err != nil {
+		return db.MessageTranscription{}, err
+	}
+	if err := transcribable(m); err != nil {
+		return db.MessageTranscription{}, err
+	}
+	media, err := s.q.GetMediaFile(ctx, *m.MediaID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.MessageTranscription{}, NotTranscribableError{Reason: transcriptionNoMedia}
+	}
+	if err != nil {
+		return db.MessageTranscription{}, fmt.Errorf("get media file: %w", err)
+	}
+	if media.DurationSeconds != nil && *media.DurationSeconds > maxTranscriptionSeconds {
+		return db.MessageTranscription{}, NotTranscribableError{Reason: transcriptionTooLong}
+	}
+
+	row, err := s.q.StartMessageTranscription(ctx, db.StartMessageTranscriptionParams{
+		MessageID: m.ID, RequestedByID: actor.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Already pending, processing or done: the current state, no new row.
+		row, err = s.q.GetMessageTranscription(ctx, m.ID)
+	}
+	if err != nil {
+		return db.MessageTranscription{}, fmt.Errorf("start message transcription: %w", err)
+	}
+	// After the commit: the notice does not carry the data (ADR 0003).
+	s.hub.Publish(TicketChanged(m.SectorID, m.TicketID))
+	s.wakeTranscription()
+	return row, nil
+}
+
+// transcribable checks that the message is a received audio that can be
+// transcribed: audio, inbound, not deleted and with a file.
+func transcribable(m db.Message) error {
+	if m.Type != db.MessageTypeAudio {
+		return NotTranscribableError{Reason: transcriptionNotAudio}
+	}
+	if m.Direction != db.MessageDirectionInbound {
+		return NotTranscribableError{Reason: transcriptionSentAudio}
+	}
+	if m.DeletedAt != nil {
+		return NotTranscribableError{Reason: transcriptionDeleted}
+	}
+	if m.MediaID == nil {
+		return NotTranscribableError{Reason: transcriptionNoMedia}
+	}
+	return nil
+}
+
+// RunTranscriptions starts the single background worker of the transcription
+// queue: it resumes what a previous run left processing, then takes the oldest
+// pending request, one at a time, until ctx ends.
+func (s *Service) RunTranscriptions(ctx context.Context) {
+	if s.transcriber == nil {
+		return
+	}
+	if n, err := s.q.ResumeProcessingTranscriptions(ctx); err != nil {
+		slog.Error("resume transcriptions", "error", err)
+	} else if n > 0 {
+		slog.Warn("transcriptions left processing were resumed", "count", n)
+	}
+	s.queue.Add(1)
+	go func() {
+		defer s.queue.Done()
+		s.runTranscriptions(ctx)
+	}()
+}
+
+// WaitTranscriptions blocks until the transcription queue ends, after its
+// context is canceled. It is separate from Wait, which the tests use to wait
+// for the background work that ends by itself.
+func (s *Service) WaitTranscriptions() {
+	s.queue.Wait()
+}
+
+func (s *Service) runTranscriptions(ctx context.Context) {
+	ticker := time.NewTicker(transcriptionPoll)
+	defer ticker.Stop()
+	for {
+		for s.transcribeNext(ctx) {
+			if ctx.Err() != nil {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.transcriptionWake:
+		case <-ticker.C:
+		}
+	}
+}
+
+// transcribeNext takes the oldest pending transcription, if any, and processes
+// it. It reports whether it took one.
+func (s *Service) transcribeNext(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	row, err := s.q.ClaimPendingTranscription(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false
+	}
+	if err != nil {
+		slog.Error("claim transcription", "error", err)
+		return false
+	}
+	s.transcribeClaimed(ctx, row)
+	return true
+}
+
+// transcribeClaimed reads the audio and calls the service, recording done with
+// the text or failed with a short reason. A restart in the middle leaves it
+// processing, for the next run to resume.
+func (s *Service) transcribeClaimed(ctx context.Context, row db.MessageTranscription) {
+	m, err := s.q.GetMessage(ctx, row.MessageID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		slog.Error("transcribe: get message", "message_id", row.MessageID, "error", err)
+		s.finishTranscription(ctx, row.MessageID, 0, 0, db.MessageTranscriptionStatusFailed, nil, pointer(transcriptionFailureMessage))
+		return
+	}
+	// After the commit of the claim: processing, a change of state.
+	s.hub.Publish(TicketChanged(m.SectorID, m.TicketID))
+
+	jobCtx, cancel := context.WithTimeout(ctx, time.Duration(s.transcriptionTimeout.Load()))
+	defer cancel()
+	audio, err := s.audioOf(jobCtx, m)
+	if err == nil {
+		var text string
+		text, err = s.transcriber.Transcribe(jobCtx, audio)
+		if err == nil {
+			s.finishTranscription(ctx, m.ID, m.SectorID, m.TicketID, db.MessageTranscriptionStatusDone, &text, nil)
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		// The service is stopping: the next run resumes this transcription.
+		return
+	}
+	reason := transcriptionFailure(err)
+	slog.Warn("transcribe audio failed", "message_id", m.ID, "reason", reason, "error", err)
+	s.finishTranscription(ctx, m.ID, m.SectorID, m.TicketID, db.MessageTranscriptionStatusFailed, nil, &reason)
+}
+
+// audioOf reads the whole audio from the media storage.
+func (s *Service) audioOf(ctx context.Context, m db.Message) ([]byte, error) {
+	if m.MediaID == nil {
+		return nil, storage.ErrNotFound
+	}
+	file, err := s.q.GetMediaFile(ctx, *m.MediaID)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.storage.Open(ctx, file.StorageKey)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	return io.ReadAll(r)
+}
+
+// finishTranscription records the result of a transcription in progress and
+// publishes the ticket notice after the commit, when the message is known.
+func (s *Service) finishTranscription(ctx context.Context, messageID, sectorID, ticketID int64, status db.MessageTranscriptionStatus, text, reason *string) {
+	if _, err := s.q.FinishMessageTranscription(ctx, db.FinishMessageTranscriptionParams{
+		MessageID: messageID, Status: status, Text: text, FailureReason: reason,
+	}); err != nil {
+		slog.Error("finish transcription", "message_id", messageID, "error", err)
+		return
+	}
+	if ticketID != 0 {
+		s.hub.Publish(TicketChanged(sectorID, ticketID))
+	}
+}
+
+// transcriptionFailure is the short reason recorded for a failed audio.
+func transcriptionFailure(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return transcriptionFailureTimeout
+	case errors.Is(err, transcriber.ErrInvalidResponse):
+		return transcriptionFailureInvalid
+	case errors.Is(err, storage.ErrNotFound):
+		return transcriptionFailureMedia
+	default:
+		return transcriptionFailureService
+	}
+}
+
+// wakeTranscription wakes the queue without blocking.
+func (s *Service) wakeTranscription() {
+	select {
+	case s.transcriptionWake <- struct{}{}:
+	default:
+	}
+}
+
+func pointer[T any](v T) *T { return &v }
