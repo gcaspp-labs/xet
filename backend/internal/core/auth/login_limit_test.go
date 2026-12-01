@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,12 +14,45 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
 const wrongPassword = "Errada#Azul47"
+
+// loginServer starts the login route with a service the test can inspect.
+func loginServer(t *testing.T, e *testEnv) (*httptest.Server, *auth.Service) {
+	t.Helper()
+	svc := auth.NewService(e.Pool)
+	r := chi.NewRouter()
+	auth.NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, true, true).Routes(r)
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	return srv, svc
+}
+
+// postLogin returns the status of a login. It does not touch testing.T, so it
+// can run on the goroutines of a simultaneous burst.
+func postLogin(ctx context.Context, url, email, password string) int {
+	body, err := json.Marshal(map[string]string{"email": email, "password": password})
+	if err != nil {
+		return 0
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/auth/login", bytes.NewReader(body))
+	if err != nil {
+		return 0
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode
+}
 
 func (e *testEnv) loginStatus(email, password string) int {
 	e.T.Helper()
@@ -111,18 +145,61 @@ func TestLoginFailuresStartOverOnSuccessAndWithTime(t *testing.T) {
 	}
 }
 
+func TestLoginAcceptsSimultaneousCorrectLogins(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	sector := e.Sector("Contabilidade")
+	u := e.User("ana@exemplo.com", db.UserRoleAgent, &sector.ID)
+	// A senha com o custo padrão do bcrypt leva o tempo da aplicação real. Com o
+	// custo mínimo dos testes, a conferência é rápida demais e as limpezas de um
+	// login se intercalam com o cadastro do outro, escondendo a corrida (#535).
+	hash, err := bcrypt.GenerateFromPassword([]byte(testPassword), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Pool.Exec(t.Context(), "update users set password_hash = $1 where id = $2", string(hash), u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Um login certo não gasta o limite de tentativas erradas: com a contagem
+	// antes da senha, os últimos logins simultâneos recebiam 429 (#535).
+	const attempts = 6
+	statuses := make([]int, attempts)
+	var wg sync.WaitGroup
+	for i := range attempts {
+		wg.Go(func() {
+			statuses[i] = e.loginStatus("ana@exemplo.com", testPassword)
+		})
+	}
+	wg.Wait()
+
+	for i, status := range statuses {
+		if status != http.StatusOK {
+			t.Fatalf("simultaneous login %d: status %d, want 200", i+1, status)
+		}
+	}
+	var rows int
+	if err := e.Pool.QueryRow(t.Context(), "select count(*) from login_attempts").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("right logins counted as attempts: %d", rows)
+	}
+}
+
 func TestLoginLimitHoldsUnderConcurrency(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
 	sector := e.Sector("Contabilidade")
 	e.User("ana@exemplo.com", db.UserRoleAgent, &sector.ID)
+	srv, svc := loginServer(t, e)
 
 	const attempts = 20
 	statuses := make([]int, attempts)
 	var wg sync.WaitGroup
 	for i := range attempts {
 		wg.Go(func() {
-			statuses[i] = e.loginStatus("ana@exemplo.com", wrongPassword)
+			statuses[i] = postLogin(t.Context(), srv.URL, "ana@exemplo.com", wrongPassword)
 		})
 	}
 	wg.Wait()
@@ -133,6 +210,73 @@ func TestLoginLimitHoldsUnderConcurrency(t *testing.T) {
 	}
 	if counts[http.StatusUnauthorized] != auth.MaxEmailFailures || counts[http.StatusTooManyRequests] != attempts-auth.MaxEmailFailures {
 		t.Fatalf("statuses: %v, want %d checked passwords and the rest locked", counts, auth.MaxEmailFailures)
+	}
+	// O contador podia ficar em 5 com as 20 senhas conferidas (#551): o que
+	// prova o limite é o número de conferências.
+	if checked := svc.PasswordChecks(); checked != auth.MaxEmailFailures {
+		t.Fatalf("passwords checked: %d, want %d", checked, auth.MaxEmailFailures)
+	}
+}
+
+// Uma senha certa que chega no meio de uma rajada de senhas erradas não pode
+// ser conferida: a conta já gastou as 5 conferências do período (#551).
+func TestLoginCorrectPasswordDuringBurstIsLocked(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	sector := e.Sector("Contabilidade")
+	e.User("ana@exemplo.com", db.UserRoleAgent, &sector.ID)
+	srv, svc := loginServer(t, e)
+
+	const burst = 24
+	var wg sync.WaitGroup
+	for range burst {
+		wg.Go(func() {
+			_ = postLogin(t.Context(), srv.URL, "ana@exemplo.com", wrongPassword)
+		})
+	}
+
+	// Espera a rajada gastar as conferências do e-mail; a certa chega com as
+	// erradas ainda em voo.
+	deadline := time.Now().Add(10 * time.Second)
+	for svc.PasswordChecks() < auth.MaxEmailFailures {
+		if time.Now().After(deadline) {
+			t.Fatalf("passwords checked: %d, want the burst to reach %d", svc.PasswordChecks(), auth.MaxEmailFailures)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if status := postLogin(t.Context(), srv.URL, "ana@exemplo.com", testPassword); status != http.StatusTooManyRequests {
+		t.Fatalf("right password during the burst: status %d, want 429", status)
+	}
+	wg.Wait()
+}
+
+// O limite de 30 do IP também vale para as conferências: uma rajada de senhas
+// erradas de vários e-mails não confere mais do que 30 (#551).
+func TestLoginIPLimitHoldsUnderConcurrency(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	srv, svc := loginServer(t, e)
+
+	const attempts = 40
+	statuses := make([]int, attempts)
+	var wg sync.WaitGroup
+	for i := range attempts {
+		wg.Go(func() {
+			// E-mails que não existem também contam a conferência da senha.
+			statuses[i] = postLogin(t.Context(), srv.URL, fmt.Sprintf("nao%d@exemplo.com", i), wrongPassword)
+		})
+	}
+	wg.Wait()
+
+	counts := map[int]int{}
+	for _, status := range statuses {
+		counts[status]++
+	}
+	if counts[http.StatusUnauthorized] != auth.MaxIPFailures || counts[http.StatusTooManyRequests] != attempts-auth.MaxIPFailures {
+		t.Fatalf("statuses: %v, want %d checked passwords and the rest locked", counts, auth.MaxIPFailures)
+	}
+	if checked := svc.PasswordChecks(); checked != auth.MaxIPFailures {
+		t.Fatalf("passwords checked: %d, want %d", checked, auth.MaxIPFailures)
 	}
 }
 

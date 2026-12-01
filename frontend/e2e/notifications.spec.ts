@@ -36,12 +36,14 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
 }
 
 async function receive(request: APIRequestContext, sectorId: number, contactName: string) {
+  const { phone: number } = unique()
   await phone(request, sectorId, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: number,
     contactName,
     body: `Olá, aqui é ${contactName}`,
   })
+  return number
 }
 
 // Setor com o número conectado, para receber chamados.
@@ -226,14 +228,14 @@ test('item sai quando outra pessoa cancela o chamado', async ({
   baseURL,
 }) => {
   const { sector, agent, supervisor } = await connectedSector(baseURL!, request)
-  await receive(request, sector.id, 'Lauro Golpe')
+  const lauro = await receive(request, sector.id, 'Lauro Golpe')
   await signIn(page, agent, userPassword)
   await expect(bellOf(page)).toHaveAccessibleName('Notificações, 1 pendente')
 
   const otherContext = await browser.newContext()
   const other = await otherContext.newPage()
   await signIn(other, supervisor, userPassword)
-  await openQueued(other, 'Lauro Golpe')
+  await openQueued(other, 'Lauro Golpe', lauro)
   await chooseAction(other, 'Cancelar chamado')
   const sheet = other.getByRole('dialog', { name: 'Cancelar chamado' })
   await sheet.getByLabel('Motivo').fill('Golpe do falso boleto.')

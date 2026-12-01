@@ -45,7 +45,7 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
 
   // O atendente assume o chamado pela tela da conversa.
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Maria Cliente')
+  await openQueued(page, 'Maria Cliente', number)
   await expect(page.getByRole('heading', { name: 'Maria Cliente' })).toBeVisible()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
@@ -176,14 +176,15 @@ test('assumir pelo botão do chamado na fila mostra o novo responsável', async 
   const { sector, agent } = await seedSector(baseURL!)
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
+  const { phone: caio } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: caio,
     contactName: 'Caio Aberto',
     body: 'Olá',
   })
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Caio Aberto')
+  await openQueued(page, 'Caio Aberto', caio)
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation).toContainText('Chamado na fila. Assuma o chamado para responder.')
@@ -204,14 +205,15 @@ test('mensagem que falhou é reenviada pelo responsável', async ({ page, reques
   const { sector, agent } = await seedSector(baseURL!)
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
+  const { phone: joao } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: joao,
     contactName: 'João Cliente',
     body: 'Olá',
   })
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'João Cliente')
+  await openQueued(page, 'João Cliente', joao)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
 
@@ -233,8 +235,8 @@ test('mensagem que falhou é reenviada pelo responsável', async ({ page, reques
 })
 
 // Abre o chamado de um contato que está na fila e o assume, deixando o compositor à vista.
-async function assume(page: Page, contactName: string) {
-  await openQueued(page, contactName)
+async function assume(page: Page, contactName: string, phone: string) {
+  await openQueued(page, contactName, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
@@ -251,17 +253,20 @@ test('rascunho da mensagem volta ao recarregar e ao trocar de chamado, e some ao
   const { id } = unique()
   const first = `Ana Rascunho ${id}`
   const second = `Bia Rascunho ${id}`
+  const phones: Record<string, string> = {}
   for (const contactName of [first, second]) {
+    const { phone: contactPhone } = unique()
+    phones[contactName] = contactPhone
     await phone(request, sector.id, 'receive', {
       externalMessageId: `E2E-${unique().id}`,
-      phone: unique().phone,
+      phone: contactPhone,
       contactName,
       body: 'Olá',
     })
   }
 
   await signIn(page, agent, userPassword)
-  await assume(page, first)
+  await assume(page, first, phones[first])
   const field = page.getByRole('textbox', { name: 'Mensagem' })
   const typed = 'Segue o balancete de outubro, com a planilha.'
   await field.fill(typed)
@@ -317,15 +322,16 @@ test('sair da conta apaga os rascunhos do usuário', async ({ page, request, bas
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const contactName = `Carla Rascunho ${unique().id}`
+  const { phone: carla } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: carla,
     contactName,
     body: 'Olá',
   })
 
   await signIn(page, agent, userPassword)
-  await assume(page, contactName)
+  await assume(page, contactName, carla)
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Texto que não vai ao cliente')
   // O rascunho fica no armazenamento do navegador, como a pessoa digitou.
   expect(
@@ -363,9 +369,10 @@ test('sem acesso ao armazenamento do navegador, a tela funciona e não há rascu
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const contactName = `Duda Rascunho ${unique().id}`
+  const { phone: duda } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: duda,
     contactName,
     body: 'Olá',
   })
@@ -382,7 +389,7 @@ test('sem acesso ao armazenamento do navegador, a tela funciona e não há rascu
   })
 
   await signIn(page, agent, userPassword)
-  await assume(page, contactName)
+  await assume(page, contactName, duda)
   const field = page.getByRole('textbox', { name: 'Mensagem' })
   await field.fill('Mensagem sem rascunho')
   await field.press('Enter')
@@ -411,10 +418,13 @@ test('rascunho do outro chamado continua ao enviar e trocar de chamado em seguid
   const { id } = unique()
   const first = `Elis Rascunho ${id}`
   const second = `Fabio Rascunho ${id}`
+  const phones: Record<string, string> = {}
   for (const contactName of [first, second]) {
+    const { phone: contactPhone } = unique()
+    phones[contactName] = contactPhone
     await phone(request, sector.id, 'receive', {
       externalMessageId: `E2E-${unique().id}`,
-      phone: unique().phone,
+      phone: contactPhone,
       contactName,
       body: 'Olá',
     })
@@ -429,7 +439,7 @@ test('rascunho do outro chamado continua ao enviar e trocar de chamado em seguid
   }
 
   // Cada chamado ganha o seu rascunho.
-  await assume(page, first)
+  await assume(page, first, phones[first])
   await field.fill('Rascunho da Elis')
   await page.goto('/chamados')
   const queue = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
@@ -483,10 +493,13 @@ test('arquivo anexado não passa para o chamado novo ao enviar e trocar em segui
   const { id } = unique()
   const first = `Gil Rascunho ${id}`
   const second = `Hana Rascunho ${id}`
+  const phones: Record<string, string> = {}
   for (const contactName of [first, second]) {
+    const { phone: contactPhone } = unique()
+    phones[contactName] = contactPhone
     await phone(request, sector.id, 'receive', {
       externalMessageId: `E2E-${unique().id}`,
-      phone: unique().phone,
+      phone: contactPhone,
       contactName,
       body: 'Olá',
     })
@@ -500,8 +513,8 @@ test('arquivo anexado não passa para o chamado novo ao enviar e trocar em segui
   }
   const fileName = `balancete-${id}.pdf`
 
-  await assume(page, first)
-  await assume(page, second)
+  await assume(page, first, phones[first])
+  await assume(page, second, phones[second])
   await open(first)
   await page.getByLabel('Arquivo para enviar').setInputFiles({
     name: fileName,
@@ -548,15 +561,16 @@ test('sair do chamado antes da confirmação apaga o rascunho enviado', async ({
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const contactName = `Iara Rascunho ${unique().id}`
+  const { phone: iara } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: iara,
     contactName,
     body: 'Olá',
   })
 
   await signIn(page, agent, userPassword)
-  await assume(page, contactName)
+  await assume(page, contactName, iara)
   const field = page.getByRole('textbox', { name: 'Mensagem' })
   await field.fill('Mensagem que sai da tela')
 
@@ -606,15 +620,16 @@ test('sair e voltar ao chamado antes da confirmação não traz o texto enviado 
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const contactName = `Joana Rascunho ${unique().id}`
+  const { phone: joana } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: joana,
     contactName,
     body: 'Olá',
   })
 
   await signIn(page, agent, userPassword)
-  await assume(page, contactName)
+  await assume(page, contactName, joana)
   const field = page.getByRole('textbox', { name: 'Mensagem' })
   const mine = page.getByRole('navigation', { name: 'Meus chamados' })
   const drafts = () =>
@@ -652,15 +667,16 @@ test('envio que falha devolve o texto como rascunho', async ({ page, request, ba
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const contactName = `Kaique Rascunho ${unique().id}`
+  const { phone: kaique } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: kaique,
     contactName,
     body: 'Olá',
   })
 
   await signIn(page, agent, userPassword)
-  await assume(page, contactName)
+  await assume(page, contactName, kaique)
   const field = page.getByRole('textbox', { name: 'Mensagem' })
   const mine = page.getByRole('navigation', { name: 'Meus chamados' })
   const drafts = () =>
@@ -703,10 +719,13 @@ test('falha de envio de outro chamado não aparece no chamado aberto', async ({
   const { id } = unique()
   const first = `Nara Rascunho ${id}`
   const second = `Otavio Rascunho ${id}`
+  const phones: Record<string, string> = {}
   for (const contactName of [first, second]) {
+    const { phone: contactPhone } = unique()
+    phones[contactName] = contactPhone
     await phone(request, sector.id, 'receive', {
       externalMessageId: `E2E-${unique().id}`,
-      phone: unique().phone,
+      phone: contactPhone,
       contactName,
       body: 'Olá',
     })
@@ -722,8 +741,8 @@ test('falha de envio de outro chamado não aparece no chamado aberto', async ({
   const drafts = () =>
     page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('message-draft.')))
 
-  await assume(page, first)
-  await assume(page, second)
+  await assume(page, first, phones[first])
+  await assume(page, second, phones[second])
   await open(first)
   await field.fill('Mensagem do chamado que falha')
 
@@ -771,10 +790,13 @@ test('gravação de áudio em andamento não passa para o chamado novo', async (
   const { id } = unique()
   const first = `Lara Rascunho ${id}`
   const second = `Murilo Rascunho ${id}`
+  const phones: Record<string, string> = {}
   for (const contactName of [first, second]) {
+    const { phone: contactPhone } = unique()
+    phones[contactName] = contactPhone
     await phone(request, sector.id, 'receive', {
       externalMessageId: `E2E-${unique().id}`,
-      phone: unique().phone,
+      phone: contactPhone,
       contactName,
       body: 'Olá',
     })
@@ -786,8 +808,8 @@ test('gravação de áudio em andamento não passa para o chamado novo', async (
     await mine.getByRole('link', { name: new RegExp(contactName) }).click()
     await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
   }
-  await assume(page, first)
-  await assume(page, second)
+  await assume(page, first, phones[first])
+  await assume(page, second, phones[second])
   await open(first)
   await page.getByRole('button', { name: 'Gravar áudio' }).click()
   await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toContainText('Gravando')

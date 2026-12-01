@@ -108,8 +108,8 @@ const pendingRow = (page: Page, contact: string) =>
     .filter({ has: page.getByRole('button', { name: `Retomar chamado de ${contact}` }) })
 
 // Abre o chamado da fila, assume e o coloca como pendente pela janela do menu ⋯.
-async function markPending(page: Page, contact: string, reason: string) {
-  await openQueued(page, contact)
+async function markPending(page: Page, contact: string, phone: string, reason: string) {
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   await chooseAction(page, 'Colocar como pendente')
@@ -133,16 +133,16 @@ test('o responsável marca como pendente e o chamado sai de Meus chamados para a
 }) => {
   const { sector, agent } = await connectedSector(baseURL!)
   const contact = `Maria ${unique().id}`
-  await receive(baseURL!, sector.id, contact)
+  const phone = await receive(baseURL!, sector.id, contact)
   const agentName = agentNameOf(agent)
 
   await signIn(page, agent, userPassword)
-  const ticketId = await queuedTicketId(page, contact)
+  const ticketId = await queuedTicketId(page, phone)
   const protocol = await protocolOf(page, ticketId)
   const reason = 'Aguardando retorno do desenvolvimento sobre o erro no anexo'
 
   // Na fila, a ação não aparece; assumido, aparece no menu junto de Devolver à fila.
-  await markPending(page, contact, reason)
+  await markPending(page, contact, phone, reason)
 
   // Volta a Chamados sem chamado selecionado, e o chamado não está mais em Meus chamados.
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toHaveCount(0)
@@ -171,10 +171,10 @@ test('sem motivo a janela avisa; cancelar não muda nada, e quem não é o respo
   const { sector, agent } = await connectedSector(baseURL!)
   const colleague = await addAgent(baseURL!, sector.id)
   const contact = `Bruno ${unique().id}`
-  await receive(baseURL!, sector.id, contact)
+  const phone = await receive(baseURL!, sector.id, contact)
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   const url = page.url()
@@ -216,12 +216,12 @@ test('outro atendente abre o pendente só leitura e o retoma, e o chamado abre e
   const { sector, agent } = await connectedSector(baseURL!)
   const colleague = await addAgent(baseURL!, sector.id)
   const contact = `Carla ${unique().id}`
-  await receive(baseURL!, sector.id, contact)
+  const phone = await receive(baseURL!, sector.id, contact)
   const reason = 'Depende da liberação de acesso ao sistema pelo órgão'
 
   await signIn(page, agent, userPassword)
-  const ticketId = await queuedTicketId(page, contact)
-  await markPending(page, contact, reason)
+  const ticketId = await queuedTicketId(page, phone)
+  await markPending(page, contact, phone, reason)
 
   const context = await browser.newContext()
   try {
@@ -321,7 +321,7 @@ test('retomar com outro chamado do contato aberto mostra o aviso e nada muda', a
   const phone = await receive(baseURL!, sector.id, contact)
 
   await signIn(page, agent, userPassword)
-  await markPending(page, contact, 'Cliente vai confirmar o número do protocolo antigo')
+  await markPending(page, contact, phone, 'Cliente vai confirmar o número do protocolo antigo')
 
   // O cliente volta a escrever: a mensagem abre um chamado novo na fila.
   await receive(baseURL!, sector.id, contact, 'Voltei, consegue ver agora?', phone)
@@ -330,8 +330,8 @@ test('retomar com outro chamado do contato aberto mostra o aviso e nada muda', a
   try {
     const other = await context.newPage()
     await signIn(other, colleague, userPassword)
-    const secondId = await queuedTicketId(other, contact)
-    await openQueued(other, contact)
+    const secondId = await queuedTicketId(other, phone)
+    await openQueued(other, contact, phone)
     await other.getByRole('button', { name: 'Assumir', exact: true }).click()
     await expect(other.getByRole('button', { name: 'Encerrar' })).toBeVisible()
     const secondProtocol = await protocolOf(other, secondId)
@@ -372,8 +372,8 @@ test('o erro ao retomar o pendente aberto aparece uma vez só', async ({
   const phone = await receive(baseURL!, sector.id, contact)
 
   await signIn(page, agent, userPassword)
-  const pendingId = await queuedTicketId(page, contact)
-  await markPending(page, contact, 'Aguardando o número do protocolo antigo')
+  const pendingId = await queuedTicketId(page, phone)
+  await markPending(page, contact, phone, 'Aguardando o número do protocolo antigo')
 
   // O cliente volta a escrever: chamado novo, que o colega assume e deixa aberto.
   await receive(baseURL!, sector.id, contact, 'Voltei, consegue ver agora?', phone)
@@ -382,9 +382,9 @@ test('o erro ao retomar o pendente aberto aparece uma vez só', async ({
     const other = await context.newPage()
     const toasts = await recordToasts(other)
     await signIn(other, colleague, userPassword)
-    const secondId = await queuedTicketId(other, contact)
+    const secondId = await queuedTicketId(other, phone)
     const secondProtocol = await protocolOf(other, secondId)
-    await openQueued(other, contact)
+    await openQueued(other, contact, phone)
     await other.getByRole('button', { name: 'Assumir', exact: true }).click()
     await expect(other.getByRole('button', { name: 'Encerrar' })).toBeVisible()
 
@@ -428,12 +428,12 @@ test('a aba Pendentes se atualiza sozinha para o setor, e o administrador vê o 
   const { sector, agent } = await connectedSector(baseURL!)
   const colleague = await addAgent(baseURL!, sector.id)
   const contact = `Elisa ${unique().id}`
-  await receive(baseURL!, sector.id, contact)
+  const phone = await receive(baseURL!, sector.id, contact)
   const reason = 'Aguardando a nota fiscal do serviço para responder'
 
   await signIn(page, agent, userPassword)
   // O responsável abre o chamado e assume, sem marcar ainda.
-  await openQueued(page, contact)
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
 
@@ -457,6 +457,22 @@ test('a aba Pendentes se atualiza sozinha para o setor, e o administrador vê o 
         .click()
       await expect(pendingRow(adminPage, contact)).toHaveCount(0)
 
+      // A lista do administrador junta os pendentes de todos os setores: em vez de esperar a
+      // linha aparecer na tela, espera a resposta da API do setor com o contato, que é o dado
+      // que a linha mostra (#535).
+      const adminPending = adminPage.waitForResponse(async (response) => {
+        if (
+          response.request().method() !== 'GET' ||
+          new URL(response.url()).pathname !== `/api/sectors/${sector.id}/pending-tickets`
+        ) {
+          return false
+        }
+        const pending = (await response.json().catch(() => [])) as {
+          contact: { name: string }
+        }[]
+        return pending.some((ticket) => ticket.contact.name === contact)
+      })
+
       // A pessoa marca como pendente e volta para Chamados, com a aba aberta.
       await chooseAction(page, 'Colocar como pendente')
       const dialog = page.getByRole('dialog', { name: 'Colocar como pendente' })
@@ -468,6 +484,7 @@ test('a aba Pendentes se atualiza sozinha para o setor, e o administrador vê o 
         .click()
 
       // Sem recarregar, o colega e o administrador veem o pendente; o administrador, com o setor.
+      await adminPending
       await expect(pendingRow(other, contact)).toBeVisible()
       const adminRow = pendingRow(adminPage, contact)
       await expect(adminRow).toBeVisible()
@@ -498,12 +515,12 @@ test('a conversa mostra os avisos de pendente com o motivo e de retomada, na ord
   const { sector, agent } = await connectedSector(baseURL!)
   const colleague = await addAgent(baseURL!, sector.id)
   const contact = `Fábio ${unique().id}`
-  await receive(baseURL!, sector.id, contact)
+  const phone = await receive(baseURL!, sector.id, contact)
   const reason = 'Aguardando laudo do setor de Infraestrutura'
 
   await signIn(page, agent, userPassword)
-  const ticketId = await queuedTicketId(page, contact)
-  await markPending(page, contact, reason)
+  const ticketId = await queuedTicketId(page, phone)
+  await markPending(page, contact, phone, reason)
 
   const context = await browser.newContext()
   try {
@@ -559,7 +576,12 @@ test('o link do histórico para um pendente abre o chamado em Chamados', async (
   )
 
   await signIn(page, seed.agent, userPassword)
-  await markPending(page, closed.contact.name, 'Aguardando a correção do contracheque')
+  await markPending(
+    page,
+    closed.contact.name,
+    closed.contact.phone,
+    'Aguardando a correção do contracheque',
+  )
   const pendings = (await (
     await page.request.get(`/api/sectors/${seed.sector.id}/pending-tickets`)
   ).json()) as { id: number; protocol: string; pendingAt: string }[]
@@ -594,25 +616,26 @@ test('o chamado novo avisa quantos pendentes o contato tem, e na fila só avisa'
 
   // Sem pendentes, um chamado em atendimento não mostra o aviso.
   const other = `Outro ${unique().id}`
+  const otherPhone = unique().phone
   expect(
     (
       await page.request.post(`/api/test/messaging/sectors/${seed.sector.id}/receive`, {
         data: {
           externalMessageId: `E2E-${unique().id}`,
-          phone: unique().phone,
+          phone: otherPhone,
           contactName: other,
           body: 'Bom dia',
         },
       })
     ).ok(),
   ).toBeTruthy()
-  await openQueued(page, other, seed.sector.id)
+  await openQueued(page, other, otherPhone, seed.sector.id)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   await expect(pendingNotice(page)).toHaveCount(0)
 
   // Na fila, o aviso vem com o número e sem a ação: retomar exige assumir antes.
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   const notice = pendingNotice(page)
   await expect(notice).toHaveCount(1)
   await expect(notice).toContainText('Este contato tem 1 chamado pendente.')
@@ -651,7 +674,7 @@ test('o chamado novo avisa quantos pendentes o contato tem, e na fila só avisa'
       })
     ).ok(),
   ).toBeTruthy()
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   await expect(pendingNotice(page)).toContainText('Este contato tem 2 chamados pendentes.')
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
@@ -672,7 +695,7 @@ test('o responsável retoma pelo aviso e o pendente abre com as mensagens do cha
   const secondProtocol = await protocolOf(page, seed.ticketId)
   const pendingProtocol = await protocolOf(page, seed.pendingId)
 
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   await pendingNotice(page).getByRole('button', { name: 'Retomar chamado' }).click()
@@ -725,7 +748,7 @@ test('o menu ⋯ também oferece o Retomar chamado, e cancelar a janela não mud
 }) => {
   const seed = await seedPendingWithNewTicket(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
 
@@ -757,7 +780,7 @@ test('quem não é o responsável vê o aviso com o número e sem a ação', asy
   const seed = await seedPendingWithNewTicket(baseURL!)
   const colleague = await addAgent(baseURL!, seed.sector.id)
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   const url = page.url()
@@ -785,7 +808,7 @@ test('erro ao retomar com a janela aberta: o servidor recusa, a janela avisa e o
 }) => {
   const seed = await seedPendingWithNewTicket(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, seed.contact, seed.sector.id)
+  await openQueued(page, seed.contact, seed.phone, seed.sector.id)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   await pendingNotice(page).getByRole('button', { name: 'Retomar chamado' }).click()
@@ -845,7 +868,7 @@ test('a retomada pelo chamado novo tira o pendente da aba Pendentes de quem só 
     await expect(pendingRow(other, seed.contact)).toBeVisible()
 
     // O responsável retoma pelo aviso do chamado novo, que passa as mensagens para o pendente.
-    await openQueued(page, seed.contact, seed.sector.id)
+    await openQueued(page, seed.contact, seed.phone, seed.sector.id)
     await page.getByRole('button', { name: 'Assumir', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
     await pendingNotice(page).getByRole('button', { name: 'Retomar chamado' }).click()

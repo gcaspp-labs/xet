@@ -62,7 +62,7 @@ const received = 'Bom dia, preciso de ajuda'
 async function receiveCustomerMessage(
   request: APIRequestContext,
   baseURL: string,
-  contactName = 'Clara Cliente',
+  contactName = `Clara Cliente ${unique().id}`,
 ) {
   const seed = await seedSector(baseURL)
   const { sector } = seed
@@ -83,7 +83,7 @@ async function receiveCustomerMessage(
       emoji,
       fromSectorPhone,
     })
-  return { ...seed, customerReacts }
+  return { ...seed, customerReacts, contactName, phone }
 }
 
 const listMessages = async (page: Page, ticketId: number) =>
@@ -103,10 +103,10 @@ test('reação do cliente e do celular do setor chegam pela API e continuam depo
   request,
   baseURL,
 }) => {
-  const { agent, customerReacts: react } = await receiveCustomerMessage(request, baseURL!)
+  const { agent, customerReacts: react, phone } = await receiveCustomerMessage(request, baseURL!)
 
   await signIn(page, agent, userPassword)
-  const ticketId = await queuedTicketId(page, 'Clara Cliente')
+  const ticketId = await queuedTicketId(page, phone)
   const reactions = () => storedReactions(page, ticketId)
 
   expect(await reactions()).toEqual({ customer: null, sector: null })
@@ -140,11 +140,11 @@ async function openAssignedConversation(
   page: Page,
   request: APIRequestContext,
   baseURL: string,
-  contactName = 'Clara Cliente',
+  contactName?: string,
 ) {
   const seed = await receiveCustomerMessage(request, baseURL, contactName)
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, contactName)
+  await openQueued(page, seed.contactName, seed.phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
@@ -477,15 +477,16 @@ async function openCardConversation(page: Page, request: APIRequestContext, base
   await simulateMessaging(request, seed.sector.id, 'pair')
   const { phone, id } = unique()
   const externalId = `E2E-REACT-CARD-${id}`
+  const contact = `Clara Cartão ${id}`
   await simulateMessaging(request, seed.sector.id, 'receive', {
     externalMessageId: externalId,
     phone,
-    contactName: 'Clara Cartão',
+    contactName: contact,
     type: 'contact',
     contactCards: [joaoCard],
   })
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, 'Clara Cartão')
+  await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const card = conversation
@@ -552,8 +553,16 @@ test('reação ao cartão de contato, recebido e enviado, e a do cliente embaixo
     .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
   await expect(sent).toContainText('Enviada')
   const onSent = await openReactionBar(page, sent)
+  // A tela mostra a reação antes de o servidor responder: espera a resposta do PUT antes de
+  // conferir o estado gravado (#535).
+  const reacted = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      /\/api\/messages\/\d+\/reaction$/.test(new URL(response.url()).pathname),
+  )
   await onSent.getByRole('button', { name: 'Reagir com 🙏' }).click()
   await expect(sectorChip(sent, '🙏')).toBeVisible()
+  expect((await reacted).ok()).toBeTruthy()
 
   // A reação ficou gravada no cartão enviado, sem virar outra mensagem.
   const stored = await json<ApiMessage[]>(

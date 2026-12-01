@@ -83,14 +83,15 @@ async function openOwnTicket(
   const { sector, agent, supervisor } = await seedSector(baseURL)
   await connectSector(baseURL, sector.id)
   await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: number,
     contactName: 'Paula Cliente',
     body: 'Bom dia',
   })
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Paula Cliente')
+  await openQueued(page, 'Paula Cliente', number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })

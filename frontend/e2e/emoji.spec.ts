@@ -23,12 +23,13 @@ async function openEmojiChat(
   expect((await api.post(`/api/sectors/${sector.id}/connection`)).ok()).toBeTruthy()
   await api.dispose()
   expect((await request.post(`/api/test/messaging/sectors/${sector.id}/pair`)).ok()).toBeTruthy()
+  const { phone } = unique()
   expect(
     (
       await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
         data: {
           externalMessageId: `E2E-${unique().id}`,
-          phone: unique().phone,
+          phone,
           contactName,
           body: 'Olá 😊',
         },
@@ -36,7 +37,7 @@ async function openEmojiChat(
     ).ok(),
   ).toBeTruthy()
   await signIn(page, agent, userPassword)
-  await openQueued(page, contactName)
+  await openQueued(page, contactName, phone)
   await expect(page.getByRole('button', { name: 'Inserir emoji' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   return page.getByRole('textbox', { name: 'Mensagem' })

@@ -31,14 +31,15 @@ async function openOwnTicket(page: Page, request: APIRequestContext, baseURL: st
   const { sector, agent } = await seedSector(baseURL)
   await connectSector(baseURL, sector.id)
   await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: number,
     contactName: 'Paula Cliente',
     body: 'Bom dia',
   })
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Paula Cliente')
+  await openQueued(page, 'Paula Cliente', number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
@@ -543,13 +544,14 @@ test('quem não é o responsável não vê o menu do anexo', async ({
   const outsider = await context.newPage()
   await signIn(outsider, other.agent, userPassword)
   // Um chamado do próprio setor, na fila: sem responsável, o campo de mensagem nem aparece.
+  const { phone: rita } = unique()
   await phone(request, other.sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: rita,
     contactName: 'Rita Cliente',
     body: 'Bom dia',
   })
-  await openQueued(outsider, 'Rita Cliente', other.sector.id)
+  await openQueued(outsider, 'Rita Cliente', rita, other.sector.id)
   await expect(outsider.getByRole('button', { name: 'Anexar arquivo' })).toHaveCount(0)
   await expect(outsider.getByRole('button', { name: 'Contato', exact: true })).toHaveCount(0)
   await context.close()

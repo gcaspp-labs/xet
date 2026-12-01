@@ -40,12 +40,13 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   const { sector, agent } = await seedSector(baseURL!)
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
-  const { phone: number } = unique()
+  const { id, phone: number } = unique()
+  const contact = `Lia Cliente ${id}`
   const receive = (body: string, type = 'text', media?: object) =>
     phone(request, sector.id, 'receive', {
       externalMessageId: `E2E-${unique().id}`,
       phone: number,
-      contactName: 'Lia Cliente',
+      contactName: contact,
       type,
       body,
       ...(media ? { media } : {}),
@@ -67,7 +68,7 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await receive('_joao@x.com_')
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Lia Cliente')
+  await openQueued(page, contact, number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
 
@@ -232,17 +233,18 @@ test('texto longo sem espaços abre a conversa em tempo normal', async ({
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
+  const contact = `Lia Longa ${unique().id}`
   const long = 'a1b2c3d4'.repeat(1000) // 8.000 caracteres, sem espaço nem marcador
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
     phone: number,
-    contactName: 'Lia Longa',
+    contactName: contact,
     type: 'text',
     body: long,
   })
 
   await signIn(page, agent, userPassword)
-  const ticketId = await queuedTicketId(page, 'Lia Longa', sector.id)
+  const ticketId = await queuedTicketId(page, number, sector.id)
 
   // A conversa desenha todas as mensagens ao abrir o chamado. O teto de 10 s é folgado para
   // a máquina de desenvolvimento e para o CI, e muito abaixo dos 98 s que o defeito levava
@@ -273,6 +275,7 @@ test('linha longa com marcadores soltos aparece rápido e sem formatação', asy
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
+  const contact = `Lia Marcada ${unique().id}`
   // 60.000 caracteres numa linha: cada "_" abre um itálico que nunca fecha, que é o pior
   // caso do parser. Sem o limite, este texto levava ~8 s no Node 24 (medido com o próprio
   // arquivo da PR); com o limite, alguns milissegundos.
@@ -280,13 +283,13 @@ test('linha longa com marcadores soltos aparece rápido e sem formatação', asy
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
     phone: number,
-    contactName: 'Lia Marcada',
+    contactName: contact,
     type: 'text',
     body,
   })
 
   await signIn(page, agent, userPassword)
-  const ticketId = await queuedTicketId(page, 'Lia Marcada', sector.id)
+  const ticketId = await queuedTicketId(page, number, sector.id)
 
   const started = Date.now()
   await page.goto(`/chamados/${ticketId}`)
