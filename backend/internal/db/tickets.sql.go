@@ -1569,7 +1569,8 @@ func (q *Queries) ListOpenTickets(ctx context.Context, sectorID int64) ([]ListOp
 const listOrganizationTickets = `-- name: ListOrganizationTickets :many
 select
     t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
-    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name
+    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
+    '' as match_field, '' as match_text
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -1618,8 +1619,13 @@ type ListOrganizationTicketsRow struct {
 	OrganizationName *string
 	MunicipalityName *string
 	AssigneeName     *string
+	MatchField       string
+	MatchText        string
 }
 
+// The organization history has no search: the hit columns come empty, in the same
+// order and type as the ones from ListContactTickets, so both rows convert to each
+// other and a new column in one query breaks the build instead of being forgotten.
 func (q *Queries) ListOrganizationTickets(ctx context.Context, arg ListOrganizationTicketsParams) ([]ListOrganizationTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationTickets,
 		arg.OrganizationID,
@@ -1649,6 +1655,8 @@ func (q *Queries) ListOrganizationTickets(ctx context.Context, arg ListOrganizat
 			&i.OrganizationName,
 			&i.MunicipalityName,
 			&i.AssigneeName,
+			&i.MatchField,
+			&i.MatchText,
 		); err != nil {
 			return nil, err
 		}

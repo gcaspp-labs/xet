@@ -584,3 +584,27 @@ func TestContactHistorySearchTranscriptionOrderInTheHit(t *testing.T) {
 		}
 	}
 }
+
+// O histórico do órgão não tem busca: as colunas de achado vêm vazias e a
+// resposta não muda, com match nulo, mesmo que a URL traga um termo.
+func TestOrganizationHistoryHasNoMatch(t *testing.T) {
+	t.Parallel()
+	h := newHistorySearch(t)
+	h.addTicket("Nota fiscal", "Enviada por e-mail")
+	org := fmt.Sprintf("/api/organizations/%d/tickets", h.org)
+	for _, query := range []string{"", "?q=nota"} {
+		resp := h.e.Do(http.MethodGet, org+query, h.anaToken, nil)
+		if resp.Status != http.StatusOK {
+			t.Fatalf("histórico do órgão%s: status %d, body %v", query, resp.Status, resp.Body)
+		}
+		items, ok := resp.Body["items"].([]any)
+		if !ok || len(items) == 0 {
+			t.Fatalf("histórico do órgão%s: items %v", query, resp.Body["items"])
+		}
+		for _, item := range items {
+			if item.(map[string]any)["match"] != nil {
+				t.Errorf("histórico do órgão%s: match %v", query, item)
+			}
+		}
+	}
+}

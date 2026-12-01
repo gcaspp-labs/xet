@@ -239,9 +239,13 @@ where t.organization_id = @organization_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id));
 
 -- name: ListOrganizationTickets :many
+-- The organization history has no search: the hit columns come empty, in the same
+-- order and type as the ones from ListContactTickets, so both rows convert to each
+-- other and a new column in one query breaks the build instead of being forgotten.
 select
     t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
-    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name
+    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
+    '' as match_field, '' as match_text
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
