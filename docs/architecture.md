@@ -301,7 +301,7 @@ backend/                 Serviço Go
   internal/config/       Configuração por variáveis de ambiente
   internal/testdb/       Bancos isolados para testes de integração
   db/migrations/         Migrações (goose), embutidas no binário
-  db/queries/            SQL para o sqlc
+  db/queries/            SQL para o sqlc, por dono: core/ e helpdesk/
 frontend/                Aplicação React
 deploy/                  Docker Compose, Caddyfile
 ```
