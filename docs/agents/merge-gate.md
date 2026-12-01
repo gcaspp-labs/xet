@@ -23,8 +23,8 @@ Um PR que toca qualquer um destes caminhos nunca entra sem a pessoa, a não ser 
 ^backend/db/migrations/
 ^backend/internal/core/auth/
 ^backend/internal/core/users/
-^backend/internal/helpdesk/access\.go$
-^backend/internal/helpdesk/messaging/
+^backend/internal/features/helpdesk/access\.go$
+^backend/internal/features/helpdesk/messaging/
 ^deploy/
 ^\.github/
 ^\.claude/
