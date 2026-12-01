@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"time"
 )
 
 const createAuditLog = `-- name: CreateAuditLog :exec
@@ -36,22 +35,6 @@ func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) 
 		arg.Changes,
 	)
 	return err
-}
-
-const getTicketCancellationReason = `-- name: GetTicketCancellationReason :one
-select a.reason from audit_logs a
-where a.ticket_id = $1 and a.action = 'ticket_cancelled'
-order by a.id desc
-limit 1
-`
-
-// Motivo do cancelamento do chamado, que a mesclagem de um encerrado leva para o
-// pendente: o cancelamento guarda o motivo na auditoria do próprio chamado.
-func (q *Queries) GetTicketCancellationReason(ctx context.Context, ticketID *int64) (*string, error) {
-	row := q.db.QueryRow(ctx, getTicketCancellationReason, ticketID)
-	var reason *string
-	err := row.Scan(&reason)
-	return reason, err
 }
 
 const listAuditLogsByEntity = `-- name: ListAuditLogsByEntity :many
@@ -87,131 +70,6 @@ func (q *Queries) ListAuditLogsByEntity(ctx context.Context, arg ListAuditLogsBy
 			&i.Reason,
 			&i.Changes,
 			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTicketAssignmentLogs = `-- name: ListTicketAssignmentLogs :many
-select
-    a.id, a.action, a.created_at,
-    coalesce(a.reason, a.changes -> 'transfer_reason' ->> 'to') as reason,
-    a.actor_id, actor.name as actor_name,
-    from_user.name as from_name,
-    to_user.name as to_name,
-    to_sector.name as to_sector_name,
-    from_sector.name as from_sector_name,
-    coalesce(a.changes -> 'merged_protocol' ->> 'to', '')::text as merged_protocol
-from audit_logs a
-left join users actor on actor.id = a.actor_id
-left join users from_user on from_user.id = (a.changes -> 'assignee_id' ->> 'from')::bigint
-left join users to_user on to_user.id = (a.changes -> 'assignee_id' ->> 'to')::bigint
-left join sectors to_sector on to_sector.id = (a.changes -> 'sector_id' ->> 'to')::bigint
-left join sectors from_sector on a.ticket_id <> $1 and from_sector.id = (a.changes -> 'sector_id' ->> 'from')::bigint
-where (
-    a.ticket_id = $1 and a.action in ('ticket_started', 'ticket_assigned', 'ticket_transferred_user', 'ticket_returned', 'ticket_pending', 'ticket_resumed', 'ticket_merged', 'ticket_resumed_by_merge', 'ticket_closed_by_merge', 'ticket_closed', 'ticket_transferred_sector', 'ticket_cancelled', 'ticket_corrected')
-) or (
-    a.action = 'ticket_transferred_sector' and a.ticket_id = (select t.previous_ticket_id from tickets t where t.id = $1)
-)
-order by a.created_at, a.id
-`
-
-type ListTicketAssignmentLogsRow struct {
-	ID             int64
-	Action         string
-	CreatedAt      time.Time
-	Reason         *string
-	ActorID        *int64
-	ActorName      *string
-	FromName       *string
-	ToName         *string
-	ToSectorName   *string
-	FromSectorName *string
-	MergedProtocol string
-}
-
-// Start, assignment, transfers, return to the queue, pending and resuming, the
-// resuming from a new ticket (the merge), the merge of an attended one into
-// this ticket when it was pending (with the protocol of the merged one and the
-// reason of its cancellation), closing, cancellation and corrections of the
-// ticket, oldest first, with the names of
-// the actor, of the previous and new assignees and of the target of a transfer between sectors. The
-// transfer between sectors that opened this ticket (written on the origin) comes too, with the sector
-// it came from, so the destination sees it among its messages.
-func (q *Queries) ListTicketAssignmentLogs(ctx context.Context, ticketID *int64) ([]ListTicketAssignmentLogsRow, error) {
-	rows, err := q.db.Query(ctx, listTicketAssignmentLogs, ticketID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTicketAssignmentLogsRow
-	for rows.Next() {
-		var i ListTicketAssignmentLogsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Action,
-			&i.CreatedAt,
-			&i.Reason,
-			&i.ActorID,
-			&i.ActorName,
-			&i.FromName,
-			&i.ToName,
-			&i.ToSectorName,
-			&i.FromSectorName,
-			&i.MergedProtocol,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTicketCorrections = `-- name: ListTicketCorrections :many
-select a.id, a.created_at, a.reason, a.changes, a.actor_id, u.name as actor_name
-from audit_logs a
-left join users u on u.id = a.actor_id
-where a.ticket_id = $1 and a.action = 'ticket_corrected'
-order by a.id
-`
-
-type ListTicketCorrectionsRow struct {
-	ID        int64
-	CreatedAt time.Time
-	Reason    *string
-	Changes   []byte
-	ActorID   *int64
-	ActorName *string
-}
-
-// Corrections of the closed ticket in the order they were written (each one
-// holds the lock of the ticket, so the id follows that order), with the name
-// of the author.
-func (q *Queries) ListTicketCorrections(ctx context.Context, ticketID *int64) ([]ListTicketCorrectionsRow, error) {
-	rows, err := q.db.Query(ctx, listTicketCorrections, ticketID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTicketCorrectionsRow
-	for rows.Next() {
-		var i ListTicketCorrectionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.CreatedAt,
-			&i.Reason,
-			&i.Changes,
-			&i.ActorID,
-			&i.ActorName,
 		); err != nil {
 			return nil, err
 		}
