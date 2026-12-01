@@ -11,6 +11,7 @@ O estado técnico atual do xet e, onde o texto avisa, o desenho alvo da reestrut
 | Interface | React + TypeScript (SPA) | Painel dos atendentes, supervisores e administradores |
 | Banco de dados | PostgreSQL | Dados do atendimento, auditoria e sessões do Whatsmeow |
 | Arquivos | Disco local (volume) | Anexos, áudios, imagens e vídeos |
+| Transcrição | Serviço Python (`transcriber`) com faster-whisper | Transcreve, sob demanda, os áudios recebidos do WhatsApp; só na rede interna do Compose, sem porta publicada ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)) |
 | Proxy | Caddy | Entrega da interface e repasse da API, em HTTP dentro do Compose |
 | Publicação | Cloudflare Tunnel e Access (`cloudflared`) | HTTPS, conexão só de saída, sem porta aberta no servidor, e controle de acesso antes do login ([ADR 0004](adr/0004-cloudflare-tunnel-access.md)) |
 | Implantação | Docker Compose | Mesmo arquivo para servidor local ou VPS |
@@ -22,6 +23,7 @@ O estado técnico atual do xet e, onde o texto avisa, o desenho alvo da reestrut
 - **Mensagens idempotentes:** cada mensagem é gravada com o identificador externo do provedor, evitando duplicidade em reconexões.
 - **Mídia baixada na chegada:** anexos recebidos são baixados e salvos imediatamente, pois os links do WhatsApp expiram.
 - **Disco local no piloto:** a interface de armazenamento fica em `internal/platform/storage`, com a implementação em disco sob o diretório `STORAGE_DIR` (padrão `data/media`, relativo ao diretório do backend; no Docker Compose, o volume `media-data` em `/data/media`). Cada arquivo recebe uma chave aleatória organizada por ano e mês (`2026/10/<hex>`).
+- **Áudio não sai do servidor:** a transcrição roda no serviço `transcriber`, dentro do Compose, sem porta publicada e numa rede `internal: true` compartilhada só com o backend, sem rota para fora; o backend só envia o arquivo por essa rede ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)).
 
 ## Monólito modular
 
@@ -215,7 +217,7 @@ A comparação com CNPJá e ReceitaWS está em [research/cnpj-lookup.md](researc
 ## Integração contínua
 
 - GitHub Actions (`.github/workflows/ci.yml`) a cada PR e a cada push na `develop` e na `main`.
-- Os jobs chamam os mesmos alvos do `Makefile` usados localmente, para que o CI e a máquina do desenvolvedor rodem a mesma coisa: `make lint`, `make test-backend`, `make test-e2e` e `make check-generated` (código do sqlc e `go mod tidy` em dia com o commit).
+- Os jobs chamam os mesmos alvos do `Makefile` usados localmente, para que o CI e a máquina do desenvolvedor rodem a mesma coisa: `make lint`, `make test-backend`, `make test-transcriber` (job **Testes do transcriber**), `make test-e2e` e `make check-generated` (código do sqlc e `go mod tidy` em dia com o commit).
 - Os runners Ubuntu já têm Docker, usado pelo testcontainers, pelo golangci-lint, pelo sqlc e pelo banco dos testes ponta a ponta.
 - Cada job tem limite de 15 minutos, para que um passo travado (por exemplo, um mirror lento) falhe logo em vez de prender o runner.
 - No CI o `ffmpeg` vem do binário estático da imagem `mwader/static-ffmpeg`, fixada por digest no `Makefile` (`make ci-ffmpeg`), em vez do `apt-get`, que levava mais de um minuto e chegou a travar.
@@ -282,6 +284,21 @@ Ferramentas de desenvolvimento (não entram no binário, executadas via Docker c
 
 O oxlint substitui o ESLint ([ADR 0005](adr/0005-oxlint-instead-of-eslint.md)).
 
+### Transcrição (Python)
+
+O serviço `transcriber` é a única parte em Python do sistema: o motor de transcrição só existe nessa linguagem e fica isolado num contêiner com limite de CPU e memória ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)).
+
+| Uso | Biblioteca |
+| --- | --- |
+| Linguagem | Python 3.12 |
+| HTTP | `http.server` da biblioteca padrão: o serviço tem dois endpoints e uma transcrição por vez, sem precisar de framework |
+| Motor | `faster-whisper` 1.2.1, modelo `small`, `compute_type=int8`, `language=pt`, `cpu_threads=2`, `beam_size=5` |
+| Áudio | `ffmpeg` (binário no contêiner): converte o áudio recebido para wav 16 kHz mono; as amostras vão ao `transcribe`, sem `decode_audio` |
+| Amostras | `numpy` 2.5.5: recebe o wav que o ffmpeg devolve e o entrega ao `transcribe` como um array `float32` normalizado |
+| PyAV | `av` 13.1.0, fixado junto com o faster-whisper; o PyAV 14 tirou o argumento `metadata_errors` que o `decode_audio` usa |
+
+As versões ficam presas em `transcriber/requirements.txt` — `faster-whisper`, `av`, `numpy` e `ctranslate2` (o motor de inferência por baixo do faster-whisper) — na combinação testada com a suíte e com o modelo real; o modelo é baixado no build e a imagem roda com `HF_HUB_OFFLINE=1`.
+
 ## Estrutura do repositório
 
 Hoje:
@@ -313,6 +330,7 @@ backend/                 Serviço Go
   db/migrations/         Migrações (goose), embutidas no binário
   db/queries/            SQL para o sqlc, por dono: core/ e helpdesk/
 frontend/                Aplicação React
+transcriber/             Serviço Python de transcrição de áudio
 deploy/                  Docker Compose, Caddyfile
 ```
 
@@ -346,6 +364,7 @@ backend/                 Serviço Go
   db/migrations/         Migrações (goose), embutidas no binário
   db/queries/            SQL para o sqlc, por dono: core/ e helpdesk/ (#542)
 frontend/                Aplicação React
+transcriber/             Serviço Python de transcrição de áudio
 deploy/                  Docker Compose, Caddyfile
 ```
 

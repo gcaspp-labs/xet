@@ -17,6 +17,7 @@ Nesta etapa, todos os registros ficarão no novo sistema. Não haverá integraç
 - A validação roda no servidor da empresa, publicado por Cloudflare Tunnel em subdomínio de `gcaspp.com.br`, sem porta de entrada aberta. Todos usam o mesmo endereço, no escritório e em casa; sem internet no escritório, ninguém acessa. O Cloudflare Access fica na frente do sistema: em casa, código por e-mail só para os e-mails da equipe; no escritório, liberado pelo IP da empresa. O login do sistema continua valendo nos dois casos.
 - A Cloudflare vê o tráfego aberto, inclusive conversas e senhas. Antes de usar dados reais, quem responde pela LGPD na empresa precisa avaliar esse ponto.
 - O Whatsmeow é uma conexão não oficial; a operação precisa considerar manutenção da integração e possíveis desconexões. A camada de conexão deve permitir uma futura substituição sem alterar os registros de atendimento.
+- A transcrição dos áudios recebidos roda num contêiner próprio (`transcriber`), em Python, só na rede interna do Docker Compose, sem porta publicada. O modelo fica dentro da imagem e o serviço funciona sem internet; o áudio não sai do servidor da empresa.
 - Riscos conhecidos: o celular principal precisa se conectar periodicamente (cerca de 14 dias) para manter os dispositivos vinculados, e iniciar muitas conversas com números novos aumenta o risco de banimento.
 
 ## Funcionalidades

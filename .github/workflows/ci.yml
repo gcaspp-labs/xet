@@ -72,6 +72,15 @@ jobs:
         run: make ci-ffmpeg
       - run: make test-backend
 
+  transcriber:
+    name: Testes do transcriber
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      # O ffmpeg e as dependências já vêm na imagem do estágio `test`; o modelo não.
+      - run: make test-transcriber
+
   e2e:
     name: Testes ponta a ponta
     runs-on: ubuntu-latest
