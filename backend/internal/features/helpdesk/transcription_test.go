@@ -249,24 +249,36 @@ func TestRepeatedTranscribeClicksDoNotCreateASecondTranscription(t *testing.T) {
 }
 
 // Clicar de novo numa transcrição que não muda de estado não avisa o chamado
-// pelo hub: o primeiro aviso recebido é o do pedido seguinte, de outro chamado.
+// pelo hub: depois dos avisos do primeiro clique, o próximo aviso é o do
+// pedido seguinte, de outro chamado.
 func TestRepeatedTranscribeWithoutChangeDoesNotNotify(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
 	audio := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-1", transcriptionPhone, 7)
-	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK {
-		t.Fatalf("transcribe: status %d, body %v", resp.Status, resp.Body)
-	}
-	e.waitTranscription(audio, "done")
 
 	// Outro chamado do mesmo setor, já com áudio: o aviso dele é diferente do
-	// primeiro e prova o que veio antes.
+	// primeiro e prova o que veio depois.
 	const otherPhone = "5511977776666"
 	other := e.queuedTicket(c.sector.ID, "MSG-2", otherPhone)
 	otherAudio := e.receiveAudio(other.ID, c.sector.ID, "AUD-2", otherPhone, 7)
 
+	// A assinatura vem antes do primeiro clique e os três avisos dele (pending,
+	// processing e done) são consumidos aqui: o aviso de "done" sai logo depois
+	// do commit e, se atrasar, chegaria depois da assinatura e se confundiria
+	// com um aviso do clique repetido.
 	events := e.subscribe(c.anaToken)
+	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transcribe: status %d, body %v", resp.Status, resp.Body)
+	}
+	e.waitTranscription(audio, "done")
+	first := fmt.Sprintf(`{"type":"ticket","sectorId":%d,"ticketId":%d}`, c.sector.ID, c.ticket.ID)
+	for i := 0; i < 3; i++ {
+		if got := e.nextFrame(events); got != first {
+			t.Fatalf("notice %d of the first click = %s, want %s", i, got, first)
+		}
+	}
+
 	// Concluída: o clique repetido devolve o texto e não muda nada.
 	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK ||
 		resp.Body["status"] != "done" || resp.Body["text"] != transcriberfake.DefaultText {
