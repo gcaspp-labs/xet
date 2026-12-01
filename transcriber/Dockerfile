@@ -16,8 +16,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Estágio dos testes: `docker build --target test` inclui a pasta `tests/` e é o
 # build do `make test-transcriber` (local e CI). Não leva o modelo: a suíte comum
-# usa um motor falso.
+# usa um motor falso. Roda offline para que um teste que crie o motor de verdade
+# por engano falhe na hora, em vez de baixar o modelo escondido no CI.
 FROM base AS test
+ENV HF_HUB_OFFLINE=1
 COPY app.py audio.py engine.py ./
 COPY tests ./tests
 
