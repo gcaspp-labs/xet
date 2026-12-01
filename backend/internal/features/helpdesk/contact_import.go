@@ -190,7 +190,7 @@ func findOrImportContact(ctx context.Context, q *db.Queries, name, phone string,
 			return contact.ID, true, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return 0, false, directory.ConstraintError("import contact", err)
+			return 0, false, directory.ContactConstraintError("import contact", err)
 		}
 		// A concurrent import or message created the contact first; look it up again.
 	}

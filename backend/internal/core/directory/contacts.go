@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -130,6 +131,31 @@ func (s *Service) GetContact(ctx context.Context, id int64) (Contact, error) {
 	return getContact(ctx, s.q, id)
 }
 
+// ContactConstraintError converts contact constraint violations into domain
+// errors. It is exported because the helpdesk import uses it.
+func ContactConstraintError(op string, err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.ConstraintName {
+		case "contacts_phone_key":
+			return ErrPhoneTaken
+		case "contacts_phone_check":
+			return ErrInvalidPhone
+		case "contacts_organization_id_fkey":
+			return ErrOrganizationNotFound
+		case "contacts_registered_organization":
+			return ErrOrganizationRequired
+		case "contacts_name_check":
+			return ErrInvalidName
+		case "contact_modules_contact_id_sector_id_key":
+			return ErrOneModulePerSector
+		case "contact_modules_module_sector_fkey", "contact_modules_contact_sector_fkey":
+			return ErrInvalidModules
+		}
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
 // CreateContact registers a contact linked to an existing organization, with
 // its sectors and modules.
 func (s *Service) CreateContact(ctx context.Context, actor auth.User, in ContactInput) (Contact, error) {
@@ -143,7 +169,7 @@ func (s *Service) CreateContact(ctx context.Context, actor auth.User, in Contact
 		q := s.q.WithTx(tx)
 		c, err := q.CreateContact(ctx, db.CreateContactParams{Name: in.Name, Phone: &in.Phone, OrganizationID: &in.OrganizationID})
 		if err != nil {
-			return ConstraintError("create contact", err)
+			return ContactConstraintError("create contact", err)
 		}
 		if err := saveLinks(ctx, q, actor, c.ID, in); err != nil {
 			return err
@@ -170,7 +196,7 @@ func UpdateContact(ctx context.Context, q *db.Queries, actor auth.User, id int64
 		return Contact{}, ErrContactNotFound
 	}
 	if err != nil {
-		return Contact{}, ConstraintError("update contact", err)
+		return Contact{}, ContactConstraintError("update contact", err)
 	}
 	if err := saveLinks(ctx, q, actor, id, in); err != nil {
 		return Contact{}, err

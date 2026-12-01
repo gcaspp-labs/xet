@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -107,6 +108,27 @@ func (s *Service) SearchOrganizations(ctx context.Context, query string, municip
 	return orgs, total, page, nil
 }
 
+// organizationConstraintError converts organization constraint violations
+// into domain errors.
+func organizationConstraintError(op string, err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.ConstraintName {
+		case "organizations_cnpj_key":
+			return ErrCNPJTaken
+		case "organizations_cnpj_check":
+			return ErrInvalidCNPJ
+		case "organizations_municipality_name_key":
+			return ErrOrganizationNameTaken
+		case "organizations_municipality_id_fkey":
+			return ErrMunicipalityNotFound
+		case "organizations_name_check":
+			return ErrInvalidName
+		}
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
 // CreateOrganization registers an organization and its audit log in one transaction.
 func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in OrganizationInput) (Organization, error) {
 	name, cnpj, err := in.normalize()
@@ -119,7 +141,7 @@ func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in Orga
 		q := s.q.WithTx(tx)
 		created, err := q.CreateOrganization(ctx, db.CreateOrganizationParams{Name: name, Cnpj: cnpj, MunicipalityID: in.MunicipalityID})
 		if err != nil {
-			return ConstraintError("create organization", err)
+			return organizationConstraintError("create organization", err)
 		}
 		changes := audit.Changes{}
 		changes.Set("name", nil, created.Name)
@@ -163,7 +185,7 @@ func (s *Service) UpdateOrganization(ctx context.Context, actorID, id int64, in 
 		if !changes.Empty() {
 			_, err = q.UpdateOrganization(ctx, db.UpdateOrganizationParams{ID: id, Name: name, Cnpj: cnpj, MunicipalityID: in.MunicipalityID})
 			if err != nil {
-				return ConstraintError("update organization", err)
+				return organizationConstraintError("update organization", err)
 			}
 			if err := record(ctx, q, id, "organization_updated", actorID, changes); err != nil {
 				return err
