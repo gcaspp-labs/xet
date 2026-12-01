@@ -56,8 +56,20 @@ func TestConversationShowsTheTranscriptionState(t *testing.T) {
 		t.Fatalf("in progress: transcription = %v, want processing", block)
 	}
 
+	// Na fila: com o serviço ocupado no primeiro áudio, o segundo pedido fica
+	// em pending até a sua vez.
+	queued := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-QUEUED", transcriptionPhone, 7)
+	if resp := e.transcribe(queued, c.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transcribe queued: status %d, body %v", resp.Status, resp.Body)
+	}
+	if block := e.transcriptionBlockOf(c.ticket.ID, queued, c.anaToken); block == nil ||
+		block["status"] != "pending" || block["text"] != nil {
+		t.Fatalf("queued: transcription = %v, want pending", block)
+	}
+
 	e.Transcriber.Release()
 	e.waitTranscription(audio, "done")
+	e.waitTranscription(queued, "done")
 	// Só a Ana pediu; a Bia e o supervisor veem o mesmo texto.
 	for _, token := range []string{c.anaToken, c.biaToken, c.supToken} {
 		if block := e.transcriptionBlockOf(c.ticket.ID, audio, token); block == nil ||
