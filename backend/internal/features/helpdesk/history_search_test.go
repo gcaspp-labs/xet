@@ -416,6 +416,15 @@ func TestContactHistorySearchExcerptPosition(t *testing.T) {
 	if !strings.Contains(text, "alvo certo") {
 		t.Errorf("reticências antes do termo: trecho %q sem o termo", text)
 	}
+
+	// Um símbolo que o unaccent troca por outro texto ("©" vira "(c)") também
+	// sai no trecho como foi escrito.
+	symbol := h.addTicket("Assunto", "Resolução")
+	h.message(symbol, strings.Repeat("x", 200)+" © "+strings.Repeat("y", 200), time.Date(2026, 1, 5, 13, 0, 0, 0, time.UTC))
+	text = excerpt(t, h.search(h.anaToken, "(c)"), ticketProtocol(4))
+	if !strings.Contains(text, "©") {
+		t.Errorf("símbolo antes do termo: trecho %q sem o símbolo", text)
+	}
 }
 
 // Um achado por chamado: com o termo na mensagem e no assunto, vale a

@@ -68,6 +68,7 @@ func historySearch(search string) *string {
 // historyFolded maps a character to what the database compares it as: lower
 // case and without accent, like unaccent. A few characters become more than
 // one: unaccent turns "…" into "...", which changes the length of the text.
+// TestHistoryFoldMatchesUnaccent keeps it in line with lower(unaccent()).
 var historyFolded = map[rune]string{
 	'á': "a", 'à': "a", 'â': "a", 'ã': "a", 'ä': "a", 'å': "a", 'ā': "a", 'ă': "a", 'ą': "a",
 	'ç': "c", 'ć': "c", 'ĉ': "c", 'ċ': "c", 'č': "c",
@@ -86,7 +87,9 @@ var historyFolded = map[rune]string{
 	'ú': "u", 'ù': "u", 'û': "u", 'ü': "u", 'ū': "u", 'ŭ': "u", 'ů': "u", 'ű': "u", 'ų': "u",
 	'ŵ': "w", 'ý': "y", 'ÿ': "y", 'ŷ': "y",
 	'ź': "z", 'ż': "z", 'ž': "z",
-	'æ': "ae", 'œ': "oe", 'ß': "ss", '½': "1/2", '¼': "1/4", '¾': "3/4", '©': "c", '®': "r", '…': "...",
+	'æ': "ae", 'œ': "oe", 'ß': "ss", '½': " 1/2", '¼': " 1/4", '¾': " 3/4", '©': "(c)", '®': "(r)", '…': "...",
+	'¡': "!", '«': "<<", '»': ">>", '±': "+/-", '×': "*", '÷': "/", '¿': "?", '\u00ad': "-",
+	'ð': "d", 'þ': "th", 'ĩ': "i", 'ĳ': "ij", 'ĸ': "q", 'ŀ': "l", 'ŉ': "'n", 'ŋ': "n", 'ũ': "u", 'ſ': "s",
 }
 
 // historyFold is the text the database compares a character as.
