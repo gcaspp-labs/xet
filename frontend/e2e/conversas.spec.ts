@@ -34,7 +34,8 @@ async function receiveText(
 }
 
 // Fila da tela Chamados e o item de cada contato nela.
-const queueOf = (page: Page) => page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+const queueOf = (page: Page) =>
+  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
 const queuedItems = (page: Page, contactName: string) =>
   queueOf(page).getByRole('listitem').filter({ hasText: contactName })
 

@@ -89,7 +89,9 @@ await journey('instalar-como-app', async (t) => {
   await t.step('Recarregar com o service worker ativo mostra o sistema de novo', async () => {
     await page.reload()
     await expect(page).toHaveURL(/\/chamados$/)
-    await expect(page.getByRole('region', { name: 'Fila, assuntos e pendentes' })).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' }),
+    ).toBeVisible()
     await t.shot(page, 'recarregado-com-service-worker')
   })
 

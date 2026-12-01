@@ -1279,7 +1279,7 @@ test('o quadro Pendentes mostra a quantidade e os mais antigos, abre o chamado e
   await page.goto('/dashboard')
   await pendingBoard(page).getByRole('link', { name: 'Ver todos' }).click()
   await expect(page).toHaveURL(/\/chamados\?aba=pendentes$/)
-  const panel = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  const panel = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await expect(panel.getByRole('tab', { name: /^Pendentes/ })).toHaveAttribute(
     'aria-selected',
     'true',
