@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 // storedContactCard is a card of a contact message as messages.contact_cards
@@ -36,7 +37,7 @@ func encodeContactCards(in []messaging.ContactCard) (cards []byte, ok bool, err 
 	for _, c := range in {
 		card := storedContactCard{
 			Name:         strings.TrimSpace(c.Name),
-			Organization: optional(strings.TrimSpace(c.Organization)),
+			Organization: httpx.NullIfEmpty(strings.TrimSpace(c.Organization)),
 			Phones:       []storedContactPhone{},
 		}
 		for _, p := range c.Phones {
@@ -44,7 +45,7 @@ func encodeContactCards(in []messaging.ContactCard) (cards []byte, ok bool, err 
 			if phone == "" {
 				continue
 			}
-			card.Phones = append(card.Phones, storedContactPhone{Phone: phone, WhatsAppID: optional(onlyDigits(p.WhatsAppID))})
+			card.Phones = append(card.Phones, storedContactPhone{Phone: phone, WhatsAppID: httpx.NullIfEmpty(onlyDigits(p.WhatsAppID))})
 		}
 		if card.Name != "" {
 			stored = append(stored, card)
