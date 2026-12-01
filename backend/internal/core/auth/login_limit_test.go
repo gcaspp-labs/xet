@@ -554,22 +554,11 @@ func TestLoginRefusesWhenAllSlotsBusy(t *testing.T) {
 	}
 	hold.WaitStarted(t, auth.MaxConcurrentLogins)
 
-	// A rajada contou a conferência do IP antes de segurar a senha; a recusa
-	// por falta de vaga não pode mexer nesse número.
-	failures := func(query string, args ...any) int {
-		var n int
-		if err := e.Pool.QueryRow(t.Context(), query, args...).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	ipFailures := failures("select coalesce((select failures from login_attempts where scope = 'ip' and subject = $1), 0)", "127.0.0.1")
+	// Não dá para consultar o banco agora: as 4 vagas ocupam o pool inteiro em
+	// máquinas de 4 CPUs. A conferência do IP dos bloqueadores já foi contada
+	// antes de a senha ser segurada; a recusa por falta de vaga não pode mexer
+	// nesse número, então a conferência é feita depois de liberar as vagas.
 	email := "espera@exemplo.com"
-	emailRows := failures("select count(*) from login_attempts where scope = 'email' and subject = $1", email)
-	if ipFailures != auth.MaxConcurrentLogins {
-		t.Fatalf("IP attempts before the refusal: %d, want %d", ipFailures, auth.MaxConcurrentLogins)
-	}
-
 	started := time.Now()
 	status, body := postLoginBody(t.Context(), srv.URL, email, wrongPassword)
 	if elapsed := time.Since(started); elapsed < wait {
@@ -582,15 +571,22 @@ func TestLoginRefusesWhenAllSlotsBusy(t *testing.T) {
 		t.Fatalf("busy message: %q, want %q", body["error"], loginBusyMessage)
 	}
 
-	if got := failures("select coalesce((select failures from login_attempts where scope = 'ip' and subject = $1), 0)", "127.0.0.1"); got != ipFailures {
-		t.Fatalf("IP attempts after the refusal: %d, want %d", got, ipFailures)
-	}
-	if got := failures("select count(*) from login_attempts where scope = 'email' and subject = $1", email); got != emailRows {
-		t.Fatalf("e-mail attempts after the refusal: %d, want %d", got, emailRows)
-	}
-
 	releaseAll()
 	wg.Wait()
+
+	failures := func(query string, args ...any) int {
+		var n int
+		if err := e.Pool.QueryRow(t.Context(), query, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := failures("select coalesce((select failures from login_attempts where scope = 'ip' and subject = $1), 0)", "127.0.0.1"); got != auth.MaxConcurrentLogins {
+		t.Fatalf("IP attempts after the refusal: %d, want only the %d of the burst", got, auth.MaxConcurrentLogins)
+	}
+	if got := failures("select count(*) from login_attempts where scope = 'email' and subject = $1", email); got != 0 {
+		t.Fatalf("e-mail attempts after the refusal: %d, want 0", got)
+	}
 }
 
 // Quando uma vaga é liberada dentro do prazo, o login que esperava segue
