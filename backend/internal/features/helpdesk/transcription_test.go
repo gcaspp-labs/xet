@@ -293,6 +293,32 @@ func TestTranscribeFailureAndRetry(t *testing.T) {
 	}
 }
 
+// O serviço ocupado com outro áudio responde 429: o pedido volta para pending
+// e é tentado de novo mais tarde, sem virar falha.
+func TestTranscribeBusyServiceIsRetried(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e := c.e
+	e.TicketService.SetTranscriptionBusyWait(10 * time.Millisecond)
+	audio := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-BUSY", transcriptionPhone, 7)
+	e.Transcriber.BusyTimes(2)
+
+	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transcribe: status %d, body %v", resp.Status, resp.Body)
+	}
+	row := e.waitTranscription(audio, "done")
+	if row.Text == nil || *row.Text != fake.DefaultText || row.Reason != nil {
+		t.Fatalf("transcription = %+v", row)
+	}
+	// Duas respostas de ocupado e a que conclui: o 429 não foi contado como falha.
+	if calls := e.Transcriber.Calls(); calls != 3 {
+		t.Fatalf("transcriptions asked = %d, want 3", calls)
+	}
+	if n := e.transcriptionCount(); n != 1 {
+		t.Fatalf("transcriptions = %d, want 1", n)
+	}
+}
+
 // O áudio que passa do tempo limite vira failed, com um limite curto injetado.
 func TestTranscribeTimeoutFails(t *testing.T) {
 	t.Parallel()

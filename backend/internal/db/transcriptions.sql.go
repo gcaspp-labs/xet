@@ -95,6 +95,30 @@ func (q *Queries) GetMessageTranscription(ctx context.Context, messageID int64) 
 	return i, err
 }
 
+const requeueMessageTranscription = `-- name: RequeueMessageTranscription :one
+update message_transcriptions
+set status = 'pending'
+where message_id = $1 and status = 'processing'
+returning message_id, status, text, failure_reason, requested_by_id, requested_at, finished_at
+`
+
+// O serviço está ocupado com outro áudio e respondeu 429: o pedido volta para
+// 'pending' para ser tentado de novo mais tarde, sem contar como falha.
+func (q *Queries) RequeueMessageTranscription(ctx context.Context, messageID int64) (MessageTranscription, error) {
+	row := q.db.QueryRow(ctx, requeueMessageTranscription, messageID)
+	var i MessageTranscription
+	err := row.Scan(
+		&i.MessageID,
+		&i.Status,
+		&i.Text,
+		&i.FailureReason,
+		&i.RequestedByID,
+		&i.RequestedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const resumeProcessingTranscriptions = `-- name: ResumeProcessingTranscriptions :execrows
 update message_transcriptions
 set status = 'pending'

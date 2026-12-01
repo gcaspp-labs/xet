@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,7 @@ const (
 	transcriptionFailureMedia   = "media unavailable"
 	transcriptionFailureService = "service error"
 	transcriptionFailureMessage = "message unavailable"
+	transcriptionFailureQueue   = "queue error"
 )
 
 const (
@@ -67,6 +69,9 @@ const (
 	// transcriptionPoll is how often the queue looks for a pending request
 	// when nothing wakes it.
 	transcriptionPoll = time.Second
+	// transcriptionBusyWait is how long the queue waits before trying again an
+	// audio the service refused because it was busy with another one (429).
+	transcriptionBusyWait = 5 * time.Second
 )
 
 // SetTranscriber turns the transcription feature on with the given service, or
@@ -79,6 +84,12 @@ func (s *Service) SetTranscriber(t Transcriber) {
 // five minutes; the tests shorten it to see the failure.
 func (s *Service) SetTranscriptionTimeout(d time.Duration) {
 	s.transcriptionTimeout.Store(int64(d))
+}
+
+// SetTranscriptionBusyWait changes how long the queue waits before trying
+// again an audio the service refused as busy. The tests shorten it.
+func (s *Service) SetTranscriptionBusyWait(d time.Duration) {
+	s.transcriptionBusyWait.Store(int64(d))
 }
 
 // Transcribe creates or reopens the transcription of a received audio, in
@@ -178,10 +189,24 @@ func (s *Service) runTranscriptions(ctx context.Context) {
 	ticker := time.NewTicker(transcriptionPoll)
 	defer ticker.Stop()
 	for {
-		for s.transcribeNext(ctx) {
-			if ctx.Err() != nil {
+		took, busy := s.transcribeNext(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if took && !busy {
+			continue
+		}
+		if busy {
+			// The service is still working on another audio: wait before
+			// claiming this one again, without failing it.
+			timer := time.NewTimer(time.Duration(s.transcriptionBusyWait.Load()))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
 				return
+			case <-timer.C:
 			}
+			continue
 		}
 		select {
 		case <-ctx.Done():
@@ -193,35 +218,36 @@ func (s *Service) runTranscriptions(ctx context.Context) {
 }
 
 // transcribeNext takes the oldest pending transcription, if any, and processes
-// it. It reports whether it took one.
-func (s *Service) transcribeNext(ctx context.Context) bool {
+// it. It reports whether it took one and whether the service was busy with
+// another audio, when the request went back to pending.
+func (s *Service) transcribeNext(ctx context.Context) (took, busy bool) {
 	if ctx.Err() != nil {
-		return false
+		return false, false
 	}
 	row, err := s.q.ClaimPendingTranscription(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false
+		return false, false
 	}
 	if err != nil {
 		slog.Error("claim transcription", "error", err)
-		return false
+		return false, false
 	}
-	s.transcribeClaimed(ctx, row)
-	return true
+	return true, s.transcribeClaimed(ctx, row)
 }
 
 // transcribeClaimed reads the audio and calls the service, recording done with
 // the text or failed with a short reason. A restart in the middle leaves it
-// processing, for the next run to resume.
-func (s *Service) transcribeClaimed(ctx context.Context, row db.MessageTranscription) {
+// processing, for the next run to resume. It reports whether the service was
+// busy and the request went back to pending to be tried again.
+func (s *Service) transcribeClaimed(ctx context.Context, row db.MessageTranscription) (busy bool) {
 	m, err := s.q.GetMessage(ctx, row.MessageID)
 	if err != nil {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		slog.Error("transcribe: get message", "message_id", row.MessageID, "error", err)
 		s.finishTranscription(ctx, row.MessageID, 0, 0, db.MessageTranscriptionStatusFailed, nil, pointer(transcriptionFailureMessage))
-		return
+		return false
 	}
 	// After the commit of the claim: processing, a change of state.
 	s.hub.Publish(TicketChanged(m.SectorID, m.TicketID))
@@ -234,16 +260,28 @@ func (s *Service) transcribeClaimed(ctx context.Context, row db.MessageTranscrip
 		text, err = s.transcriber.Transcribe(jobCtx, audio)
 		if err == nil {
 			s.finishTranscription(ctx, m.ID, m.SectorID, m.TicketID, db.MessageTranscriptionStatusDone, &text, nil)
-			return
+			return false
 		}
 	}
 	if ctx.Err() != nil {
 		// The service is stopping: the next run resumes this transcription.
-		return
+		return false
+	}
+	if transcriberBusy(err) {
+		// The service is working on another audio: change back to pending and
+		// try again later. It is not a failure and has no attempt limit.
+		if _, requeueErr := s.q.RequeueMessageTranscription(ctx, m.ID); requeueErr != nil {
+			slog.Error("requeue transcription", "message_id", m.ID, "error", requeueErr)
+			s.finishTranscription(ctx, m.ID, m.SectorID, m.TicketID, db.MessageTranscriptionStatusFailed, nil, pointer(transcriptionFailureQueue))
+			return false
+		}
+		s.hub.Publish(TicketChanged(m.SectorID, m.TicketID))
+		return true
 	}
 	reason := transcriptionFailure(err)
 	slog.Warn("transcribe audio failed", "message_id", m.ID, "reason", reason, "error", err)
 	s.finishTranscription(ctx, m.ID, m.SectorID, m.TicketID, db.MessageTranscriptionStatusFailed, nil, &reason)
+	return false
 }
 
 // audioOf reads the whole audio from the media storage.
@@ -275,6 +313,14 @@ func (s *Service) finishTranscription(ctx context.Context, messageID, sectorID, 
 	if ticketID != 0 {
 		s.hub.Publish(TicketChanged(sectorID, ticketID))
 	}
+}
+
+// transcriberBusy reports the service refused the audio because it is still
+// working on another one (429): the queue tries again later instead of
+// recording a failure.
+func transcriberBusy(err error) bool {
+	var status transcriber.StatusError
+	return errors.As(err, &status) && status.Code == http.StatusTooManyRequests
 }
 
 // transcriptionFailure is the short reason recorded for a failed audio.

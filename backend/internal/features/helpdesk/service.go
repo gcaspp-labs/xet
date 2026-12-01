@@ -42,6 +42,9 @@ type Service struct {
 	transcriber Transcriber
 	// transcriptionTimeout bounds one audio, in nanoseconds.
 	transcriptionTimeout atomic.Int64
+	// transcriptionBusyWait is how long the queue waits before trying again an
+	// audio the service refused as busy, in nanoseconds.
+	transcriptionBusyWait atomic.Int64
 	// transcriptionWake wakes the queue after a new request.
 	transcriptionWake chan struct{}
 }
@@ -49,6 +52,7 @@ type Service struct {
 func NewService(pool *pgxpool.Pool, files storage.Storage, hub *realtime.Hub) *Service {
 	s := &Service{pool: pool, q: db.New(pool), storage: files, hub: hub, changeTimeout: sendTimeout, transcriptionWake: make(chan struct{}, 1)}
 	s.transcriptionTimeout.Store(int64(transcriptionTimeout))
+	s.transcriptionBusyWait.Store(int64(transcriptionBusyWait))
 	return s
 }
 

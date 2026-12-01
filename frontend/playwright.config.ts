@@ -6,7 +6,8 @@ const frontendPort = 15173
 const cnpjApiPort = 18081
 // O servidor dos testes sobe com a transcrição ligada num serviço falso: a
 // própria API serve o falso em /api/test/transcriber (só com MESSAGING_PROVIDER=fake),
-// e as rotas /hold, /release, /fail e /invalid seguram a resposta e forçam falha.
+// e as rotas /hold, /release, /fail, /invalid e /busy seguram a resposta,
+// forçam falha e simulam o serviço ocupado.
 const transcriberUrl = `http://localhost:${backendPort}/api/test/transcriber`
 
 export default defineConfig({

@@ -36,6 +36,14 @@ set status = @status, text = @text, failure_reason = @failure_reason, finished_a
 where message_id = @message_id and status = 'processing'
 returning *;
 
+-- name: RequeueMessageTranscription :one
+-- O serviço está ocupado com outro áudio e respondeu 429: o pedido volta para
+-- 'pending' para ser tentado de novo mais tarde, sem contar como falha.
+update message_transcriptions
+set status = 'pending'
+where message_id = @message_id and status = 'processing'
+returning *;
+
 -- name: ResumeProcessingTranscriptions :execrows
 -- Ao iniciar, o que ficou 'processing' por uma execução anterior volta para
 -- 'pending' e é processado sem um clique novo.

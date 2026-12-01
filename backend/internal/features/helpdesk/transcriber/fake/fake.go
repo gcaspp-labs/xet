@@ -26,6 +26,7 @@ type Fake struct {
 	text        string
 	failNext    bool
 	invalidNext bool
+	busyNext    int
 	gate        chan struct{}
 	calls       int
 	running     int
@@ -44,6 +45,10 @@ func (f *Fake) Transcribe(ctx context.Context, audio []byte) (string, error) {
 		f.maxRunning = f.running
 	}
 	gate, fail, invalid, text := f.gate, f.failNext, f.invalidNext, f.text
+	busy := f.busyNext > 0
+	if busy {
+		f.busyNext--
+	}
 	f.failNext, f.invalidNext = false, false
 	f.mu.Unlock()
 	defer func() {
@@ -58,6 +63,9 @@ func (f *Fake) Transcribe(ctx context.Context, audio []byte) (string, error) {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		}
+	}
+	if busy {
+		return "", transcriber.StatusError{Code: http.StatusTooManyRequests}
 	}
 	if fail {
 		return "", errors.New("fake transcriber failure")
@@ -101,6 +109,17 @@ func (f *Fake) FailNext() {
 	f.failNext = true
 }
 
+// BusyTimes makes the next n transcriptions answer "busy" (429), as the real
+// service does while it works on another audio.
+func (f *Fake) BusyTimes(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.busyNext = n
+}
+
+// BusyNext makes the next transcription answer "busy" (429).
+func (f *Fake) BusyNext() { f.BusyTimes(1) }
+
 // InvalidNext makes the next transcription answer an invalid response.
 func (f *Fake) InvalidNext() {
 	f.mu.Lock()
@@ -115,6 +134,7 @@ func (f *Fake) Reset() {
 	defer f.mu.Unlock()
 	f.text = DefaultText
 	f.failNext, f.invalidNext = false, false
+	f.busyNext = 0
 	f.calls, f.running, f.maxRunning = 0, 0, 0
 }
 
@@ -143,6 +163,9 @@ func (f *Fake) Handler() http.Handler {
 		case errors.Is(err, transcriber.ErrInvalidResponse):
 			// The client sees an invalid answer, as from a broken service.
 			writeJSON(w, http.StatusOK, map[string]string{"text": ""})
+		case isBusy(err):
+			// The service is working on another audio, as the real one does.
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"})
 		case err != nil:
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "transcription failed"})
 		default:
@@ -165,6 +188,10 @@ func (f *Fake) Handler() http.Handler {
 		f.InvalidNext()
 		w.WriteHeader(http.StatusNoContent)
 	})
+	r.Post("/busy", func(w http.ResponseWriter, _ *http.Request) {
+		f.BusyNext()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	r.Post("/reset", func(w http.ResponseWriter, _ *http.Request) {
 		f.Reset()
 		w.WriteHeader(http.StatusNoContent)
@@ -173,6 +200,12 @@ func (f *Fake) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]int{"calls": f.Calls(), "maxRunning": f.MaxRunning()})
 	})
 	return r
+}
+
+// isBusy reports the service answered it is working on another audio.
+func isBusy(err error) bool {
+	var status transcriber.StatusError
+	return errors.As(err, &status) && status.Code == http.StatusTooManyRequests
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
