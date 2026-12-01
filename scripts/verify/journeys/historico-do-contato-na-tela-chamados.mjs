@@ -14,17 +14,19 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
         t.sql(`select id from modules where sector_id = ${seeded.id} and name = 'Folha'`)[0].id,
       )
       const customer = t.customer('Rita Histórico')
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: customer.name,
-            phone: customer.phone,
-            organizationId,
-            sectorIds: [seeded.id],
-          },
-        }),
-        'cadastrar o contato do histórico',
-      )
+      const created = await (
+        await t.apiOk(
+          t.admin.post('/api/contacts', {
+            data: {
+              name: customer.name,
+              phone: customer.phone,
+              organizationId,
+              sectorIds: [seeded.id],
+            },
+          }),
+          'cadastrar o contato do histórico',
+        )
+      ).json()
       const otherCustomer = t.customer('Bruno Primeiro Chamado')
       await t.apiOk(
         t.admin.post('/api/contacts', {
@@ -89,7 +91,7 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
       return {
         sector: seeded,
         organization: org,
-        contact: customer,
+        contact: { ...customer, id: created.id },
         current,
         other: { ...otherCustomer, ...otherTicket },
       }
@@ -146,6 +148,7 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
 
   await t.step('Abrir um resultado e voltar para a conversa de onde saiu', async () => {
     await search.fill('cadastro')
+    await expect(list.getByRole('listitem')).toHaveCount(1)
     await list.getByRole('link').first().click()
     await expect(page).toHaveURL(/\/atendimentos\/\d+$/)
     await page.getByRole('link', { name: 'Voltar ao histórico' }).click()
@@ -180,10 +183,10 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
 
   await t.step('Estado final no banco', async () => {
     const closed = t.sql(
-      `select count(*) as n from tickets where contact_id = (select id from contacts where name = '${contact.name}') and status = 'closed'`,
+      `select count(*) as n from tickets where contact_id = ${contact.id} and status = 'closed'`,
     )
     const open = t.sql(
-      `select id, status from tickets where contact_id = (select id from contacts where name = '${contact.name}') and status <> 'closed'`,
+      `select id, status from tickets where contact_id = ${contact.id} and status <> 'closed'`,
     )
     expect(Number(closed[0].n)).toBe(4)
     expect(open).toHaveLength(1)

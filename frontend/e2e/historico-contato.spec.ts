@@ -187,6 +187,7 @@ test('aba Histórico do contato: lista, busca com trecho, vazio, limpar e trocar
 
   // O encerrado abre a ficha com o Voltar para a conversa de onde saiu.
   await search.fill('cadastro')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
   await list
     .getByRole('listitem')
     .filter({ hasText: tickets[2].protocol })
