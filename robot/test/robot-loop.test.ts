@@ -34,6 +34,7 @@ async function startRobot(
     xetRetryMs?: number
     malformedNext?: number
     reportStatus?: number
+    holdFirstReport?: boolean
     secrets?: string[]
   } = {},
 ): Promise<Robot> {
@@ -42,6 +43,7 @@ async function startRobot(
     ...(options.reportFailures === undefined ? {} : { reportFailures: options.reportFailures }),
     ...(options.malformedNext === undefined ? {} : { malformedNext: options.malformedNext }),
     ...(options.reportStatus === undefined ? {} : { reportStatus: options.reportStatus }),
+    ...(options.holdFirstReport === undefined ? {} : { holdFirstReport: options.holdFirstReport }),
   })
   await xet.start()
 
@@ -309,12 +311,16 @@ describe('laço do robô com XET falso', () => {
       robot.controller.abort()
       release()
 
-      await waitFor(() => robot.xet.results.length === 1, 'o resultado devolvido no encerramento')
-      assert.deepEqual(robot.xet.results[0], {
-        claimId: 'c1',
-        outcome: 'launched',
-        legacyNumber: '7777',
-      })
+      // Espera o laço terminar: assim a conferência do log não corre com a
+      // escrita do robô depois que o XET falso registra a devolução.
+      await robot.loop
+      assert.deepEqual(robot.xet.results, [
+        {
+          claimId: 'c1',
+          outcome: 'launched',
+          legacyNumber: '7777',
+        },
+      ])
       assert.equal(robot.xet.reportCalls, 1)
       assert.ok(robot.logs.join('\n').includes('result delivered'))
     } finally {
@@ -348,13 +354,37 @@ describe('laço do robô com XET falso', () => {
       robot.controller.abort()
       release()
 
-      await waitFor(() => robot.xet.reportCalls === 1, 'a tentativa única de devolver')
+      // O laço termina depois da tentativa única; conferir `reportCalls` aqui
+      // prova que não houve repetição.
+      await robot.loop
 
       const output = robot.logs.join('\n')
       assert.ok(output.includes('result delivery abandoned'))
       assert.ok(!output.includes('result delivery failed'))
       assert.equal(robot.xet.reportCalls, 1)
       assert.equal(robot.xet.results.length, 0)
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('abort durante a devolução normal cai na tentativa única de encerramento', async () => {
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-001000')],
+      holdFirstReport: true,
+    })
+    try {
+      await waitFor(() => robot.xet.reportCalls === 1, 'a primeira devolução em voo')
+      robot.controller.abort()
+      robot.xet.releaseReports()
+
+      await robot.loop
+
+      assert.equal(robot.xet.reportCalls, 2)
+      assert.deepEqual(robot.xet.results, [
+        { claimId: 'c1', outcome: 'launched', legacyNumber: '1000' },
+      ])
+      assert.ok(robot.logs.join('\n').includes('result delivered'))
     } finally {
       await robot.stop()
     }

@@ -22,6 +22,11 @@ export type FakeXetOptions = {
   reportStatus?: number
   /** Quantas perguntas responder 200 com uma reserva fora do contrato (#417). */
   malformedNext?: number
+  /**
+   * Segura a primeira devolução até `releaseReports()`, para o teste abortar o
+   * pedido em voo. As seguintes passam direto.
+   */
+  holdFirstReport?: boolean
 }
 
 export class FakeXetServer {
@@ -38,6 +43,8 @@ export class FakeXetServer {
   private readonly token: string
   private readonly server: Server
   private baseUrl = ''
+  private reportGate: Promise<void> | null
+  private openReportGate: (() => void) | null = null
 
   constructor(options: FakeXetOptions = {}) {
     this.claims = [...(options.claims ?? [])]
@@ -45,9 +52,21 @@ export class FakeXetServer {
     this.reportFailures = options.reportFailures ?? 0
     this.reportStatus = options.reportStatus
     this.malformedNext = options.malformedNext ?? 0
+    this.reportGate =
+      options.holdFirstReport === true
+        ? new Promise<void>((resolve) => {
+            this.openReportGate = resolve
+          })
+        : null
     this.server = createServer((request, response) => {
       void this.handle(request, response)
     })
+  }
+
+  /** Libera a primeira devolução segurada por `holdFirstReport`. */
+  releaseReports(): void {
+    this.openReportGate?.()
+    this.openReportGate = null
   }
 
   get url(): string {
@@ -103,6 +122,16 @@ export class FakeXetServer {
     if (request.method === 'POST' && path === '/internal/legacy/results') {
       this.reportCalls += 1
       const body = await readBody(request)
+      if (this.reportGate !== null) {
+        const gate = this.reportGate
+        this.reportGate = null
+        await gate
+        // O cliente abortou o pedido enquanto ele estava seguro: não há para
+        // quem responder e o resultado não conta como devolvido.
+        if (request.destroyed || response.destroyed) {
+          return
+        }
+      }
       if (this.reportStatus !== undefined) {
         respond(response, this.reportStatus, { error: 'rejected' })
         return
