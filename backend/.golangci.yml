@@ -16,12 +16,22 @@ linters:
     # internal é proibido, exceto o que cada regra libera. Módulo novo ganha a sua.
     depguard:
       rules:
+        platform:
+          list-mode: lax
+          files:
+            - "**/internal/platform/**"
+          allow:
+            - github.com/gcaspp-labs/xet/backend/internal/platform
+          deny:
+            - pkg: github.com/gcaspp-labs/xet/backend/internal
+              desc: platform não importa core nem módulos
         core:
           list-mode: lax
           files:
             - "**/internal/core/**"
           allow:
             - github.com/gcaspp-labs/xet/backend/internal/core
+            - github.com/gcaspp-labs/xet/backend/internal/platform
             - github.com/gcaspp-labs/xet/backend/internal/db
             - github.com/gcaspp-labs/xet/backend/internal/testapi
             - github.com/gcaspp-labs/xet/backend/internal/testdb
@@ -31,10 +41,11 @@ linters:
         helpdesk:
           list-mode: lax
           files:
-            - "**/internal/helpdesk/**"
+            - "**/internal/features/helpdesk/**"
           allow:
-            - github.com/gcaspp-labs/xet/backend/internal/helpdesk
+            - github.com/gcaspp-labs/xet/backend/internal/features/helpdesk
             - github.com/gcaspp-labs/xet/backend/internal/core
+            - github.com/gcaspp-labs/xet/backend/internal/platform
             - github.com/gcaspp-labs/xet/backend/internal/db
             - github.com/gcaspp-labs/xet/backend/internal/testapi
             - github.com/gcaspp-labs/xet/backend/internal/testdb

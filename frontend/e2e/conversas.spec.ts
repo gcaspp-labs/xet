@@ -9,6 +9,7 @@ import {
 import {
   admin,
   clearSession,
+  defaultMunicipality,
   login,
   seedDirectory,
   seedSector,
@@ -33,7 +34,8 @@ async function receiveText(
 }
 
 // Fila da tela Chamados e o item de cada contato nela.
-const queueOf = (page: Page) => page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+const queueOf = (page: Page) =>
+  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
 const queuedItems = (page: Page, contactName: string) =>
   queueOf(page).getByRole('listitem').filter({ hasText: contactName })
 
@@ -126,9 +128,11 @@ test('assumir pela fila abre o chamado e permite consultar assuntos', async ({
   await page.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(page.getByRole('searchbox', { name: 'Buscar assuntos e soluções' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Ver chamado' })).toHaveCount(0)
-  for (const name of ['Detalhes', 'Notas', 'Histórico', 'Falou com']) {
+  for (const name of ['Detalhes', 'Notas', 'Falou com']) {
     await expect(page.getByRole('tab', { name })).toHaveCount(0)
   }
+  // Histórico é a aba nova do painel da direita (#582), não a antiga aba da conversa.
+  await expect(page.getByRole('tab', { name: 'Histórico' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Chamados', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
@@ -658,4 +662,76 @@ test('a busca de Assuntos é lembrada por chamado e a Fila abre ao trocar', asyn
   await mine.getByRole('link', { name: /Cliente B/ }).click()
   await openSubjects()
   await expect(search).toHaveValue('')
+})
+
+// Cabeçalho do chamado aberto: o órgão do contato depois do nome, na mesma linha (#578).
+test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadastro', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const receive = (message: { phone: string; contactName: string; body: string }) =>
+    request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+      data: { externalMessageId: `E2E-${unique().id}`, ...message },
+    })
+  const heading = (name: string) => page.getByRole('heading', { name, exact: true })
+
+  // Contato cadastrado com órgão: o título é o nome e o órgão com o município, na mesma linha.
+  const registered = unique()
+  const organization = `Prefeitura Municipal de São José do Rio Preto ${registered.id}`
+  const contact = `Maria Aparecida dos Santos ${registered.id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: organization }],
+    [{ name: contact, phone: registered.phone, organization: 0, sector: sector.id }],
+  )
+  expect(
+    (await receive({ phone: registered.phone, contactName: contact, body: 'Bom dia' })).ok(),
+  ).toBeTruthy()
+
+  await signIn(page, agent, userPassword)
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await page.getByRole('button', { name: `Assumir chamado de ${contact}` }).click()
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  const fullTitle = `${contact} · ${organization} — ${defaultMunicipality}`
+  await expect(heading(fullTitle)).toBeVisible()
+
+  // No celular, nome e órgão longos quebram dentro do cabeçalho, sem empurrar as ações.
+  await page.setViewportSize({ width: 390, height: 800 })
+  const title = heading(fullTitle)
+  await expect(title).toBeVisible()
+  expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  )
+  await expect(page.getByRole('button', { name: 'Encerrar', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  // Contato ainda não cadastrado: só o nome, sem o separador. Cadastrado com órgão durante o
+  // atendimento, o órgão aparece no cabeçalho sem recarregar a página.
+  const unknown = unique()
+  const name = `Bruno ${unknown.id}`
+  expect(
+    (await receive({ phone: unknown.phone, contactName: name, body: 'Preciso de ajuda' })).ok(),
+  ).toBeTruthy()
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await page.getByRole('button', { name: `Assumir chamado de ${name}` }).click()
+  await expect(heading(name)).toBeVisible()
+  await page.evaluate(() => {
+    ;(window as Window & { __semRecarregar?: boolean }).__semRecarregar = true
+  })
+  await page
+    .getByRole('region', { name: 'Conversa', exact: true })
+    .getByRole('button', { name: 'Cadastrar contato' })
+    .click()
+  const sheet = page.getByRole('dialog', { name: 'Cadastrar contato' })
+  await sheet.getByLabel('Órgão').fill(organization)
+  await page.getByRole('option', { name: organization }).click()
+  await sheet.getByRole('button', { name: 'Cadastrar contato' }).click()
+  await expect(page.getByText('Contato salvo')).toBeVisible()
+  await expect(heading(`${name} · ${organization} — ${defaultMunicipality}`)).toBeVisible()
+  expect(
+    await page.evaluate(() => (window as Window & { __semRecarregar?: boolean }).__semRecarregar),
+  ).toBe(true)
 })

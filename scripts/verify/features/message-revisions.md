@@ -8,7 +8,7 @@ O cliente, ou o celular do setor, edita ou apaga para todos uma mensagem que o X
 - [jornada] Reentrega da mesma edição e edição atrasada não mudam a versão atual.
 - [jornada] Exclusão para todos pelo cliente mantém o conteúdo conhecido na conversa.
 - [jornada] O banco guarda a original, cada versão e a exclusão, com origem.
-- [não coberto] Edição de legenda, edição e exclusão pelo celular do setor, evento antes da original, chamado encerrado e isolamento por setor (testes de integração em `backend/internal/helpdesk/message_changes_test.go`).
+- [não coberto] Edição de legenda, edição e exclusão pelo celular do setor, evento antes da original, chamado encerrado e isolamento por setor (testes de integração em `backend/internal/features/helpdesk/message_changes_test.go`).
 - [manual] Edição e exclusão feitas num celular real chegando pelo Whatsmeow.
 
 ## How to get to it

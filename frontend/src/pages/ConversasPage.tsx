@@ -20,6 +20,7 @@ import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
 import { ClosingSheet } from '@/components/ClosingSheet'
 import { ContactAvatar } from '@/components/ContactAvatar'
+import { ContactHistoryTab } from '@/components/ContactHistoryTab'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { PhoneCopy } from '@/components/PhoneCopy'
@@ -54,11 +55,17 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import { useSectors } from '@/lib/admin'
+import { type Sector, useSectors } from '@/lib/admin'
 import { isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { ticketKey, useAssignTicket, useResumeTicket, useTicket } from '@/lib/conversation'
-import { formatDateTime, formatElapsed, formatMessageTime, organizationLabel } from '@/lib/format'
+import {
+  contactHeading,
+  formatDateTime,
+  formatElapsed,
+  formatMessageTime,
+  organizationLabel,
+} from '@/lib/format'
 import { setOpenTicket } from '@/lib/notifications'
 import {
   lastMessagePreview,
@@ -69,6 +76,7 @@ import {
   type PendingTicket,
   type TicketSummary,
 } from '@/lib/tickets'
+import { useQueryState, positiveId } from '@/lib/paging'
 import { useDocumentVisible } from '@/lib/visibility'
 import { SubjectsTab } from '@/pages/ticket/SubjectsTab'
 import {
@@ -86,6 +94,7 @@ import { useConversasSearch } from '@/pages/ticket/useTicketView'
 
 import type { TicketDetail } from '@/lib/conversation'
 import type { User } from '@/lib/auth'
+import type { HistoryReturnState } from '@/lib/history-return'
 
 type Action = 'cancel' | 'return' | 'pending' | 'transfer' | 'sector' | 'close' | 'resume-pending'
 
@@ -347,13 +356,20 @@ function PendingLine({
   )
 }
 
+// Setor do "+" Novo chamado do administrador: vale o setor ativo escolhido no filtro; em Todos os
+// setores, ou com um setor desativado no filtro, a janela pede um dos ativos.
+function startSectorOf(sectors: Sector[], filterSectorId: number | undefined) {
+  const sector = sectors.find((item) => item.id === filterSectorId)
+  return sector?.active ? sector.id : undefined
+}
+
 export default function ConversasPage() {
   const { ticketId: param } = useParams()
   // Sem id é a tela sem seleção; com id que não é número, Não encontrado (sem chamar a API).
   const invalidId = param !== undefined && parseTicketId(param) === null
   const ticketId = parseTicketId(param) ?? undefined
   const { data: user } = useCurrentUser()
-  const { data: sectors = [] } = useSectors()
+  const { data: sectors = [], isPending: sectorsPending } = useSectors()
   const visible = sectors.filter((sector) => user?.role === 'admin' || sector.id === user?.sectorId)
   const results = useQueries({ queries: visible.map((sector) => ticketsQuery(sector.id)) })
   const pendingResults = useQueries({
@@ -368,6 +384,12 @@ export default function ConversasPage() {
   const { cancel, cancelFromQueue } = useCancelFromQueue(() => setConfirming(null))
   const navigate = useNavigate()
   const location = useLocation()
+  // O chamado aberto pelo histórico (aba Histórico, da ficha ou de Contatos) oferece a seta
+  // de voltar para a tela de onde saiu, inclusive quando o chamado é ativo (#582).
+  const origin = location.state as Partial<HistoryReturnState> | null
+  const back = origin?.historyReturn
+    ? { to: origin.historyReturn, label: 'Voltar ao histórico', state: origin.historyBefore }
+    : undefined
   // Abrir a tela já na aba Pendentes (o "Ver todos" do Dashboard): /chamados?aba=pendentes.
   // A aba padrão continua Fila, e o parâmetro não é reaplicado ao trocar de chamado.
   const [tab, setTab] = useState(() =>
@@ -381,11 +403,83 @@ export default function ConversasPage() {
     setTab('queue')
     setPanel(ticketId ? 'conversation' : 'mine')
   }
-  const [chosen, setChosen] = useState<number | null>(null)
   const [starting, setStarting] = useState(false)
-  const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
-  const sector = sectors.find((item) => item.id === sectorId)
-  const sectorItems = sectors.map((item) => ({ value: item.id.toString(), label: item.name }))
+  // O seletor "Setor:" do administrador filtra a página inteira (#610): Fila, Pendentes, Meus
+  // chamados, os números das abas e o Novo chamado. "Todos os setores" é a ausência da escolha, e
+  // a tela abre nela. A escolha fica no endereço (?setor=), como em Atendimentos e Contatos; o
+  // estado guarda a escolha enquanto o chamado aberto por um link sem o parâmetro (sino, Dashboard)
+  // muda só o caminho.
+  const { update } = useQueryState()
+  const isAdmin = user?.role === 'admin'
+  // A escolha do seletor: o número do setor, ou null para Todos os setores. Ela nasce do endereço
+  // (?setor=) e volta a ele a cada troca.
+  const [filterChoice, setFilterChoice] = useState<number | null>(
+    () => positiveId(new URLSearchParams(location.search).get('setor')) ?? null,
+  )
+  // Sem o parâmetro, com um setor que não existe, ou antes de os setores chegarem, a página fica em
+  // Todos os setores.
+  const filter =
+    isAdmin && filterChoice !== null && sectors.some((item) => item.id === filterChoice)
+      ? filterChoice
+      : null
+  const filterSectorId = filter ?? undefined
+  // Para onde voltar ao fechar o chamado: o mesmo setor escolhido, sem o ?aba.
+  const returnTo =
+    isAdmin && filterSectorId !== undefined ? `/chamados?setor=${filterSectorId}` : '/chamados'
+  const ticketLink = (id: number) =>
+    `/chamados/${id}${isAdmin && filterSectorId !== undefined ? `?setor=${filterSectorId}` : ''}`
+  const activeSectorIds = new Set(sectors.filter((item) => item.active).map((item) => item.id))
+  const startSectorId = isAdmin
+    ? startSectorOf(sectors, filterSectorId)
+    : (user?.sectorId ?? undefined)
+  const showNew = isAdmin || startSectorId !== undefined
+  // Enquanto a lista de setores não chega, o administrador não abre o "+" já com um setor no
+  // endereço: sem saber se ele está ativo, a janela pediria um setor à toa. O botão espera a lista.
+  const waitingSectors = isAdmin && filterChoice !== null && sectorsPending
+  const sectorItems = [
+    { value: 'all', label: 'Todos os setores' },
+    ...sectors.map((item) => ({ value: item.id.toString(), label: item.name })),
+  ]
+  // O chamado aberto define o filtro uma vez: abrir um chamado de outro setor troca o seletor para o
+  // setor dele, e em Todos os setores nada muda. Trocar o seletor com o chamado aberto vale só para
+  // as listas em volta, sem fechar o chamado nem mudar o setor dele.
+  const [filteredTicket, setFilteredTicket] = useState<number | null>(null)
+  if (
+    isAdmin &&
+    sectors.length > 0 &&
+    ticket &&
+    ticket.id === ticketId &&
+    filteredTicket !== ticket.id
+  ) {
+    setFilteredTicket(ticket.id)
+    if (filter !== null && ticket.sector.id !== filter) {
+      setFilterChoice(ticket.sector.id)
+    }
+  }
+  // Voltar e avançar no histórico trazem a escolha do endereço de novo.
+  useEffect(() => {
+    const onPopState = () => {
+      setFilterChoice(positiveId(new URLSearchParams(window.location.search).get('setor')) ?? null)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+  // A escolha fica no endereço (?setor=<id>); o parâmetro inválido ou de setor que não existe sai
+  // dele, e a página fica em Todos os setores.
+  useEffect(() => {
+    if (!isAdmin || sectors.length === 0) {
+      return
+    }
+    const want = filter === null ? null : String(filter)
+    if (new URLSearchParams(location.search).get('setor') !== want) {
+      update({ setor: want }, true)
+    }
+  }, [isAdmin, sectors, filter, location.search, update])
+  const chooseSector = (value: string | null) => {
+    const next = value === null || value === 'all' ? null : Number(value)
+    setFilterChoice(next)
+    update({ setor: next === null ? null : String(next) })
+  }
   const [query, setQuery] = useConversasSearch(ticketId ?? 0)
   const [action, setAction] = useState('')
   const [closingKey, setClosingKey] = useState(0)
@@ -398,6 +492,11 @@ export default function ConversasPage() {
   const tickets: SectorTicket[] = visible.flatMap((sector, i) =>
     (results[i]?.data ?? []).map((item) => ({ ...item, sectorId: sector.id })),
   )
+  // Com um setor escolhido, as listas da página inteira mostram só ele (#610).
+  const scopedTickets =
+    filterSectorId === undefined
+      ? tickets
+      : tickets.filter((item) => item.sectorId === filterSectorId)
   // O chamado aberto com a aba visível é marcado como lido: ao abrir, ao voltar à aba e ao chegar
   // mensagem nova. O servidor ignora quem não é o responsável (spec #310).
   const tabVisible = useDocumentVisible()
@@ -410,19 +509,22 @@ export default function ConversasPage() {
     readOpened.current = ticketId
     markRead(ticketId)
   }, [ticketId, tabVisible, ticket?.id, openUnread, markRead])
-  const mine = tickets
+  const mine = scopedTickets
     .filter((item) => item.status === 'in_progress' && item.assignee?.id === user?.id)
     .sort(
       (a, b) =>
         new Date(b.lastMessage?.sentAt ?? b.arrivedAt).getTime() -
         new Date(a.lastMessage?.sentAt ?? a.arrivedAt).getTime(),
     )
-  // A fila do administrador só tem setores ativos, como o sino; atendente e supervisor seguem com o
-  // próprio setor, e "Meus chamados" não é filtrada.
-  const activeSectorIds = new Set(sectors.filter((item) => item.active).map((item) => item.id))
-  const queue = tickets.filter(
+  // A fila do administrador em Todos os setores só tem os setores ativos, como o sino; com um setor
+  // escolhido, mostra o que espera naquele setor, como quem trabalha nele. Atendente e supervisor
+  // seguem com o próprio setor.
+  const queue = scopedTickets.filter(
     (item) =>
-      item.status === 'queued' && (user?.role !== 'admin' || activeSectorIds.has(item.sectorId)),
+      item.status === 'queued' &&
+      (user?.role !== 'admin' ||
+        filterSectorId !== undefined ||
+        activeSectorIds.has(item.sectorId)),
   )
   // Os pendentes de todos os setores que a pessoa vê (o administrador, os ativos), mais antigos
   // primeiro, como a lista do servidor em cada setor.
@@ -430,12 +532,22 @@ export default function ConversasPage() {
     .flatMap((sector, i) =>
       (pendingResults[i]?.data ?? []).map((item) => ({ ...item, sectorId: sector.id })),
     )
-    .filter((item) => user?.role !== 'admin' || activeSectorIds.has(item.sectorId))
+    .filter((item) => filterSectorId === undefined || item.sectorId === filterSectorId)
+    .filter(
+      (item) =>
+        user?.role !== 'admin' ||
+        filterSectorId !== undefined ||
+        activeSectorIds.has(item.sectorId),
+    )
     .sort((a, b) => Date.parse(a.pendingAt ?? '') - Date.parse(b.pendingAt ?? ''))
   const showSubjects = !!ticket && !!user && canClose(ticket, user)
-  // A aba Assuntos some quando o chamado aberto não pode ser encerrado; Fila e Pendentes ficam.
-  const currentTab = tab === 'subjects' && !showSubjects ? 'queue' : tab
-  const leave = () => void navigate('/chamados')
+  // A aba Histórico só existe com um chamado aberto: sem chamado não há contato.
+  const showHistory = !!ticket
+  // A aba Assuntos some quando o chamado aberto não pode ser encerrado, e a Histórico sem
+  // chamado; Fila e Pendentes ficam.
+  const currentTab =
+    (tab === 'subjects' && !showSubjects) || (tab === 'history' && !showHistory) ? 'queue' : tab
+  const leave = () => void navigate(returnTo)
   const show = (which: Panel) => (panel === which ? undefined : 'max-xl:hidden')
   // A coluna da direita é uma só: Fila, Pendentes e Assuntos são abas dela, e cada uma ocupa o bloco
   // inteiro abaixo de xl.
@@ -448,7 +560,7 @@ export default function ConversasPage() {
           toast.success('Chamado retomado')
           setTab('pending')
           setPanel('conversation')
-          void navigate(`/chamados/${item.id}`)
+          void navigate(ticketLink(item.id))
         },
         // O erro do Retomar aparece uma vez só, no aviso, pelo mesmo caminho da lista e do chamado
         // aberto; a aba Pendentes não repete o alerta.
@@ -484,11 +596,11 @@ export default function ConversasPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       if (document.querySelector(openLayers)) return
-      void navigate('/chamados')
+      void navigate(returnTo)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [ticketId, navigate])
+  }, [ticketId, navigate, returnTo])
   // O erro de uma retomada é só da tentativa anterior: trocar de chamado o apaga.
   const { reset: resetResume } = resume
   useEffect(() => resetResume(), [location.pathname, resetResume])
@@ -498,9 +610,10 @@ export default function ConversasPage() {
   return (
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
       <Topbar
+        back={back}
         wrapTitle
         breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
-        title={ticket?.contact.name ?? 'Chamados'}
+        title={ticket ? contactHeading(ticket.contact.name, ticket.organization) : 'Chamados'}
         avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
         subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}
         action={
@@ -508,8 +621,8 @@ export default function ConversasPage() {
             {user.role === 'admin' && sectors.length > 0 && (
               <Select
                 items={sectorItems}
-                value={sectorId?.toString() ?? null}
-                onValueChange={(value) => value && setChosen(Number(value))}
+                value={filterSectorId?.toString() ?? 'all'}
+                onValueChange={chooseSector}
               >
                 <SelectTrigger aria-label="Setor" className="w-[240px]">
                   <span className="text-muted-foreground">Setor:</span>
@@ -557,10 +670,10 @@ export default function ConversasPage() {
           </p>
         </div>
       )}
-      {sector && (
+      {showNew && (
         <NewConversationSheet
-          key={`${sector.id}-${starting}`}
-          sectorId={sector.id}
+          key={`${startSectorId ?? 'all'}-${starting}`}
+          sectorId={startSectorId}
           open={starting}
           onOpenChange={setStarting}
         />
@@ -571,19 +684,19 @@ export default function ConversasPage() {
             ticket={ticket}
             open={action === 'cancel'}
             onOpenChange={(open) => !open && setAction('')}
-            successTo="/chamados"
+            successTo={returnTo}
           />
           <ReturnSheet
             ticket={ticket}
             open={action === 'return'}
             onOpenChange={(open) => !open && setAction('')}
-            successTo="/chamados"
+            successTo={returnTo}
           />
           <PendingSheet
             ticket={ticket}
             open={action === 'pending'}
             onOpenChange={(open) => !open && setAction('')}
-            successTo="/chamados"
+            successTo={returnTo}
           />
           <ResumePendingSheet
             ticket={ticket}
@@ -595,7 +708,7 @@ export default function ConversasPage() {
             ticket={ticket}
             open={action === 'close'}
             onOpenChange={(open) => !open && setAction('')}
-            successTo="/chamados"
+            successTo={returnTo}
           />
           <SectorTransferSheet
             ticket={ticket}
@@ -655,12 +768,13 @@ export default function ConversasPage() {
           >
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <CardTitle id="my-conversations-title">Meus chamados ({mine.length})</CardTitle>
-              {sector && (
+              {showNew && (
                 <Button
                   variant="ghost"
                   size="icon"
                   aria-label="Novo chamado"
                   title="Novo chamado"
+                  disabled={waitingSectors}
                   onClick={() => setStarting(true)}
                 >
                   <Plus strokeWidth={1.7} aria-hidden />
@@ -673,7 +787,7 @@ export default function ConversasPage() {
                   {mine.map((item) => (
                     <li key={item.id}>
                       <NavLink
-                        to={`/chamados/${item.id}`}
+                        to={ticketLink(item.id)}
                         onClick={() => setPanel('conversation')}
                         className="flex flex-col gap-1 border-l-3 border-transparent px-4 py-2.5 hover:bg-muted aria-[current=page]:border-primary aria-[current=page]:bg-accent-soft"
                       >
@@ -722,7 +836,7 @@ export default function ConversasPage() {
           )}
           <Card
             role="region"
-            aria-label="Fila, assuntos e pendentes"
+            aria-label="Fila, pendentes, assuntos e histórico"
             className={cn('min-h-0', rightPanel ? undefined : 'max-xl:hidden')}
           >
             <Tabs
@@ -735,16 +849,19 @@ export default function ConversasPage() {
               }}
               className="min-h-0 flex-1 p-5"
             >
-              <TabsList>
+              {/* Quatro abas em 320px: o espaço entre elas é 12px e o contador fica sem
+                  margem extra, porque o gap do próprio botão já separa. */}
+              <TabsList className="gap-3">
                 <TabsTrigger
                   value="queue"
+                  className="gap-1"
                   aria-label={queue.length ? `Fila, ${queue.length} a assumir` : 'Fila'}
                 >
                   Fila
                   {currentTab !== 'queue' && queue.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num ml-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
                     >
                       {queue.length}
                     </span>
@@ -752,6 +869,7 @@ export default function ConversasPage() {
                 </TabsTrigger>
                 <TabsTrigger
                   value="pending"
+                  className="gap-1"
                   aria-label={
                     pendings.length ? `Pendentes, ${pendings.length} para retomar` : 'Pendentes'
                   }
@@ -760,13 +878,14 @@ export default function ConversasPage() {
                   {currentTab !== 'pending' && pendings.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num ml-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
                     >
                       {pendings.length}
                     </span>
                   )}
                 </TabsTrigger>
                 {showSubjects && <TabsTrigger value="subjects">Assuntos</TabsTrigger>}
+                {showHistory && <TabsTrigger value="history">Histórico</TabsTrigger>}
               </TabsList>
               <TabsContent value="queue" className="min-h-0 overflow-y-auto">
                 {assign.error && (
@@ -811,7 +930,7 @@ export default function ConversasPage() {
                                     onSuccess: () => {
                                       setTab('queue')
                                       setPanel('conversation')
-                                      void navigate(`/chamados/${item.id}`)
+                                      void navigate(ticketLink(item.id))
                                     },
                                   },
                                 )
@@ -856,7 +975,7 @@ export default function ConversasPage() {
                         onOpen={() => {
                           setTab('pending')
                           setPanel('conversation')
-                          void navigate(`/chamados/${item.id}`)
+                          void navigate(ticketLink(item.id))
                         }}
                         onResume={() => resumeFromList(item)}
                         resuming={resume.isPending && resume.variables?.ticketId === item.id}
@@ -873,6 +992,12 @@ export default function ConversasPage() {
                     query={query}
                     onQueryChange={setQuery}
                   />
+                </TabsContent>
+              )}
+              {showHistory && (
+                <TabsContent value="history" className="flex min-h-0 flex-col">
+                  {/* A chave no chamado limpa a busca ao trocar de chamado. */}
+                  <ContactHistoryTab key={ticket.id} ticket={ticket} />
                 </TabsContent>
               )}
             </Tabs>

@@ -139,10 +139,10 @@ test('contato recebido aparece como cartão, com vários no mesmo balão e a pr�
   await signIn(page, agent, userPassword)
 
   // A Fila mostra a prévia com o nome do primeiro cartão.
-  const queue = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await expect(queue).toContainText('👤 Ana Beatriz Nunes')
 
-  await openQueued(page, 'Clara Cliente')
+  await openQueued(page, 'Clara Cliente', sender)
   const received = cardBubble(page, 'Mensagem recebida')
   await expect(received).toHaveCount(1)
   await expect(received).not.toContainText('Tipo de mensagem não suportado')
@@ -193,7 +193,7 @@ test('cartão recebido copia o telefone pelo teclado e tem nome acessível', asy
   })
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Clara Cliente')
+  await openQueued(page, 'Clara Cliente', sender)
 
   const joao = page.getByRole('group', {
     name: 'Contato: João Silva, +55 (11) 98888-1234, +55 (11) 3333-4444',
@@ -381,7 +381,7 @@ test('contato recebido antes da mudança continua com o aviso de não suportado'
   })
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Clara Cliente')
+  await openQueued(page, 'Clara Cliente', sender)
   const received = conversation(page).getByRole('listitem', { name: 'Mensagem recebida' })
   await expect(received).toHaveCount(1)
   await expect(received).toContainText('Tipo de mensagem não suportado')

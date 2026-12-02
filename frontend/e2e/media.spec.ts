@@ -55,7 +55,7 @@ test('arquivo indisponível vira aviso na conversa e na última mensagem do pain
 
   await signIn(page, agent, userPassword)
   await expect(page.getByText('Arquivo não pôde ser baixado: video-grande.mp4')).toBeVisible()
-  await openQueued(page, 'Clara Cliente')
+  await openQueued(page, 'Clara Cliente', number)
 
   const received = page
     .getByRole('region', { name: 'Conversa', exact: true })
@@ -92,7 +92,7 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   })
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Clara Cliente')
+  await openQueued(page, 'Clara Cliente', number)
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
   await expect(received).toHaveCount(3)
@@ -175,7 +175,7 @@ test('player de áudio toca, avança e responde ao teclado na gravação e nas m
   await receive('T2dnUw==')
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Clara Cliente')
+  await openQueued(page, 'Clara Cliente', number)
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
 
@@ -248,16 +248,17 @@ test('a imagem abre por cima da conversa, com zoom, arrastar e abrir o original'
   const { sector, agent } = await seedSector(baseURL!)
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
-    phone: unique().phone,
+    phone: number,
     contactName: 'Clara Cliente',
     type: 'image',
     body: 'Foto do recibo',
     media: { data: largePng, mimeType: 'image/png' },
   })
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Clara Cliente')
+  await openQueued(page, 'Clara Cliente', number)
   const chamado = page.url()
 
   const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })

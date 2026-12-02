@@ -1,6 +1,6 @@
 # Arquitetura técnica — Central de atendimento via WhatsApp
 
-O estado técnico atual do xet. As regras de negócio estão em [features/](features/) e as globais em [spec.md](../spec.md), o modelo de dados em [data-model.md](data-model.md) e as decisões difíceis de reverter, com o motivo, em [adr/](adr/).
+O estado técnico atual do xet e, onde o texto avisa, o desenho alvo da reestruturação do backend. As regras de negócio estão em [features/](features/) e as globais em [spec.md](../spec.md), o modelo de dados em [data-model.md](data-model.md) e as decisões difíceis de reverter, com o motivo, em [adr/](adr/).
 
 ## Componentes
 
@@ -11,6 +11,7 @@ O estado técnico atual do xet. As regras de negócio estão em [features/](feat
 | Interface | React + TypeScript (SPA) | Painel dos atendentes, supervisores e administradores |
 | Banco de dados | PostgreSQL | Dados do atendimento, auditoria e sessões do Whatsmeow |
 | Arquivos | Disco local (volume) | Anexos, áudios, imagens e vídeos |
+| Transcrição | Serviço Python (`transcriber`) com faster-whisper | Transcreve, sob demanda, os áudios recebidos do WhatsApp; só na rede interna do Compose, sem porta publicada ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)) |
 | Proxy | Caddy | Entrega da interface e repasse da API, em HTTP dentro do Compose |
 | Publicação | Cloudflare Tunnel e Access (`cloudflared`) | HTTPS, conexão só de saída, sem porta aberta no servidor, e controle de acesso antes do login ([ADR 0004](adr/0004-cloudflare-tunnel-access.md)) |
 | Implantação | Docker Compose | Mesmo arquivo para servidor local ou VPS |
@@ -21,7 +22,51 @@ O estado técnico atual do xet. As regras de negócio estão em [features/](feat
 - **Armazenamento de arquivos substituível:** anexos são gravados por uma interface de armazenamento; no piloto, disco local. Pode passar para armazenamento de objetos (S3 ou similar) numa migração para VPS.
 - **Mensagens idempotentes:** cada mensagem é gravada com o identificador externo do provedor, evitando duplicidade em reconexões.
 - **Mídia baixada na chegada:** anexos recebidos são baixados e salvos imediatamente, pois os links do WhatsApp expiram.
-- **Disco local no piloto:** a interface de armazenamento fica em `internal/core/storage`, com a implementação em disco sob o diretório `STORAGE_DIR` (padrão `data/media`, relativo ao diretório do backend; no Docker Compose, o volume `media-data` em `/data/media`). Cada arquivo recebe uma chave aleatória organizada por ano e mês (`2026/10/<hex>`).
+- **Disco local no piloto:** a interface de armazenamento fica em `internal/platform/storage`, com a implementação em disco sob o diretório `STORAGE_DIR` (padrão `data/media`, relativo ao diretório do backend; no Docker Compose, o volume `media-data` em `/data/media`). Cada arquivo recebe uma chave aleatória organizada por ano e mês (`2026/10/<hex>`).
+- **Áudio não sai do servidor:** a transcrição roda no serviço `transcriber`, dentro do Compose, sem porta publicada e numa rede `internal: true` compartilhada só com o backend, sem rota para fora; o backend só envia o arquivo por essa rede ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)).
+
+## Monólito modular
+
+O desenho alvo do backend é um serviço Go só, com um banco só, dividido em três camadas por pasta em `backend/internal/`: `platform`, `core` e `features` ([ADR 0007](adr/0007-erp-uma-empresa-monolito-modular.md)). Tudo roda no mesmo processo, na mesma transação e no mesmo deploy: não há microsserviço, banco por módulo nem barramento de eventos ([ADR 0002](adr/0002-modular-monolith.md)).
+
+| Camada | O que é | Exemplos |
+| --- | --- | --- |
+| `platform` | O técnico, sem regra de negócio: HTTP, paginação, armazenamento e tempo real | `httpx` (leitura da requisição, respostas e erros), `nullable` (texto vazio vira nulo), `paging` (paginação), `storage` (arquivos), `realtime` (conexões WebSocket e entrega dos avisos) |
+| `core` | O negócio compartilhado: quem é a pessoa, o que ela pode, setores, órgãos e contatos | `auth`, `users`, `sectors`, `directory`, `audit` |
+| `features` | Um módulo do ERP: as regras de um assunto e as tabelas de que ele é dono | `helpdesk` (chamados, mensagens, WhatsApp, áudio) |
+| `server` | Monta o roteador e liga as peças; é o único que conhece várias features | `internal/server`; `cmd/server` sobe o processo |
+
+**Regra de importação (alvo):** `cmd/server` e `server` → `features` → `core` → `platform`. A seta quer dizer "pode importar": uma feature importa o core e o platform; o core importa o platform; o platform não importa nem um nem outro, e ninguém importa para cima. Ou seja, o core nunca importa uma feature, uma feature nunca importa outra, nenhuma das três camadas importa o `server` e o platform não tem regra de negócio. A regra é conferida em dois lugares: pelo `depguard` (`backend/.golangci.yml`), no `make lint`, e pelo teste `TestImportRules` ([backend/internal/architecture/arch_test.go](../backend/internal/architecture/arch_test.go)), que lê os imports dos arquivos e roda no job obrigatório **Testes do backend** do CI (`make test-backend`). Quebrar a regra derruba um dos dois e o merge da PR fica travado.
+
+**Feature é o módulo do ERP.** Uma feature é o pacote que tem as regras de um assunto do sistema (o atendimento, depois os contratos) e as tabelas de que é dona; as regras de cada funcionalidade continuam em [features/](features/). Cuidado com a palavra: **módulo, no banco, é outra coisa** — a tabela `modules` guarda o sistema que um setor atende (Contracheque, Ponto, Férias), cadastrado no setor, e não um módulo do ERP. No código, o módulo do ERP se chama `features`; `modules` continua sendo o catálogo do setor.
+
+**Como duas features conversam.** Uma feature não importa a outra. Quando uma precisa da outra, quem coordena é o `server` ou o `cmd/server`: o core define a pergunta (uma interface) e o `main` liga a implementação da feature que sabe responder; ou um pacote de fluxo importa as duas e expõe a operação combinada, sem ser feature (não tem tabela nem rota própria). A chamada é de função, na mesma transação, sem barramento de eventos. O exemplo é a #538: o `core/users` declara a interface `UpdateBlocker` e pergunta se algo impede desativar o usuário ou trocá-lo de setor; o `helpdesk` responde com os chamados em andamento, na mesma transação que trava o usuário.
+
+**Dono de cada tabela.** Só o dono grava a tabela; outra camada ou feature lê pela consulta do dono, nunca escrevendo por fora. Duas tabelas têm donos divididos, na mesma tabela por enquanto: `sectors` (o core é dono do nome, do ativo e dos módulos atendidos; o helpdesk, das colunas do WhatsApp) e `contacts` (o core é dono do cadastro; o helpdesk, da foto).
+
+| Tabela | Dono |
+| --- | --- |
+| `users`, `sessions`, `login_attempts` | core |
+| `audit_logs` | core |
+| `sectors` (nome, ativo, módulos atendidos) | core |
+| `sectors` (telefone, provedor, status da conexão do WhatsApp) | helpdesk |
+| `modules` | core |
+| `organizations`, `municipalities` | core |
+| `contacts` (cadastro) | core |
+| `contacts` (foto) | helpdesk |
+| `contact_sectors`, `contact_modules` | core |
+| `tickets`, `ticket_modules` | helpdesk |
+| `messages`, `message_actions`, `message_changes`, `message_reactions` | helpdesk |
+| `internal_notes` | helpdesk |
+| `subjects`, `subject_solutions` | helpdesk |
+| `media_files` | helpdesk |
+| `protocol_counters` | helpdesk |
+| `legacy_launches`, `legacy_launch_settings` (situação do lançamento no legado; por enquanto só o banco e as consultas, sem rota — quem lança é o robô, #410) | helpdesk |
+| `whatsmeow_*` (armazenamento do adaptador) | helpdesk, no adaptador `messaging/whatsmeow` |
+
+O tempo real segue a mesma divisão: o `platform` tem o hub genérico, que só sabe entregar um aviso ao número do setor; os tipos de evento — o aviso de chamado e o de conexão — são do helpdesk, que os publica. O hub não conhece chamado nem WhatsApp.
+
+**Estado atual e o caminho.** O código está a caminho do desenho alvo: a #537 já criou `internal/platform`, com `httpx`, `paging`, `storage` e `realtime` dentro; a #538 já tirou a consulta de chamados do `core/users` — o core declara a interface `UpdateBlocker`, o helpdesk a responde na mesma transação e o `cmd/server` liga as duas; e a #541 já dividiu `core/directory/directory.go` por assunto, no mesmo pacote; e a #539 já moveu o helpdesk para `internal/features/helpdesk`, com `messaging/` e `audio/` dentro; e a #543 já levou os `*_http.go` e o `routes.go` do helpdesk para `internal/features/helpdesk/http`. A mudança continua nas issues, nesta ordem: #540 põe o teste da regra de importação no CI; #542 organiza `db/queries` por dono (`core/` e `helpdesk/`). Os caminhos do helpdesk citados neste documento são os de `internal/features/helpdesk`, e os das rotas os da subpasta `http/`.
 
 ## Adaptador de mensageria
 
@@ -29,7 +74,7 @@ A migração futura para a API oficial do WhatsApp (Cloud API) deve consistir em
 
 ### Contrato
 
-O pacote `internal/helpdesk/messaging` define a interface e os tipos neutros; cada provedor fica em um subpacote (`internal/helpdesk/messaging/whatsmeow`, futuramente `internal/helpdesk/messaging/cloudapi`).
+O pacote `internal/features/helpdesk/messaging` define a interface e os tipos neutros; cada provedor fica em um subpacote (`internal/features/helpdesk/messaging/whatsmeow`, futuramente `internal/features/helpdesk/messaging/cloudapi`).
 
 - **Envio:** `SendText`, `SendMedia` (imagem, vídeo, áudio, documento) e `SendContact` (um cartão neutro, `ContactMessage`) com destinatário, conteúdo e identificador de idempotência; retorna o identificador externo da mensagem.
 - **Envio com citação (`TextMessage.Quote`, `MediaMessage.Quote`):** a resposta do responsável citando uma mensagem do chamado, em texto, arquivo ou áudio. Usa o mesmo tipo `Quote` da citação recebida. **Obrigatório** quando há citação: o identificador externo da citada (`ExternalMessageID`). **Opcionais:** se a citada foi enviada pelo setor (`FromSector`; falso = do contato) e o trecho (`Snippet`: tipo e texto, legenda ou nome do arquivo). O Whatsmeow usa os três para montar o contexto da resposta (`ContextInfo`: `StanzaID`, `Participant` e `QuotedMessage`; o texto citando vai como `ExtendedTextMessage`); a API oficial só precisa do identificador. O domínio decide, com o chamado travado, se a mensagem pode ser citada (só do chamado atual, com identificador no WhatsApp e que não seja `unsupported`), grava a citação na mensagem e a lê dela a cada envio, por isso "Reenviar" repete a mesma citação.
@@ -58,14 +103,14 @@ O pacote `internal/helpdesk/messaging` define a interface e os tipos neutros; ca
 
 ### Adaptador falso
 
-- `internal/helpdesk/messaging/fake` implementa o contrato para os testes de integração do backend.
+- `internal/features/helpdesk/messaging/fake` implementa o contrato para os testes de integração do backend.
 - Com `MESSAGING_PROVIDER=fake`, o servidor usa o adaptador falso no lugar do Whatsmeow. Esse modo existe para os testes ponta a ponta, que rodam contra o backend real: só nele existem as rotas `/api/test/messaging/...`, que simulam a leitura e a troca do QR code, a desconexão do número, mensagens recebidas (texto, imagem, vídeo, áudio, documento e arquivo indisponível), mensagens enviadas pelo celular do setor fora do sistema (`send-outside`, que entram no chamado aberto do contato ou, se ele não tiver um, abrem um chamado iniciado pelo celular), citações nas mensagens recebidas (com trecho, só com o identificador ou sem citação), confirmações de entrega e leitura das mensagens enviadas, reações recebidas (do cliente e do celular do setor, inclusive a remoção), a recusa da próxima reação enviada pelo setor (`fail-next-reaction`), a recusa ou o resultado desconhecido da próxima edição ou exclusão para todos enviada pelo XET (`fail-next-change`, com `result` `refused` ou `uncertain`) e a agenda do número, a foto de perfil do contato (definir e limpar em `/profile-picture`, com a imagem gerada servida em `/profile-pictures/{contato}/{miniatura|completa}`), e, com `/edit`, `/revoke` e `/capabilities` abaixo, as alterações de mensagens. O adaptador falso registra as reações enviadas junto com as mensagens (`SentMessages`), como `messaging.Reaction`, as edições e exclusões para todos enviadas como `messaging.MessageEdit` e `messaging.MessageRevoke`, e as mensagens enviadas com a citação que levam (`Quote`: identificador e, quando informados, quem enviou a citada e o trecho).
 - Rotas das alterações de mensagens: `POST /api/test/messaging/sectors/{id}/edit` (alvo, telefone, novo texto) e `/revoke` (alvo e telefone) simulam a edição e a exclusão para todos feitas pelo cliente ou, com `fromSector`, pelo celular do setor; `externalEventId` opcional faz reentrega e eco não gravarem de novo, e `at` (RFC 3339) opcional simula evento atrasado. `POST /api/test/messaging/sectors/{id}/send-outside` (identificador externo, telefone, nome e texto) simula a mensagem enviada pelo celular do setor fora do sistema, com `at` opcional. `POST /api/test/messaging/capabilities` define as janelas em segundos (`editWindowSeconds`, `revokeWindowSeconds`; zero = indisponível) e `receivesChanges`; sem corpo, volta às do WhatsApp (15 min e 48 h, com eventos). Com `receivesChanges` falso, edição e exclusão não chegam.
 - O padrão é `whatsmeow`, e em produção essas rotas não existem.
 
 ### Regras
 
-- Nada fora de `internal/helpdesk/messaging/<provedor>` importa bibliotecas do provedor.
+- Nada fora de `internal/features/helpdesk/messaging/<provedor>` importa bibliotecas do provedor.
 - Os identificadores no banco são neutros (`external_*`) e o setor registra seu provedor (`provider`), permitindo migrar um setor por vez.
 - Os testes de integração usam um adaptador falso que implementa o mesmo contrato.
 
@@ -115,7 +160,7 @@ As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Ide
 ## Tempo real
 
 - O painel recebe novas mensagens, mudanças de fila, responsáveis e status da conexão por WebSocket, filtrados pelo setor do usuário (todos, para o administrador). Os eventos são avisos, e os dados vêm sempre pela API ([ADR 0003](adr/0003-realtime-notices-not-data.md)).
-- Um único endpoint, `GET /api/ws`, autenticado pelo cookie de sessão. O servidor mantém em memória apenas as conexões abertas (pacote `internal/core/realtime`), protegidas por mutex; cada conexão guarda o usuário e só recebe eventos dos setores a que ele tem acesso.
+- Um único endpoint, `GET /api/ws`, autenticado pelo cookie de sessão. O servidor mantém em memória apenas as conexões abertas (pacote `internal/platform/realtime`), protegidas por mutex; cada conexão guarda o usuário e só recebe eventos dos setores a que ele tem acesso. O hub só entrega: os tipos de evento e o JSON (`ticket` com `ticketId`, `connection` sem ele) são definidos pelo helpdesk, em `internal/features/helpdesk/events.go`.
 - Os eventos são avisos, não dados: `{"type": "ticket", "sectorId": 1, "ticketId": 10}` quando um chamado é criado, recebe ou envia mensagem, muda a situação de entrega de uma mensagem, é assumido ou transferido, ou quando o nome ou o cadastro do contato muda (um aviso por chamado aberto dele), e `{"type": "connection", "sectorId": 1}` quando muda a conexão do número. A interface recarrega pela API o que mudou (TanStack Query), que continua sendo a única fonte dos dados e das permissões.
 - Os eventos são publicados somente depois do commit da transação. A publicação não bloqueia: uma conexão lenta, com a fila de saída cheia, é encerrada, e a interface reconecta e recarrega tudo.
 - A interface reconecta sozinha após queda, com espera crescente, e recarrega os dados ao reconectar, para não perder eventos do intervalo. Enquanto a conexão está caída, a tela mostra um aviso de que a atualização em tempo real foi interrompida.
@@ -138,10 +183,19 @@ As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Ide
 ## Áudio e mídia
 
 - O WhatsApp usa áudio OGG/Opus e o navegador grava em WebM/Opus (MP4 no Safari); o backend converte o áudio gravado com ffmpeg antes de enviar.
-- A gravação chega na mesma rota de envio de arquivos (`POST /api/tickets/{id}/messages`, multipart), no campo `voice` em vez de `file`. O pacote `internal/helpdesk/audio` grava a entrada num arquivo temporário (MP4 exige leitura com saltos, que um pipe não permite), converte para OGG/Opus mono a 16 kHz (`libopus`, 32 kbit/s) e lê a duração da última página OGG. Só o arquivo convertido é guardado, com o tipo `audio/ogg; codecs=opus`, e enviado com a marcação de mensagem de voz (PTT no Whatsmeow). O arquivo sai a 16 kHz, a taxa das notas que o próprio aplicativo do WhatsApp grava, e com a onda de 64 valores (de 0 a 100) que ele desenha ao lado da mensagem, lida do arquivo convertido (`audio.Waveform`, em 8 kHz). A onda é só desenho: sem ela a nota ainda toca, e a falta não impede o envio (#399).
+- A gravação chega na mesma rota de envio de arquivos (`POST /api/tickets/{id}/messages`, multipart), no campo `voice` em vez de `file`. O pacote `internal/features/helpdesk/audio` grava a entrada num arquivo temporário (MP4 exige leitura com saltos, que um pipe não permite), converte para OGG/Opus mono a 16 kHz (`libopus`, 32 kbit/s) e lê a duração da última página OGG. Só o arquivo convertido é guardado, com o tipo `audio/ogg; codecs=opus`, e enviado com a marcação de mensagem de voz (PTT no Whatsmeow). O arquivo sai a 16 kHz, a taxa das notas que o próprio aplicativo do WhatsApp grava, e com a onda de 64 valores (de 0 a 100) que ele desenha ao lado da mensagem, lida do arquivo convertido (`audio.Waveform`, em 8 kHz). A onda é só desenho: sem ela a nota ainda toca, e a falta não impede o envio (#399).
 - A conversão acontece depois da conferência de idempotência: repetir o envio devolve a mensagem registrada sem converter de novo.
 - O `ffmpeg` (com `libopus`) precisa estar instalado onde o backend roda: na imagem Docker do backend, no CI e na máquina de desenvolvimento.
 - Imagens e vídeos são exibidos com pré-visualização no painel. Áudios, recebidos ou gravados, tocam num player próprio, feito sobre um elemento `<audio>` sem os controles nativos, para seguir o design system. A rota `GET /api/media/{id}` atende pedidos parciais (`Range`), para os players avançarem e voltarem.
+
+### Transcrição de áudio
+
+O áudio recebido do cliente pode virar texto quando o atendente clica em **Transcrever** (spec #569, ticket #570); nada é transcrito sozinho, e os áudios antigos têm o mesmo botão. O texto fica em `message_transcriptions` (ver [data-model.md](data-model.md)) e é o mesmo para todos que veem o chamado, aberto ou encerrado.
+
+- **Fila:** um único processo em segundo plano no backend, no helpdesk (`internal/features/helpdesk/transcription.go`). Pega o pedido `pending` mais antigo, marca `processing`, lê o arquivo pelo `internal/platform/storage`, chama o serviço e grava `done` com o texto ou `failed` com um motivo curto, só de log e diagnóstico. Um áudio por vez; o índice único parcial em `processing` garante que nunca há dois ao mesmo tempo. Cada áudio tem 5 minutos de tempo limite e, ao iniciar, o que ficou `processing` volta para `pending` e é processado sem um clique novo. Clicar de novo sobre `pending`, `processing` ou `done` devolve o estado atual; `failed` reabre o mesmo pedido. O serviço atende um áudio por vez e responde `429 busy` enquanto está ocupado; a fila trata esse caso como "tentar mais tarde": o pedido volta para `pending` e é tentado de novo, sem virar falha. Só erro de verdade — outro 4xx, 5xx, resposta inválida ou tempo limite — vira `failed`.
+- **Serviço:** o próprio helpdesk chama a API com `net/http` (`transcription_client.go`), na URL de `TRANSCRIBER_URL`, como o `directory` faz na consulta de CNPJ: não há adaptador nem interface, porque não há segunda implementação prevista. A chamada é `POST {TRANSCRIBER_URL}/transcribe`, com os bytes do áudio no corpo e a resposta `{"text": "..."}`; resposta de erro, resposta inválida e demora viram falha. O serviço em si (Python, Whisper small, contêiner com 2 núcleos e 2 GB) é o [ticket #571](https://github.com/gcaspp-labs/xet/issues/571), descrito junto com as bibliotecas Python e o `deploy/compose.yml`.
+- **Configuração:** `TRANSCRIBER_URL` aponta para o serviço. Vazia quer dizer função desligada: a rota responde que está desligada e nada entra na fila. Nos testes de integração e no servidor dos testes ponta a ponta, um serviço falso em `internal/testapi/transcriberfake` responde no lugar do modelo, e o cliente HTTP real fala com ele; com `MESSAGING_PROVIDER=fake`, os controles do falso ficam em `/api/test/transcriber` (`/hold`, `/release`, `/fail`, `/invalid`, `/busy`), como a API de CNPJ falsa.
+- **Tempo real:** cada mudança de estado publica o aviso de chamado do hub (`{"type": "ticket", ...}`) depois do commit; o aviso não leva o texto, e a tela busca a conversa de novo (ADR 0003). Clique repetido sobre `pending`, `processing` ou `done` não muda o estado e não publica aviso.
 
 ## Consulta de CNPJ
 
@@ -163,9 +217,9 @@ A comparação com CNPJá e ReceitaWS está em [research/cnpj-lookup.md](researc
 ## Integração contínua
 
 - GitHub Actions (`.github/workflows/ci.yml`) a cada PR e a cada push na `develop` e na `main`.
-- Os jobs chamam os mesmos alvos do `Makefile` usados localmente, para que o CI e a máquina do desenvolvedor rodem a mesma coisa: `make lint`, `make test-backend`, `make test-e2e` e `make check-generated` (código do sqlc e `go mod tidy` em dia com o commit).
+- Os jobs chamam os mesmos alvos do `Makefile` usados localmente, para que o CI e a máquina do desenvolvedor rodem a mesma coisa: `make lint`, `make test-backend`, `make test-transcriber` (job **Testes do transcriber**), `make test-e2e` e `make check-generated` (código do sqlc e `go mod tidy` em dia com o commit).
 - Os runners Ubuntu já têm Docker, usado pelo testcontainers, pelo golangci-lint, pelo sqlc e pelo banco dos testes ponta a ponta.
-- Cada job tem limite de 15 minutos, para que um passo travado (por exemplo, um mirror lento) falhe logo em vez de prender o runner.
+- Cada job tem limite de 15 minutos; o **Testes ponta a ponta** (e2e) tem 20 porque instala o navegador do Playwright (#592, #596), para que um passo travado (por exemplo, um mirror lento) falhe logo em vez de prender o runner.
 - No CI o `ffmpeg` vem do binário estático da imagem `mwader/static-ffmpeg`, fixada por digest no `Makefile` (`make ci-ffmpeg`), em vez do `apt-get`, que levava mais de um minuto e chegou a travar.
 - O lint do backend monta no container os caches do Go e do golangci-lint (`LINT_CACHE_DIR`, padrão `~/.cache/xet-lint`), guardados no CI com `actions/cache`.
 - Quando os testes ponta a ponta falham, o relatório e os traces do Playwright ficam como artefato por 7 dias.
@@ -221,7 +275,7 @@ Ferramentas de desenvolvimento (não entram no binário, executadas via Docker c
 | Ícones | lucide-react, com traço 1,7 |
 | Notificações na tela | sonner |
 | Datas | date-fns (locale pt-BR) |
-| Dados de emojis | `emojibase-data` 18.0.0 (MIT): catálogo local com nomes em português para busca; o pacote completo ocupa cerca de 52 MB instalado, mas só o arquivo compacto em português (584 kB antes da compressão) entra no frontend. A busca por nome é feita no próprio navegador, sem serviço externo. O backend aceita como reação só um emoji que existe, **por inteiro**, nesse catálogo: a sequência toda tem de estar na tabela (`helpdesk/emoji_catalog.txt`, código próprio embutido por `helpdesk/emoji.go`, com os grupos que o seletor mostra e cada emoji com todos os tons de pele, cerca de 4.000 sequências). Peças válidas combinadas fora do catálogo (`👍‍👨`), símbolo sem o seletor de variação do catálogo (`☺` em vez de `☺️`; a forma curta é recusada, não corrigida) e par de indicadores sem bandeira (`🇽🇽`) são recusados. O limite é o catálogo da versão do pacote: um emoji mais novo só passa depois de regerar a tabela. A tabela é gerada, não escrita à mão: com `npm ci` no frontend, rode em `backend/` `go test ./internal/helpdesk -run TestEmojiCatalogFollowsThePicker -update-emoji-catalog`. O mesmo teste falha quando a versão do pacote ou os grupos do seletor mudam sem a tabela (confere os arquivos do repositório, sem `node_modules`) e, com `node_modules` instalado, quando qualquer emoji do seletor difere da tabela. O `make check-generated` (alvo `check-emoji-catalog`, com `npm ci` no frontend) regera a tabela e falha se ela mudar; no CI isso roda no job "Código gerado", fora dos testes do backend |
+| Dados de emojis | `emojibase-data` 18.0.0 (MIT): catálogo local com nomes em português para busca; o pacote completo ocupa cerca de 52 MB instalado, mas só o arquivo compacto em português (584 kB antes da compressão) entra no frontend. A busca por nome é feita no próprio navegador, sem serviço externo. O backend aceita como reação só um emoji que existe, **por inteiro**, nesse catálogo: a sequência toda tem de estar na tabela (`helpdesk/emoji_catalog.txt`, código próprio embutido por `helpdesk/emoji.go`, com os grupos que o seletor mostra e cada emoji com todos os tons de pele, cerca de 4.000 sequências). Peças válidas combinadas fora do catálogo (`👍‍👨`), símbolo sem o seletor de variação do catálogo (`☺` em vez de `☺️`; a forma curta é recusada, não corrigida) e par de indicadores sem bandeira (`🇽🇽`) são recusados. O limite é o catálogo da versão do pacote: um emoji mais novo só passa depois de regerar a tabela. A tabela é gerada, não escrita à mão: com `npm ci` no frontend, rode em `backend/` `go test ./internal/features/helpdesk -run TestEmojiCatalogFollowsThePicker -update-emoji-catalog`. O mesmo teste falha quando a versão do pacote ou os grupos do seletor mudam sem a tabela (confere os arquivos do repositório, sem `node_modules`) e, com `node_modules` instalado, quando qualquer emoji do seletor difere da tabela. O `make check-generated` (alvo `check-emoji-catalog`, com `npm ci` no frontend) regera a tabela e falha se ela mudar; no CI isso roda no job "Código gerado", fora dos testes do backend |
 | Tempo real | WebSocket nativo do navegador |
 | Gravação de áudio | MediaRecorder nativo do navegador |
 | Testes ponta a ponta | Playwright |
@@ -230,45 +284,101 @@ Ferramentas de desenvolvimento (não entram no binário, executadas via Docker c
 
 O oxlint substitui o ESLint ([ADR 0005](adr/0005-oxlint-instead-of-eslint.md)).
 
+### Transcrição (Python)
+
+O serviço `transcriber` é a única parte em Python do sistema: o motor de transcrição só existe nessa linguagem e fica isolado num contêiner com limite de CPU e memória ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)).
+
+| Uso | Biblioteca |
+| --- | --- |
+| Linguagem | Python 3.12 |
+| HTTP | `http.server` da biblioteca padrão: o serviço tem dois endpoints e uma transcrição por vez, sem precisar de framework |
+| Motor | `faster-whisper` 1.2.1, modelo `small`, `compute_type=int8`, `language=pt`, `cpu_threads=2`, `beam_size=5` |
+| Áudio | `ffmpeg` (binário no contêiner): converte o áudio recebido para wav 16 kHz mono; as amostras vão ao `transcribe`, sem `decode_audio` |
+| Amostras | `numpy` 2.5.5: recebe o wav que o ffmpeg devolve e o entrega ao `transcribe` como um array `float32` normalizado |
+| PyAV | `av` 13.1.0, fixado junto com o faster-whisper; o PyAV 14 tirou o argumento `metadata_errors` que o `decode_audio` usa |
+
+As versões ficam presas em `transcriber/requirements.txt` — `faster-whisper`, `av`, `numpy` e `ctranslate2` (o motor de inferência por baixo do faster-whisper) — na combinação testada com a suíte e com o modelo real; o modelo é baixado no build e a imagem roda com `HF_HUB_OFFLINE=1`.
+
 ## Estrutura do repositório
+
+Hoje:
 
 ```
 backend/                 Serviço Go
   cmd/server/            Ponto de entrada
-  internal/core/         O que serve a todos os módulos
+  internal/platform/     Técnico, sem regra de negócio
+    httpx/               Leitura da requisição, respostas e erros
+    nullable/            Texto vazio vira nulo
+    paging/              Paginação
+    storage/             Armazenamento de arquivos
+    realtime/            Conexões WebSocket e entrega dos avisos (os eventos são do helpdesk)
+  internal/core/         Negócio compartilhado
     auth/                Login, sessão, permissões e middlewares
     users/               Cadastro de usuários e senhas
     sectors/             Setores e módulos vendidos
     directory/           Órgãos e contatos
     audit/               Conjuntos de alterações da auditoria
-    realtime/            Conexões WebSocket e eventos
-    storage/             Armazenamento de arquivos
-    httpx/               Leitura da requisição, respostas e erros
-  internal/helpdesk/     Central de atendimento
-    messaging/           Contrato e adaptadores do WhatsApp
-    audio/               Conversão das gravações
+  internal/features/     Módulos de negócio
+    helpdesk/            Central de atendimento
+      messaging/         Contrato e adaptadores do WhatsApp
+      audio/             Conversão das gravações
   internal/server/       Monta o roteador com as rotas de cada módulo
   internal/testapi/      Sobe o servidor para os testes de integração
   internal/db/           Código gerado pelo sqlc (não editar)
   internal/config/       Configuração por variáveis de ambiente
   internal/testdb/       Bancos isolados para testes de integração
   db/migrations/         Migrações (goose), embutidas no binário
-  db/queries/            SQL para o sqlc
+  db/queries/            SQL para o sqlc, por dono: core/ e helpdesk/
 frontend/                Aplicação React
+transcriber/             Serviço Python de transcrição de áudio
 deploy/                  Docker Compose, Caddyfile
 ```
 
-`internal/core` não importa módulos, e um módulo importa só o `core` e os pacotes de apoio (`db`, `testdb`, `testapi`), nunca outro módulo ([ADR 0002](adr/0002-modular-monolith.md)). Dentro de `core`, `users`, `sectors`, `directory` e `realtime` usam `auth`, e todos podem usar `audit` e `httpx`; `helpdesk/messaging` não conhece nenhum outro domínio e só emite eventos. As regras entre módulos são garantidas pelo `depguard`, em `backend/.golangci.yml`: o `make lint` falha se forem quebradas. Módulo novo ganha pasta própria em `internal/`, uma regra no `depguard` e uma linha em `internal/server`.
+Alvo da reestruturação (#537–#543), com as três camadas:
 
-Cada pacote com rotas expõe um `Handler` com `Routes(r chi.Router)`; `internal/server` só os monta. As rotas de `auth` ficam fora da exigência de sessão, porque incluem o login, e as dos demais já chegam com ela.
+```
+backend/                 Serviço Go
+  cmd/server/            Ponto de entrada; monta as peças
+  internal/platform/     Técnico, sem regra de negócio
+    httpx/               Leitura da requisição, respostas e erros
+    nullable/            Texto vazio vira nulo
+    paging/              Paginação
+    storage/             Armazenamento de arquivos
+    realtime/            Hub das conexões WebSocket (os eventos são do helpdesk)
+  internal/core/         Negócio compartilhado
+    auth/                Login, sessão, permissões e middlewares
+    users/               Cadastro de usuários e senhas
+    sectors/             Setores e módulos atendidos
+    directory/           Órgãos e contatos
+    audit/               Conjuntos de alterações da auditoria
+  internal/features/
+    helpdesk/            Central de atendimento
+      http/              Rotas e respostas HTTP (#543)
+      messaging/         Contrato e adaptadores do WhatsApp
+      audio/             Conversão das gravações
+  internal/server/       Monta o roteador com as rotas das features
+  internal/testapi/      Sobe o servidor para os testes de integração
+  internal/db/           Código gerado pelo sqlc (não editar)
+  internal/config/       Configuração por variáveis de ambiente
+  internal/testdb/       Bancos isolados para testes de integração
+  db/migrations/         Migrações (goose), embutidas no binário
+  db/queries/            SQL para o sqlc, por dono: core/ e helpdesk/ (#542)
+frontend/                Aplicação React
+transcriber/             Serviço Python de transcrição de áudio
+deploy/                  Docker Compose, Caddyfile
+```
 
-Ficam como estão, porque separá-los exigiria mudar o banco ou uma regra: `core/users` consulta os chamados em andamento do usuário antes de desativá-lo; `sectors` mantém as colunas do WhatsApp, gravadas por `helpdesk/connection.go`; `audit_logs` mantém a chave para `tickets`. Pelo mesmo motivo, a rota de edição de contato (`PUT /api/contacts/{id}`) fica em `helpdesk/contact_http.go`: ela completa o órgão dos chamados abertos do contato, regra que é do atendimento.
+As regras entre as camadas estão em "Monólito modular"; enquanto a #540 não entra, quem as garante é o `depguard`, em `backend/.golangci.yml`. Feature nova ganha pasta em `internal/features/`, uma regra no `depguard` e uma linha em `internal/server`.
+
+Cada pacote com rotas expõe um `Handler` com `Routes(r chi.Router)`; `internal/server` só os monta. A pasta `http/` declara o pacote com o nome da feature e o sufixo (`helpdeskhttp`), porque `http` sozinho colidiria com a biblioteca padrão. As rotas de `auth` ficam fora da exigência de sessão, porque incluem o login, e as dos demais já chegam com ela.
+
+Ficam como estão, porque separá-los exigiria mudar o banco ou uma regra: `sectors` mantém as colunas do WhatsApp, gravadas por `helpdesk/connection.go`; `audit_logs` mantém a chave para `tickets`. Pelo mesmo motivo, a rota de edição de contato (`PUT /api/contacts/{id}`) fica em `helpdesk/http/contact_http.go`: ela completa o órgão dos chamados abertos do contato, regra que é do atendimento. A consulta de chamados saiu de `core/users` na #538: o core pergunta pela interface `UpdateBlocker` e o helpdesk responde, na mesma transação, com a implementação ligada no `main`.
 
 ### Um arquivo por assunto
 
-Dentro de cada pacote, cada assunto tem um trio de arquivos: a regra de transferir fica em `helpdesk/transfer.go`, a rota em `helpdesk/transfer_http.go` e os testes em `helpdesk/transfer_test.go`, em pacote externo (`helpdesk_test`). A consulta fica no arquivo do assunto que ela lê, como as correções em `correct.go`. Assunto novo ganha um novo trio, e um arquivo não reúne assuntos diferentes.
+Dentro de cada pacote, cada assunto tem um trio de arquivos: a regra de transferir fica em `helpdesk/transfer.go`, a rota em `helpdesk/http/transfer_http.go` e os testes em `helpdesk/transfer_test.go`, em pacote externo (`helpdesk_test`). A consulta fica no arquivo do assunto que ela lê, como as correções em `correct.go`. Assunto novo ganha um novo trio, e um arquivo não reúne assuntos diferentes.
 
-Ficam sem trio os arquivos sem rota ou que servem a todos os assuntos. Em `helpdesk`: `service.go` (o serviço e seus auxiliares), `errors.go` (os erros do pacote), `errors_http.go` (as respostas de erro compartilhadas pelas rotas), `access.go` (quem vê e quem age no chamado), `inbound.go` (eventos recebidos do adaptador) e `routes.go` (o `Handler` e as rotas do módulo). Em `internal/testapi`, os auxiliares comuns dos testes; cada pacote de testes acrescenta os seus em `helpers_test.go`.
+Ficam sem trio os arquivos sem rota ou que servem a todos os assuntos. Em `helpdesk`: `service.go` (o serviço e seus auxiliares), `errors.go` (os erros do pacote), `access.go` (quem vê e quem age no chamado), `inbound.go` (eventos recebidos do adaptador) e `events.go` (os eventos entregues pelo WebSocket). Em `helpdesk/http`: `errors_http.go` (as respostas de erro compartilhadas pelas rotas) e `routes.go` (o `Handler` e as rotas do módulo). Em `internal/testapi`, os auxiliares comuns dos testes; cada pacote de testes acrescenta os seus em `helpers_test.go`.
 
 ## Referências
 

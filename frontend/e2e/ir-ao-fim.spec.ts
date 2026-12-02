@@ -116,7 +116,7 @@ async function openLongChat(
     })
   for (let i = 1; i <= count; i++) await receive(i)
   await signIn(page, seed.agent, userPassword)
-  await openQueued(page, contactName)
+  await openQueued(page, contactName, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation.getByText(`Mensagem ${count} da conversa`)).toBeVisible()

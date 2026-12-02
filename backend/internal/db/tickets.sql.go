@@ -412,17 +412,35 @@ func (q *Queries) CorrectTicket(ctx context.Context, arg CorrectTicketParams) (T
 
 const countContactTickets = `-- name: CountContactTickets :one
 select count(*) from tickets t
-where t.contact_id = $1
-  and ($2::bigint is null or t.sector_id = $2)
+cross join lateral (select lower(unaccent($1::text)) as term) q
+where t.contact_id = $2
+  and ($3::bigint is null or t.sector_id = $3)
+  and (q.term is null
+      or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
+      or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
+      or exists (select 1 from messages m
+          where m.ticket_id = t.id and m.deleted_at is null
+            and strpos(lower(unaccent(coalesce(m.body, ''))), q.term) > 0)
+      or exists (select 1 from messages m
+          join message_transcriptions mt on mt.message_id = m.id
+          where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+            and strpos(lower(unaccent(coalesce(mt.text, ''))), q.term) > 0))
 `
 
 type CountContactTicketsParams struct {
+	Search    *string
 	ContactID int64
 	SectorID  *int64
 }
 
+// The optional search keeps one ticket for each one whose subject, resolution,
+// a message that is not deleted or the transcription of a received audio that
+// is done contains the term, ignoring case and accents, as in the other
+// searches. An edited message counts by its current body, never by the old
+// version; a deleted audio does not count by its transcription. The term is
+// normalized once per query, in the cross join, and reused by every comparison.
 func (q *Queries) CountContactTickets(ctx context.Context, arg CountContactTicketsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countContactTickets, arg.ContactID, arg.SectorID)
+	row := q.db.QueryRow(ctx, countContactTickets, arg.Search, arg.ContactID, arg.SectorID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -1203,34 +1221,79 @@ func (q *Queries) GetTicketForUpdate(ctx context.Context, id int64) (Ticket, err
 const listContactTickets = `-- name: ListContactTickets :many
 select
     t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
-    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name
+    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
+    case
+        when q.term is null then ''
+        when hit.body is not null then 'message'
+        when transcribed.text is not null then 'transcription'
+        when strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0 then 'subject'
+        when strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0 then 'resolution'
+    end::text as match_field,
+    case
+        when q.term is null then ''
+        when hit.body is not null then hit.body
+        when transcribed.text is not null then transcribed.text
+        when strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0 then t.subject
+        when strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0 then t.resolution
+    end::text as match_text
 from tickets t
+cross join lateral (select lower(unaccent($1::text)) as term) q
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
-where t.contact_id = $1
-  and ($2::bigint is null or t.sector_id = $2)
+left join lateral (
+    select msg.body
+    from messages msg
+    where q.term is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null and msg.body is not null
+      and strpos(lower(unaccent(msg.body)), q.term) > 0
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) hit on true
+left join lateral (
+    select mt.text
+    from messages msg
+    join message_transcriptions mt on mt.message_id = msg.id
+    where q.term is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null and mt.status = 'done'
+      and strpos(lower(unaccent(coalesce(mt.text, ''))), q.term) > 0
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) transcribed on true
+where t.contact_id = $2
+  and ($3::bigint is null or t.sector_id = $3)
+  and (q.term is null
+      or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
+      or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
+      or exists (select 1 from messages m
+          where m.ticket_id = t.id and m.deleted_at is null
+            and strpos(lower(unaccent(coalesce(m.body, ''))), q.term) > 0)
+      or exists (select 1 from messages m
+          join message_transcriptions mt on mt.message_id = m.id
+          where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+            and strpos(lower(unaccent(coalesce(mt.text, ''))), q.term) > 0))
 order by
-    case when $3::text = 'protocol' and $4::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
-    case when $3::text = 'protocol' and $4::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
-    case when $3::text = 'arrived' and $4::text = 'asc' then t.arrived_at end asc nulls last,
-    case when $3::text = 'arrived' and $4::text = 'desc' then t.arrived_at end desc nulls last,
-    case when $3::text = 'contact' and $4::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
-    case when $3::text = 'contact' and $4::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
-    case when $3::text = 'sector' and $4::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
-    case when $3::text = 'sector' and $4::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
-    case when $3::text = 'assignee' and $4::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
-    case when $3::text = 'assignee' and $4::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
-    case when $3::text = 'status' and $4::text = 'asc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end asc nulls last,
-    case when $3::text = 'status' and $4::text = 'desc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end desc nulls last,
-    case when $4::text = 'asc' then t.id end asc,
-    case when $4::text = 'desc' then t.id end desc
-limit 20 offset $5
+    case when $4::text = 'protocol' and $5::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
+    case when $4::text = 'protocol' and $5::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
+    case when $4::text = 'arrived' and $5::text = 'asc' then t.arrived_at end asc nulls last,
+    case when $4::text = 'arrived' and $5::text = 'desc' then t.arrived_at end desc nulls last,
+    case when $4::text = 'contact' and $5::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
+    case when $4::text = 'contact' and $5::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
+    case when $4::text = 'sector' and $5::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
+    case when $4::text = 'sector' and $5::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
+    case when $4::text = 'assignee' and $5::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
+    case when $4::text = 'assignee' and $5::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
+    case when $4::text = 'status' and $5::text = 'asc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end asc nulls last,
+    case when $4::text = 'status' and $5::text = 'desc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end desc nulls last,
+    case when $5::text = 'asc' then t.id end asc,
+    case when $5::text = 'desc' then t.id end desc
+limit 20 offset $6
 `
 
 type ListContactTicketsParams struct {
+	Search     *string
 	ContactID  int64
 	SectorID   *int64
 	Sort       string
@@ -1252,10 +1315,21 @@ type ListContactTicketsRow struct {
 	OrganizationName *string
 	MunicipalityName *string
 	AssigneeName     *string
+	MatchField       string
+	MatchText        string
 }
 
+// The optional search narrows the list to the tickets the count query found and
+// adds where the term appeared: one hit for each ticket, in the order message,
+// transcription, subject and resolution, and the most recent matching message
+// (sent_at, then id) of each kind. The body or the transcription comes along so
+// the excerpt is built with the text as it is, with the accents; the position is
+// found there, in the app, because unaccent does not keep the length of the
+// text. Without the search, the hit is empty. The term is normalized once per
+// query, in the cross join, and reused by every comparison.
 func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTicketsParams) ([]ListContactTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listContactTickets,
+		arg.Search,
 		arg.ContactID,
 		arg.SectorID,
 		arg.Sort,
@@ -1283,6 +1357,8 @@ func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTickets
 			&i.OrganizationName,
 			&i.MunicipalityName,
 			&i.AssigneeName,
+			&i.MatchField,
+			&i.MatchText,
 		); err != nil {
 			return nil, err
 		}
@@ -1497,7 +1573,8 @@ func (q *Queries) ListOpenTickets(ctx context.Context, sectorID int64) ([]ListOp
 const listOrganizationTickets = `-- name: ListOrganizationTickets :many
 select
     t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
-    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name
+    c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
+    '' as match_field, '' as match_text
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -1546,8 +1623,13 @@ type ListOrganizationTicketsRow struct {
 	OrganizationName *string
 	MunicipalityName *string
 	AssigneeName     *string
+	MatchField       string
+	MatchText        string
 }
 
+// The organization history has no search: the hit columns come empty, in the same
+// order and type as the ones from ListContactTickets, so both rows convert to each
+// other and a new column in one query breaks the build instead of being forgotten.
 func (q *Queries) ListOrganizationTickets(ctx context.Context, arg ListOrganizationTicketsParams) ([]ListOrganizationTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationTickets,
 		arg.OrganizationID,
@@ -1577,6 +1659,8 @@ func (q *Queries) ListOrganizationTickets(ctx context.Context, arg ListOrganizat
 			&i.OrganizationName,
 			&i.MunicipalityName,
 			&i.AssigneeName,
+			&i.MatchField,
+			&i.MatchText,
 		); err != nil {
 			return nil, err
 		}

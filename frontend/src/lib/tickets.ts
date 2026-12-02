@@ -198,20 +198,28 @@ export function openTicketOf(sectorId: number, contactId: number) {
   return api<{ ticketId: number | null }>(`/sectors/${sectorId}/contacts/${contactId}/open-ticket`)
 }
 
-// Inicia a conversa pelo número do setor: a primeira mensagem cria o chamado
-// atribuído ao usuário. O mesmo requestId numa nova tentativa não duplica.
-export function useStartConversation(sectorId: number) {
+// Abre a conversa pelo número do setor: a primeira mensagem cria o chamado atribuído ao usuário, e
+// o mesmo requestId numa nova tentativa não duplica. Sem setor (o administrador ainda escolhendo em
+// "Todos os setores", ou com um setor desativado no filtro), nada é enviado: a janela só chama
+// depois da escolha, e o aviso de erro é a rede de segurança.
+export function useStartConversation(sectorId: number | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: { contactId: number; requestId: string; body: string }) =>
-      api<StartedConversation>(`/sectors/${sectorId}/conversations`, {
+    mutationFn: (input: { contactId: number; requestId: string; body: string }) => {
+      if (sectorId === undefined) {
+        throw new Error('Escolha um setor.')
+      }
+      return api<StartedConversation>(`/sectors/${sectorId}/conversations`, {
         method: 'POST',
         body: { contactId: input.contactId, clientRequestId: input.requestId, body: input.body },
-      }),
+      })
+    },
     onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ticketsKey(sectorId) }),
-        queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
-      ]),
+      sectorId === undefined
+        ? undefined
+        : Promise.all([
+            queryClient.invalidateQueries({ queryKey: ticketsKey(sectorId) }),
+            queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
+          ]),
   })
 }

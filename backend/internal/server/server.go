@@ -11,12 +11,13 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/core/directory"
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
-	"github.com/gcaspp-labs/xet/backend/internal/core/realtime"
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
 	"github.com/gcaspp-labs/xet/backend/internal/core/users"
-	"github.com/gcaspp-labs/xet/backend/internal/helpdesk"
-	"github.com/gcaspp-labs/xet/backend/internal/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	helpdeskhttp "github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/http"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 )
 
 // Services holds the service of each module, created by the caller because
@@ -64,11 +65,11 @@ func NewRouter(logger *slog.Logger, s Services, opts Options) http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(authHandler.RequireUser)
-			realtime.NewHandler(logger, s.Auth, s.Hub, opts.SessionCheckInterval).Routes(r)
+			realtime.NewHandler(logger, realtimeSession{s.Auth}, s.Hub, opts.SessionCheckInterval).Routes(r)
 			users.NewHandler(logger, s.Users).Routes(r)
 			sectors.NewHandler(logger, s.Sectors).Routes(r)
 			directory.NewHandler(logger, s.Directory).Routes(r)
-			helpdesk.NewHandler(logger, s.Helpdesk, s.Sectors, opts.Messaging).Routes(r)
+			helpdeskhttp.NewHandler(logger, s.Helpdesk, s.Sectors, opts.Messaging).Routes(r)
 		})
 	})
 

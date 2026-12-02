@@ -2,6 +2,7 @@ import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
   clearSession,
+  defaultMunicipality,
   json,
   ok,
   seedClosedTicket,
@@ -334,4 +335,34 @@ test('o registro por telefone mesclado mostra o aviso da mesclagem, e não a fic
 
   // Sem Correção nem a ficha do telefone.
   await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toHaveCount(0)
+})
+
+// Cabeçalho da ficha do atendimento: o órgão do chamado depois do nome, na mesma linha (#578).
+test('o cabeçalho da ficha mostra o órgão do chamado e, sem órgão, só o nome', async ({
+  page,
+  baseURL,
+}) => {
+  // Encerrado: o órgão do encerramento aparece com o município, na mesma linha do nome.
+  const { ticketId, agent } = await seedClosedTicket(baseURL!)
+  const title = new RegExp(`^Rita \\d+ · Prefeitura \\d+ — ${defaultMunicipality}$`)
+  await signIn(page, agent, userPassword)
+  await page.goto(`/atendimentos/${ticketId}`)
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+
+  // No celular, o título trunca dentro do cabeçalho, sem estourar a largura da tela e sem
+  // empurrar as ações da ficha para fora.
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  )
+  await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  // Cancelado dispensa órgão: o cabeçalho mostra só o nome, sem o separador.
+  const cancelled = await seedCancelledTicket(baseURL!)
+  await clearSession(page)
+  await signIn(page, cancelled.agent, userPassword)
+  await page.goto(`/atendimentos/${cancelled.ticketId}`)
+  await expect(page.getByRole('heading', { name: 'Golpe', exact: true })).toBeVisible()
 })

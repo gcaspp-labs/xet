@@ -2,8 +2,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
+import type { HistoryMatch } from '@/lib/conversation'
 import { type ClosureKind } from '@/lib/format'
-import { type Page, pageParams, type PageRequest, useQueryState } from '@/lib/paging'
+import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
 
 export type ClosureType = ClosureKind
@@ -39,6 +40,9 @@ export type ClosedTicket = {
   // encerrado em Atendimentos (spec #332). A lista manda nulo quando não é mesclado.
   mergedInto?: MergedInto | null
   modules: string[]
+  // Onde a busca achou o termo no conteúdo (spec #606): a origem e o trecho. Vem nulo sem
+  // busca, ou quando o termo só casou com protocolo, contato, órgão ou telefone.
+  match?: HistoryMatch | null
 }
 
 export type ClosedTicketSort =
@@ -81,10 +85,6 @@ export const closedTicketsKey = ['closed-tickets']
 export type ClosedTicketFilterOptions = {
   assignees: { id: number; name: string; active: boolean }[]
   modules: { id: number; name: string; active: boolean }[]
-}
-
-function positiveId(raw: string | null) {
-  return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : undefined
 }
 
 // Busca e filtros guardados no endereço (?busca=, ?periodo=, ?de=, ?ate=, ?canal=,

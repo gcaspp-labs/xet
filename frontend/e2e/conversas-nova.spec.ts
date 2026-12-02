@@ -32,6 +32,7 @@ test('cancela com chamado selecionado e inicia outro pelo próprio setor', async
   const { sector, agent } = await seedSector(baseURL!)
   const { id, phone } = unique()
   const name = `Cliente novo ${id}`
+  const selected = `Cliente selecionado ${id}`
   await seedDirectory(
     baseURL!,
     [{ name: `Prefeitura ${id}` }],
@@ -43,7 +44,7 @@ test('cancela com chamado selecionado e inicia outro pelo próprio setor', async
         data: {
           externalMessageId: `E2E-${id}`,
           phone: unique().phone,
-          contactName: 'Cliente selecionado',
+          contactName: selected,
           body: 'Olá',
         },
       })
@@ -51,14 +52,14 @@ test('cancela com chamado selecionado e inicia outro pelo próprio setor', async
   ).toBeTruthy()
   await signIn(page, agent, userPassword)
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
-  await page.getByRole('button', { name: 'Assumir chamado de Cliente selecionado' }).click()
+  await page.getByRole('button', { name: `Assumir chamado de ${selected}` }).click()
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   const selectedUrl = page.url()
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   await sheet.getByRole('button', { name: 'Cancelar' }).click()
   await expect(page).toHaveURL(selectedUrl)
-  await expect(page.getByRole('heading', { name: 'Cliente selecionado' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: selected })).toBeVisible()
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
   await sheet.getByRole('button', { name: new RegExp(name) }).click()
@@ -124,7 +125,11 @@ test('administrador escolhe o setor para iniciar o chamado', async ({ page, base
   await sheet.getByRole('button', { name: new RegExp(name) }).click()
   await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem do setor escolhido')
   await sheet.getByRole('button', { name: 'Enviar' }).click()
-  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  // O chamado abre com o setor escolhido no filtro da tela (#610).
+  await expect(page).toHaveURL(new RegExp(`/chamados/\\d+\\?setor=${sector.id}$`))
+  await expect(page.getByRole('combobox', { name: 'Setor', exact: true })).toContainText(
+    sector.name,
+  )
   await expect(page.getByRole('heading', { name })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
     'Mensagem do setor escolhido',

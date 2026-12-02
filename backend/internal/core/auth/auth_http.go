@@ -13,8 +13,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/gcaspp-labs/xet/backend/internal/core/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
 // Handler serves the login routes and the session middleware.
@@ -114,6 +114,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, ErrLoginLocked) {
 		httpx.WriteError(w, http.StatusTooManyRequests, "Login bloqueado por excesso de tentativas. Aguarde até 15 minutos e tente novamente.")
+		return
+	}
+	if errors.Is(err, ErrLoginBusy) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "Muitos acessos ao mesmo tempo. Tente de novo em instantes.")
 		return
 	}
 	if err != nil {

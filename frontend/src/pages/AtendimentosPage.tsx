@@ -1,9 +1,10 @@
-import { CircleAlert, Inbox, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleAlert, Inbox, Plus } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { Pagination } from '@/components/Pagination'
 import { PhoneRegistrationSheet } from '@/components/PhoneRegistrationSheet'
+import { MatchLine } from '@/components/SearchMatch'
 import { SearchBox } from '@/components/SearchBox'
 import { SortableTableHead } from '@/components/SortableTableHead'
 import { Topbar } from '@/components/Topbar'
@@ -37,12 +38,14 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { useSectors } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
 import { PhoneTag } from '@/components/TicketChannel'
 import {
   type ChannelChoice,
   type ClosedTicket,
+  type ClosedTicketSort,
   type ClosedTicketsFilter,
   closedTicketColumns,
   defaultClosedTicketColumn,
@@ -53,7 +56,8 @@ import {
   useClosedTicketsFilter,
 } from '@/lib/closed-tickets'
 import { closureTypeLabels, formatPhone, organizationLabel } from '@/lib/format'
-import { usePagedList } from '@/lib/paging'
+import { type PagedList, usePagedList } from '@/lib/paging'
+import { cn } from '@/lib/utils'
 
 const periodChoices: { value: PeriodChoice; label: string }[] = [
   { value: 'all', label: 'Todo o período' },
@@ -253,7 +257,7 @@ function Filters({ filter, onRegister }: { filter: ClosedTicketsFilter; onRegist
           value={filter.query}
           onChange={filter.setQuery}
           label="Buscar chamados"
-          placeholder="Protocolo, contato, telefone ou órgão"
+          placeholder="Protocolo, contato, telefone, órgão ou texto"
         />
         <div className="flex flex-wrap items-center gap-(--space-12)">
           <ToggleGroup
@@ -338,15 +342,30 @@ function Faint({ children }: { children: ReactNode }) {
   return <span className="text-ink-faint">{children}</span>
 }
 
-function SituationCell({ ticket }: { ticket: ClosedTicket }) {
+// O órgão com o município, como a tabela e o cartão do celular mostram.
+function ticketOrganization(ticket: ClosedTicket) {
+  return ticket.organizationName
+    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
+    : undefined
+}
+
+// O desfecho do atendimento, o mesmo selo na célula de situação e no cartão.
+function SituationBadge({ ticket }: { ticket: ClosedTicket }) {
   const type = ticket.closureType ?? 'resolved'
+  return <Badge tone={type === 'cancelled' ? 'danger' : 'neutral'}>{closureTypeLabels[type]}</Badge>
+}
+
+// Para quem o atendimento foi transferido, na célula de situação e no cartão.
+function TransferredTo({ name }: { name: string }) {
+  return <span className="caption text-ink-faint">para {name}</span>
+}
+
+function SituationCell({ ticket }: { ticket: ClosedTicket }) {
   return (
     <span className="flex flex-col items-start gap-(--space-4)">
-      <Badge tone={type === 'cancelled' ? 'danger' : 'neutral'}>{closureTypeLabels[type]}</Badge>
+      <SituationBadge ticket={ticket} />
       {ticket.channel === 'phone' && <PhoneTag />}
-      {ticket.transferredTo && (
-        <span className="caption text-ink-faint">para {ticket.transferredTo.name}</span>
-      )}
+      {ticket.transferredTo && <TransferredTo name={ticket.transferredTo.name} />}
       {ticket.mergedInto && (
         // Fica por cima do link da linha inteira, e leva ao chamado original (spec #332).
         <MergedIntoLink mergedInto={ticket.mergedInto} className="relative z-10" />
@@ -370,53 +389,229 @@ function ModulesCell({ modules }: { modules: string[] }) {
 }
 
 // O link se estica sobre a linha, que precisa ser `relative`: a linha inteira abre a
-// ficha, e o teclado e o leitor de tela continuam num link de verdade.
-function TicketRow({ ticket, isAdmin }: { ticket: ClosedTicket; isAdmin: boolean }) {
-  const organization = ticket.organizationName
-    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
-    : undefined
+// ficha, e o teclado e o leitor de tela continuam num link de verdade. Com o achado da
+// busca, a linha ganha embaixo uma sub-linha na largura toda, que também abre a ficha.
+function TicketRow({
+  ticket,
+  isAdmin,
+  term,
+}: {
+  ticket: ClosedTicket
+  isAdmin: boolean
+  term: string
+}) {
+  const organization = ticketOrganization(ticket)
+  const match = ticket.match ?? null
+  const columns = isAdmin ? 9 : 8
   return (
-    <TableRow className="relative">
-      <TableCell className="mono-num caption whitespace-nowrap">
+    <>
+      {/* O fundo do par acompanha o mouse em qualquer uma das duas linhas: a de cima pinta a
+          de baixo pelo irmão seguinte (`:has(+tr:hover)`) e a de baixo pinta a de cima pelo
+          irmão anterior (`[tr:hover+&]`), sem `peer`, que alcançaria os pares de baixo. */}
+      <TableRow className={cn('relative', match && 'border-b-0 has-[+tr:hover]:bg-muted/50')}>
+        <TableCell className="mono-num caption whitespace-nowrap">
+          <Link
+            to={`/atendimentos/${ticket.id}`}
+            className="body-strong underline-offset-2 after:absolute after:inset-0 hover:text-accent-strong hover:underline"
+          >
+            {ticket.protocol}
+          </Link>
+        </TableCell>
+        <TableCell className="mono-num caption whitespace-nowrap">
+          {ticket.closedAt ? formatClosedAt(ticket.closedAt) : <Faint>—</Faint>}
+        </TableCell>
+        <TableCell className="max-w-[120px]">
+          <p className="truncate" title={ticket.contact.name}>
+            {ticket.contact.name}
+          </p>
+          <p className="mono-num caption text-ink-faint">
+            {ticket.contact.phone ? formatPhone(ticket.contact.phone) : 'Sem telefone'}
+          </p>
+        </TableCell>
+        <TableCell className="max-w-[110px] truncate" title={organization}>
+          {ticket.organizationName ?? <Faint>Não cadastrado</Faint>}
+        </TableCell>
+        {isAdmin && (
+          <TableCell className="max-w-[110px] truncate" title={ticket.sector.name}>
+            {ticket.sector.name}
+          </TableCell>
+        )}
+        <TableCell className="max-w-[100px] truncate" title={ticket.assignee?.name}>
+          {ticket.assignee?.name ?? <Faint>—</Faint>}
+        </TableCell>
+        <TableCell className="max-w-[110px] truncate" title={ticket.subject ?? undefined}>
+          {ticket.subject ?? <Faint>—</Faint>}
+        </TableCell>
+        <TableCell>
+          <ModulesCell modules={ticket.modules} />
+        </TableCell>
+        <TableCell>
+          <SituationCell ticket={ticket} />
+        </TableCell>
+      </TableRow>
+      {match && (
+        <TableRow className="relative [tr:hover+&]:bg-muted/50">
+          <TableCell colSpan={columns} className="px-4 pt-0 pb-2.5 whitespace-normal">
+            <MatchLine match={match} term={term} />
+            {/* O achado faz parte do resultado: clicar nele também abre o atendimento, sem
+                virar um segundo link para o leitor de tela. */}
+            <Link
+              to={`/atendimentos/${ticket.id}`}
+              aria-hidden
+              tabIndex={-1}
+              className="absolute inset-0"
+            />
+          </TableCell>
+        </TableRow>
+      )}
+    </>
+  )
+}
+
+// No celular a tabela de 9 colunas não cabe: a mesma lista vira cartões, com o achado da
+// busca no fim do cartão. O link do protocolo cobre o cartão inteiro, como na linha.
+function TicketCard({
+  ticket,
+  term,
+  isAdmin,
+}: {
+  ticket: ClosedTicket
+  term: string
+  isAdmin: boolean
+}) {
+  const organization = ticketOrganization(ticket)
+  return (
+    <li className="relative flex flex-col gap-1 border-b border-line-soft px-4 py-3 last:border-0">
+      <div className="flex items-center gap-2">
         <Link
           to={`/atendimentos/${ticket.id}`}
-          className="body-strong underline-offset-2 after:absolute after:inset-0 hover:text-accent-strong hover:underline"
+          className="mono-num body-strong text-accent-strong underline-offset-2 after:absolute after:inset-0 hover:underline"
         >
           {ticket.protocol}
         </Link>
-      </TableCell>
-      <TableCell className="mono-num caption whitespace-nowrap">
-        {ticket.closedAt ? formatClosedAt(ticket.closedAt) : <Faint>—</Faint>}
-      </TableCell>
-      <TableCell className="max-w-[120px]">
-        <p className="truncate" title={ticket.contact.name}>
-          {ticket.contact.name}
-        </p>
-        <p className="mono-num caption text-ink-faint">
+        <span className="ml-auto flex items-center gap-1.5">
+          {ticket.channel === 'phone' && <PhoneTag />}
+          <SituationBadge ticket={ticket} />
+        </span>
+      </div>
+      <p className="body-strong truncate" title={ticket.contact.name}>
+        {ticket.contact.name}
+      </p>
+      <p className="caption text-ink-faint">
+        <span className="mono-num">
           {ticket.contact.phone ? formatPhone(ticket.contact.phone) : 'Sem telefone'}
-        </p>
-      </TableCell>
-      <TableCell className="max-w-[110px] truncate" title={organization}>
-        {ticket.organizationName ?? <Faint>Não cadastrado</Faint>}
-      </TableCell>
-      {isAdmin && (
-        <TableCell className="max-w-[110px] truncate" title={ticket.sector.name}>
-          {ticket.sector.name}
-        </TableCell>
+        </span>
+        {organization && ` · ${organization}`}
+        {ticket.transferredTo && (
+          <>
+            {' · '}
+            <TransferredTo name={ticket.transferredTo.name} />
+          </>
+        )}
+      </p>
+      <div className="caption flex flex-wrap items-center gap-x-1.5 text-ink-faint">
+        <span className="mono-num">{ticket.closedAt ? formatClosedAt(ticket.closedAt) : '—'}</span>
+        {ticket.assignee && <span>· {ticket.assignee.name}</span>}
+        {isAdmin && <span>· {ticket.sector.name}</span>}
+      </div>
+      {ticket.subject && <p className="body-sm line-clamp-2">{ticket.subject}</p>}
+      {ticket.mergedInto && (
+        <MergedIntoLink mergedInto={ticket.mergedInto} className="relative z-10 self-start" />
       )}
-      <TableCell className="max-w-[100px] truncate" title={ticket.assignee?.name}>
-        {ticket.assignee?.name ?? <Faint>—</Faint>}
-      </TableCell>
-      <TableCell className="max-w-[110px] truncate" title={ticket.subject ?? undefined}>
-        {ticket.subject ?? <Faint>—</Faint>}
-      </TableCell>
-      <TableCell>
-        <ModulesCell modules={ticket.modules} />
-      </TableCell>
-      <TableCell>
-        <SituationCell ticket={ticket} />
-      </TableCell>
-    </TableRow>
+      {ticket.match && <MatchLine match={ticket.match} term={term} className="mt-0.5" />}
+    </li>
+  )
+}
+
+// Nome de cada coluna na tela. As colunas em si vêm de `closedTicketColumns`, para o
+// seletor do celular acompanhar a tabela sozinho; aqui ficam só os nomes. Setor só
+// aparece para o administrador, como no cabeçalho.
+const sortLabels: Record<ClosedTicketSort, string> = {
+  protocol: 'Protocolo',
+  date: 'Data',
+  contact: 'Contato',
+  organization: 'Órgão',
+  sector: 'Setor',
+  assignee: 'Responsável',
+  subject: 'Assunto',
+  situation: 'Situação',
+}
+
+const sortChoices = Object.entries(closedTicketColumns).map(([value, column]) => ({
+  value,
+  label: sortLabels[column],
+}))
+
+// No celular não há cabeçalho de coluna: a ordem sai daqui, com as mesmas colunas da
+// tabela e o mesmo estado do endereço (?ordem=, ?direcao=). A linha fica acima dos
+// cartões, fora da área que rola, sem mudar a regra de altura da tela (regra 34).
+function MobileSort({
+  list,
+  isAdmin,
+}: {
+  list: Pick<PagedList, 'column' | 'direction' | 'setSort' | 'invertDirection'>
+  isAdmin: boolean
+}) {
+  const items = sortChoices.filter((item) => isAdmin || item.value !== 'setor')
+  const ascending = list.direction === 'asc'
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-line-soft px-4 py-2">
+      <label htmlFor="atendimentos-ordem" className="caption shrink-0 text-ink-faint">
+        Ordenar por
+      </label>
+      <Select
+        items={items}
+        value={list.column}
+        onValueChange={(next) => next && list.setSort(next)}
+      >
+        <SelectTrigger id="atendimentos-ordem" size="sm" className="min-w-0 flex-1">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        onClick={list.invertDirection}
+        aria-label={
+          ascending
+            ? 'Ordem crescente, inverter para decrescente'
+            : 'Ordem decrescente, inverter para crescente'
+        }
+        title={ascending ? 'Ordem crescente' : 'Ordem decrescente'}
+      >
+        {ascending ? (
+          <ArrowUp strokeWidth={1.7} aria-hidden />
+        ) : (
+          <ArrowDown strokeWidth={1.7} aria-hidden />
+        )}
+      </Button>
+    </div>
+  )
+}
+
+function TicketCards({
+  tickets,
+  term,
+  isAdmin,
+}: {
+  tickets: ClosedTicket[]
+  term: string
+  isAdmin: boolean
+}) {
+  return (
+    <ul aria-label="Atendimentos">
+      {tickets.map((ticket) => (
+        <TicketCard key={ticket.id} ticket={ticket} term={term} isAdmin={isAdmin} />
+      ))}
+    </ul>
   )
 }
 
@@ -425,6 +620,7 @@ export default function AtendimentosPage() {
   // devolve a mesma lista.
   const filter = useClosedTicketsFilter()
   const list = usePagedList(closedTicketColumns, defaultClosedTicketColumn, 'desc')
+  const isMobile = useIsMobile()
   const [registering, setRegistering] = useState(false)
   const { data: sectors = [] } = useSectors()
   const { data, error, isPlaceholderData } = useClosedTickets(filter, list.request)
@@ -473,26 +669,42 @@ export default function AtendimentosPage() {
         )}
         <Card className="min-h-0 flex-1 gap-0 py-0">
           {tickets && tickets.length > 0 ? (
-            <Table containerClassName="min-h-0 flex-1 overflow-y-auto">
-              <TableHeader className="sticky top-0 z-10 in-data-[contrast=high]:bg-background">
-                <TableRow>
-                  <SortableTableHead label="Protocolo" column="protocolo" list={list} />
-                  <SortableTableHead label="Data" column="data" list={list} />
-                  <SortableTableHead label="Contato" column="contato" list={list} />
-                  <SortableTableHead label="Órgão" column="orgao" list={list} />
-                  {filter.isAdmin && <SortableTableHead label="Setor" column="setor" list={list} />}
-                  <SortableTableHead label="Responsável" column="responsavel" list={list} />
-                  <SortableTableHead label="Assunto" column="assunto" list={list} />
-                  <TableHead>Módulos</TableHead>
-                  <SortableTableHead label="Situação" column="situacao" list={list} />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {tickets.map((ticket) => (
-                  <TicketRow key={ticket.id} ticket={ticket} isAdmin={filter.isAdmin} />
-                ))}
-              </TableBody>
-            </Table>
+            isMobile ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <MobileSort list={list} isAdmin={filter.isAdmin} />
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <TicketCards tickets={tickets} term={filter.query} isAdmin={filter.isAdmin} />
+                </div>
+              </div>
+            ) : (
+              <Table containerClassName="min-h-0 flex-1 overflow-y-auto">
+                <TableHeader className="sticky top-0 z-10 in-data-[contrast=high]:bg-background">
+                  <TableRow>
+                    <SortableTableHead label="Protocolo" column="protocolo" list={list} />
+                    <SortableTableHead label="Data" column="data" list={list} />
+                    <SortableTableHead label="Contato" column="contato" list={list} />
+                    <SortableTableHead label="Órgão" column="orgao" list={list} />
+                    {filter.isAdmin && (
+                      <SortableTableHead label="Setor" column="setor" list={list} />
+                    )}
+                    <SortableTableHead label="Responsável" column="responsavel" list={list} />
+                    <SortableTableHead label="Assunto" column="assunto" list={list} />
+                    <TableHead>Módulos</TableHead>
+                    <SortableTableHead label="Situação" column="situacao" list={list} />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {tickets.map((ticket) => (
+                    <TicketRow
+                      key={ticket.id}
+                      ticket={ticket}
+                      isAdmin={filter.isAdmin}
+                      term={filter.query}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            )
           ) : (
             tickets && (
               <Empty>

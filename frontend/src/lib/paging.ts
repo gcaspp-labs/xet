@@ -22,6 +22,12 @@ export function pageParams<Sort extends string>(request: PageRequest<Sort>) {
   }
 }
 
+// Um id que veio do endereço (?setor=, ?responsavel=): um número inteiro positivo ou nada. O que
+// não é id — vazio, zero, negativo, texto — vira undefined, e a tela fica sem o filtro.
+export function positiveId(raw: string | null) {
+  return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : undefined
+}
+
 // Atualiza a query string da tela; nulo tira o parâmetro. O estado da navegação
 // (por exemplo, de onde o histórico foi aberto) segue junto com o endereço.
 // O próximo endereço parte do endereço atual do navegador, e não dos parâmetros do
@@ -73,6 +79,12 @@ export function usePagedList<Sort extends string>(
       ? asked
       : firstDirection(column)
   const page = Math.max(1, Math.trunc(Number(params.get('pagina'))) || 1)
+  // O endereço só guarda a coluna fora da padrão e a direção fora da inicial dela.
+  const sortParams = (nextColumn: string, nextDirection: SortDirection) => ({
+    ordem: nextColumn === defaultColumn ? null : nextColumn,
+    direcao: nextDirection === firstDirection(nextColumn) ? null : nextDirection,
+    pagina: null,
+  })
   return {
     column,
     direction,
@@ -90,11 +102,19 @@ export function usePagedList<Sort extends string>(
     toggleSort: (next: string) => {
       const nextDirection: SortDirection =
         column === next ? (direction === 'asc' ? 'desc' : 'asc') : 'asc'
-      update({
-        ordem: next === defaultColumn ? null : next,
-        direcao: nextDirection === firstDirection(next) ? null : nextDirection,
-        pagina: null,
-      })
+      update(sortParams(next, nextDirection))
+    },
+    // Escolher a coluna sem alternar (o seletor do celular): a mesma não mexe em nada;
+    // outra começa crescente, a padrão também, como no clique do cabeçalho.
+    setSort: (next: string) => {
+      if (!Object.hasOwn(columns, next) || next === column) {
+        return
+      }
+      update(sortParams(next, 'asc'))
+    },
+    // Inverter a direção da coluna atual, como o clique de novo no cabeçalho.
+    invertDirection: () => {
+      update(sortParams(column, direction === 'asc' ? 'desc' : 'asc'))
     },
   }
 }

@@ -66,7 +66,7 @@ test('encerramento exige o formulário completo e o cadastro do contato', async 
   await expect(other.getByText('Nenhum chamado encontrado.')).toBeVisible()
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Paulo Cliente')
+  await openQueued(page, 'Paulo Cliente', phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
 
@@ -158,7 +158,7 @@ test('encerramento exige o formulário completo e o cadastro do contato', async 
   // Nova mensagem do cliente abre outro chamado, na fila.
   expect((await receive('Agora é sobre férias')).ok()).toBeTruthy()
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
-  const queue = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await expect(queue.getByRole('button', { name: 'Assumir chamado de Paulo Cliente' })).toHaveCount(
     1,
   )
@@ -182,7 +182,7 @@ test('cancelamento tem motivo opcional, dispensa o cadastro e fica identificado'
 
   // Na fila, o atendente cancela sem assumir, sem cadastrar o contato e sem motivo (#395).
   await signIn(page, agent, userPassword)
-  await openQueued(page, 'Paula Golpe')
+  await openQueued(page, 'Paula Golpe', phone)
   await chooseAction(page, 'Cancelar chamado')
   const sheet = page.getByRole('dialog', { name: 'Cancelar chamado' })
   await expect(sheet.getByLabel('Motivo (opcional)')).toHaveValue('')
@@ -225,12 +225,12 @@ test('cancelamento tem motivo opcional, dispensa o cadastro e fica identificado'
   // Nova mensagem do mesmo número abre outro chamado, na fila.
   expect((await receive('Última chance')).ok()).toBeTruthy()
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
-  const queue = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await expect(queue.getByRole('button', { name: 'Assumir chamado de Paula Golpe' })).toHaveCount(1)
   await expect(queue).toContainText('Última chance')
 
   // Em atendimento, outro atendente não vê a ação; o supervisor cancela.
-  await openQueued(page, 'Paula Golpe')
+  await openQueued(page, 'Paula Golpe', phone)
   const url = page.url()
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
@@ -324,7 +324,7 @@ test('os módulos do contato vêm marcados no encerramento e podem ser alterados
   await api.dispose()
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, `Vera ${id}`)
+  await openQueued(page, `Vera ${id}`, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
@@ -362,7 +362,9 @@ test('cadastra o contato durante o atendimento, só com o nome ou por inteiro', 
   const otherContext = await browser.newContext()
   const otherPanel = await otherContext.newPage()
   await signIn(otherPanel, supervisor, userPassword)
-  const otherQueue = otherPanel.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  const otherQueue = otherPanel.getByRole('region', {
+    name: 'Fila, pendentes, assuntos e histórico',
+  })
   await expect(
     otherQueue.getByRole('button', { name: `Assumir chamado de ${profile}` }),
   ).toBeVisible()
@@ -373,7 +375,7 @@ test('cadastra o contato durante o atendimento, só com o nome ou por inteiro', 
 
   // Na fila, sem assumir, o atendente vê o aviso e o botão junto do contato.
   await signIn(page, agent, userPassword)
-  await openQueued(page, profile)
+  await openQueued(page, profile, phone)
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation).toContainText('Contato não cadastrado')
   await conversation.getByRole('button', { name: 'Cadastrar contato' }).click()
@@ -460,7 +462,7 @@ test('o aviso sobre o botão não bloqueia o clique nem espera o cursor sair', a
   ).toBeTruthy()
 
   await signIn(page, agent, userPassword)
-  await openQueued(page, name)
+  await openQueued(page, name, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
@@ -526,12 +528,13 @@ test('o link do aviso não troca de chamado com a janela aberta', async ({
         })
       ).ok(),
     ).toBeTruthy()
+    return phone
   }
   const first = `Primeiro ${unique().id}`
   const second = `Segundo ${unique().id}`
-  await receive(first)
+  const firstPhone = await receive(first)
   await signIn(page, agent, userPassword)
-  await openQueued(page, first)
+  await openQueued(page, first, firstPhone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   const firstUrl = page.url()
@@ -615,7 +618,7 @@ test('chamado encerrado não mostra o aviso de cadastro', async ({ page, request
 
   // O cancelamento dispensa o cadastro: o contato continua sem cadastro, e o chamado sem aviso.
   await signIn(page, agent, userPassword)
-  await openQueued(page, name)
+  await openQueued(page, name, phone)
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation).toContainText('Contato não cadastrado')
   await chooseAction(page, 'Cancelar chamado')
@@ -658,7 +661,7 @@ test('a janela de cancelamento mostra o erro do servidor quando o chamado já fo
 
   // O atendente abre a janela do cancelamento.
   await signIn(page, agent, userPassword)
-  await openQueued(page, name)
+  await openQueued(page, name, phone)
   await chooseAction(page, 'Cancelar chamado')
   const sheet = page.getByRole('dialog', { name: 'Cancelar chamado' })
   const url = page.url()
@@ -667,7 +670,7 @@ test('a janela de cancelamento mostra o erro do servidor quando o chamado já fo
   const otherContext = await browser.newContext()
   const other = await otherContext.newPage()
   await signIn(other, supervisor, userPassword)
-  await openQueued(other, name)
+  await openQueued(other, name, phone)
   await chooseAction(other, 'Cancelar chamado')
   await other
     .getByRole('dialog', { name: 'Cancelar chamado' })

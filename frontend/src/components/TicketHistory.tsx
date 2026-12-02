@@ -1,6 +1,7 @@
 import { History } from 'lucide-react'
 import { useEffect } from 'react'
 import { Pagination } from '@/components/Pagination'
+import { MatchLine } from '@/components/SearchMatch'
 import { SortableTableHead } from '@/components/SortableTableHead'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { Link, useLocation } from 'react-router'
@@ -22,17 +23,20 @@ import { useQueryState, type SortDirection } from '@/lib/paging'
 import type { HistorySort } from '@/lib/conversation'
 
 // Chamados do contato ou do órgão, do mais recente ao mais antigo, só dos
-// setores do usuário (o backend filtra). Cada um abre a conversa completa.
+// setores do usuário (o backend filtra). Cada um abre a conversa completa. Com a
+// busca, `highlight` é o termo e cada item mostra o achado que o backend escolheu.
 export function TicketHistoryList({
   label,
   entries,
   currentTicketId,
   onOpen,
+  highlight,
 }: {
   label: string
   entries: HistoryEntry[] | undefined
   currentTicketId?: number
   onOpen?: () => void
+  highlight?: string
 }) {
   const location = useLocation()
   if (!entries) {
@@ -54,6 +58,11 @@ export function TicketHistoryList({
         const status = ticketStatusLabel(entry.status, entry.closureType)
         return (
           <li key={entry.id} className="flex flex-col gap-1 py-2.5">
+            {/* Em 320px, "Este chamado" não cabe na linha do protocolo com a situação:
+                vira um rótulo acima, e o protocolo fica sempre inteiro. */}
+            {entry.id === currentTicketId && (
+              <span className="overline text-accent-strong">Este chamado</span>
+            )}
             <div className="flex items-center gap-2">
               <Link
                 to={ticketPath(entry)}
@@ -63,16 +72,13 @@ export function TicketHistoryList({
               >
                 {entry.protocol}
               </Link>
-              {entry.id === currentTicketId && (
-                <span className="caption text-ink-faint">Este chamado</span>
-              )}
               <Badge tone={status.tone} className="ml-auto">
                 {status.label}
               </Badge>
             </div>
-            <p className="caption flex items-center gap-1.5 text-ink-faint">
-              {entry.channel === 'phone' && <PhoneTag />}
-              <span className="truncate">
+            <p className="caption flex items-start gap-1.5 text-ink-faint">
+              {entry.channel === 'phone' && <PhoneTag className="mt-px" />}
+              <span className="line-clamp-2">
                 {entry.sectorName}
                 {entry.organizationName &&
                   ` · ${organizationLabel(entry.organizationName, entry.municipalityName)}`}
@@ -82,7 +88,8 @@ export function TicketHistoryList({
               <span className="mono-num">{formatDateTime(entry.arrivedAt)}</span>
               {entry.assigneeName && ` · ${entry.assigneeName}`}
             </p>
-            {entry.subject && <p className="body-sm">{entry.subject}</p>}
+            {entry.subject && <p className="body-sm line-clamp-2">{entry.subject}</p>}
+            {entry.match && <MatchLine match={entry.match} term={highlight ?? ''} />}
           </li>
         )
       })}

@@ -12,6 +12,7 @@ Os nomes exatos dos jobs do CI (`.github/workflows/ci.yml`) que precisam estar v
 Lint
 Código gerado
 Testes do backend
+Testes do transcriber
 Testes ponta a ponta
 ```
 
@@ -23,12 +24,13 @@ Um PR que toca qualquer um destes caminhos nunca entra sem a pessoa, a não ser 
 ^backend/db/migrations/
 ^backend/internal/core/auth/
 ^backend/internal/core/users/
-^backend/internal/helpdesk/access\.go$
-^backend/internal/helpdesk/messaging/
+^backend/internal/features/helpdesk/access\.go$
+^backend/internal/features/helpdesk/messaging/
 ^deploy/
 ^\.github/
 ^\.claude/
 ^scripts/verify/
+^scripts/check-sensitive-paths\.sh$
 ^AGENTS\.md$
 ^CLAUDE\.md$
 ^docs/agents/
@@ -36,7 +38,9 @@ Um PR que toca qualquer um destes caminhos nunca entra sem a pessoa, a não ser 
 ^frontend/playwright\.config\.ts$
 ```
 
-São as migrações, o login e as permissões, a integração com o WhatsApp (Whatsmeow), a implantação, o CI, as regras dos agentes, a configuração dos testes e o kit de verificação (`scripts/verify/`), para uma jornada não ser enfraquecida no mesmo PR que ela prova.
+São as migrações, o login e as permissões, a integração com o WhatsApp (Whatsmeow), a implantação, o CI, as regras dos agentes, a configuração dos testes, o kit de verificação (`scripts/verify/`) e o próprio script da checagem dos caminhos sensíveis, para uma jornada não ser enfraquecida no mesmo PR que ela prova nem a checagem ser afrouxada sem a pessoa ver.
+
+O bloco é conferido pelo `make check-sensitive-paths`, que roda no `make lint` (job **Lint** do CI): se uma expressão não casar com nenhum arquivo versionado ou tiver sintaxe inválida, o lint falha e lista cada uma. A única exceção é `^\.claude/`, que fica de propósito fora do git.
 
 ## Regra de risco
 
@@ -59,7 +63,7 @@ risk:low
 risk:medium
 ```
 
-Os riscos que entram sem a pessoa **só enquanto o modo comando estiver ligado**, um rótulo por linha. O modo comando é uma janela com fim que a pessoa entrega ao Chief (ex.: até 06:00); passou do horário, desliga sozinho, e a trava não aceita janela com mais de 24h nem fim escrito de forma relativa. Com a janela aberta, as áreas sensíveis também deixam de barrar, em qualquer risco, menos as travadas (bloco abaixo). A janela é conferida de novo no momento da decisão: se ela expirar ou for desligada enquanto a trava consulta o CI, o merge chama a pessoa. As outras checagens continuam valendo: CI verde, parecer `approve` no último commit, nenhum teste removido, um único ticket. Fora da janela, nada muda. Liga e desliga na raiz do repo com o `command-mode.sh` da skill `merge-gate` (`on 06:00`, `status`, `off`), só quando a pessoa pedir. Quando o modo comando é o que libera o merge, a trava imprime uma linha `COMMAND MODE:` para o risco e outra com as áreas sensíveis liberadas; todas vão no comentário do PR.
+Os riscos que entram sem a pessoa **só enquanto o modo comando estiver ligado**, um rótulo por linha. O modo comando é uma janela com fim que a pessoa entrega ao Chief (ex.: até 06:00); passou do horário, desliga sozinho, e a trava não aceita janela com mais de 24h nem fim escrito de forma relativa. Com a janela aberta, as áreas sensíveis também deixam de barrar, em qualquer risco, menos as travadas (bloco abaixo). A janela é conferida de novo no momento da decisão: se ela expirar ou for desligada enquanto a trava consulta o CI, o merge chama a pessoa. As outras checagens continuam valendo: CI verde, parecer `approve` no último commit ou carregado de um anterior como no `## Parecer do revisor`, nenhum teste removido, um único ticket. Fora da janela, nada muda. Liga e desliga na raiz do repo com o `command-mode.sh` da skill `merge-gate` (`on 06:00`, `status`, `off`), só quando a pessoa pedir. Quando o modo comando é o que libera o merge, a trava imprime uma linha `COMMAND MODE:` para o risco e outra com as áreas sensíveis liberadas; todas vão no comentário do PR.
 
 ```command-mode-risk
 risk:high
@@ -80,7 +84,16 @@ merge
 
 ## Parecer do revisor
 
-A `code-review` publica no PR um comentário que começa com este marcador, seguido das linhas `Verdict: approve | request-changes`, `Commit: <sha>` (o sha completo, de 40 caracteres) e `Round: <n>/2`. A trava só aceita um parecer `approve` sobre o último commit do PR.
+A `code-review` publica no PR um comentário que começa com este marcador, seguido das linhas `Verdict: approve | request-changes`, `Commit: <sha>` e `Round: <n>/2`. O formato não muda. O `Commit` é o sha completo do commit avaliado, com 40 caracteres hexadecimais; qualquer outro valor — um sha curto, um nome de branch ou uma opção do git — é recusado. Os 5 checks continuam obrigatórios no último commit do PR.
+
+A trava aceita o `approve` no último commit do PR ou, carregado, num commit anterior `A`, quando as duas condições valem:
+
+- todos os commits entre `A` e o head são merges da develop: cada um tem exatamente dois pais, e o segundo deles está na develop;
+- o `patch-id` do diff da PR contra a develop da época é igual em `A` e no head. O diff é o `git diff <merge-base>..<commit>` e o `patch-id` é comparado com `--verbatim`: espaço e recuo contam.
+
+Quando carrega o approve, a trava imprime, antes do `CLEARED`, a linha `APPROVE CARRIED: <A> → <head>, diff igual`, com os dois shas em 7 caracteres; ela vai no comentário de decisão do PR. Se não conseguir calcular o `patch-id` — falha ao buscar a develop ou um dos commits, sha desconhecido, diff ou `patch-id` vazio —, a trava recusa e chama a pessoa.
+
+O que decide é o diff, não o histórico: se a develop mexer até umas 3 linhas perto das mudanças da PR, mesmo sem conflito, o diff contra a develop nova muda e o approve anterior deixa de valer. Conflito resolvido à mão sempre muda o diff, então sempre pede approve novo. O approve só é carregado quando a develop mexeu longe das linhas da PR. A regra vale para o parecer do Gean e o da Ciely.
 
 O revisor depende de quem implementou o ticket:
 

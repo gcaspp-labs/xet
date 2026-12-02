@@ -105,7 +105,7 @@ async function prepare(baseURL: string, subjects: string[], tickets: number) {
     expect((await agentApi.post(`/api/tickets/${ticket.id}/assign`)).ok()).toBeTruthy()
   }
   await agentApi.dispose()
-  return { sector, agent, supervisor, contacts: contacts.map((contact) => contact.name) }
+  return { sector, agent, supervisor, contacts }
 }
 
 // Antecipa o início em um minuto: uma alteração que não mexe no assunto nem na resolução.
@@ -121,7 +121,7 @@ async function startEarlier(sheet: Locator) {
 test('sugestões dependem dos módulos marcados sem apagar o texto', async ({ page, baseURL }) => {
   const { agent, contacts } = await prepare(baseURL!, ['Folha de pagamento'], 1)
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   const subject = sheet.getByLabel('Assunto')
@@ -169,7 +169,7 @@ test('assuntos iguais mostram os módulos e reúnem soluções sem repetição',
     ).ok(),
   ).toBeTruthy()
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await sheet.getByRole('checkbox', { name: 'Folha' }).check()
@@ -194,7 +194,7 @@ test('escolhe módulo para adicionar assunto quando há mais de um', async ({ pa
   ).toBeTruthy()
   await api.dispose()
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await sheet.getByRole('checkbox', { name: 'Folha' }).check()
@@ -223,7 +223,7 @@ test('módulo desativado durante a pergunta exige escolher outro marcado', async
   const original = modules.find((module) => module.name === 'Folha')!
   await json(await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Patrimônio' } }))
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await sheet.getByRole('checkbox', { name: 'Folha' }).check()
@@ -262,7 +262,7 @@ test('sem módulo ativo marcado exige marcar outro antes de encerrar', async ({ 
   const original = modules.find((module) => module.name === 'Folha')!
   await json(await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Patrimônio' } }))
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await sheet.getByRole('checkbox', { name: 'Folha' }).check()
@@ -344,8 +344,8 @@ test('o responsável consulta soluções durante o atendimento', async ({ page, 
   const { sector, agent, contacts } = await prepare(baseURL!, ['Folha de pagamento'], 1)
   await addSolutions(baseURL!, sector.id, 'Folha de pagamento', ['Confira o contracheque.'])
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
-  const card = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  await page.getByRole('link', { name: contacts[0].name }).click()
+  const card = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await card.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(card).toContainText('Confira o contracheque.')
 })
@@ -357,8 +357,8 @@ test('busca e copia soluções sem interromper a conversa', async ({ page, conte
   await addSolutions(baseURL!, sector.id, 'Admissão', ['Documentos conferidos.'])
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
-  const card = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  await page.getByRole('link', { name: contacts[0].name }).click()
+  const card = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await card.getByRole('tab', { name: 'Assuntos' }).click()
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem durante a consulta')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
@@ -376,9 +376,9 @@ test('busca e copia soluções sem interromper a conversa', async ({ page, conte
   await expect(page.getByText('Solução copiada')).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(long)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveValue('')
-  await page.getByRole('link', { name: contacts[1] }).click()
+  await page.getByRole('link', { name: contacts[1].name }).click()
   await expect(card.getByRole('tab', { name: 'Fila' })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   await expect(card.getByRole('tab', { name: 'Fila' })).toHaveAttribute('aria-selected', 'true')
   await card.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(search).toHaveValue('periodo')
@@ -389,8 +389,8 @@ test('busca e copia soluções sem interromper a conversa', async ({ page, conte
 test('a aba e a busca não passam para outra pessoa depois de sair', async ({ page, baseURL }) => {
   const { agent, supervisor, contacts } = await prepare(baseURL!, ['Férias'], 1)
   await signIn(page, agent, userPassword)
-  await openQueued(page, contacts[0])
-  const card = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  await openQueued(page, contacts[0].name, contacts[0].phone)
+  const card = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await card.getByRole('tab', { name: 'Assuntos' }).click()
   await card.getByRole('searchbox', { name: 'Buscar assuntos e soluções' }).fill('ferias')
 
@@ -407,7 +407,7 @@ test('a aba e a busca não passam para outra pessoa depois de sair', async ({ pa
   await page.getByLabel('Senha').fill(userPassword)
   await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
-  await openQueued(page, contacts[0])
+  await openQueued(page, contacts[0].name, contacts[0].phone)
   await expect(card.getByRole('tab', { name: 'Fila' })).toHaveAttribute('aria-selected', 'true')
   await card.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(card.getByRole('searchbox', { name: 'Buscar assuntos e soluções' })).toHaveValue('')
@@ -418,13 +418,13 @@ test('aba respeita responsável, setor e tela estreita', async ({ page, browser,
   const second = await prepare(baseURL!, [], 1)
   await addSolutions(baseURL!, first.sector.id, 'Folha', ['Solução exclusiva do primeiro setor.'])
   await signIn(page, first.agent, userPassword)
-  await openQueued(page, first.contacts[0])
+  await openQueued(page, first.contacts[0].name, first.contacts[0].phone)
   const firstUrl = page.url()
-  const card = page.getByRole('region', { name: 'Fila, assuntos e pendentes' })
+  const card = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await card.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(card).toContainText('Solução exclusiva do primeiro setor.')
   await page.setViewportSize({ width: 375, height: 812 })
-  // Em tela estreita, um bloco por vez: a Conversa aberta e o painel "Fila, assuntos e pendentes", pelo seletor.
+  // Em tela estreita, um bloco por vez: a Conversa aberta e o painel "Fila, pendentes, assuntos e histórico", pelo seletor.
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation).toBeVisible()
   await expect(card).toBeHidden()
@@ -441,7 +441,7 @@ test('aba respeita responsável, setor e tela estreita', async ({ page, browser,
   await otherContext.close()
   await clearSession(page)
   await signIn(page, second.agent, userPassword)
-  await openQueued(page, second.contacts[0])
+  await openQueued(page, second.contacts[0].name, second.contacts[0].phone)
   await page.getByRole('tablist', { name: 'Mostrar' }).getByRole('tab', { name: /^Fila/ }).click()
   await page.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(page.getByText('Este setor ainda não tem assuntos cadastrados.')).toBeVisible()
@@ -463,14 +463,16 @@ test('supervisor e administrador consultam quando são responsáveis', async ({ 
       })
     ).ok(),
   ).toBeTruthy()
-  for (const name of ['Cliente Supervisor', 'Cliente Administrador']) {
+  const supervisorContact = { name: `Cliente Supervisor ${unique().id}`, phone: unique().phone }
+  const adminContact = { name: `Cliente Administrador ${unique().id}`, phone: unique().phone }
+  for (const contact of [supervisorContact, adminContact]) {
     expect(
       (
         await api.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
           data: {
             externalMessageId: `E2E-${unique().id}`,
-            phone: unique().phone,
-            contactName: name,
+            phone: contact.phone,
+            contactName: contact.name,
             body: 'Ajuda',
           },
         })
@@ -480,8 +482,8 @@ test('supervisor e administrador consultam quando são responsáveis', async ({ 
   await api.dispose()
   await addSolutions(baseURL!, sector.id, 'Orientações', ['Resposta do setor.'])
   await signIn(page, supervisor, userPassword)
-  const adminTicketUrl = `/chamados/${await queuedTicketId(page, 'Cliente Administrador')}`
-  await openQueued(page, 'Cliente Supervisor')
+  const adminTicketUrl = `/chamados/${await queuedTicketId(page, adminContact.phone)}`
+  await openQueued(page, supervisorContact.name, supervisorContact.phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await page.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(page.getByText('Resposta do setor.')).toBeVisible()
@@ -503,7 +505,7 @@ test('o campo Assunto sugere a lista do módulo marcado e um assunto da lista n�
     1,
   )
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   const subject = sheet.getByLabel('Assunto')
@@ -553,8 +555,8 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
   const { sector, agent, contacts } = await prepare(baseURL!, ['Contracheque'], 2)
   await signIn(page, agent, userPassword)
 
-  const fill = async (contact: string, subject: string) => {
-    await openQueued(page, contact)
+  const fill = async (contact: { name: string; phone: string }, subject: string) => {
+    await openQueued(page, contact.name, contact.phone)
     await page.getByRole('button', { name: 'Encerrar' }).click()
     const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
     await sheet.getByLabel('Assunto').fill(subject)
@@ -598,7 +600,7 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
 test('a correção só pergunta quando o assunto é alterado', async ({ page, baseURL }) => {
   const { sector, agent, contacts } = await prepare(baseURL!, [], 1)
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: contacts[0] }).click()
+  await page.getByRole('link', { name: contacts[0].name }).click()
   const ticketUrl = page.url()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const closing = page.getByRole('dialog', { name: 'Encerrar chamado' })
@@ -876,8 +878,11 @@ test('a confirmação de exclusão do assunto diz quantas soluções serão apag
 })
 
 // Abre o encerramento do chamado do contato e preenche o módulo.
-async function openClosing(page: import('@playwright/test').Page, contact: string) {
-  await openQueued(page, contact)
+async function openClosing(
+  page: import('@playwright/test').Page,
+  contact: { name: string; phone: string },
+) {
+  await openQueued(page, contact.name, contact.phone)
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await sheet.getByRole('checkbox', { name: 'Folha' }).click()

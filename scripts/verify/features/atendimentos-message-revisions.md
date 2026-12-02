@@ -9,7 +9,7 @@ No detalhe só leitura do atendimento (`/atendimentos/:id`), o botão da própri
 - [jornada] A edição e a exclusão feitas fora do XET chegam, sem recarregar, à ficha e à janela de versões abertas em duas sessões do mesmo atendente, com "pelo cliente" e o alcance "Para todos (também no WhatsApp)".
 - [jornada] Recarregar mantém o conteúdo, as etiquetas e as versões.
 - [jornada] A ficha segue só leitura: sem campo de mensagem e sem as ações de alterar, restaurar, reenviar ou responder.
-- [não coberto] Setor sem acesso (a API responde 403), temas claro e escuro e alto contraste, e a ordem completa de edições intercaladas entre o XET e o celular do setor (testes ponta a ponta em `frontend/e2e/atendimentos-message-changes.spec.ts` e `message-edit-delete.spec.ts`, e integração em `backend/internal/helpdesk/message_versions_test.go`).
+- [não coberto] Setor sem acesso (a API responde 403), temas claro e escuro e alto contraste, e a ordem completa de edições intercaladas entre o XET e o celular do setor (testes ponta a ponta em `frontend/e2e/atendimentos-message-changes.spec.ts` e `message-edit-delete.spec.ts`, e integração em `backend/internal/features/helpdesk/message_versions_test.go`).
 - [manual] A mesma consulta depois de uma edição ou exclusão real recebida pelo Whatsmeow.
 
 ## How to get to it
