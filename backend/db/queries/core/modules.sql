@@ -41,3 +41,19 @@ for share;
 -- name: ListModuleNames :many
 select id, name from modules
 where id = any(@ids::bigint[]);
+
+-- name: SetModuleLegacySystem :one
+-- The mapping to the legacy system, written apart from the supervisor's edit
+-- (UpdateModule) so saving the module keeps it.
+update modules
+set legacy_system = @legacy_system
+where id = @id and sector_id = @sector_id
+returning *;
+
+-- name: SetModuleLegacySector :one
+-- The mapping to the legacy sector, written apart from the supervisor's edit
+-- (UpdateModule) so saving the module keeps it; it wins over the ticket's sector.
+update modules
+set legacy_sector = @legacy_sector
+where id = @id and sector_id = @sector_id
+returning *;
