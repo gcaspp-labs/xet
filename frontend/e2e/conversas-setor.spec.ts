@@ -1,0 +1,251 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import {
+  admin,
+  adminApi,
+  json,
+  ok,
+  seedSector,
+  signIn,
+  test,
+  unique,
+  userPassword,
+} from './fixtures'
+
+// Mensagem de texto de um contato novo no setor, pelo adaptador falso: cria o chamado na fila.
+async function receive(api: APIRequestContext, sectorId: number, contactName: string) {
+  const { id, phone } = unique()
+  ok(
+    await api.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
+      data: {
+        externalMessageId: `E2E-${id}`,
+        phone,
+        contactName,
+        body: 'Mensagem de teste',
+      },
+    }),
+  )
+}
+
+// Chamado aberto (na fila ou em atendimento) do contato no setor.
+async function ticketOf(api: APIRequestContext, sectorId: number, contactName: string) {
+  const tickets = await json<{ id: number; status: string; contact: { name: string } }[]>(
+    await api.get(`/api/sectors/${sectorId}/tickets`),
+  )
+  const found = tickets.find((ticket) => ticket.contact.name === contactName)
+  expect(found).toBeTruthy()
+  return found!
+}
+
+// Um chamado na fila, um pendente e um em atendimento com o administrador, no setor.
+async function seedSectorTickets(api: APIRequestContext, sectorId: number) {
+  const { id } = unique()
+  const queued = `Fila ${id}`
+  const pending = `Pendente ${id}`
+  const mine = `Meu chamado ${id}`
+
+  await receive(api, sectorId, queued)
+
+  await receive(api, sectorId, pending)
+  const pendingTicket = await ticketOf(api, sectorId, pending)
+  ok(await api.post(`/api/tickets/${pendingTicket.id}/assign`))
+  ok(
+    await api.post(`/api/tickets/${pendingTicket.id}/pending`, {
+      data: { reason: 'Aguardando o retorno do órgão' },
+    }),
+  )
+
+  await receive(api, sectorId, mine)
+  const mineTicket = await ticketOf(api, sectorId, mine)
+  ok(await api.post(`/api/tickets/${mineTicket.id}/assign`))
+
+  return { queued, pending, mine, mineTicketId: mineTicket.id }
+}
+
+const pickerOf = (page: Page) => page.getByRole('combobox', { name: 'Setor', exact: true })
+const myTicketsOf = (page: Page) => page.getByRole('navigation', { name: 'Meus chamados' })
+const panelOf = (page: Page) =>
+  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+
+test('seletor de setor do administrador filtra a tela Chamados inteira', async ({
+  page,
+  browser,
+  baseURL,
+  onlySectors,
+}) => {
+  const first = await seedSector(baseURL!)
+  const second = await seedSector(baseURL!)
+  // Considera só os dois setores do teste: a fila, os pendentes e Meus chamados do administrador
+  // compartilhado ficam exatos.
+  await onlySectors(first.sector.id, second.sector.id)
+
+  const api = await adminApi(baseURL!)
+  const inFirst = await seedSectorTickets(api, first.sector.id)
+  const inSecond = await seedSectorTickets(api, second.sector.id)
+  await api.dispose()
+
+  await signIn(page, admin.email, admin.password)
+  const picker = pickerOf(page)
+  // A tela abre em Todos os setores, com Fila, Pendentes e Meus chamados de todos.
+  await expect(picker).toContainText('Todos os setores')
+  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page.getByText('Meus chamados (2)')).toBeVisible()
+  await expect(myTicketsOf(page).getByRole('listitem')).toHaveCount(2)
+  await expect(myTicketsOf(page)).toContainText(inFirst.mine)
+  await expect(myTicketsOf(page)).toContainText(inSecond.mine)
+  await expect(
+    panelOf(page).getByRole('button', { name: `Assumir chamado de ${inFirst.queued}` }),
+  ).toBeVisible()
+  await expect(
+    panelOf(page).getByRole('button', { name: `Assumir chamado de ${inSecond.queued}` }),
+  ).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Fila, 2 a assumir' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Pendentes, 2 para retomar' })).toBeVisible()
+
+  // Escolher um setor filtra a página inteira e fica no endereço.
+  await picker.click()
+  await page.getByRole('option', { name: first.sector.name, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
+  await expect(picker).toContainText(first.sector.name)
+  await expect(page.getByText('Meus chamados (1)')).toBeVisible()
+  await expect(myTicketsOf(page).getByRole('listitem')).toHaveCount(1)
+  await expect(myTicketsOf(page)).toContainText(inFirst.mine)
+  await expect(myTicketsOf(page)).not.toContainText(inSecond.mine)
+  await expect(
+    panelOf(page).getByRole('button', { name: `Assumir chamado de ${inFirst.queued}` }),
+  ).toBeVisible()
+  await expect(
+    panelOf(page).getByRole('button', { name: `Assumir chamado de ${inSecond.queued}` }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Fila, 1 a assumir' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Pendentes, 1 para retomar' })).toBeVisible()
+  // O pendente da lista é só o do setor escolhido.
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(panelOf(page).getByText(inFirst.pending)).toBeVisible()
+  await expect(panelOf(page).getByText(inSecond.pending)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+
+  // No celular, as abas mostram os mesmos números do setor escolhido.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Meus \(1\)$/ })).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  // Recarregar mantém a escolha.
+  await page.reload()
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
+  await expect(page.getByText('Meus chamados (1)')).toBeVisible()
+
+  // ?aba=pendentes continua valendo junto com o setor escolhido.
+  await page.goto(`/chamados?setor=${first.sector.id}&aba=pendentes`)
+  await expect(page.getByText('Meus chamados (1)')).toBeVisible()
+  await expect(panelOf(page).getByText(inFirst.pending)).toBeVisible()
+
+  // Abrir um chamado do outro setor troca o filtro para o setor dele, sem entrada nova no
+  // histórico do navegador.
+  const historyBefore = await page.evaluate(() => history.length)
+  await page.goto(`/chamados/${inSecond.mineTicketId}?setor=${first.sector.id}`)
+  await expect(page.getByRole('heading', { name: inSecond.mine })).toBeVisible()
+  await expect(page).toHaveURL(
+    new RegExp(`/chamados/${inSecond.mineTicketId}\\?setor=${second.sector.id}$`),
+  )
+  expect(await page.evaluate(() => history.length)).toBe(historyBefore + 1)
+  await expect(pickerOf(page)).toContainText(second.sector.name)
+
+  // Sair do chamado pelo Esc volta para /chamados com o setor, sem o ?aba.
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${second.sector.id}$`))
+  await expect(pickerOf(page)).toContainText(second.sector.name)
+
+  // De volta a Todos os setores: o ?setor sai e as listas voltam a mostrar os dois setores.
+  await pickerOf(page).click()
+  await page.getByRole('option', { name: 'Todos os setores', exact: true }).click()
+  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page.getByText('Meus chamados (2)')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Fila, 2 a assumir' })).toBeVisible()
+
+  // Em Todos os setores, abrir um chamado não muda o filtro.
+  await page.goto(`/chamados/${inFirst.mineTicketId}`)
+  await expect(page.getByRole('heading', { name: inFirst.mine })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${inFirst.mineTicketId}$`))
+  await expect(pickerOf(page)).toContainText('Todos os setores')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/chamados$/)
+
+  // Em Todos os setores, o "+" Novo chamado pede o setor e só libera o resto depois da escolha.
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(sheet.getByRole('combobox', { name: 'Setor', exact: true })).toBeVisible()
+  await expect(sheet.getByRole('searchbox', { name: 'Buscar contato' })).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+  await sheet.getByRole('combobox', { name: 'Setor', exact: true }).click()
+  await page.getByRole('option', { name: second.sector.name, exact: true }).click()
+  await expect(sheet.getByRole('searchbox', { name: 'Buscar contato' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+  await sheet.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(sheet).toHaveCount(0)
+
+  // Com um setor escolhido, o "+" usa esse setor, sem pedir de novo.
+  await pickerOf(page).click()
+  await page.getByRole('option', { name: first.sector.name, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const filteredSheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(filteredSheet.getByRole('combobox', { name: 'Setor', exact: true })).toHaveCount(0)
+  await expect(filteredSheet.getByRole('searchbox', { name: 'Buscar contato' })).toBeVisible()
+  await filteredSheet.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(filteredSheet).toHaveCount(0)
+
+  // ?setor inválido cai em Todos os setores, e o endereço é corrigido.
+  await page.goto('/chamados?setor=999999999')
+  await expect(pickerOf(page)).toContainText('Todos os setores')
+  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page.getByText('Meus chamados (2)')).toBeVisible()
+
+  // Devolver à fila volta para Chamados com o setor escolhido.
+  await page.goto(`/chamados?setor=${second.sector.id}`)
+  await expect(pickerOf(page)).toContainText(second.sector.name)
+  await myTicketsOf(page)
+    .getByRole('link', { name: new RegExp(inSecond.mine) })
+    .click()
+  await expect(page).toHaveURL(
+    new RegExp(`/chamados/${inSecond.mineTicketId}\\?setor=${second.sector.id}$`),
+  )
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  await page.getByRole('menuitem', { name: 'Devolver à fila' }).click()
+  const returnSheet = page.getByRole('dialog', { name: 'Devolver à fila' })
+  await returnSheet.getByRole('button', { name: 'Devolver à fila' }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${second.sector.id}$`))
+  await expect(pickerOf(page)).toContainText(second.sector.name)
+
+  // Cancelar também volta para Chamados com o setor escolhido.
+  await page.goto(`/chamados?setor=${first.sector.id}`)
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+  await myTicketsOf(page)
+    .getByRole('link', { name: new RegExp(inFirst.mine) })
+    .click()
+  await expect(page).toHaveURL(
+    new RegExp(`/chamados/${inFirst.mineTicketId}\\?setor=${first.sector.id}$`),
+  )
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  await page.getByRole('menuitem', { name: 'Cancelar chamado' }).click()
+  const cancelSheet = page.getByRole('dialog', { name: 'Cancelar chamado' })
+  await cancelSheet.getByRole('button', { name: 'Cancelar chamado' }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+
+  // Atendente do setor continua sem o seletor, preso ao próprio setor.
+  const agentContext = await browser.newContext()
+  const agentPage = await agentContext.newPage()
+  await signIn(agentPage, first.agent, userPassword)
+  await expect(pickerOf(agentPage)).toHaveCount(0)
+  await expect(
+    agentPage.getByRole('button', { name: `Assumir chamado de ${inFirst.queued}` }),
+  ).toBeVisible()
+  await expect(
+    agentPage.getByRole('button', { name: `Assumir chamado de ${inSecond.queued}` }),
+  ).toHaveCount(0)
+  await agentContext.close()
+})
