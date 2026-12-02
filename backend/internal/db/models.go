@@ -1251,12 +1251,14 @@ type MessageTranscription struct {
 }
 
 type Module struct {
-	ID        int64
-	SectorID  int64
-	Name      string
-	Active    bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           int64
+	SectorID     int64
+	Name         string
+	Active       bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	LegacySystem *string
+	LegacySector *string
 }
 
 type Municipality struct {
