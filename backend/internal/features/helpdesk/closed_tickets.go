@@ -86,10 +86,11 @@ func searchDigits(search string) *string {
 // ClosedTickets lists the closed tickets the user may see (their own sector,
 // or every sector for an admin) with the search, the filters and the order of
 // the page. From three characters on, the search also looks at the content of
-// the ticket, and each row carries where the term appeared. The sector, the assignee and the module are checked as in the
-// dashboard: an assignee needs a sector and belongs to it. The module is a text
-// the name of any module of the ticket may contain; as the module list is the
-// one of a sector, it needs a sector too.
+// the ticket, and each row carries where the term appeared. The sector, the
+// assignee and the module are checked as in the dashboard: an assignee needs a
+// sector and belongs to it. The module is a text the name of any module of the
+// ticket may contain; as the module list is the one of a sector, it needs a
+// sector too.
 func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter ClosedTicketsFilter, page paging.Request) ([]ClosedTicketEntry, int64, paging.Request, error) {
 	scope, err := s.CheckDashboardFilter(ctx, actor, DashboardFilter{SectorID: filter.SectorID, AssigneeID: filter.AssigneeID})
 	if err != nil {

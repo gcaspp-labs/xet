@@ -74,6 +74,9 @@ type CountClosedTicketsPageParams struct {
 // das mensagens não excluídas e a transcrição pronta dos áudios não excluídos.
 // O texto sem acento é calculado uma vez por consulta, no cross join, na mesma
 // forma dos índices trigram (immutable_unaccent), e não em cada comparação.
+// A condição `q.term is not null and (...)` da busca por conteúdo é a mesma na
+// contagem e na lista, porque cada consulta do sqlc é independente: mudou numa,
+// muda na outra.
 func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTicketsPageParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countClosedTicketsPage,
 		arg.ContentPattern,
@@ -157,8 +160,68 @@ select
         when immutable_unaccent(t.resolution) ilike q.term then t.resolution
         else ''
     end::text as match_text
-from tickets t
-cross join lateral (select immutable_unaccent($1::text) as term) q
+from (
+    select
+        t.id,
+        row_number() over (
+            order by
+                case when $1::text = 'protocol' and $2::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
+                case when $1::text = 'protocol' and $2::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
+                case when $1::text = 'date' and $2::text = 'asc' then t.closed_at end asc nulls last,
+                case when $1::text = 'date' and $2::text = 'desc' then t.closed_at end desc nulls last,
+                case when $1::text = 'contact' and $2::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
+                case when $1::text = 'contact' and $2::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
+                case when $1::text = 'organization' and $2::text = 'asc' then lower(unaccent(o.name)) end asc nulls last,
+                case when $1::text = 'organization' and $2::text = 'desc' then lower(unaccent(o.name)) end desc nulls last,
+                case when $1::text = 'sector' and $2::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
+                case when $1::text = 'sector' and $2::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
+                case when $1::text = 'assignee' and $2::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
+                case when $1::text = 'assignee' and $2::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
+                case when $1::text = 'subject' and $2::text = 'asc' then lower(unaccent(t.subject)) end asc nulls last,
+                case when $1::text = 'subject' and $2::text = 'desc' then lower(unaccent(t.subject)) end desc nulls last,
+                case when $1::text = 'situation' and $2::text = 'asc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end asc nulls last,
+                case when $1::text = 'situation' and $2::text = 'desc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end desc nulls last,
+                case when $2::text = 'asc' then t.id end asc,
+                case when $2::text = 'desc' then t.id end desc
+        ) as page_order
+    from tickets t
+    cross join lateral (select immutable_unaccent($3::text) as term) q
+    join sectors s on s.id = t.sector_id
+    join contacts c on c.id = t.contact_id
+    left join organizations o on o.id = t.organization_id
+    left join users u on u.id = t.assignee_id
+    where t.status = 'closed'
+      and ($4::bigint is null or t.sector_id = $4)
+      and ($5::bigint is null or t.assignee_id = $5)
+      and ($6::ticket_channel is null or t.channel = $6)
+      and ($7::text is null
+          or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
+              where tm.ticket_id = t.id
+                and strpos(lower(unaccent(md.name)), lower(unaccent($7::text))) > 0))
+      and ($8::timestamptz is null or t.closed_at >= $8::timestamptz)
+      and ($9::timestamptz is null or t.closed_at < $9::timestamptz)
+      and ($10::text is null
+          or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($10::text))) > 0)
+      and ($11::text is null
+          or strpos(lower(unaccent(t.protocol)), lower(unaccent($11::text))) > 0
+          or strpos(lower(unaccent(c.name)), lower(unaccent($11::text))) > 0
+          or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($11::text))) > 0
+          or ($12::text is not null and strpos(coalesce(c.phone, ''), $12::text) > 0)
+          or (q.term is not null
+              and (immutable_unaccent(t.subject) ilike q.term
+                or immutable_unaccent(t.resolution) ilike q.term
+                or exists (select 1 from messages m
+                    where m.ticket_id = t.id and m.deleted_at is null
+                      and immutable_unaccent(m.body) ilike q.term)
+                or exists (select 1 from messages m
+                    join message_transcriptions mt on mt.message_id = m.id
+                    where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+                      and immutable_unaccent(mt.text) ilike q.term))))
+    order by page_order
+    limit 20 offset $13
+) listed
+join tickets t on t.id = listed.id
+cross join lateral (select immutable_unaccent($3::text) as term) q
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
@@ -186,56 +249,12 @@ left join lateral (
     order by msg.sent_at desc, msg.id desc
     limit 1
 ) transcribed on true
-where t.status = 'closed'
-  and ($2::bigint is null or t.sector_id = $2)
-  and ($3::bigint is null or t.assignee_id = $3)
-  and ($4::ticket_channel is null or t.channel = $4)
-  and ($5::text is null
-      or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
-          where tm.ticket_id = t.id
-            and strpos(lower(unaccent(md.name)), lower(unaccent($5::text))) > 0))
-  and ($6::timestamptz is null or t.closed_at >= $6::timestamptz)
-  and ($7::timestamptz is null or t.closed_at < $7::timestamptz)
-  and ($8::text is null
-      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($8::text))) > 0)
-  and ($9::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($9::text))) > 0
-      or strpos(lower(unaccent(c.name)), lower(unaccent($9::text))) > 0
-      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($9::text))) > 0
-      or ($10::text is not null and strpos(coalesce(c.phone, ''), $10::text) > 0)
-      or (q.term is not null
-          and (immutable_unaccent(t.subject) ilike q.term
-            or immutable_unaccent(t.resolution) ilike q.term
-            or exists (select 1 from messages m
-                where m.ticket_id = t.id and m.deleted_at is null
-                  and immutable_unaccent(m.body) ilike q.term)
-            or exists (select 1 from messages m
-                join message_transcriptions mt2 on mt2.message_id = m.id
-                where m.ticket_id = t.id and m.deleted_at is null and mt2.status = 'done'
-                  and immutable_unaccent(mt2.text) ilike q.term))))
-order by
-    case when $11::text = 'protocol' and $12::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
-    case when $11::text = 'protocol' and $12::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
-    case when $11::text = 'date' and $12::text = 'asc' then t.closed_at end asc nulls last,
-    case when $11::text = 'date' and $12::text = 'desc' then t.closed_at end desc nulls last,
-    case when $11::text = 'contact' and $12::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
-    case when $11::text = 'contact' and $12::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
-    case when $11::text = 'organization' and $12::text = 'asc' then lower(unaccent(o.name)) end asc nulls last,
-    case when $11::text = 'organization' and $12::text = 'desc' then lower(unaccent(o.name)) end desc nulls last,
-    case when $11::text = 'sector' and $12::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
-    case when $11::text = 'sector' and $12::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
-    case when $11::text = 'assignee' and $12::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
-    case when $11::text = 'assignee' and $12::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
-    case when $11::text = 'subject' and $12::text = 'asc' then lower(unaccent(t.subject)) end asc nulls last,
-    case when $11::text = 'subject' and $12::text = 'desc' then lower(unaccent(t.subject)) end desc nulls last,
-    case when $11::text = 'situation' and $12::text = 'asc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end asc nulls last,
-    case when $11::text = 'situation' and $12::text = 'desc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end desc nulls last,
-    case when $12::text = 'asc' then t.id end asc,
-    case when $12::text = 'desc' then t.id end desc
-limit 20 offset $13
+order by listed.page_order
 `
 
 type ListClosedTicketsPageParams struct {
+	Sort           string
+	Direction      string
 	ContentPattern *string
 	SectorID       *int64
 	AssigneeID     *int64
@@ -246,8 +265,6 @@ type ListClosedTicketsPageParams struct {
 	Subject        *string
 	Search         *string
 	SearchDigits   *string
-	Sort           string
-	Direction      string
 	PageOffset     int32
 }
 
@@ -287,8 +304,16 @@ type ListClosedTicketsPageRow struct {
 // with the text as it is, with the accents; the position is found there, in the
 // app, because unaccent does not keep the length of the text. Without the
 // content search, the hit is empty.
+//
+// The filters, the order and the page are applied first, in the subquery, and
+// the two searches for the excerpt only run for the twenty tickets of the page:
+// a common word in the search does not cost one search per ticket of the whole
+// history. The subquery numbers the rows in the final order, and the outer
+// query keeps that order.
 func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicketsPageParams) ([]ListClosedTicketsPageRow, error) {
 	rows, err := q.db.Query(ctx, listClosedTicketsPage,
+		arg.Sort,
+		arg.Direction,
 		arg.ContentPattern,
 		arg.SectorID,
 		arg.AssigneeID,
@@ -299,8 +324,6 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 		arg.Subject,
 		arg.Search,
 		arg.SearchDigits,
-		arg.Sort,
-		arg.Direction,
 		arg.PageOffset,
 	)
 	if err != nil {
