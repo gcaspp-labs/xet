@@ -2,9 +2,17 @@
 -- com a busca e os filtros no servidor. A data é o momento real do encerramento
 -- (closed_at); o responsável é o assignee_id; o destino de um transferido é o
 -- setor do chamado que nasceu dele (previous_ticket_id é único).
+--
+-- A busca por conteúdo (spec #606, ticket #608) vem em `content_pattern`: o
+-- termo como padrão ILIKE, com os sinais do LIKE escapados, e nulo quando tem
+-- menos de 3 caracteres. Ele olha o assunto, a resolução, o texto e a legenda
+-- das mensagens não excluídas e a transcrição pronta dos áudios não excluídos.
+-- O texto sem acento é calculado uma vez por consulta, no cross join, na mesma
+-- forma dos índices trigram (immutable_unaccent), e não em cada comparação.
 -- name: CountClosedTicketsPage :one
 select count(*)
 from tickets t
+cross join lateral (select immutable_unaccent(sqlc.narg(content_pattern)::text) as term) q
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
@@ -28,9 +36,27 @@ where t.status = 'closed'
       or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(search)::text))) > 0
       or strpos(lower(unaccent(c.name)), lower(unaccent(sqlc.narg(search)::text))) > 0
       or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
-      or (sqlc.narg(search_digits)::text is not null and strpos(coalesce(c.phone, ''), sqlc.narg(search_digits)::text) > 0));
+      or (sqlc.narg(search_digits)::text is not null and strpos(coalesce(c.phone, ''), sqlc.narg(search_digits)::text) > 0)
+      or (q.term is not null
+          and (immutable_unaccent(t.subject) ilike q.term
+            or immutable_unaccent(t.resolution) ilike q.term
+            or exists (select 1 from messages m
+                where m.ticket_id = t.id and m.deleted_at is null
+                  and immutable_unaccent(m.body) ilike q.term)
+            or exists (select 1 from messages m
+                join message_transcriptions mt on mt.message_id = m.id
+                where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+                  and immutable_unaccent(mt.text) ilike q.term))));
 
 -- name: ListClosedTicketsPage :many
+-- The optional search narrows the list to the tickets the count query found and,
+-- from three characters on, adds where the term appeared in the content of the
+-- ticket: one hit for each ticket, in the order message, transcription, subject
+-- and resolution, and the most recent matching message (sent_at, then id) of
+-- each kind. The body or the transcription comes along so the excerpt is built
+-- with the text as it is, with the accents; the position is found there, in the
+-- app, because unaccent does not keep the length of the text. Without the
+-- content search, the hit is empty.
 select
     t.id, t.protocol, t.closure_type, t.channel, t.closed_at, t.subject,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
@@ -41,8 +67,25 @@ select
     ns.id as transferred_sector_id, ns.name as transferred_sector_name,
     mt.id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
-        from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names
+        from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names,
+    case
+        when q.term is null then ''
+        when hit.body is not null then 'message'
+        when transcribed.text is not null then 'transcription'
+        when immutable_unaccent(t.subject) ilike q.term then 'subject'
+        when immutable_unaccent(t.resolution) ilike q.term then 'resolution'
+        else ''
+    end::text as match_field,
+    case
+        when q.term is null then ''
+        when hit.body is not null then hit.body
+        when transcribed.text is not null then transcribed.text
+        when immutable_unaccent(t.subject) ilike q.term then t.subject
+        when immutable_unaccent(t.resolution) ilike q.term then t.resolution
+        else ''
+    end::text as match_text
 from tickets t
+cross join lateral (select immutable_unaccent(sqlc.narg(content_pattern)::text) as term) q
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
@@ -51,6 +94,25 @@ left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
+left join lateral (
+    select msg.body
+    from messages msg
+    where q.term is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null
+      and immutable_unaccent(msg.body) ilike q.term
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) hit on true
+left join lateral (
+    select mtt.text
+    from messages msg
+    join message_transcriptions mtt on mtt.message_id = msg.id
+    where q.term is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null and mtt.status = 'done'
+      and immutable_unaccent(mtt.text) ilike q.term
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) transcribed on true
 where t.status = 'closed'
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
   and (sqlc.narg(assignee_id)::bigint is null or t.assignee_id = sqlc.narg(assignee_id))
@@ -67,7 +129,17 @@ where t.status = 'closed'
       or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(search)::text))) > 0
       or strpos(lower(unaccent(c.name)), lower(unaccent(sqlc.narg(search)::text))) > 0
       or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent(sqlc.narg(search)::text))) > 0
-      or (sqlc.narg(search_digits)::text is not null and strpos(coalesce(c.phone, ''), sqlc.narg(search_digits)::text) > 0))
+      or (sqlc.narg(search_digits)::text is not null and strpos(coalesce(c.phone, ''), sqlc.narg(search_digits)::text) > 0)
+      or (q.term is not null
+          and (immutable_unaccent(t.subject) ilike q.term
+            or immutable_unaccent(t.resolution) ilike q.term
+            or exists (select 1 from messages m
+                where m.ticket_id = t.id and m.deleted_at is null
+                  and immutable_unaccent(m.body) ilike q.term)
+            or exists (select 1 from messages m
+                join message_transcriptions mt2 on mt2.message_id = m.id
+                where m.ticket_id = t.id and m.deleted_at is null and mt2.status = 'done'
+                  and immutable_unaccent(mt2.text) ilike q.term))))
 order by
     case when @sort::text = 'protocol' and @direction::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
     case when @sort::text = 'protocol' and @direction::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,

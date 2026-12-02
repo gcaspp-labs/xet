@@ -13,6 +13,7 @@ import (
 const countClosedTicketsPage = `-- name: CountClosedTicketsPage :one
 select count(*)
 from tickets t
+cross join lateral (select immutable_unaccent($1::text) as term) q
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
@@ -21,42 +22,61 @@ left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 where t.status = 'closed'
-  and ($1::bigint is null or t.sector_id = $1)
-  and ($2::bigint is null or t.assignee_id = $2)
-  and ($3::ticket_channel is null or t.channel = $3)
-  and ($4::text is null
+  and ($2::bigint is null or t.sector_id = $2)
+  and ($3::bigint is null or t.assignee_id = $3)
+  and ($4::ticket_channel is null or t.channel = $4)
+  and ($5::text is null
       or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
           where tm.ticket_id = t.id
-            and strpos(lower(unaccent(md.name)), lower(unaccent($4::text))) > 0))
-  and ($5::timestamptz is null or t.closed_at >= $5::timestamptz)
-  and ($6::timestamptz is null or t.closed_at < $6::timestamptz)
-  and ($7::text is null
-      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($7::text))) > 0)
+            and strpos(lower(unaccent(md.name)), lower(unaccent($5::text))) > 0))
+  and ($6::timestamptz is null or t.closed_at >= $6::timestamptz)
+  and ($7::timestamptz is null or t.closed_at < $7::timestamptz)
   and ($8::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($8::text))) > 0
-      or strpos(lower(unaccent(c.name)), lower(unaccent($8::text))) > 0
-      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($8::text))) > 0
-      or ($9::text is not null and strpos(coalesce(c.phone, ''), $9::text) > 0))
+      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($8::text))) > 0)
+  and ($9::text is null
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent($9::text))) > 0
+      or strpos(lower(unaccent(c.name)), lower(unaccent($9::text))) > 0
+      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($9::text))) > 0
+      or ($10::text is not null and strpos(coalesce(c.phone, ''), $10::text) > 0)
+      or (q.term is not null
+          and (immutable_unaccent(t.subject) ilike q.term
+            or immutable_unaccent(t.resolution) ilike q.term
+            or exists (select 1 from messages m
+                where m.ticket_id = t.id and m.deleted_at is null
+                  and immutable_unaccent(m.body) ilike q.term)
+            or exists (select 1 from messages m
+                join message_transcriptions mt on mt.message_id = m.id
+                where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
+                  and immutable_unaccent(mt.text) ilike q.term))))
 `
 
 type CountClosedTicketsPageParams struct {
-	SectorID     *int64
-	AssigneeID   *int64
-	Channel      NullTicketChannel
-	Module       *string
-	ClosedFrom   *time.Time
-	ClosedUntil  *time.Time
-	Subject      *string
-	Search       *string
-	SearchDigits *string
+	ContentPattern *string
+	SectorID       *int64
+	AssigneeID     *int64
+	Channel        NullTicketChannel
+	Module         *string
+	ClosedFrom     *time.Time
+	ClosedUntil    *time.Time
+	Subject        *string
+	Search         *string
+	SearchDigits   *string
 }
 
 // Histórico de Atendimentos: só chamados encerrados (status = 'closed'), na ordem,
 // com a busca e os filtros no servidor. A data é o momento real do encerramento
 // (closed_at); o responsável é o assignee_id; o destino de um transferido é o
 // setor do chamado que nasceu dele (previous_ticket_id é único).
+//
+// A busca por conteúdo (spec #606, ticket #608) vem em `content_pattern`: o
+// termo como padrão ILIKE, com os sinais do LIKE escapados, e nulo quando tem
+// menos de 3 caracteres. Ele olha o assunto, a resolução, o texto e a legenda
+// das mensagens não excluídas e a transcrição pronta dos áudios não excluídos.
+// O texto sem acento é calculado uma vez por consulta, no cross join, na mesma
+// forma dos índices trigram (immutable_unaccent), e não em cada comparação.
 func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTicketsPageParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countClosedTicketsPage,
+		arg.ContentPattern,
 		arg.SectorID,
 		arg.AssigneeID,
 		arg.Channel,
@@ -120,8 +140,25 @@ select
     ns.id as transferred_sector_id, ns.name as transferred_sector_name,
     mt.id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
-        from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names
+        from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names,
+    case
+        when q.term is null then ''
+        when hit.body is not null then 'message'
+        when transcribed.text is not null then 'transcription'
+        when immutable_unaccent(t.subject) ilike q.term then 'subject'
+        when immutable_unaccent(t.resolution) ilike q.term then 'resolution'
+        else ''
+    end::text as match_field,
+    case
+        when q.term is null then ''
+        when hit.body is not null then hit.body
+        when transcribed.text is not null then transcribed.text
+        when immutable_unaccent(t.subject) ilike q.term then t.subject
+        when immutable_unaccent(t.resolution) ilike q.term then t.resolution
+        else ''
+    end::text as match_text
 from tickets t
+cross join lateral (select immutable_unaccent($1::text) as term) q
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
@@ -130,58 +167,88 @@ left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
+left join lateral (
+    select msg.body
+    from messages msg
+    where q.term is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null
+      and immutable_unaccent(msg.body) ilike q.term
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) hit on true
+left join lateral (
+    select mtt.text
+    from messages msg
+    join message_transcriptions mtt on mtt.message_id = msg.id
+    where q.term is not null
+      and msg.ticket_id = t.id and msg.deleted_at is null and mtt.status = 'done'
+      and immutable_unaccent(mtt.text) ilike q.term
+    order by msg.sent_at desc, msg.id desc
+    limit 1
+) transcribed on true
 where t.status = 'closed'
-  and ($1::bigint is null or t.sector_id = $1)
-  and ($2::bigint is null or t.assignee_id = $2)
-  and ($3::ticket_channel is null or t.channel = $3)
-  and ($4::text is null
+  and ($2::bigint is null or t.sector_id = $2)
+  and ($3::bigint is null or t.assignee_id = $3)
+  and ($4::ticket_channel is null or t.channel = $4)
+  and ($5::text is null
       or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
           where tm.ticket_id = t.id
-            and strpos(lower(unaccent(md.name)), lower(unaccent($4::text))) > 0))
-  and ($5::timestamptz is null or t.closed_at >= $5::timestamptz)
-  and ($6::timestamptz is null or t.closed_at < $6::timestamptz)
-  and ($7::text is null
-      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($7::text))) > 0)
+            and strpos(lower(unaccent(md.name)), lower(unaccent($5::text))) > 0))
+  and ($6::timestamptz is null or t.closed_at >= $6::timestamptz)
+  and ($7::timestamptz is null or t.closed_at < $7::timestamptz)
   and ($8::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($8::text))) > 0
-      or strpos(lower(unaccent(c.name)), lower(unaccent($8::text))) > 0
-      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($8::text))) > 0
-      or ($9::text is not null and strpos(coalesce(c.phone, ''), $9::text) > 0))
+      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($8::text))) > 0)
+  and ($9::text is null
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent($9::text))) > 0
+      or strpos(lower(unaccent(c.name)), lower(unaccent($9::text))) > 0
+      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($9::text))) > 0
+      or ($10::text is not null and strpos(coalesce(c.phone, ''), $10::text) > 0)
+      or (q.term is not null
+          and (immutable_unaccent(t.subject) ilike q.term
+            or immutable_unaccent(t.resolution) ilike q.term
+            or exists (select 1 from messages m
+                where m.ticket_id = t.id and m.deleted_at is null
+                  and immutable_unaccent(m.body) ilike q.term)
+            or exists (select 1 from messages m
+                join message_transcriptions mt2 on mt2.message_id = m.id
+                where m.ticket_id = t.id and m.deleted_at is null and mt2.status = 'done'
+                  and immutable_unaccent(mt2.text) ilike q.term))))
 order by
-    case when $10::text = 'protocol' and $11::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
-    case when $10::text = 'protocol' and $11::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
-    case when $10::text = 'date' and $11::text = 'asc' then t.closed_at end asc nulls last,
-    case when $10::text = 'date' and $11::text = 'desc' then t.closed_at end desc nulls last,
-    case when $10::text = 'contact' and $11::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
-    case when $10::text = 'contact' and $11::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
-    case when $10::text = 'organization' and $11::text = 'asc' then lower(unaccent(o.name)) end asc nulls last,
-    case when $10::text = 'organization' and $11::text = 'desc' then lower(unaccent(o.name)) end desc nulls last,
-    case when $10::text = 'sector' and $11::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
-    case when $10::text = 'sector' and $11::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
-    case when $10::text = 'assignee' and $11::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
-    case when $10::text = 'assignee' and $11::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
-    case when $10::text = 'subject' and $11::text = 'asc' then lower(unaccent(t.subject)) end asc nulls last,
-    case when $10::text = 'subject' and $11::text = 'desc' then lower(unaccent(t.subject)) end desc nulls last,
-    case when $10::text = 'situation' and $11::text = 'asc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end asc nulls last,
-    case when $10::text = 'situation' and $11::text = 'desc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end desc nulls last,
-    case when $11::text = 'asc' then t.id end asc,
-    case when $11::text = 'desc' then t.id end desc
-limit 20 offset $12
+    case when $11::text = 'protocol' and $12::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
+    case when $11::text = 'protocol' and $12::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
+    case when $11::text = 'date' and $12::text = 'asc' then t.closed_at end asc nulls last,
+    case when $11::text = 'date' and $12::text = 'desc' then t.closed_at end desc nulls last,
+    case when $11::text = 'contact' and $12::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
+    case when $11::text = 'contact' and $12::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
+    case when $11::text = 'organization' and $12::text = 'asc' then lower(unaccent(o.name)) end asc nulls last,
+    case when $11::text = 'organization' and $12::text = 'desc' then lower(unaccent(o.name)) end desc nulls last,
+    case when $11::text = 'sector' and $12::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
+    case when $11::text = 'sector' and $12::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
+    case when $11::text = 'assignee' and $12::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
+    case when $11::text = 'assignee' and $12::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
+    case when $11::text = 'subject' and $12::text = 'asc' then lower(unaccent(t.subject)) end asc nulls last,
+    case when $11::text = 'subject' and $12::text = 'desc' then lower(unaccent(t.subject)) end desc nulls last,
+    case when $11::text = 'situation' and $12::text = 'asc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end asc nulls last,
+    case when $11::text = 'situation' and $12::text = 'desc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end desc nulls last,
+    case when $12::text = 'asc' then t.id end asc,
+    case when $12::text = 'desc' then t.id end desc
+limit 20 offset $13
 `
 
 type ListClosedTicketsPageParams struct {
-	SectorID     *int64
-	AssigneeID   *int64
-	Channel      NullTicketChannel
-	Module       *string
-	ClosedFrom   *time.Time
-	ClosedUntil  *time.Time
-	Subject      *string
-	Search       *string
-	SearchDigits *string
-	Sort         string
-	Direction    string
-	PageOffset   int32
+	ContentPattern *string
+	SectorID       *int64
+	AssigneeID     *int64
+	Channel        NullTicketChannel
+	Module         *string
+	ClosedFrom     *time.Time
+	ClosedUntil    *time.Time
+	Subject        *string
+	Search         *string
+	SearchDigits   *string
+	Sort           string
+	Direction      string
+	PageOffset     int32
 }
 
 type ListClosedTicketsPageRow struct {
@@ -208,10 +275,21 @@ type ListClosedTicketsPageRow struct {
 	MergedIntoProtocol     *string
 	MergedIntoStatus       NullTicketStatus
 	ModuleNames            []string
+	MatchField             string
+	MatchText              string
 }
 
+// The optional search narrows the list to the tickets the count query found and,
+// from three characters on, adds where the term appeared in the content of the
+// ticket: one hit for each ticket, in the order message, transcription, subject
+// and resolution, and the most recent matching message (sent_at, then id) of
+// each kind. The body or the transcription comes along so the excerpt is built
+// with the text as it is, with the accents; the position is found there, in the
+// app, because unaccent does not keep the length of the text. Without the
+// content search, the hit is empty.
 func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicketsPageParams) ([]ListClosedTicketsPageRow, error) {
 	rows, err := q.db.Query(ctx, listClosedTicketsPage,
+		arg.ContentPattern,
 		arg.SectorID,
 		arg.AssigneeID,
 		arg.Channel,
@@ -256,6 +334,8 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 			&i.MergedIntoProtocol,
 			&i.MergedIntoStatus,
 			&i.ModuleNames,
+			&i.MatchField,
+			&i.MatchText,
 		); err != nil {
 			return nil, err
 		}

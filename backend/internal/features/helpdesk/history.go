@@ -20,9 +20,9 @@ type HistoryEntry struct {
 	Match *HistoryMatch
 }
 
-// HistoryMatch is where the search term was found in a ticket of the history:
-// the field (message, subject or resolution) and a short excerpt of the text
-// with the term.
+// HistoryMatch is where the search term was found in a ticket: the field
+// (message, transcription, subject or resolution) and a short excerpt of the
+// text with the term.
 type HistoryMatch struct {
 	Field   string
 	Excerpt string

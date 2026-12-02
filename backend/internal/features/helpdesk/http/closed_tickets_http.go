@@ -29,6 +29,10 @@ type closedTicketResponse struct {
 	// MergedInto is the ticket a merged one went to.
 	MergedInto *mergedTicketResponse `json:"mergedInto"`
 	Modules    []string              `json:"modules"`
+	// Match tells where the search term appeared in the content of the ticket;
+	// nil without a search, or when the term only matched the protocol, the
+	// contact, the organization or the phone.
+	Match *matchResponse `json:"match"`
 }
 
 // closedTicketsFilter reads ?q=, ?period= (today, 7d or 30d) or ?from= and ?to=
@@ -143,6 +147,9 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 			item.MergedInto = &mergedTicketResponse{
 				ID: *t.MergedIntoID, Protocol: *t.MergedIntoProtocol, Status: t.MergedIntoStatus.TicketStatus,
 			}
+		}
+		if t.Match != nil {
+			item.Match = &matchResponse{Field: t.Match.Field, Excerpt: t.Match.Excerpt}
 		}
 		out[i] = item
 	}
