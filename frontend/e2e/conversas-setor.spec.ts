@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import {
   admin,
@@ -74,9 +75,11 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
 }) => {
   const first = await seedSector(baseURL!)
   const second = await seedSector(baseURL!)
-  // Considera só os dois setores do teste: a fila, os pendentes e Meus chamados do administrador
+  // Um terceiro setor, desativado no fim do teste, para o "+" Novo chamado com o filtro nele.
+  const inactive = await seedSector(baseURL!)
+  // Considera só os setores do teste: a fila, os pendentes e Meus chamados do administrador
   // compartilhado ficam exatos.
-  await onlySectors(first.sector.id, second.sector.id)
+  await onlySectors(first.sector.id, second.sector.id, inactive.sector.id)
 
   const api = await adminApi(baseURL!)
   const inFirst = await seedSectorTickets(api, first.sector.id)
@@ -261,6 +264,37 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page.getByText('Chamado transferido')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
   await expect(pickerOf(page)).toContainText(first.sector.name)
+
+  // Com um setor desativado escolhido no topo, o "+" Novo chamado ignora o setor do filtro e pede
+  // um ativo. A API não desativa setores; usa o banco isolado criado por make test-e2e.
+  expect(Number.isSafeInteger(inactive.sector.id)).toBeTruthy()
+  execFileSync('docker', [
+    'exec',
+    'xet-e2e-db',
+    'psql',
+    '-U',
+    'xet',
+    '-d',
+    'xet',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-c',
+    `UPDATE sectors SET active = false WHERE id = ${inactive.sector.id}`,
+  ])
+  await page.goto(`/chamados?setor=${inactive.sector.id}`)
+  await expect(pickerOf(page)).toContainText(inactive.sector.name)
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const inactiveSheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(inactiveSheet.getByRole('combobox', { name: 'Setor', exact: true })).toBeVisible()
+  await expect(inactiveSheet.getByRole('searchbox', { name: 'Buscar contato' })).toHaveCount(0)
+  await expect(inactiveSheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+  // A lista do seletor da janela só tem os setores ativos.
+  await inactiveSheet.getByRole('combobox', { name: 'Setor', exact: true }).click()
+  await expect(page.getByRole('option', { name: inactive.sector.name, exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: first.sector.name, exact: true }).click()
+  await expect(inactiveSheet.getByRole('searchbox', { name: 'Buscar contato' })).toBeVisible()
+  await inactiveSheet.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(inactiveSheet).toHaveCount(0)
 
   // Atendente do setor continua sem o seletor, preso ao próprio setor.
   const agentContext = await browser.newContext()

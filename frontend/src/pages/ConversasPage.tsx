@@ -421,8 +421,14 @@ export default function ConversasPage() {
     isAdmin && filterSectorId !== undefined ? `/chamados?setor=${filterSectorId}` : '/chamados'
   const ticketLink = (id: number) =>
     `/chamados/${id}${isAdmin && filterSectorId !== undefined ? `?setor=${filterSectorId}` : ''}`
-  // O setor do "+" Novo chamado: com um setor escolhido, o dele; em Todos, a janela pede.
-  const startSectorId = isAdmin ? filterSectorId : (user?.sectorId ?? undefined)
+  const activeSectorIds = new Set(sectors.filter((item) => item.active).map((item) => item.id))
+  // O setor do "+" Novo chamado: com um setor ativo escolhido, o dele; em Todos os setores, ou com
+  // um setor desativado no filtro, a janela pede um dos ativos.
+  const startSectorId = isAdmin
+    ? filterSectorId !== undefined && activeSectorIds.has(filterSectorId)
+      ? filterSectorId
+      : undefined
+    : (user?.sectorId ?? undefined)
   const showNew = isAdmin || startSectorId !== undefined
   const sectorItems = [
     { value: 'all', label: 'Todos os setores' },
@@ -507,7 +513,6 @@ export default function ConversasPage() {
   // A fila do administrador em Todos os setores só tem os setores ativos, como o sino; com um setor
   // escolhido, mostra o que espera naquele setor, como quem trabalha nele. Atendente e supervisor
   // seguem com o próprio setor.
-  const activeSectorIds = new Set(sectors.filter((item) => item.active).map((item) => item.id))
   const queue = scopedTickets.filter(
     (item) =>
       item.status === 'queued' &&

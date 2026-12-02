@@ -198,11 +198,10 @@ export function openTicketOf(sectorId: number, contactId: number) {
   return api<{ ticketId: number | null }>(`/sectors/${sectorId}/contacts/${contactId}/open-ticket`)
 }
 
-// Inicia a conversa pelo número do setor: a primeira mensagem cria o chamado
-// atribuído ao usuário. O mesmo requestId numa nova tentativa não duplica.
-// Abre a conversa pelo número do setor. Sem setor (o administrador ainda escolhendo em "Todos os
-// setores"), nada é enviado: a janela só chama depois da escolha, e o aviso de erro é a rede de
-// segurança.
+// Abre a conversa pelo número do setor: a primeira mensagem cria o chamado atribuído ao usuário, e
+// o mesmo requestId numa nova tentativa não duplica. Sem setor (o administrador ainda escolhendo em
+// "Todos os setores", ou com um setor desativado no filtro), nada é enviado: a janela só chama
+// depois da escolha, e o aviso de erro é a rede de segurança.
 export function useStartConversation(sectorId: number | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
