@@ -45,6 +45,12 @@ export class FakeXetServer {
   private baseUrl = ''
   private reportGate: Promise<void> | null
   private openReportGate: (() => void) | null = null
+  /**
+   * Resolve quando a conexão da devolução segurada fecha (o cliente abortou).
+   * `releaseReports()` espera por ela para liberar só depois que o servidor viu
+   * a queda; assim a devolução segurada nunca é gravada depois do abandono.
+   */
+  private heldReportClosed: Promise<void> | null = null
 
   constructor(options: FakeXetOptions = {}) {
     this.claims = [...(options.claims ?? [])]
@@ -64,9 +70,19 @@ export class FakeXetServer {
   }
 
   /** Libera a primeira devolução segurada por `holdFirstReport`. */
-  releaseReports(): void {
-    this.openReportGate?.()
+  async releaseReports(): Promise<void> {
+    const open = this.openReportGate
+    if (open === null) {
+      return
+    }
+    // Com a devolução segurada, 'close' do response só vem quando a conexão
+    // cai (o response normal termina em `respond`). Esperar aqui garante a
+    // ordem abortar → servidor percebe a queda → liberar, sem sleep de folga.
+    if (this.heldReportClosed !== null) {
+      await this.heldReportClosed
+    }
     this.openReportGate = null
+    open()
   }
 
   get url(): string {
@@ -121,10 +137,29 @@ export class FakeXetServer {
 
     if (request.method === 'POST' && path === '/internal/legacy/results') {
       this.reportCalls += 1
-      const body = await readBody(request)
-      if (this.reportGate !== null) {
-        const gate = this.reportGate
+      const gate = this.reportGate
+      if (gate !== null) {
         this.reportGate = null
+        // Registra o fechamento da conexão antes de esperar o corpo ou a
+        // liberação: com o response segurado, 'close' só vem quando a conexão
+        // cai (o 'close' do IncomingMessage não vem depois que o corpo
+        // terminou de ser lido). É o sinal de que o cliente abortou.
+        this.heldReportClosed = new Promise<void>((resolve) => {
+          if (request.destroyed || response.destroyed) {
+            resolve()
+            return
+          }
+          response.once('close', () => resolve())
+        })
+      }
+      let body: string
+      try {
+        body = await readBody(request)
+      } catch {
+        // A conexão caiu antes do fim do corpo: não há devolução a gravar.
+        return
+      }
+      if (gate !== null) {
         await gate
         // O cliente abortou o pedido enquanto ele estava seguro: não há para
         // quem responder e o resultado não conta como devolvido.
