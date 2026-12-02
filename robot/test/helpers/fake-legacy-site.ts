@@ -48,6 +48,12 @@ export type FakeLegacyOptions = {
    * ser aplicada (o robô não pode concluir "nunca foi lançado").
    */
   ignoreSearch?: boolean
+  /**
+   * A grade da lista chega vazia e só é preenchida depois deste tempo: imita a
+   * recarga da GeneXus, que mostra a grade vazia enquanto busca. O `find` não
+   * pode concluir "nunca foi lançado" antes de a linha aparecer.
+   */
+  gridDelayMs?: number
 }
 
 const ROBOT_USER = 'robo'
@@ -83,6 +89,7 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     finishedAtReadonly: options.finishedAtReadonly ?? false,
     menuDelayMs: options.menuDelayMs ?? 0,
     ignoreSearch: options.ignoreSearch ?? false,
+    gridDelayMs: options.gridDelayMs ?? 0,
   }
 
   const server = createServer((request, response) => {
@@ -118,6 +125,7 @@ type State = {
   finishedAtReadonly: boolean
   menuDelayMs: number
   ignoreSearch: boolean
+  gridDelayMs: number
 }
 
 async function handle(state: State, request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -314,6 +322,15 @@ function techniciansPage(state: State, search: string, status: string): string {
              .join('')}
          </table>`
 
+  // A recarga da GeneXus mostra a grade vazia e só depois as linhas.
+  const grid =
+    state.gridDelayMs > 0 && rows.length > 0
+      ? `<div id="grade"></div>
+         <script>setTimeout(function () {
+           document.getElementById('grade').innerHTML = ${JSON.stringify(body)}
+         }, ${state.gridDelayMs})</script>`
+      : body
+
   return page(
     'Atendimentos Cadastrados',
     `<h1>Atendimentos Cadastrados</h1>
@@ -325,7 +342,7 @@ function techniciansPage(state: State, search: string, status: string): string {
      </form>
      <input type="image" id="INSERT" title="Inserir" alt="Inserir" src="${TRANSPARENT_GIF}"
             onclick="location.href='/novo';return false">
-     ${body}`,
+     ${grid}`,
   )
 }
 

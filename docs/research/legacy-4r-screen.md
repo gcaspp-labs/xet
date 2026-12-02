@@ -146,14 +146,21 @@ O adaptador espera até 60 s pela lista. Se ela não voltar, uma mensagem de rec
 vira `fieldRefused` e, sem sinal nenhum, `resultUnknown` — porque não dá para saber
 se o legado gravou.
 
+O número **nunca** é lido de um diálogo: o legado não mostra número em aviso, e um
+aviso que repetisse a Solicitação devolveria o ano do protocolo (`2026`), não o
+atendimento. Diálogo só serve para reconhecer a recusa de um campo.
+
 ## Como procurar pelo protocolo
 
 `find(protocolo)` usa a própria lista (Atendimentos Cadastrados): preenche o filtro
 **SOLICITAÇÃO** com `Protocolo XET: <protocolo>` e pressiona Enter; a lista passa a
 mostrar só as linhas que contêm o texto (busca por trecho). Se o filtro foi aplicado
-e a lista não tem a linha, o lançamento nunca foi feito e o resultado é `null`. Se a
-lista não termina de responder, o resultado é erro (`screenUnknown`), nunca `null` —
-senão um "não achei" falso levaria a lançar duas vezes.
+e a grade fica sem a linha e igual por **2,5 s**, com uma segunda leitura depois
+disso, o lançamento nunca foi feito e o resultado é `null`. A janela é longa porque
+a recarga da GeneXus mostra a grade vazia enquanto busca: uma grade vazia por 800 ms
+não prova nada. Se a lista não termina de responder, o resultado é erro
+(`screenUnknown`), nunca `null` — senão um "não achei" falso levaria a lançar duas
+vezes.
 
 | Item | Valor |
 | --- | --- |

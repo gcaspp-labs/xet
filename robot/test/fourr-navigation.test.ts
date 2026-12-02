@@ -165,6 +165,21 @@ describe('FourRAdapter: erros e listas do legado', () => {
     }
   })
 
+  it('não diz "nunca foi lançado" enquanto a grade ainda está carregando', async () => {
+    // A recarga da GeneXus mostra a grade vazia e traz a linha 1,5 s depois.
+    // Com uma janela curta, o robô concluiria "nunca foi lançado" no meio disso.
+    const site = await startFakeLegacySite({ gridDelayMs: 1_500 })
+    const adapter = adapterFor(site, { findTimeoutMs: 8_000 })
+    try {
+      assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
+      assert.deepEqual(await adapter.find(sampleData.protocol), { legacyNumber: '700001' })
+      assert.equal(await adapter.find('XET-2026-999999'), null)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
   it('busca que não termina devolve erro, nunca "nunca foi lançado"', async () => {
     // A lista ignora o filtro: as linhas não mudam e não têm o protocolo.
     const site = await startFakeLegacySite({ ignoreSearch: true })

@@ -75,9 +75,8 @@ const SELECTORS = {
     frameUrl: /prompt[-_]?cliente/i,
     rowSelect: 'input[id^="vSELECT_"]',
   },
-  /** Como o legado mostra que gravou, e onde vem o número. */
+  /** Como o legado mostra a recusa de um campo. O número nunca vem em aviso. */
   result: {
-    successNumber: /(?:n[úu]mero|protocolo|c[óo]digo)\D{0,24}(\d{3,})/i,
     fieldError: /(?:obrigat[óo]ri[oa]|inv[áa]lid[oa]|incorret[oa]|n[ãa]o\s+(?:pode|foi|existe)|erro)/i,
   },
   find: {
@@ -114,8 +113,14 @@ const ACTION_TIMEOUT_MS = 15_000
 const NAVIGATION_TIMEOUT_MS = 30_000
 const CONFIRM_TIMEOUT_MS = 60_000
 const FIND_TIMEOUT_MS = 20_000
-/** Quanto a grade precisa ficar igual para valer como "sem resultado". */
-const SEARCH_SETTLE_MS = 800
+/**
+ * Quanto a grade precisa ficar igual para valer como "sem resultado". A recarga
+ * da GeneXus pode mostrar a grade vazia por mais de um segundo enquanto busca:
+ * uma janela curta devolveria `null` (nunca lançado) com a linha ainda a caminho.
+ */
+const SEARCH_SETTLE_MS = 2_500
+/** Segunda leitura, depois da janela, antes de concluir que a linha não existe. */
+const SEARCH_RECHECK_MS = 700
 /** Teto de páginas da "Pesquisa de Clientes"; evita laço infinito. */
 const MAX_CLIENT_PAGES = 100
 const PROTOCOL_LINE_PREFIX = 'Protocolo XET:'
@@ -396,17 +401,12 @@ export class FourRAdapter implements LegacyAdapter {
       const before = await visibleText(page)
       await button.click()
 
-      // Recusa em diálogo logo depois do clique; se o legado mostrar o número
-      // na confirmação, é ele que vale.
+      // O legado não devolve o número em aviso (o mapa da tela real confirma):
+      // o diálogo só serve para a recusa de campo. Ler número de um aviso que
+      // repita a Solicitação devolveria o ano do protocolo, não o atendimento.
       const early = dialogText
       if (early !== undefined && SELECTORS.result.fieldError.test(early)) {
         throw new LegacyError('fieldRefused', { fieldMessage: early })
-      }
-      if (early !== undefined) {
-        const dialogNumber = extractNumber(early)
-        if (dialogNumber !== undefined) {
-          return dialogNumber
-        }
       }
 
       // O legado volta para a lista; é lá que o número aparece.
@@ -516,7 +516,14 @@ export class FourRAdapter implements LegacyAdapter {
             Date.now() - stableSince >= SEARCH_SETTLE_MS &&
             (changed || rows.length === 0)
           ) {
-            return 'absent'
+            // Antes de dizer "nunca foi lançado", lê a grade de novo, depois
+            // da janela: a recarga da GeneXus pode ter mostrado vazio e só
+            // depois trazer a linha.
+            const confirmed = await this.confirmAbsent(page, needle, rows)
+            if (confirmed) {
+              return 'absent'
+            }
+            stableSince = undefined
           }
         } else {
           last = rows
@@ -528,6 +535,25 @@ export class FourRAdapter implements LegacyAdapter {
     }
 
     return 'timeout'
+  }
+
+  /**
+   * Segunda leitura antes de concluir que a linha não existe: a grade precisa
+   * continuar sem o protocolo e igual à leitura anterior. Se a página recarregou
+   * de novo ou trouxe a linha, não é "nunca foi lançado".
+   */
+  private async confirmAbsent(page: Page, needle: string, previous: readonly string[]): Promise<boolean> {
+    await page.waitForTimeout(SEARCH_RECHECK_MS)
+    let rows: string[] | undefined
+    try {
+      rows = await this.dataRows(page)
+    } catch {
+      return false
+    }
+    if (rows === undefined || rows.some((row) => rowHasNeedle(row, needle))) {
+      return false
+    }
+    return JSON.stringify(rows) === JSON.stringify(previous)
   }
 
   /**
@@ -729,15 +755,6 @@ export function formatFinishedAt(iso: string): string {
   const value = (type: Intl.DateTimeFormatPartTypes): string =>
     parts.find((part) => part.type === type)?.value ?? ''
   return `${value('day')}/${value('month')}/${value('year')} ${value('hour')}:${value('minute')}`
-}
-
-/** Exportado para teste. */
-export function extractNumber(text: string): string | undefined {
-  const match = SELECTORS.result.successNumber.exec(text)
-  if (match?.[1] !== undefined) {
-    return match[1]
-  }
-  return undefined
 }
 
 async function visibleText(page: Page): Promise<string> {
