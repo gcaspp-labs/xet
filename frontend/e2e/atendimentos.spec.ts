@@ -247,6 +247,57 @@ async function seedPhoneRecord(baseURL: string) {
   return { origin, id, contact, module, organization, whatsapp, phone: registered }
 }
 
+// Um setor com dois atendimentos encerrados do mesmo contato: no primeiro o termo está
+// numa mensagem recebida e no nome; no segundo, só no nome. Serve para o achado da busca.
+// `bodies` deixa o teste trocar as mensagens (dois achados, por exemplo).
+async function seedSearchMatch(
+  baseURL: string,
+  bodies = ['A taxa do boleto do Souza está isenta', 'Olá, preciso de ajuda'],
+) {
+  const { sector, agent } = await seedSector(baseURL)
+  const { id, phone } = unique()
+  const contactName = `Maria Souza ${id}`
+  const [organization] = await seedDirectory(
+    baseURL,
+    [{ name: `Prefeitura de Itu ${id}` }],
+    [{ name: contactName, phone, organization: 0, sector: sector.id }],
+  )
+  const admins = await adminApi(baseURL)
+  ok(await admins.post(`/api/sectors/${sector.id}/connection`))
+  ok(await admins.post(`/api/test/messaging/sectors/${sector.id}/pair`))
+  const module = await json<{ id: number }>(
+    await admins.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+  await admins.dispose()
+
+  const system = await apiRequest.newContext({ baseURL })
+  const api = await agentApi(baseURL, agent)
+  const closed: Ticket[] = []
+  for (const [index, body] of bodies.entries()) {
+    ok(
+      await system.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: { externalMessageId: `E2E-${id}-${index}`, phone, contactName, body },
+      }),
+    )
+    const ticket = await queued(api, sector.id, contactName)
+    ok(await api.post(`/api/tickets/${ticket.id}/assign`))
+    ok(
+      await api.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: index === 0 ? 'Isenção da taxa' : 'Atendimento geral',
+          resolution: 'Orientado.',
+          moduleIds: [module.id],
+          organizationId: organization.id,
+        },
+      }),
+    )
+    closed.push(ticket)
+  }
+  await system.dispose()
+  await api.dispose()
+  return { sector, agent, contactName, closed }
+}
+
 test('registro por telefone aparece com a marca Telefone, e o filtro Canal recorta a lista', async ({
   page,
   baseURL,
@@ -547,6 +598,126 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await h.secondApi.dispose()
 })
 
+test('busca pelo texto mostra o achado na linha da tabela e no cartão do celular', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedSearchMatch(baseURL!)
+  await openList(page, h.agent, userPassword)
+  const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+  await expect(search).toHaveAttribute(
+    'placeholder',
+    'Protocolo, contato, telefone, órgão ou texto',
+  )
+  const [withText, onlyName] = h.closed
+
+  // Só a mensagem tem "boleto": a linha mostra a origem e o trecho, com o termo destacado.
+  await search.fill('boleto')
+  const table = page.getByRole('table')
+  await expect(table).toContainText(withText.protocol)
+  await expect(table).not.toContainText(onlyName.protocol)
+  await expect(table).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
+  await expect(table.locator('mark')).toHaveText('boleto')
+  // O achado não vira um segundo link para o leitor de tela: só o protocolo é acessível.
+  await expect(table.getByRole('link')).toHaveCount(1)
+  await expect(page).toHaveURL(/busca=boleto/)
+
+  // O mouse sobre o achado pinta a linha inteira: a do atendimento e a do achado, na mesma cor.
+  const rows = table.locator('tbody').getByRole('row')
+  await expect(rows).toHaveCount(2)
+  const backgrounds = () =>
+    rows.evaluateAll((elements) =>
+      elements.map((element) => getComputedStyle(element).backgroundColor),
+    )
+  const transparent = 'rgba(0, 0, 0, 0)'
+  expect(await backgrounds()).toEqual([transparent, transparent])
+  await rows.nth(1).hover()
+  await expect
+    .poll(async () => (await backgrounds()).every((color) => color !== transparent))
+    .toBe(true)
+  expect(new Set(await backgrounds()).size).toBe(1)
+  // E o contrário também: o mouse na linha do atendimento pinta o achado.
+  await rows.nth(0).hover()
+  await expect
+    .poll(async () => {
+      const [row, match] = await backgrounds()
+      return row !== transparent && row === match
+    })
+    .toBe(true)
+
+  // O termo está no nome do contato e na mensagem: o achado aparece mesmo assim.
+  await search.fill('souza')
+  await expect(table).toContainText(withText.protocol)
+  await expect(table).toContainText(onlyName.protocol)
+  await expect(table.locator('mark')).toHaveText('Souza')
+
+  // Com 2 letras a busca não olha o conteúdo: o nome casa, mas não há achado.
+  await search.fill('so')
+  await expect(table.locator('mark')).toHaveCount(0)
+  await expect(table).not.toContainText('Mensagem:')
+
+  // Voltar de um atendimento mantém a busca no endereço e o achado na linha.
+  await search.fill('boleto')
+  await table.getByRole('link', { name: withText.protocol }).click()
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${withText.id}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(/busca=boleto/)
+  await expect(search).toHaveValue('boleto')
+  await expect(page.getByRole('table').locator('mark')).toHaveText('boleto')
+
+  // Clicar no achado também abre o atendimento.
+  await page.getByRole('table').getByText('Mensagem:').click({ force: true })
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${withText.id}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(/busca=boleto/)
+
+  // No celular a listagem vira cartões, com o achado no fim do cartão.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const cards = page.getByRole('list', { name: 'Atendimentos' })
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await expect(cards.getByRole('listitem')).toHaveCount(1)
+  await expect(cards).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
+  await expect(cards.locator('mark')).toHaveText('boleto')
+})
+
+test('o destaque do mouse fica no atendimento apontado, sem pintar os de baixo', async ({
+  page,
+  baseURL,
+}) => {
+  // Dois atendimentos com achado: o mouse no primeiro não pode pintar o achado do segundo.
+  const h = await seedSearchMatch(baseURL!, [
+    'A taxa do boleto está isenta',
+    'O boleto de ontem já foi pago',
+  ])
+  await openList(page, h.agent, userPassword)
+  await page.getByRole('searchbox', { name: 'Buscar chamados' }).fill('boleto')
+  const table = page.getByRole('table')
+  await expect(table.locator('mark')).toHaveCount(2)
+  const rows = table.locator('tbody').getByRole('row')
+  await expect(rows).toHaveCount(4)
+  const backgrounds = () =>
+    rows.evaluateAll((elements) =>
+      elements.map((element) => getComputedStyle(element).backgroundColor),
+    )
+  const transparent = 'rgba(0, 0, 0, 0)'
+  // O par `first`/`first + 1` pintado na mesma cor, e todas as outras linhas sem fundo.
+  const onlyPairPainted = async (first: number) => {
+    const colors = await backgrounds()
+    const pair = colors.slice(first, first + 2)
+    const others = colors.filter((_, index) => index < first || index > first + 1)
+    return pair[0] !== transparent && pair[0] === pair[1] && others.every((c) => c === transparent)
+  }
+  expect(await onlyPairPainted(0)).toBe(false)
+
+  await rows.nth(0).hover()
+  await expect.poll(() => onlyPairPainted(0)).toBe(true)
+  expect(await onlyPairPainted(2)).toBe(false)
+
+  await rows.nth(2).hover()
+  await expect.poll(() => onlyPairPainted(2)).toBe(true)
+  expect(await onlyPairPainted(0)).toBe(false)
+})
+
 test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, baseURL }) => {
   const h = await seedHistory(baseURL!)
   await openList(page, h.origin.agent, userPassword)
@@ -608,6 +779,53 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
   await expect(page).toHaveURL(/ordem=responsavel/)
   await h.firstApi.dispose()
   await h.secondApi.dispose()
+})
+
+test('no celular os cartões ordenam pelo controle acima da lista', async ({ page, baseURL }) => {
+  const h = await seedHistory(baseURL!)
+  await openList(page, h.origin.agent, userPassword)
+  const [rita, paulo, lucia, marcos] = h.people.map((person) => person.name)
+  const cards = page.getByRole('list', { name: 'Atendimentos' })
+  const order = async (...names: string[]) => {
+    await expect(cards.getByRole('listitem')).toHaveCount(names.length)
+    for (const [index, name] of names.entries()) {
+      await expect(cards.getByRole('listitem').nth(index)).toContainText(name)
+    }
+  }
+  const sorter = page.getByRole('combobox', { name: 'Ordenar por' })
+  const invert = (direction: 'crescente' | 'decrescente') =>
+    page.getByRole('button', { name: new RegExp(`^Ordem ${direction}, inverter`) })
+
+  // No computador não há esse controle: quem ordena é o cabeçalho da tabela.
+  await expect(sorter).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('table')).toHaveCount(0)
+
+  // Padrão: Data, mais recente primeiro; a seta inverte para a mais antiga primeiro.
+  await expect(sorter).toContainText('Data')
+  await order(marcos, lucia, paulo, rita)
+  await invert('decrescente').click()
+  await expect(page).toHaveURL(/direcao=asc/)
+  await order(rita, paulo, lucia, marcos)
+
+  // Outra coluna começa crescente, com o estado no endereço como no cabeçalho.
+  await choose(page, 'Ordenar por', 'Contato')
+  await expect(page).toHaveURL(/ordem=contato/)
+  await expect(page).not.toHaveURL(/direcao=/)
+  await order(lucia, marcos, paulo, rita)
+  await invert('crescente').click()
+  await expect(page).toHaveURL(/direcao=desc/)
+  await order(rita, paulo, marcos, lucia)
+
+  // Voltar para Data, vindo de outra coluna, começa crescente e sai da coluna padrão.
+  await choose(page, 'Ordenar por', 'Data')
+  await expect(page).not.toHaveURL(/ordem=/)
+  await expect(page).toHaveURL(/direcao=asc/)
+  await order(rita, paulo, lucia, marcos)
+
+  // A ordem escolhida fica no endereço e sobrevive ao recarregar.
+  await page.reload()
+  await order(rita, paulo, lucia, marcos)
 })
 
 test('20 por página, e página e filtro sobrevivem ao recarregar', async ({ page, baseURL }) => {

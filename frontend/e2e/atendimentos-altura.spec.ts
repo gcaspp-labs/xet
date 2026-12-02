@@ -200,8 +200,9 @@ test.describe('celular 390×844', () => {
       await prepare(page, baseURL!)
       await page.goto('/atendimentos')
       await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
-      const rows = page.getByRole('table').locator('tbody').getByRole('row')
-      await expect(rows).toHaveCount(PAGE_SIZE)
+      // No celular a lista é de cartões, sem tabela.
+      const cards = page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
+      await expect(cards).toHaveCount(PAGE_SIZE)
       expect(await pageScrolls(page)).toBe(false)
       await expectInViewport(
         page,
@@ -229,8 +230,9 @@ test.describe('celular 390×844', () => {
       await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
       await page.getByRole('button', { name: 'Datas' }).click()
       await expect(page.getByLabel('Início')).toBeVisible()
-      const rows = page.getByRole('table').locator('tbody').getByRole('row')
-      await expect(rows).toHaveCount(PAGE_SIZE)
+      // No celular a lista é de cartões, sem tabela.
+      const cards = page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
+      await expect(cards).toHaveCount(PAGE_SIZE)
       const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
       const pagination = page.getByRole('navigation', { name: 'Paginação' })
       const searchBefore = (await search.boundingBox())!
@@ -240,12 +242,11 @@ test.describe('celular 390×844', () => {
       await expectInViewport(page, pagination)
       expect(await pageScrolls(page)).toBe(false)
 
-      const scroller = await scrollerOf(rows.first())
+      const scroller = await scrollerOf(cards.first())
       await scroller.evaluate((element) => element.scrollTo({ top: element.scrollHeight }))
       await expectInViewport(page, search)
       await expectBelowHeader(page, search)
       await expectInViewport(page, pagination)
-      await expectInViewport(page, page.getByRole('columnheader', { name: /Protocolo/ }))
       // Rolar a lista não desloca a busca nem a paginação.
       expect((await search.boundingBox())!.y).toBeCloseTo(searchBefore.y, 0)
       expect((await pagination.boundingBox())!.y).toBeCloseTo(paginationBefore.y, 0)
