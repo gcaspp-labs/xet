@@ -1,6 +1,6 @@
 -- name: CreateUser :one
-insert into users (name, nickname, email, password_hash, role, sector_id)
-values (@name, @nickname, @email, @password_hash, @role, @sector_id)
+insert into users (name, nickname, email, password_hash, role, sector_id, legacy_user)
+values (@name, @nickname, @email, @password_hash, @role, @sector_id, @legacy_user)
 returning *;
 
 -- name: GetUserByEmail :one
@@ -62,7 +62,8 @@ limit @page_size offset @page_offset;
 
 -- name: UpdateUser :one
 update users
-set name = @name, nickname = @nickname, email = @email, role = @role, sector_id = @sector_id, active = @active
+set name = @name, nickname = @nickname, email = @email, role = @role, sector_id = @sector_id, active = @active,
+    legacy_user = @legacy_user
 where id = @id
 returning *;
 

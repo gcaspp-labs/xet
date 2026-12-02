@@ -28,8 +28,8 @@ func (q *Queries) CountUsers(ctx context.Context, searchPattern string) (int64, 
 }
 
 const createUser = `-- name: CreateUser :one
-insert into users (name, nickname, email, password_hash, role, sector_id)
-values ($1, $2, $3, $4, $5, $6)
+insert into users (name, nickname, email, password_hash, role, sector_id, legacy_user)
+values ($1, $2, $3, $4, $5, $6, $7)
 returning id, name, email, password_hash, role, sector_id, active, created_at, updated_at, nickname, legacy_user
 `
 
@@ -40,6 +40,7 @@ type CreateUserParams struct {
 	PasswordHash string
 	Role         UserRole
 	SectorID     *int64
+	LegacyUser   *string
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -50,6 +51,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.PasswordHash,
 		arg.Role,
 		arg.SectorID,
+		arg.LegacyUser,
 	)
 	var i User
 	err := row.Scan(
@@ -242,19 +244,21 @@ func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]Sea
 
 const updateUser = `-- name: UpdateUser :one
 update users
-set name = $1, nickname = $2, email = $3, role = $4, sector_id = $5, active = $6
-where id = $7
+set name = $1, nickname = $2, email = $3, role = $4, sector_id = $5, active = $6,
+    legacy_user = $7
+where id = $8
 returning id, name, email, password_hash, role, sector_id, active, created_at, updated_at, nickname, legacy_user
 `
 
 type UpdateUserParams struct {
-	Name     string
-	Nickname string
-	Email    string
-	Role     UserRole
-	SectorID *int64
-	Active   bool
-	ID       int64
+	Name       string
+	Nickname   string
+	Email      string
+	Role       UserRole
+	SectorID   *int64
+	Active     bool
+	LegacyUser *string
+	ID         int64
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
@@ -265,6 +269,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		arg.Role,
 		arg.SectorID,
 		arg.Active,
+		arg.LegacyUser,
 		arg.ID,
 	)
 	var i User
