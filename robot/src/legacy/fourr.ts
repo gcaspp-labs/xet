@@ -1,0 +1,785 @@
+import { chromium } from 'playwright'
+import type { Browser, BrowserContext, Frame, Locator, Page } from 'playwright'
+import type { FindResult, LaunchData, LaunchResult, LegacyAdapter } from './adapter.js'
+import { LegacyError } from './adapter.js'
+import { enterLegacy, openRegistration, openTechniciansList } from './navigation.js'
+import type { NavigationConfig } from './navigation.js'
+import { escapeRegExp, firstExisting, waitUntil } from './locators.js'
+import type { Logger } from '../log.js'
+
+/**
+ * Implementação real do adaptador: lança o atendimento no Cadastro de
+ * Atendimentos do sistema da 4R pela tela, como uma pessoa faria.
+ *
+ * O caminho até a tela (login, aviso do dia, Movimento → Atendimentos →
+ * Técnicos e o "+") está em `navigation.ts`, porque a ferramenta de mapa
+ * percorre o mesmo caminho. Aqui ficam só os campos do cadastro, a confirmação
+ * e a leitura do resultado; o mapa em `docs/research/legacy-4r-screen.md`
+ * registra o que já foi conferido na tela real. A sessão do robô é
+ * reaproveitada entre lançamentos: um navegador e um contexto por adaptador, e
+ * novo login só quando o legado volta a pedir.
+ */
+
+type FieldSelector = {
+  /** Id do controle na tela real (GeneXus); vazio quando não há um estável. */
+  id?: string
+  /** Rótulos para achar o controle quando o id não existir mais. */
+  labels: readonly string[]
+  /**
+   * Mensagem do erro de de-para quando o valor não está na lista do legado.
+   * Sem ela, a opção ausente é tratada como tela inesperada (pausa o robô).
+   */
+  missing?: string
+}
+
+const SELECTORS = {
+  registration: {
+    /** `input type=button` com o texto Confirmar, sem id na tela real. */
+    confirm: 'input[type="button"][value="Confirmar" i], input[type="submit"][value="Confirmar" i], input[value="Confirmar" i]',
+  },
+  fields: {
+    status: { id: '#ATENDIMENTOSTATUS', labels: ['Status'] },
+    finishedAt: {
+      id: '#ATENDIMENTOATENDIDODATAHORA',
+      labels: ['Concluído (data e hora)', 'Concluído', 'Data do Concluído'],
+    },
+    contactName: { id: '#ATENDIMENTOCONTATODESCRICAO', labels: ['Contato'] },
+    clientCode: { id: '#CLIENTEID', labels: ['Cliente'] },
+    clientName: { id: '#CLIENTERAZAOSOCIAL', labels: ['Razão social'] },
+    sector: {
+      id: '#ATENDIMENTOSETORID',
+      labels: ['Setor'],
+      missing: 'Setor não encontrado na lista do legado',
+    },
+    user: {
+      id: '#USUARIOID',
+      labels: ['Usuário', 'Usuario'],
+      missing: 'Usuário não encontrado na lista do legado',
+    },
+    system: {
+      id: '#SISTEMACODIGO',
+      labels: ['Sistema'],
+      missing: 'Sistema não encontrado na lista do legado',
+    },
+    request: { id: '#ATENDIMENTOCONTEUDOTEXTO', labels: ['Solicitação', 'Solicitacao'] },
+    solution: { id: '#ATENDIMENTOSOLUCAOTEXTO', labels: ['Solução', 'Solucao'] },
+  } satisfies Record<string, FieldSelector>,
+  /**
+   * A lupa do campo Cliente abre a "Pesquisa de Clientes" num quadro da
+   * própria página. O campo só aceita a CHAVE do cliente; a razão social vem
+   * do cadastro do legado. É essa escolha que recarrega a tela e refaz as
+   * listas de Usuário e Sistema do setor escolhido.
+   */
+  clientLookup: {
+    trigger: '#PROMPT',
+    frameUrl: /prompt[-_]?cliente/i,
+    rowSelect: 'input[id^="vSELECT_"]',
+  },
+  /** Como o legado mostra que gravou, e onde vem o número. */
+  result: {
+    successNumber: /(?:n[úu]mero|protocolo|c[óo]digo)\D{0,24}(\d{3,})/i,
+    fieldError: /(?:obrigat[óo]ri[oa]|inv[áa]lid[oa]|incorret[oa]|n[ãa]o\s+(?:pode|foi|existe)|erro)/i,
+  },
+  find: {
+    /**
+     * A lista abre filtrada por Status = PENDENTE: um chamado já concluído
+     * some dela, então o robô limpa o filtro antes de procurar.
+     */
+    status: { id: '#vATENDIMENTOSTATUS', labels: ['Status'] },
+    /** A lista de Atendimentos Cadastrados; só ela tem este filtro. */
+    listMarker: '#vATENDIMENTOCONTEUDOTEXTO',
+    /**
+     * A consulta é a própria lista de Técnicos, com o filtro da Solicitação.
+     * Na tela real o campo é `vATENDIMENTOCONTEUDOTEXTO` e o Enter filtra.
+     */
+    filter: { id: '#vATENDIMENTOCONTEUDOTEXTO', labels: ['Solicitação', 'Pesquisar', 'Filtrar', 'Busca'] },
+    searchNames: /pesquisar|buscar|filtrar/i,
+  },
+} as const
+
+/** Formato em que a tela recebe o fim do chamado. */
+const FINISHED_AT_FORMAT: Intl.DateTimeFormatOptions = {
+  timeZone: 'America/Sao_Paulo',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+}
+
+const CONCLUDED_STATUS = 'Concluído'
+
+const ACTION_TIMEOUT_MS = 15_000
+const NAVIGATION_TIMEOUT_MS = 30_000
+const CONFIRM_TIMEOUT_MS = 60_000
+const FIND_TIMEOUT_MS = 20_000
+/** Quanto a grade precisa ficar igual para valer como "sem resultado". */
+const SEARCH_SETTLE_MS = 800
+/** Teto de páginas da "Pesquisa de Clientes"; evita laço infinito. */
+const MAX_CLIENT_PAGES = 100
+const PROTOCOL_LINE_PREFIX = 'Protocolo XET:'
+
+export type FourRConfig = {
+  baseUrl: string
+  user: string
+  password: string
+}
+
+export type FourROptions = {
+  headless?: boolean
+  /** Espera a opção aparecer nas listas do setor (teste usa um valor curto). */
+  optionTimeoutMs?: number
+  /** Espera a lista responder à busca do protocolo. */
+  findTimeoutMs?: number
+  /** Espera o login sair da tela (teste usa um valor curto). */
+  loginTimeoutMs?: number
+}
+
+export class FourRAdapter implements LegacyAdapter {
+  private browser: Browser | undefined
+  private context: BrowserContext | undefined
+  private page: Page | undefined
+
+  constructor(
+    private readonly config: FourRConfig,
+    private readonly logger: Logger,
+    private readonly options: FourROptions = {},
+  ) {}
+
+  async launch(data: LaunchData): Promise<LaunchResult> {
+    let phase: 'setup' | 'fill' | 'confirm' = 'setup'
+    const page = await this.openPage()
+    try {
+      await enterLegacy(page, this.entryConfig(), this.logger)
+      await openTechniciansList(page)
+      await openRegistration(page)
+      phase = 'fill'
+      await this.fillRegistration(page, data)
+      phase = 'confirm'
+      const legacyNumber = await this.confirm(page, data.protocol)
+      this.logger.info('launch finished', { protocol: data.protocol })
+      return { legacyNumber }
+    } catch (error) {
+      throw this.neutralError(error, phase, data.protocol)
+    }
+  }
+
+  async find(protocol: string): Promise<FindResult> {
+    let phase: 'setup' | 'fill' = 'setup'
+    const page = await this.openPage()
+    try {
+      await enterLegacy(page, this.entryConfig(), this.logger)
+      await openTechniciansList(page)
+      phase = 'fill'
+      const legacyNumber = await this.findInList(page, protocol)
+      this.logger.info('find finished', { protocol, found: legacyNumber !== null })
+      return legacyNumber === null ? null : { legacyNumber }
+    } catch (error) {
+      throw this.neutralError(error, phase, protocol)
+    }
+  }
+
+  private entryConfig(): NavigationConfig {
+    return this.options.loginTimeoutMs === undefined
+      ? this.config
+      : { ...this.config, loginTimeoutMs: this.options.loginTimeoutMs }
+  }
+
+  async close(): Promise<void> {
+    await this.context?.close()
+    await this.browser?.close()
+    this.context = undefined
+    this.browser = undefined
+    this.page = undefined
+  }
+
+  /**
+   * Deixa todo erro do Playwright num erro neutro. O erro original vai como
+   * `cause`, mas nunca com credencial: a senha não é digitada em mensagem nem
+   * em URL.
+   */
+  private neutralError(error: unknown, phase: 'setup' | 'fill' | 'confirm', protocol: string): LegacyError {
+    if (error instanceof LegacyError) {
+      this.logger.error('legacy error', { protocol, code: error.code })
+      return error
+    }
+    this.logger.error('legacy failure', { protocol, phase, error })
+    if (isUnavailable(error)) {
+      return new LegacyError('unavailable', { cause: error })
+    }
+    if (phase === 'confirm') {
+      return new LegacyError('resultUnknown', { cause: error })
+    }
+    return new LegacyError('screenUnknown', { cause: error })
+  }
+
+  private async openPage(): Promise<Page> {
+    if (this.page === undefined) {
+      this.browser = await chromium.launch({ headless: this.options.headless ?? true })
+      this.context = await this.browser.newContext({
+        locale: 'pt-BR',
+        timezoneId: 'America/Sao_Paulo',
+        viewport: { width: 1440, height: 900 },
+      })
+      this.context.setDefaultTimeout(ACTION_TIMEOUT_MS)
+      this.context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS)
+      this.page = await this.context.newPage()
+    }
+    return this.page
+  }
+
+  /**
+   * A ordem é a da tela: o Setor primeiro, o Cliente pela lupa (é a escolha
+   * que recarrega a tela e preenche as listas do setor), depois Usuário e
+   * Sistema — que só existem depois da recarga —, o Status, os textos e, por
+   * fim, o Confirmar.
+   */
+  private async fillRegistration(page: Page, data: LaunchData): Promise<void> {
+    await this.setChoice(page, SELECTORS.fields.sector, data.sector)
+    await this.setClientCode(page, data.clientCode)
+    const optionTimeout = this.options.optionTimeoutMs ?? ACTION_TIMEOUT_MS
+    await this.setChoice(page, SELECTORS.fields.user, data.user, optionTimeout)
+    await this.setChoice(page, SELECTORS.fields.system, data.system, optionTimeout)
+    await this.setChoice(page, SELECTORS.fields.status, CONCLUDED_STATUS)
+    await this.fillFinishedAt(page, data)
+    await this.setText(page, SELECTORS.fields.contactName, data.contactName)
+    await this.setText(page, SELECTORS.fields.request, data.request)
+    await this.setText(page, SELECTORS.fields.solution, data.solution)
+  }
+
+  /**
+   * Concluído (data e hora). Na tela real o campo vem somente leitura
+   * (`disabled`), mesmo com Status = Concluído: o robô não inventa um caminho
+   * para escrever nele. Se um dia ele ficar editável, o valor do fim do
+   * chamado é preenchido; hoje o legado fica com o que ele mesmo preencher.
+   */
+  private async fillFinishedAt(page: Page, data: LaunchData): Promise<void> {
+    const control = await this.control(page, SELECTORS.fields.finishedAt)
+    if (!(await control.isEditable().catch(() => false))) {
+      this.logger.info('finishedAt not editable on screen', { protocol: data.protocol })
+      return
+    }
+    await control.fill(formatFinishedAt(data.finishedAt))
+  }
+
+  /**
+   * Escolhe o cliente pela lupa. O campo não aceita o nome: só a CHAVE, que
+   * vem do de-para do órgão. A escolha dispara a recarga da tela; quando ela
+   * volta, o Setor continua escolhido e Usuário/Sistema já são os do setor.
+   */
+  private async setClientCode(page: Page, code: string): Promise<void> {
+    const trigger = page.locator(SELECTORS.clientLookup.trigger).first()
+    if ((await trigger.count()) === 0) {
+      throw new LegacyError('screenUnknown', { cause: new Error('a lupa do cliente não está na tela') })
+    }
+    await trigger.click()
+
+    const opened = await waitUntil(
+      async () => page.frames().some((frame) => SELECTORS.clientLookup.frameUrl.test(frame.url())),
+      ACTION_TIMEOUT_MS,
+    )
+    const frame = page.frames().find((item) => SELECTORS.clientLookup.frameUrl.test(item.url()))
+    if (!opened || frame === undefined) {
+      throw new LegacyError('screenUnknown', { cause: new Error('a pesquisa de clientes não abriu') })
+    }
+    await frame.waitForLoadState('domcontentloaded').catch(() => undefined)
+
+    // A pesquisa mostra dez linhas por página; a CHAVE pode estar em qualquer
+    // uma delas. Procura na página atual e, sem achar, avança até o fim.
+    let picked = false
+    for (let pageIndex = 0; pageIndex < MAX_CLIENT_PAGES; pageIndex += 1) {
+      picked = await this.pickClientOnPage(frame, code)
+      if (picked || !(await this.nextClientPage(frame))) {
+        break
+      }
+    }
+    if (!picked) {
+      throw new LegacyError('fieldRefused', {
+        fieldMessage: 'Cliente não encontrado na lista do legado',
+      })
+    }
+
+    const confirmed = await waitUntil(
+      async () => {
+        const value = await page.locator(SELECTORS.fields.clientCode.id ?? '').inputValue().catch(() => '')
+        return value.trim() === code
+      },
+      ACTION_TIMEOUT_MS,
+    )
+    if (!confirmed) {
+      throw new LegacyError('screenUnknown', { cause: new Error('o legado não confirmou o cliente escolhido') })
+    }
+  }
+
+  /**
+   * Procura a CHAVE na página atual da "Pesquisa de Clientes" e clica na linha.
+   * A CHAVE fica numa célula escondida da própria linha (`td` com
+   * `display:none`); o campo `GridContainerDataV` da grade não acompanha a
+   * troca de página, então a leitura é da linha de cada `vSELECT_`.
+   */
+  private async pickClientOnPage(frame: Frame, code: string): Promise<boolean> {
+    return frame
+      .evaluate((wanted) => {
+        for (const select of Array.from(document.querySelectorAll<HTMLElement>('input[id^="vSELECT_"]'))) {
+          const row = select.closest('tr')
+          if (row === null) {
+            continue
+          }
+          const cells = Array.from(row.querySelectorAll(':scope > td')).map((cell) =>
+            (cell.textContent ?? '').trim(),
+          )
+          if (cells.includes(wanted)) {
+            select.click()
+            return true
+          }
+        }
+        return false
+      }, code)
+      .catch(() => false)
+  }
+
+  /** Avança uma página da "Pesquisa de Clientes"; `false` quando não há mais. */
+  private async nextClientPage(frame: Frame): Promise<boolean> {
+    const next = frame
+      .locator('span.PagingButtonsNext, [title="Próximo" i], [title="Próxima" i]')
+      .first()
+    if ((await next.count()) === 0) {
+      return false
+    }
+    const disabled = await next
+      .evaluate(
+        (element) =>
+          element.classList.contains('gx-grid-paging-disabled') ||
+          element.getAttribute('aria-disabled') === 'true',
+      )
+      .catch(() => true)
+    if (disabled) {
+      return false
+    }
+    const before = await this.clientGridSignature(frame)
+    await next.click().catch(() => undefined)
+    return waitUntil(async () => (await this.clientGridSignature(frame)) !== before, ACTION_TIMEOUT_MS)
+  }
+
+  private async clientGridSignature(frame: Frame): Promise<string> {
+    return frame
+      .evaluate(() => {
+        const selects = Array.from(document.querySelectorAll<HTMLElement>('input[id^="vSELECT_"]'))
+        const firstRow = selects[0]?.closest('tr')?.innerText ?? ''
+        const paging = Array.from(document.querySelectorAll('[class*="PagingButtons"]'))
+          .map((item) => item.className)
+          .join('|')
+        return `${selects.map((item) => item.id).join(',')}|${firstRow}|${paging}`
+      })
+      .catch(() => '')
+  }
+
+  /**
+   * Confirma e lê o número. Na tela real o legado não devolve o número num
+   * aviso: ele grava, preenche o "Concluído" e volta para a lista de
+   * Atendimentos Cadastrados. O número é o da linha com a linha do protocolo.
+   */
+  private async confirm(page: Page, protocol: string): Promise<string> {
+    const button = page.locator(SELECTORS.registration.confirm).first()
+    if ((await button.count()) === 0) {
+      throw new LegacyError('screenUnknown', { cause: new Error('botão de confirmar não encontrado') })
+    }
+
+    let dialogText: string | undefined
+    const onDialog = (dialog: { message(): string; accept(): Promise<void> }) => {
+      dialogText ??= dialog.message()
+      void dialog.accept().catch(() => undefined)
+    }
+    page.on('dialog', onDialog)
+    try {
+      const before = await visibleText(page)
+      await button.click()
+
+      // Recusa em diálogo logo depois do clique; se o legado mostrar o número
+      // na confirmação, é ele que vale.
+      const early = dialogText
+      if (early !== undefined && SELECTORS.result.fieldError.test(early)) {
+        throw new LegacyError('fieldRefused', { fieldMessage: early })
+      }
+      if (early !== undefined) {
+        const dialogNumber = extractNumber(early)
+        if (dialogNumber !== undefined) {
+          return dialogNumber
+        }
+      }
+
+      // O legado volta para a lista; é lá que o número aparece.
+      const listed = await waitUntil(async () => (await page.locator(SELECTORS.find.listMarker).count()) > 0, CONFIRM_TIMEOUT_MS)
+      if (!listed) {
+        // O alerta de recusa pode chegar depois do clique: olha de novo antes
+        // de dizer que não deu para saber.
+        const late = dialogText
+        if (late !== undefined && SELECTORS.result.fieldError.test(late)) {
+          throw new LegacyError('fieldRefused', { fieldMessage: late })
+        }
+        const text = await visibleText(page)
+        const fieldError = findFieldError(freshLines(text, before))
+        if (fieldError !== undefined) {
+          throw new LegacyError('fieldRefused', { fieldMessage: fieldError })
+        }
+        throw new LegacyError('resultUnknown')
+      }
+
+      const number = await this.findInList(page, protocol)
+      if (number === null) {
+        throw new LegacyError('resultUnknown')
+      }
+      return number
+    } finally {
+      page.off('dialog', onDialog)
+    }
+  }
+
+  private async findInList(page: Page, protocol: string): Promise<string | null> {
+    const needle = `${PROTOCOL_LINE_PREFIX} ${protocol}`
+    await this.clearStatusFilter(page)
+    const filter = await this.control(page, SELECTORS.find.filter)
+    const before = await this.dataRows(page)
+    await filter.fill(needle)
+    await filter.press('Enter')
+    // A busca da GeneXus recarrega a página; se houver, espera o documento novo.
+    await page.waitForLoadState('load').catch(() => undefined)
+
+    const outcome = await this.waitForSearch(page, needle, before)
+    if (outcome === 'timeout') {
+      // Não deu para saber se a lista respondeu: melhor erro do que um `null`
+      // falso, que levaria a um lançamento repetido.
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('a busca do protocolo não terminou na lista'),
+      })
+    }
+    if (outcome === 'absent') {
+      return null
+    }
+
+    // Casa o protocolo até o fim (o próximo caractere não é dígito): um
+    // protocolo maior que começa igual não pode ser confundido com este.
+    const marked = page.getByText(new RegExp(`${escapeRegExp(needle)}(?![0-9])`)).first()
+    if ((await marked.count()) === 0) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('a linha do protocolo sumiu da lista depois da busca'),
+      })
+    }
+    const row = marked.locator('xpath=ancestor::tr[1]')
+    if ((await row.count()) === 0) {
+      throw new LegacyError('screenUnknown', { cause: new Error('lançamento fora de uma linha da lista') })
+    }
+    return this.numberInRow(page, row)
+  }
+
+  /**
+   * Espera a busca terminar. Só diz "absent" quando o filtro foi aplicado, a
+   * grade ficou parada e a linha do protocolo não está nela; tempo esgotado é
+   * `timeout`, nunca "nunca foi lançado".
+   */
+  private async waitForSearch(
+    page: Page,
+    needle: string,
+    before: readonly string[],
+  ): Promise<'found' | 'absent' | 'timeout'> {
+    const deadline = Date.now() + (this.options.findTimeoutMs ?? FIND_TIMEOUT_MS)
+    let last: string[] | undefined
+    let stableSince: number | undefined
+
+    while (Date.now() < deadline) {
+      let rows: string[] | undefined
+      try {
+        rows = await this.dataRows(page)
+      } catch {
+        // A consulta pode recarregar a página; espera o documento novo.
+        rows = undefined
+      }
+
+      if (rows !== undefined) {
+        if (rows.some((row) => rowHasNeedle(row, needle))) {
+          return 'found'
+        }
+        const filterValue = await page
+          .locator(SELECTORS.find.filter.id ?? '')
+          .first()
+          .inputValue()
+          .catch(() => '')
+        const applied = filterValue === needle
+        const changed = JSON.stringify(rows) !== JSON.stringify(before)
+        const same = last !== undefined && JSON.stringify(rows) === JSON.stringify(last)
+
+        if (same) {
+          stableSince ??= Date.now()
+          if (
+            applied &&
+            Date.now() - stableSince >= SEARCH_SETTLE_MS &&
+            (changed || rows.length === 0)
+          ) {
+            return 'absent'
+          }
+        } else {
+          last = rows
+          stableSince = undefined
+        }
+      }
+
+      await page.waitForTimeout(150)
+    }
+
+    return 'timeout'
+  }
+
+  /**
+   * A lista abre filtrada por Status = PENDENTE. Um lançamento concluído não
+   * aparece ali; para conferir se gravou, o robô escolhe a primeira opção do
+   * filtro (SELECIONE) e confirma que o filtro saiu.
+   */
+  private async clearStatusFilter(page: Page): Promise<void> {
+    const selector = SELECTORS.find.status.id ?? ''
+    const status = page.locator(selector).first()
+    if ((await status.count()) === 0) {
+      return
+    }
+    const first = status.locator('option').first()
+    if ((await first.count()) === 0) {
+      return
+    }
+    const clearValue = (await first.getAttribute('value')) ?? ''
+    const current = await status.inputValue().catch(() => undefined)
+    if (current === clearValue) {
+      return
+    }
+    await status.selectOption({ index: 0 })
+    const cleared = await waitUntil(async () => {
+      const value = await page.locator(selector).first().inputValue().catch(() => undefined)
+      return value === clearValue
+    }, ACTION_TIMEOUT_MS)
+    if (!cleared) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('o filtro de status da lista não limpou'),
+      })
+    }
+    await page.waitForLoadState('load').catch(() => undefined)
+  }
+
+  /** Texto das linhas de dados da lista (a grade da GeneXus tem linhas próprias). */
+  private async dataRows(page: Page): Promise<string[]> {
+    return page.evaluate(() => {
+      const gridRows = document.querySelectorAll('#GridContainerTbl tr[id^="GridContainerRow_"]')
+      if (gridRows.length > 0) {
+        return Array.from(gridRows).map((row) => (row as HTMLElement).innerText)
+      }
+      const rows: string[] = []
+      for (const row of document.querySelectorAll('tr')) {
+        if (row.querySelectorAll('td').length >= 2) {
+          rows.push((row as HTMLElement).innerText)
+        }
+      }
+      return rows
+    })
+  }
+
+  /**
+   * Número do legado na coluna "NUMERO" da linha: a célula visível que está na
+   * mesma posição horizontal do cabeçalho. A grade da GeneXus esconde as
+   * colunas de código entre as visíveis, então a posição é o que identifica.
+   */
+  private async numberInRow(page: Page, row: Locator): Promise<string> {
+    const number = await row.evaluate((tr) => {
+      const visible = (element: Element): boolean => {
+        const rect = element.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0
+      }
+      let columnX: number | undefined
+      // O cabeçalho é a célula `th`; procurar o texto em qualquer elemento
+      // acha antes o rótulo de outro lugar da tela, com outra posição.
+      for (const element of document.querySelectorAll('th')) {
+        const text = (element.textContent ?? '').trim().toUpperCase()
+        if (text === 'NUMERO' && visible(element)) {
+          columnX = element.getBoundingClientRect().x
+          break
+        }
+      }
+      // Sem o cabeçalho não há como dizer qual célula é o número: as outras
+      // colunas também são numéricas (a O.S., por exemplo).
+      if (columnX === undefined) {
+        return undefined
+      }
+      let best: string | undefined
+      let bestDistance = 40
+      for (const cell of Array.from(tr.children)) {
+        if (!visible(cell)) {
+          continue
+        }
+        const value = (cell.textContent ?? '').trim()
+        if (!/^\d{1,12}$/.test(value)) {
+          continue
+        }
+        const distance = Math.abs(cell.getBoundingClientRect().x - columnX)
+        if (distance <= bestDistance) {
+          best = value
+          bestDistance = distance
+        }
+      }
+      return best
+    })
+    if (number === undefined) {
+      throw new LegacyError('screenUnknown', { cause: new Error('linha encontrada sem o número do legado') })
+    }
+    return number
+  }
+
+  private async setText(page: Page, field: FieldSelector, value: string): Promise<void> {
+    const control = await this.control(page, field)
+    await control.fill(value)
+  }
+
+  /**
+   * Escolhe numa lista. `waitMs` espera a opção aparecer: as listas de
+   * Usuário e Sistema do setor só chegam depois da recarga da tela.
+   */
+  private async setChoice(page: Page, field: FieldSelector, value: string, waitMs = 0): Promise<void> {
+    const control = await this.control(page, field)
+    const tag = await control.evaluate((element) => element.tagName.toLowerCase())
+    if (tag === 'select') {
+      const match = await this.findOption(page, field, value, waitMs)
+      await control.selectOption({ label: match })
+      return
+    }
+    // Lista da GeneXus: campo de texto que abre as opções.
+    await control.click()
+    await control.fill(value)
+    const option = page.getByRole('option', { name: value, exact: true }).first()
+    if ((await option.count()) === 0) {
+      throw this.missingOptionError(field, value)
+    }
+    await option.click()
+  }
+
+  /** A opção que corresponde ao valor, esperando a lista do setor chegar. */
+  private async findOption(page: Page, field: FieldSelector, value: string, waitMs: number): Promise<string> {
+    const wanted = normalizeChoice(value)
+    const deadline = Date.now() + waitMs
+    for (;;) {
+      const control = await this.control(page, field)
+      const options = await control.locator('option').allInnerTexts()
+      const matches = options.filter((option) => normalizeChoice(option) === wanted)
+      if (matches.length > 1) {
+        // Duas opções iguais: escolher uma seria silencioso e poderia lançar
+        // no atendente errado.
+        throw new LegacyError('fieldRefused', {
+          fieldMessage: `${field.labels[0] ?? 'Campo'} aparece mais de uma vez na lista do legado`,
+        })
+      }
+      const [match] = matches
+      if (match !== undefined) {
+        return match
+      }
+      if (Date.now() >= deadline) {
+        throw this.missingOptionError(field, value)
+      }
+      await page.waitForTimeout(200)
+    }
+  }
+
+  private missingOptionError(field: FieldSelector, value: string): LegacyError {
+    if (field.missing !== undefined) {
+      return new LegacyError('fieldRefused', { fieldMessage: field.missing })
+    }
+    return new LegacyError('screenUnknown', {
+      cause: new Error(`opção "${value}" não está na lista do campo "${field.labels[0] ?? ''}"`),
+    })
+  }
+
+  /** O controle do campo: pelo id da tela real ou pelo rótulo ao lado. */
+  private async control(page: Page, field: FieldSelector): Promise<Locator> {
+    if (field.id !== undefined) {
+      const byId = page.locator(field.id).first()
+      if ((await byId.count()) > 0) {
+        return byId
+      }
+    }
+    const found = await firstExisting(page, field.labels)
+    if (found !== undefined) {
+      return found
+    }
+    throw new LegacyError('screenUnknown', {
+      cause: new Error(`campo "${field.labels[0] ?? ''}" não encontrado`),
+    })
+  }
+}
+
+/**
+ * Compara o valor do de-para com o rótulo da tela: sem caixa, sem espaços
+ * repetidos e sem o sufixo da empresa que o legado põe em alguns nomes
+ * (por exemplo, "FULANO DE TAL GCASPP").
+ */
+export function normalizeChoice(value: string): string {
+  return value
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+GCASPP$/, '')
+}
+
+/** Exportado para teste: o fuso e o formato do campo têm de ser estáveis. */
+export function formatFinishedAt(iso: string): string {
+  const parts = new Intl.DateTimeFormat('pt-BR', FINISHED_AT_FORMAT).formatToParts(new Date(iso))
+  const value = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((part) => part.type === type)?.value ?? ''
+  return `${value('day')}/${value('month')}/${value('year')} ${value('hour')}:${value('minute')}`
+}
+
+/** Exportado para teste. */
+export function extractNumber(text: string): string | undefined {
+  const match = SELECTORS.result.successNumber.exec(text)
+  if (match?.[1] !== undefined) {
+    return match[1]
+  }
+  return undefined
+}
+
+async function visibleText(page: Page): Promise<string> {
+  try {
+    return await page.locator('body').innerText({ timeout: 2_000 })
+  } catch {
+    return ''
+  }
+}
+
+/** A linha contém o protocolo até o fim (o próximo caractere não é dígito). */
+function rowHasNeedle(row: string, needle: string): boolean {
+  return new RegExp(`${escapeRegExp(needle)}(?![0-9])`).test(row)
+}
+
+/** Linhas que apareceram depois de uma ação (a tela já pode ter "erro" antes). */
+function freshLines(text: string, before: string): string {
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !before.includes(line.trim()))
+    .join('\n')
+}
+
+/** Primeira linha visível com cara de recusa do legado. */
+function findFieldError(text: string): string | undefined {
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed !== '' && SELECTORS.result.fieldError.test(trimmed)) {
+      return trimmed
+    }
+  }
+  return undefined
+}
+
+function isUnavailable(error: unknown): boolean {
+  if (error instanceof Error) {
+    return (
+      error.message.includes('net::ERR') ||
+      error.message.includes('ECONNREFUSED') ||
+      error.message.includes('ETIMEDOUT') ||
+      error.message.includes('ENOTFOUND')
+    )
+  }
+  return false
+}

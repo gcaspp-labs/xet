@@ -1,0 +1,472 @@
+import { createServer } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+/**
+ * Tela falsa do legado, para testar a navegação do adaptador real sem tocar no
+ * 4R. Ela imita a estrutura que o mapa da tela real encontrou: login GeneXus,
+ * menu Movimentos → Atendimentos → Técnicos aberto por hover, a lista de
+ * Atendimentos Cadastrados com o "Inserir", a grade com colunas de código
+ * escondidas e o Cadastro de Atendimentos.
+ *
+ * Nenhum dado real: usuário, senha e valores dos campos são fictícios.
+ */
+
+export type FakeLaunch = {
+  status: string
+  finishedAt: string
+  contactName: string
+  clientCode: string
+  sector: string
+  user: string
+  system: string
+  request: string
+  solution: string
+}
+
+export type FakeLegacySite = {
+  baseUrl: string
+  launches: FakeLaunch[]
+  loginCount: number
+  noticesShown: number
+  close(): Promise<void>
+}
+
+export type FakeLegacyOptions = {
+  /**
+   * Imita a tela real de hoje, em que "Concluído (data e hora)" vem
+   * desabilitado: o robô não preenche e segue.
+   */
+  finishedAtReadonly?: boolean
+  /**
+   * Imita a página inicial real, que monta o menu por script alguns segundos
+   * depois de o documento carregar.
+   */
+  menuDelayMs?: number
+  /**
+   * A lista ignora o filtro da Solicitação: imita uma busca que não chegou a
+   * ser aplicada (o robô não pode concluir "nunca foi lançado").
+   */
+  ignoreSearch?: boolean
+}
+
+const ROBOT_USER = 'robo'
+const ROBOT_PASSWORD = 'segredo-de-teste'
+const FIRST_NUMBER = 700001
+
+/** Clientes fictícios da "Pesquisa de Clientes" (a chave é o que a tela aceita). */
+const FAKE_CLIENTS: readonly { code: string; name: string }[] = [
+  { code: '111', name: 'Cliente de Teste Um' },
+  { code: '222', name: 'Cliente de Teste Dois' },
+  { code: '333', name: 'Cliente de Teste Três' },
+  { code: '444', name: 'Cliente de Teste Quatro' },
+  { code: '555', name: 'Cliente de Teste Cinco' },
+]
+/** A pesquisa real mostra dez linhas por página; aqui são duas para paginar. */
+const CLIENTS_PER_PAGE = 2
+
+/** Setores fictícios, cada um com a sua lista de usuários e sistemas. */
+const FAKE_SECTORS: readonly { name: string; users: readonly string[]; systems: readonly string[] }[] = [
+  { name: 'Setor de Teste', users: ['Atendente de Teste', 'Atendente Dois'], systems: ['Sistema de Teste'] },
+  { name: 'Setor Sem Nada', users: [], systems: [] },
+]
+const TRANSPARENT_GIF =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+
+export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Promise<FakeLegacySite> {
+  const state = {
+    launches: [] as FakeLaunch[],
+    loginCount: 0,
+    noticesShown: 0,
+    loggedIn: false,
+    noticeShownOnce: false,
+    finishedAtReadonly: options.finishedAtReadonly ?? false,
+    menuDelayMs: options.menuDelayMs ?? 0,
+    ignoreSearch: options.ignoreSearch ?? false,
+  }
+
+  const server = createServer((request, response) => {
+    void handle(state, request, response)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address() as AddressInfo
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}/`,
+    get launches() {
+      return state.launches
+    },
+    get loginCount() {
+      return state.loginCount
+    },
+    get noticesShown() {
+      return state.noticesShown
+    },
+    close: () => closeServer(server),
+  }
+}
+
+type State = {
+  launches: FakeLaunch[]
+  loginCount: number
+  noticesShown: number
+  loggedIn: boolean
+  noticeShownOnce: boolean
+  finishedAtReadonly: boolean
+  menuDelayMs: number
+  ignoreSearch: boolean
+}
+
+async function handle(state: State, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+  const method = request.method ?? 'GET'
+  state.loggedIn = hasSession(request)
+
+  if (method === 'POST' && url.pathname === '/entrar') {
+    const body = await readBody(request)
+    if (body.get('usuario') === ROBOT_USER && body.get('senha') === ROBOT_PASSWORD) {
+      state.loginCount += 1
+      state.loggedIn = true
+      response.writeHead(303, { Location: '/', 'Set-Cookie': 'sessao=ok; Path=/' })
+      response.end()
+      return
+    }
+    send(response, 401, loginPage('Usuário ou senha inválidos'))
+    return
+  }
+
+  if (!state.loggedIn) {
+    send(response, 200, loginPage())
+    return
+  }
+
+  if (method === 'POST' && url.pathname === '/novo') {
+    const body = await readBody(request)
+    const launch: FakeLaunch = {
+      status: body.get('status') ?? '',
+      finishedAt: body.get('concluido') ?? '',
+      contactName: body.get('contato') ?? '',
+      clientCode: body.get('cliente') ?? '',
+      sector: body.get('setor') ?? '',
+      user: body.get('usuario') ?? '',
+      system: body.get('sistema') ?? '',
+      request: body.get('solicitacao') ?? '',
+      solution: body.get('solucao') ?? '',
+    }
+    state.launches.push(launch)
+    // O legado não devolve o número num aviso: grava e volta para a lista,
+    // que abre filtrada por Status = PENDENTE (o lançamento é CONCLUÍDO).
+    response.writeHead(303, { Location: '/tecnicos?status=P' })
+    response.end()
+    return
+  }
+
+  switch (url.pathname) {
+    case '/':
+      send(response, 200, menuPage(state))
+      return
+    case '/tecnicos':
+      send(
+        response,
+        200,
+        techniciansPage(state, url.searchParams.get('busca') ?? '', url.searchParams.get('status') ?? 'P'),
+      )
+      return
+    case '/prompt-cliente':
+      send(response, 200, clientLookupPage(Number(url.searchParams.get('pagina') ?? '1')))
+      return
+    case '/novo':
+      send(
+        response,
+        200,
+        registrationPage(state, {
+          client: url.searchParams.get('cliente') ?? undefined,
+          sector: url.searchParams.get('setor') ?? undefined,
+        }),
+      )
+      return
+    default:
+      send(response, 404, page('Não encontrado', '<h1>Não encontrado</h1>'))
+  }
+}
+
+function hasSession(request: IncomingMessage): boolean {
+  return (request.headers.cookie ?? '').split(';').some((part) => part.trim() === 'sessao=ok')
+}
+
+async function readBody(request: IncomingMessage): Promise<URLSearchParams> {
+  const chunks: Buffer[] = []
+  for await (const chunk of request) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'))
+}
+
+function loginPage(error = ''): string {
+  return page(
+    'Autenticação',
+    `<h1>Autenticação</h1>
+     ${error === '' ? '' : `<p role="alert">${escapeHtml(error)}</p>`}
+     <form method="post" action="/entrar">
+       <table>
+         <tr><td><label for="vUSUARIOLOGO">Usuário</label></td>
+             <td><input id="vUSUARIOLOGO" name="usuario" type="text"></td></tr>
+         <tr><td><label for="vUSUARIOSENHA">Senha</label></td>
+             <td><input id="vUSUARIOSENHA" name="senha" type="password"></td></tr>
+       </table>
+       <input type="image" id="IMAGE2" alt="Confirmar" src="${TRANSPARENT_GIF}">
+     </form>`,
+  )
+}
+
+function menuPage(state: State): string {
+  const notice =
+    state.noticeShownOnce || state.noticesShown > 0
+      ? ''
+      : `<div role="dialog" aria-label="Aviso">
+           <p>Aniversariantes do dia</p>
+           <button type="button" onclick="this.closest('[role=dialog]').remove()">Fechar</button>
+         </div>`
+  if (!state.noticeShownOnce) {
+    state.noticeShownOnce = true
+    state.noticesShown += 1
+  }
+
+  const body = `${notice}
+     <table class="ThemeClassicMenu">
+       <tr>
+         <td class="ThemeClassicMainItem">
+           <span class="ThemeClassicMainFolderText">Movimentos</span>
+           <div class="sub ThemeClassicSubMenu" style="display:none">
+             <table><tr>
+               <td class="ThemeClassicMenuItemText"><span>Atendimentos</span>
+                 <div class="sub" style="display:none">
+                   <table><tr>
+                     <td class="ThemeClassicMenuFolderText">Recepção</td>
+                     <td class="ThemeClassicMenuItemText"><a href="/tecnicos">Técnicos</a></td>
+                   </tr></table>
+                 </div>
+               </td>
+             </tr></table>
+           </div>
+         </td>
+       </tr>
+     </table>
+     <style>
+       .ThemeClassicMainItem:hover > .sub,
+       .ThemeClassicMenuItemText:hover > .sub { display: block !important; }
+       .sub { position: absolute; background: #fff; border: 1px solid #999; padding: 4px; }
+     </style>`
+
+  if (state.menuDelayMs <= 0) {
+    return page('Home Principal', body)
+  }
+  // A tela real não entrega o menu no HTML: ele aparece depois, por script.
+  return page(
+    'Home Principal',
+    `<div id="conteudo"></div>
+     <script>setTimeout(function () {
+       document.getElementById('conteudo').innerHTML = ${JSON.stringify(body)}
+     }, ${state.menuDelayMs})</script>`,
+  )
+}
+
+function techniciansPage(state: State, search: string, status: string): string {
+  const rows = state.launches
+    .map((launch, index) => ({ launch, number: String(FIRST_NUMBER + index) }))
+    .filter(
+      ({ launch }) =>
+        (state.ignoreSearch || search === '' || launch.request.includes(search)) &&
+        (status === '' || launch.status === status),
+    )
+
+  const statusOptions = [
+    ['', 'SELECIONE'],
+    ['A', 'CONCLUÍDO'],
+    ['P', 'PENDENTE'],
+    ['R', 'RETORNO'],
+    ['C', 'CANCELADO'],
+  ]
+    .map(([value, label]) => `<option value="${value}"${value === status ? ' selected' : ''}>${label}</option>`)
+    .join('')
+
+  const body =
+    rows.length === 0
+      ? ''
+      : `<table id="GridContainerTbl">
+           <tr>
+             <th style="display:none">ID</th>
+             <th>NUMERO</th>
+             <th>SOLICITAÇÃO</th>
+           </tr>
+           ${rows
+             .map(
+               ({ launch, number }, index) =>
+                 `<tr id="GridContainerRow_${String(index + 1).padStart(4, '0')}">
+                    <td style="display:none">99${index}</td>
+                    <td>${escapeHtml(number)}</td>
+                    <td>${escapeHtml(launch.request)}</td>
+                  </tr>`,
+             )
+             .join('')}
+         </table>`
+
+  return page(
+    'Atendimentos Cadastrados',
+    `<h1>Atendimentos Cadastrados</h1>
+     <form method="get" action="/tecnicos">
+       <label for="vATENDIMENTOSTATUS">STATUS</label>
+       <select id="vATENDIMENTOSTATUS" name="status" onchange="this.form.submit()">${statusOptions}</select>
+       <label for="vATENDIMENTOCONTEUDOTEXTO">SOLICITAÇÃO</label>
+       <input id="vATENDIMENTOCONTEUDOTEXTO" name="busca" type="text" value="${escapeHtml(search)}">
+     </form>
+     <input type="image" id="INSERT" title="Inserir" alt="Inserir" src="${TRANSPARENT_GIF}"
+            onclick="location.href='/novo';return false">
+     ${body}`,
+  )
+}
+
+/**
+ * A "Pesquisa de Clientes" que a lupa abre num quadro da página. Escolher uma
+ * linha volta para o cadastro com o cliente e o setor escolhidos — é o que
+ * recarrega a tela no legado real e refaz as listas de Usuário e Sistema.
+ */
+function clientLookupPage(pageNumber: number): string {
+  const pages = Math.max(1, Math.ceil(FAKE_CLIENTS.length / CLIENTS_PER_PAGE))
+  const current = Math.min(Math.max(1, Number.isFinite(pageNumber) ? pageNumber : 1), pages)
+  const shown = FAKE_CLIENTS.slice((current - 1) * CLIENTS_PER_PAGE, current * CLIENTS_PER_PAGE)
+  const rows = shown
+    .map(
+      ({ code, name }, index) => `<tr>
+       <td>${escapeHtml(name)}</td>
+       <td style="display:none">${escapeHtml(code)}</td>
+       <td><input type="image" id="vSELECT_${String(index + 1).padStart(4, '0')}" alt="Escolher"
+            src="${TRANSPARENT_GIF}"
+            onclick="parent.location.href='/novo?cliente=${encodeURIComponent(code)}&setor=' + encodeURIComponent(parent.document.getElementById('ATENDIMENTOSETORID').value); return false"></td>
+     </tr>`,
+    )
+    .join('')
+
+  // A grade real guarda as linhas (com a CHAVE, que fica escondida) neste campo.
+  const data = JSON.stringify(shown.map(({ code, name }) => [name, code, 'Municipio de Teste']))
+  const paging = (name: string, title: string, target: number, disabled: boolean): string => {
+    const classes = `PagingButtons${name}${disabled ? ' gx-grid-paging-disabled' : ''}`
+    const action = disabled ? '' : ` onclick="location.href='/prompt-cliente?pagina=${target}'"`
+    return `<span class="${classes}" title="${title}"${action}>&nbsp;&nbsp;</span>`
+  }
+
+  return page(
+    'Pesquisa de Clientes',
+    `<h1>Pesquisa de Clientes</h1>
+     <table>
+       <tr><th>RAZÃO SOCIAL</th><th style="display:none">CHAVE</th><th></th></tr>
+       ${rows}
+     </table>
+     <input type="hidden" name="GridContainerDataV" value="${escapeHtml(data)}">
+     <div class="gx-grid-paging-bar">
+       ${paging('First', 'Primeiro', 1, current === 1)}
+       ${paging('Previous', 'Anterior', current - 1, current === 1)}
+       ${paging('Next', 'Próximo', current + 1, current === pages)}
+       ${paging('Last', 'Último', pages, current === pages)}
+     </div>`,
+  )
+}
+
+type RegistrationSelection = {
+  client?: string | undefined
+  sector?: string | undefined
+}
+
+function registrationPage(state: State, selection: RegistrationSelection = {}): string {
+  const finishedAt = state.finishedAtReadonly
+    ? '<input id="ATENDIMENTOATENDIDODATAHORA" type="text" disabled>'
+    : '<input id="ATENDIMENTOATENDIDODATAHORA" name="concluido" type="text">'
+
+  const sector = FAKE_SECTORS.find((item) => item.name === selection.sector)
+  const client = FAKE_CLIENTS.find((item) => item.code === selection.client)
+  const options = (values: readonly string[], selected?: string): string =>
+    values
+      .map(
+        (value) =>
+          `<option${value === selected ? ' selected' : ''}>${escapeHtml(value)}</option>`,
+      )
+      .join('')
+
+  return page(
+    'Atendimento',
+    `<h1>Cadastro de Atendimentos</h1>
+     <form method="post" action="/novo">
+       <table>
+         <tr><td><label for="ATENDIMENTOSTATUS">Status</label></td><td>
+           <select id="ATENDIMENTOSTATUS" name="status">
+             <option value="">SELECIONE</option>
+             <option value="A">CONCLUÍDO</option>
+             <option value="P" selected>PENDENTE</option>
+             <option value="R">RETORNO</option>
+             <option value="C">CANCELADO</option>
+           </select>
+         </td></tr>
+         <tr><td><label for="ATENDIMENTOATENDIDODATAHORA">Concluído (data e hora)</label></td><td>${finishedAt}</td></tr>
+         <tr><td><label for="ATENDIMENTOCONTATODESCRICAO">Contato</label></td><td><input id="ATENDIMENTOCONTATODESCRICAO" name="contato" type="text"></td></tr>
+         <tr><td><label for="CLIENTEID">Cliente</label></td><td>
+           <input id="CLIENTEID" name="cliente" type="text" value="${escapeHtml(selection.client ?? '')}">
+           <input type="image" id="PROMPT" alt="Pesquisa de Clientes" src="${TRANSPARENT_GIF}"
+                  onclick="document.getElementById('prompt-frame').src='/prompt-cliente';document.getElementById('prompt').style.display='block';return false">
+           <input id="CLIENTERAZAOSOCIAL" type="text" readonly value="${escapeHtml(client?.name ?? '')}">
+         </td></tr>
+         <tr><td><label for="ATENDIMENTOSETORID">Setor</label></td><td>
+           <select id="ATENDIMENTOSETORID" name="setor">
+             <option>SELECIONE</option>${options(
+               FAKE_SECTORS.map((item) => item.name),
+               selection.sector,
+             )}
+           </select>
+         </td></tr>
+         <tr><td><label for="USUARIOID">Usuário</label></td><td>
+           <select id="USUARIOID" name="usuario">
+             <option>SELECIONE</option>${options(sector?.users ?? [])}
+           </select>
+         </td></tr>
+         <tr><td><label for="SISTEMACODIGO">Sistema</label></td><td>
+           <select id="SISTEMACODIGO" name="sistema">
+             <option>SELECIONE</option>${options(sector?.systems ?? [])}
+           </select>
+         </td></tr>
+         <tr><td><label for="ATENDIMENTOCONTEUDOTEXTO">Solicitação</label></td><td><textarea id="ATENDIMENTOCONTEUDOTEXTO" name="solicitacao"></textarea></td></tr>
+         <tr><td><label for="ATENDIMENTOSOLUCAOTEXTO">Solução</label></td><td><textarea id="ATENDIMENTOSOLUCAOTEXTO" name="solucao"></textarea></td></tr>
+       </table>
+       <div id="prompt" style="display:none"><iframe id="prompt-frame" width="720" height="400"></iframe></div>
+       <input type="button" value="Confirmar" onclick="document.forms[0].submit()">
+     </form>`,
+  )
+}
+
+function page(title: string, body: string): string {
+  return `<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head>
+<body>${body}</body>
+</html>`
+}
+
+function send(response: ServerResponse, status: number, html: string): void {
+  response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' })
+  response.end(html)
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
+function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.close((error) => (error === undefined ? resolve() : reject(error)))
+  })
+}
