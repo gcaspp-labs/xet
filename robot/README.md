@@ -1,0 +1,143 @@
+# Robô do legado (4R)
+
+App separado que lança um atendimento encerrado do XET no **Cadastro de Atendimentos**
+do sistema legado da 4R pela tela, como uma pessoa faria. Nesta fase ele roda pela
+linha de comando, recebe os dados neutros de um arquivo JSON e devolve o número do
+legado. A fila, a API interna com o XET e o contêiner vêm em outras tarefas da
+spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
+
+O que a tela tem e como o adaptador a percorre está em
+[`docs/research/legacy-4r-screen.md`](../docs/research/legacy-4r-screen.md). O roteiro
+do teste real está em [`docs/pilot-validation.md`](../docs/pilot-validation.md).
+
+## Requisitos
+
+- Node.js 24
+- Chromium do Playwright (`npx playwright install chromium`)
+
+## Preparo
+
+```bash
+cd robot
+npm ci
+npx playwright install chromium
+```
+
+## Como rodar
+
+Tudo pela linha de comando, com as credenciais só no ambiente:
+
+```bash
+export LEGACY_BASE_URL='https://...'
+export LEGACY_USER='...'
+export LEGACY_PASSWORD='...'
+
+npm run build
+npm run launch -- --data .pilot/launch.json   # imprime {"legacyNumber":"..."}
+npm run find -- --protocol XET-2026-000123    # imprime {"legacyNumber":"..."} ou {"legacyNumber":null}
+```
+
+`LEGACY_BASE_URL`, `LEGACY_USER` e `LEGACY_PASSWORD` são as únicas fontes de
+endereço e credencial. A senha nunca vai para o código, para o arquivo de dados,
+para o repositório nem para o log: o log troca o valor por `***`. `LEGACY_HEADLESS=false`
+abre o navegador com janela, para depurar.
+
+O legado não tem endereço direto para o cadastro. A cada lançamento o robô entra
+por `LEGACY_BASE_URL`, faz login só se a tela pedir a senha, fecha o aviso de
+aniversariante quando ele aparece, percorre **Movimentos → Atendimentos → Técnicos**
+e clica em **Inserir** para abrir o Cadastro de Atendimentos. A sessão do navegador
+é reaproveitada entre lançamentos. `find` usa o filtro **Solicitação** da mesma
+lista: preenche `Protocolo XET: <protocolo>` e pressiona Enter.
+
+No Cadastro, a ordem é a da tela: **Setor** → **Cliente pela lupa** → **Usuário** →
+**Sistema** → Status → Contato → Solicitação → Solução → Confirmar. A escolha do
+cliente pela lupa é o que recarrega a tela; só depois dela as listas de Usuário e
+Sistema passam a ser as do setor escolhido.
+
+Na tela real de hoje, **Concluído (data e hora)** vem desabilitado; nesse caso o
+robô não preenche o campo e registra `finishedAt not editable on screen` no log — o
+legado preenche a conclusão sozinho ao confirmar. O Confirmar não devolve o número
+num aviso: o legado volta para a lista de Atendimentos Cadastrados (que abre
+filtrada por Status = PENDENTE) e o robô lê o número na linha do protocolo.
+
+### Arquivo de dados
+
+O lançamento neutro tem exatamente estes campos, todos obrigatórios:
+
+```json
+{
+  "protocol": "XET-2026-000123",
+  "finishedAt": "2026-12-02T14:30:00-03:00",
+  "contactName": "Contato de Teste",
+  "clientCode": "0000",
+  "sector": "Setor de Teste",
+  "user": "Atendente de Teste",
+  "system": "Sistema de Teste",
+  "request": "Assunto de teste\nPrimeira mensagem\nProtocolo XET: XET-2026-000123",
+  "solution": "Resolução de teste"
+}
+```
+
+`finishedAt` é ISO 8601 **com fuso**; o adaptador formata para a tela.
+
+### Saída e códigos de saída
+
+O resultado vai no stdout, em JSON. Os logs vão no stderr, uma linha JSON por
+evento; num erro, a última linha do stderr é o JSON do erro.
+
+| Código | Significado |
+| --- | --- |
+| 0 | Deu certo |
+| 1 | Erro neutro do legado: `unavailable`, `loginRefused`, `screenUnknown`, `fieldRefused` (com a mensagem que o legado mostrou) ou `resultUnknown` |
+| 2 | Entrada ou configuração inválida (arquivo, argumento ou variável de ambiente) |
+| 3 | Erro inesperado; veja o log |
+
+## Testes
+
+```bash
+npm test
+```
+
+Compila em modo `strict` e roda os testes com o adaptador falso. A navegação do
+adaptador real é provada contra uma tela falsa local, aberta no Chromium do
+Playwright em modo headless: sem rede e sem o legado. Nenhum teste toca a base real
+da 4R.
+
+## Mapa da tela
+
+A ferramenta de mapa abre a tela real, deixa a pessoa entrar e navegar e despeja a
+estrutura da página (rótulos, tipos de campo, opções das listas) num arquivo local
+em `robot/.map/`, que o git ignora. Nada é lançado.
+
+```bash
+LEGACY_BASE_URL='...' LEGACY_USER='...' LEGACY_PASSWORD='...' \
+  npm run map -- --url '<endereço de entrada>' --lists
+```
+
+Sem `--headless`, o navegador abre com janela e espera o Enter para capturar a tela
+em que a pessoa parou. Entre, feche o aviso de aniversariante se ele aparecer,
+percorra Movimentos → Atendimentos → Técnicos, clique em Inserir e deixe o Cadastro de
+Atendimentos pronto, sem preencher nem confirmar.
+
+### Caminhada automática
+
+Com as credenciais no ambiente, `npm run walk` faz o mesmo caminho sozinha, pelo
+mesmo código do adaptador: login, aviso do dia (se aparecer), Movimentos →
+Atendimentos → Técnicos e o Inserir. Grava a estrutura do início, da lista e do
+Cadastro, mais um print de cada tela, em `robot/.map/walk-<data>/` (fora do git).
+
+```bash
+LEGACY_BASE_URL='...' LEGACY_USER='...' LEGACY_PASSWORD='...' npm run walk
+```
+
+Ela só olha: não preenche campo, não clica em confirmar e não grava nada. Use
+`--headed` para ver a janela e `--out <pasta>` para escolher onde gravar. A senha
+sai do log já trocada por `***`.
+
+## Regras do repositório público
+
+- Nunca coloque endereço com credencial, usuário do robô, nome de atendente, código
+  de cliente, número do legado real nem print com dado real no repositório, na issue
+  ou no PR.
+- Arquivos de piloto ficam em `robot/.pilot/` e o mapa em `robot/.map/`, ambos fora
+  do git.

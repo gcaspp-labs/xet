@@ -1,0 +1,7 @@
+node_modules/
+dist/
+
+# Saída local da ferramenta de mapa e dos pilotos: pode conter dado real do
+# legado, então nunca entra no repositório.
+.map/
+.pilot/
