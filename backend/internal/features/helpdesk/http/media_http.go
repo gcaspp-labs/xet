@@ -37,9 +37,10 @@ func (h *Handler) getMedia(w http.ResponseWriter, r *http.Request) {
 		name = *file.FileName
 	}
 	// Files come from contacts: only media opens in the browser, anything
-	// else (HTML, SVG) is downloaded and runs in a sandbox if opened.
+	// else (HTML, SVG) is downloaded and runs in a sandbox if opened. The
+	// panel's "Baixar" adds ?download=1 to save any type, PDF included.
 	disposition := "attachment"
-	if isPlayable(file.MimeType) {
+	if r.URL.Query().Get("download") != "1" && isPlayable(file.MimeType) {
 		disposition = "inline"
 	}
 	w.Header().Set("Content-Type", file.MimeType)

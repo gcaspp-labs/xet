@@ -117,9 +117,14 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
   await expect(file.locator('strong')).toHaveText(/agent \d+:/)
   await expect(received).toContainText('Cliente:')
   await expect(received.locator('strong')).toHaveText('Cliente:')
-  await expect(file.getByRole('link', { name: /balancete\.pdf/ })).toHaveAttribute(
+  // O documento enviado usa o cartão com "Visualizar" e "Baixar" (#624).
+  await expect(file.getByRole('link', { name: 'Visualizar balancete.pdf' })).toHaveAttribute(
     'href',
     /^\/api\/media\/\d+$/,
+  )
+  await expect(file.getByRole('link', { name: 'Baixar balancete.pdf' })).toHaveAttribute(
+    'href',
+    /^\/api\/media\/\d+\?download=1$/,
   )
 
   // Chamando a API diretamente, o supervisor também é bloqueado.

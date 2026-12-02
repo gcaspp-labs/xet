@@ -10,6 +10,8 @@ import {
   CirclePlay,
   Clock,
   Contact,
+  Download,
+  Eye,
   FileText,
   History,
   Loader2,
@@ -69,7 +71,7 @@ import { PhoneCopy } from '@/components/PhoneCopy'
 import { Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   DropdownMenu,
@@ -155,9 +157,24 @@ const fileLabels: Record<string, string> = {
   document: 'Documento',
 }
 
+// Os tipos que o navegador mostra na própria aba: a mesma lista do isPlayable de
+// backend/internal/features/helpdesk/http/media_http.go (PDF, imagem que não seja SVG, vídeo e
+// áudio). Mexeu em uma, mexa na outra.
+function opensInBrowser(mimeType: string) {
+  if (mimeType.startsWith('image/svg')) {
+    return false
+  }
+  return (
+    mimeType.startsWith('image/') ||
+    mimeType.startsWith('video/') ||
+    mimeType.startsWith('audio/') ||
+    mimeType === 'application/pdf'
+  )
+}
+
 // Imagens e vídeos com pré-visualização e áudios com player na própria
-// conversa (a imagem abre ampliada por cima dela); os demais arquivos abrem ou
-// são baixados pelo link.
+// conversa (a imagem abre ampliada por cima dela); os demais arquivos viram
+// um cartão com "Visualizar" e "Baixar" (regra 9 da conversa).
 function MessageMedia({ message }: { message: Message }) {
   if (!message.media) {
     return null
@@ -191,21 +208,60 @@ function MessageMedia({ message }: { message: Message }) {
         />
       )
   }
+  const fileName = message.media.fileName ?? fileLabels[message.type] ?? 'Arquivo'
+  // Só o nome trunca: o ponto e a extensão ficam sempre à vista, como o tamanho.
+  const dot = fileName.lastIndexOf('.')
+  const baseName = dot > 0 ? fileName.slice(0, dot) : fileName
+  const extension = dot > 0 ? fileName.slice(dot) : ''
+  const playable = opensInBrowser(message.media.mimeType)
+  // O cartão recorta o que sai da borda: o anel de foco do teclado é desenhado por dentro da
+  // célula (outline-offset negativo).
+  const action = cn(
+    buttonVariants({ variant: 'ghost', size: 'sm' }),
+    'flex-1 rounded-none py-2 text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]',
+  )
   return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noopener"
-      className="flex items-center gap-2 rounded-(--radius-7) border border-line-soft bg-card px-2.5 py-2 text-foreground hover:border-primary"
+    <div
+      data-slot="document-card"
+      className="flex flex-col overflow-hidden rounded-(--radius-7) border border-line-soft bg-card text-foreground"
     >
-      <FileText strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">
-        {message.media.fileName ?? fileLabels[message.type] ?? 'Arquivo'}
-      </span>
-      <span className="mono-num caption text-ink-faint">
-        {formatFileSize(message.media.sizeBytes)}
-      </span>
-    </a>
+      <div className="flex items-center gap-2 px-2.5 py-2">
+        <FileText strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+        <span className="flex min-w-0 flex-1" title={fileName}>
+          <span className="min-w-0 truncate">{baseName}</span>
+          <span className="shrink-0">{extension}</span>
+        </span>
+        <span className="mono-num caption shrink-0 text-ink-faint">
+          {formatFileSize(message.media.sizeBytes)}
+        </span>
+      </div>
+      {/* As ações são os dois links; clicar no nome ou no ícone de cima não abre nem baixa nada. */}
+      <div className="flex items-stretch border-t border-line-soft">
+        {playable && (
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener"
+            aria-label={`Visualizar ${fileName}`}
+            title={fileName}
+            className={action}
+          >
+            <Eye strokeWidth={1.7} aria-hidden />
+            Visualizar
+          </a>
+        )}
+        <a
+          href={`${src}?download=1`}
+          download={fileName}
+          aria-label={`Baixar ${fileName}`}
+          title={fileName}
+          className={cn(action, playable && 'border-l border-line-soft')}
+        >
+          <Download strokeWidth={1.7} aria-hidden />
+          Baixar
+        </a>
+      </div>
+    </div>
   )
 }
 
@@ -501,8 +557,13 @@ function MessageBubble({
   // O balão do áudio recebido com player usa a largura do cartão da prévia (21,5 rem), para o
   // texto da transcrição ter linha de leitura; o áudio enviado continua na largura do player
   // (18 rem) e o aviso da mensagem apagada fica na largura do próprio texto.
+  // O cartão do documento também usa 21,5 rem no desktop e, no celular, 92% da lista: o nome
+  // precisa de mais espaço que um texto (78%).
+  const documentCard = !hidden && message.type === 'document' && message.media !== null
   const wide =
-    preview !== null || (!hidden && message.type === 'audio' && message.media !== null && !outbound)
+    preview !== null ||
+    documentCard ||
+    (!hidden && message.type === 'audio' && message.media !== null && !outbound)
 
   return (
     <li
@@ -512,6 +573,7 @@ function MessageBubble({
         // A largura máxima da mensagem (78% da conversa) fica só em --msg-max: a linha do balão,
         // abaixo, desfaz a mesma fração para chegar à largura da lista.
         'group/msg flex max-w-[calc(var(--msg-max)*100%)] flex-col gap-1 [--msg-max:0.78]',
+        documentCard && '[--msg-max:0.92] md:[--msg-max:0.78]',
         outbound ? 'items-end self-end' : 'items-start self-start',
       )}
     >
