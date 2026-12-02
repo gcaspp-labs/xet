@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Page, type Route } from '@playwright/test'
 import {
   admin,
   adminApi,
@@ -204,10 +204,11 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   // Enquanto a lista de setores não chega, o "+" fica desabilitado: com um setor no endereço, a
   // janela ainda não sabe se ele está ativo e não pode pedir setor à toa. A busca é segurada e
   // depois segue para a interceptação do onlySectors, que filtra os setores do teste.
-  await page.route('**/api/sectors', async (route) => {
+  const holdSectors = async (route: Route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500))
     await route.fallback()
-  })
+  }
+  await page.route('**/api/sectors', holdSectors)
   const sectorsResponse = page.waitForResponse(
     (response) => response.url().endsWith('/api/sectors') && response.ok(),
   )
@@ -215,7 +216,8 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page.getByRole('button', { name: 'Novo chamado' })).toBeDisabled()
   await sectorsResponse
   await expect(page.getByRole('button', { name: 'Novo chamado' })).toBeEnabled()
-  await page.unroute('**/api/sectors')
+  // Desliga só a espera daqui; a interceptação do onlySectors continua até o fim do teste.
+  await page.unroute('**/api/sectors', holdSectors)
 
   // ?setor inválido cai em Todos os setores, e o endereço é corrigido.
   await page.goto('/chamados?setor=999999999')
