@@ -153,6 +153,35 @@ O pacote `internal/features/helpdesk/messaging` define a interface e os tipos ne
 - **A confirmar na migração** (hipóteses; não é proibição): se a Cloud API permite editar uma mensagem enviada e por quanto tempo; se permite revogar para todos e por quanto tempo; e se entrega os eventos de edição e revogação feitos pelo cliente ou pelo celular do setor. Os prazos do Whatsmeow (15 minutos de edição e dois dias de exclusão, os do WhatsApp) não são copiados para outro provedor.
 - **Fora do provedor:** "excluir para mim" é ocultação só no XET, para todo o setor, e não depende de capacidade alguma. O WhatsApp não garante que uma mensagem excluída para todos suma de todos os aparelhos, e o XET não promete isso em nenhum dos dois casos.
 
+## Robô do legado
+
+O lançamento no sistema legado da 4R é feito por um app à parte, em `robot/`, em
+TypeScript + Playwright, que usa a tela do legado como uma pessoa faria (spec
+[#410](https://github.com/gcaspp-labs/xet/issues/410)). A justificativa do app
+separado e do contêiner fica com o ticket do contêiner; aqui, a decisão do
+adaptador dentro do robô.
+
+- O legado fica atrás de um **contrato neutro** (`robot/src/legacy/adapter.ts`):
+  `launch(data) → { legacyNumber }` e `find(protocol) → { legacyNumber } | null`.
+  O lançamento neutro traz protocolo, fim do chamado, contato, código do cliente,
+  setor, usuário, sistema, solicitação e resolução; o adaptador da 4R traduz para
+  os campos da tela.
+- **Erros neutros:** `unavailable`, `loginRefused`, `screenUnknown`, `fieldRefused`
+  (com a mensagem que o legado mostrou) e `resultUnknown`. Quem decide o que fazer
+  com cada um é o XET; o robô não guarda fila nem dado.
+- Uma implementação **real** (`fourr.ts`) e uma **falsa** (`fake.ts`). A falsa
+  registra o que recebeu e simula cada erro, e é a que os testes usam; nenhum teste
+  toca a base real.
+- **Navegação:** o legado não tem endereço direto para o Cadastro de Atendimentos;
+  o robô entra pela página inicial, faz login só quando ela pede a senha, fecha o
+  aviso de aniversariante quando ele aparece e percorre Movimento → Atendimentos →
+  Técnicos → "+". O caminho é provado por uma tela falsa local nos testes, sem
+  tocar no 4R.
+- **Sessão:** um navegador e um contexto por processo, reaproveitados entre
+  lançamentos, um por vez; login novo só quando o legado volta a pedir.
+- **Credenciais** só de `LEGACY_BASE_URL`, `LEGACY_USER` e `LEGACY_PASSWORD`, no
+  ambiente do robô.
+
 ## Regras críticas no banco
 
 As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Idempotência, concorrência e consistência), e as restrições que as garantem, em [data-model.md](data-model.md).
