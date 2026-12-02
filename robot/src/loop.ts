@@ -1,6 +1,7 @@
 import { isLegacyError, type LegacyAdapter, type LegacyErrorCode } from './legacy/adapter.js'
 import type { Logger } from './log.js'
 import {
+  XetContractError,
   XetResultRejected,
   type Claim,
   type ClaimId,
@@ -57,7 +58,13 @@ export async function runRobotLoop(options: RobotLoopOptions): Promise<void> {
       if (aborted(signal)) {
         break
       }
-      logger.error('xet unavailable', { error })
+      if (error instanceof XetContractError) {
+        // O endereço e o token funcionaram; a reserva é que veio fora do
+        // contrato do #417. Espera como no XET fora do ar, mas o log é outro.
+        logger.error('xet contract invalid', { error })
+      } else {
+        logger.error('xet unavailable', { error })
+      }
       await wake.wait(xetRetryMs, signal)
       continue
     }
@@ -155,15 +162,15 @@ async function deliverReport(
   protocol: string,
   deps: ClaimDeps,
 ): Promise<void> {
+  if (aborted(deps.signal)) {
+    await deliverBeforeShutdown(report, protocol, deps)
+    return
+  }
+
   for (;;) {
     try {
       await deps.client.report(report, deps.signal)
-      deps.logger.info('result delivered', {
-        claimId: report.claimId,
-        protocol,
-        outcome: report.outcome,
-        ...(report.outcome === 'failed' ? { errorKind: report.errorKind } : {}),
-      })
+      logDelivered(report, protocol, deps)
       return
     } catch (error) {
       if (error instanceof XetResultRejected) {
@@ -178,13 +185,55 @@ async function deliverReport(
         return
       }
       if (aborted(deps.signal)) {
-        deps.logger.error('result delivery abandoned', { claimId: report.claimId, protocol })
+        await deliverBeforeShutdown(report, protocol, deps)
         return
       }
       deps.logger.error('result delivery failed', { claimId: report.claimId, protocol, error })
       await sleep(deps.reportRetryMs, deps.signal)
     }
   }
+}
+
+/**
+ * Uma única tentativa de devolver o resultado depois que o processo começou a
+ * encerrar, sem o signal abortado e com o timeout de 15 s do cliente. O
+ * lançamento já aconteceu no legado; perder o sucesso por causa do SIGTERM
+ * custaria outro lançamento (o XET venceria a reserva) e mais uma ida à tela.
+ * Se essa tentativa falhar, o resultado fica para a reserva vencer, como antes.
+ */
+async function deliverBeforeShutdown(
+  report: LaunchReport,
+  protocol: string,
+  deps: ClaimDeps,
+): Promise<void> {
+  try {
+    await deps.client.report(report)
+  } catch (error) {
+    if (error instanceof XetResultRejected) {
+      deps.logger.error('result rejected', {
+        claimId: report.claimId,
+        protocol,
+        status: error.status,
+      })
+      return
+    }
+    deps.logger.error('result delivery abandoned', {
+      claimId: report.claimId,
+      protocol,
+      error,
+    })
+    return
+  }
+  logDelivered(report, protocol, deps)
+}
+
+function logDelivered(report: LaunchReport, protocol: string, deps: ClaimDeps): void {
+  deps.logger.info('result delivered', {
+    claimId: report.claimId,
+    protocol,
+    outcome: report.outcome,
+    ...(report.outcome === 'failed' ? { errorKind: report.errorKind } : {}),
+  })
 }
 
 function aborted(signal: AbortSignal | undefined): boolean {

@@ -71,7 +71,7 @@ describe('loadRobotConfig', () => {
     LEGACY_PASSWORD: 's3nh4',
   }
 
-  it('lê a API interna, o token e a porta padrão 8090', () => {
+  it('lê a API interna, o token e a porta padrão 8091', () => {
     const config = loadRobotConfig({
       XET_INTERNAL_URL: 'http://backend:8080/',
       LEGACY_ROBOT_TOKEN: 'tok-123',
@@ -81,7 +81,7 @@ describe('loadRobotConfig', () => {
     assert.deepEqual(config, {
       xetBaseUrl: 'http://backend:8080',
       robotToken: 'tok-123',
-      port: 8090,
+      port: 8091,
       legacy: {
         baseUrl: 'https://legado.exemplo',
         user: 'robo',

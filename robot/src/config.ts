@@ -51,7 +51,11 @@ export type RobotConfig = {
   legacy: LegacyConfig
 }
 
-export const DEFAULT_ROBOT_PORT = 8090
+/**
+ * Porta própria do `POST /wake`, fora da 8090 do backend no `make dev`: robô e
+ * backend rodando juntos na mesma máquina não podem disputar a porta.
+ */
+export const DEFAULT_ROBOT_PORT = 8091
 
 /**
  * Configuração do laço: a API interna do XET, o token de serviço e, do legado,

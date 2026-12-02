@@ -19,6 +19,7 @@ type Robot = {
   adapter: LegacyAdapter
   logs: string[]
   gate: ReturnType<typeof createWakeGate>
+  controller: AbortController
   loop: Promise<void>
   stop(): Promise<void>
 }
@@ -31,12 +32,16 @@ async function startRobot(
     reportRetryMs?: number
     pollIntervalMs?: number
     xetRetryMs?: number
+    malformedNext?: number
+    reportStatus?: number
     secrets?: string[]
   } = {},
 ): Promise<Robot> {
   const xet = new FakeXetServer({
     claims: options.claims ?? [],
     ...(options.reportFailures === undefined ? {} : { reportFailures: options.reportFailures }),
+    ...(options.malformedNext === undefined ? {} : { malformedNext: options.malformedNext }),
+    ...(options.reportStatus === undefined ? {} : { reportStatus: options.reportStatus }),
   })
   await xet.start()
 
@@ -64,6 +69,7 @@ async function startRobot(
     adapter,
     logs,
     gate,
+    controller,
     loop,
     async stop() {
       controller.abort()
@@ -255,6 +261,100 @@ describe('laço do robô com XET falso', () => {
       assert.equal(robot.xet.results[0]?.errorKind, 'unknown_result')
       assert.ok(String(robot.xet.results[0]?.errorReason).length > 0)
       assert.ok(!JSON.stringify(robot.xet.results).includes(password))
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('reserva fora do contrato loga "contrato inválido" e segue', async () => {
+    const robot = await startRobot({
+      malformedNext: 1,
+      claims: [claim('c1', 'XET-2026-000700')],
+    })
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado depois da reserva malformada')
+
+      const output = robot.logs.join('\n')
+      assert.ok(output.includes('xet contract invalid'))
+      assert.ok(!output.includes('xet unavailable'))
+      assert.deepEqual(robot.xet.results[0], {
+        claimId: 'c1',
+        outcome: 'launched',
+        legacyNumber: '1000',
+      })
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('encerramento durante o lançamento devolve o resultado numa tentativa sem o signal', async () => {
+    let release!: () => void
+    let startLaunch!: () => void
+    const launchStarted = new Promise<void>((resolve) => {
+      startLaunch = resolve
+    })
+    const adapter: LegacyAdapter = {
+      find: async () => null,
+      launch: async () => {
+        startLaunch()
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return { legacyNumber: '7777' }
+      },
+    }
+    const robot = await startRobot({ claims: [claim('c1', 'XET-2026-000800')], adapter })
+    try {
+      await launchStarted
+      robot.controller.abort()
+      release()
+
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado devolvido no encerramento')
+      assert.deepEqual(robot.xet.results[0], {
+        claimId: 'c1',
+        outcome: 'launched',
+        legacyNumber: '7777',
+      })
+      assert.equal(robot.xet.reportCalls, 1)
+      assert.ok(robot.logs.join('\n').includes('result delivered'))
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('encerramento: se a tentativa única falhar, abandona sem insistir', async () => {
+    let release!: () => void
+    let startLaunch!: () => void
+    const launchStarted = new Promise<void>((resolve) => {
+      startLaunch = resolve
+    })
+    const adapter: LegacyAdapter = {
+      find: async () => null,
+      launch: async () => {
+        startLaunch()
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return { legacyNumber: '7777' }
+      },
+    }
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000900')],
+      adapter,
+      reportStatus: 503,
+    })
+    try {
+      await launchStarted
+      robot.controller.abort()
+      release()
+
+      await waitFor(() => robot.xet.reportCalls === 1, 'a tentativa única de devolver')
+
+      const output = robot.logs.join('\n')
+      assert.ok(output.includes('result delivery abandoned'))
+      assert.ok(!output.includes('result delivery failed'))
+      assert.equal(robot.xet.reportCalls, 1)
+      assert.equal(robot.xet.results.length, 0)
     } finally {
       await robot.stop()
     }

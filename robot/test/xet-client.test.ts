@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { XetClient, XetError, XetResultRejected } from '../src/xet/client.js'
+import {
+  XetClient,
+  XetContractError,
+  XetError,
+  XetResultRejected,
+} from '../src/xet/client.js'
 import { FakeXetServer, type FakeClaim } from './helpers/fake-xet.js'
 import { sampleData } from './helpers/sample-data.js'
 
@@ -55,7 +60,14 @@ describe('XetClient', () => {
     await xet.start()
     try {
       const client = new XetClient({ baseUrl: xet.url, token: 'test-token' })
-      await assert.rejects(client.next(), /finishedAt/)
+      await assert.rejects(
+        client.next(),
+        (error: unknown) => {
+          assert.ok(error instanceof XetContractError)
+          assert.match(error.message, /finishedAt/)
+          return true
+        },
+      )
     } finally {
       await xet.close()
     }

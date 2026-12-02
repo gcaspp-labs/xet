@@ -20,6 +20,8 @@ export type FakeXetOptions = {
   reportFailures?: number
   /** Responde este status a toda devolução e não a registra (ex.: 409). */
   reportStatus?: number
+  /** Quantas perguntas responder 200 com uma reserva fora do contrato (#417). */
+  malformedNext?: number
 }
 
 export class FakeXetServer {
@@ -29,6 +31,7 @@ export class FakeXetServer {
   reportCalls = 0
   reportFailures: number
   readonly reportStatus: number | undefined
+  malformedNext: number
   readonly events: string[] = []
   readonly authHeaders: (string | undefined)[] = []
 
@@ -41,6 +44,7 @@ export class FakeXetServer {
     this.token = options.token ?? 'test-token'
     this.reportFailures = options.reportFailures ?? 0
     this.reportStatus = options.reportStatus
+    this.malformedNext = options.malformedNext ?? 0
     this.server = createServer((request, response) => {
       void this.handle(request, response)
     })
@@ -79,6 +83,12 @@ export class FakeXetServer {
     if (request.method === 'POST' && path === '/internal/legacy/next') {
       this.nextCalls += 1
       this.events.push('next')
+      if (this.malformedNext > 0) {
+        this.malformedNext -= 1
+        this.events.push('claim malformed')
+        respond(response, 200, { claimId: 'malformed' })
+        return
+      }
       const claim = this.claims.shift()
       if (claim === undefined) {
         response.writeHead(204)

@@ -12,8 +12,9 @@ import type { LaunchData } from '../legacy/adapter.js'
  * - `POST {XET_INTERNAL_URL}/internal/legacy/results` recebe
  *   `{claimId, outcome: "launched", legacyNumber}` ou
  *   `{claimId, outcome: "failed", errorKind, errorReason}`. O `errorKind` usa
- *   o vocabulário do banco (`login_refused`, `screen_unrecognized`,
- *   `field_refused`, `unknown_result`), o mesmo de `legacy_launch_error`.
+ *   o vocabulário do banco (`unavailable`, `login_refused`,
+ *   `screen_unrecognized`, `field_refused`, `unknown_result`), o mesmo de
+ *   `legacy_launch_error`.
  *
  * O token e o endereço vêm só do ambiente; nenhum dos dois aparece em log,
  * mensagem de erro ou corpo de resposta.
@@ -47,6 +48,19 @@ export class XetError extends Error {
     super(message, options.cause === undefined ? undefined : { cause: options.cause })
     this.name = 'XetError'
     this.status = options.status
+  }
+}
+
+/**
+ * O XET respondeu, mas o corpo não bate com o contrato do #417 (reserva sem
+ * campo, `claimId` ausente ou resposta que não é JSON). É diferente de "XET
+ * indisponível": o endereço e o token funcionaram; quem devolveu errado foi o
+ * outro lado.
+ */
+export class XetContractError extends XetError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'XetContractError'
   }
 }
 
@@ -139,19 +153,19 @@ async function readJson(response: Response): Promise<unknown> {
   try {
     return (await response.json()) as unknown
   } catch {
-    throw new XetError('o XET devolveu uma resposta que não é JSON', { status: response.status })
+    throw new XetContractError('o XET devolveu uma resposta que não é JSON')
   }
 }
 
 /** Valida o corpo do `next`; a reserva sem os campos neutros é erro de contrato. */
 export function parseClaim(body: unknown): Claim {
   if (!isRecord(body)) {
-    throw new XetError('o XET devolveu uma reserva que não é um objeto')
+    throw new XetContractError('o XET devolveu uma reserva que não é um objeto')
   }
 
   const { claimId } = body
   if (typeof claimId !== 'string' && !(typeof claimId === 'number' && Number.isFinite(claimId))) {
-    throw new XetError('o XET devolveu uma reserva sem claimId')
+    throw new XetContractError('o XET devolveu uma reserva sem claimId')
   }
 
   const data = {
@@ -176,7 +190,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function textField(record: Record<string, unknown>, name: string): string {
   const value = record[name]
   if (typeof value !== 'string' || value.trim() === '') {
-    throw new XetError(`o XET devolveu uma reserva sem o campo "${name}"`)
+    throw new XetContractError(`o XET devolveu uma reserva sem o campo "${name}"`)
   }
   return value
 }

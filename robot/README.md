@@ -71,7 +71,7 @@ fila nem dado; a fila é do XET.
 | `XET_INTERNAL_URL` | Raiz da API interna do XET (ex.: `http://backend:8080`) |
 | `LEGACY_ROBOT_TOKEN` | Token de serviço, o mesmo dos dois lados |
 | `LEGACY_BASE_URL`, `LEGACY_USER`, `LEGACY_PASSWORD` | Endereço e credenciais do legado |
-| `LEGACY_ROBOT_PORT` | Porta do `POST /wake` (padrão `8090`) |
+| `LEGACY_ROBOT_PORT` | Porta do `POST /wake` (padrão `8091`, própria para não conflitar com o backend do `make dev` em `:8090`) |
 | `LEGACY_HEADLESS` | `false` abre a janela do navegador, para depurar |
 
 O ciclo:
@@ -97,8 +97,10 @@ O ciclo:
    que o legado mostrou). Quem decide o que fazer com cada um é o XET.
 
 Se a devolução do resultado falhar por rede, o robô insiste enquanto o processo
-viver, sem reservar outro. Se o processo cair, o XET vence a reserva e a próxima
-tentativa procura antes de lançar. A senha do legado e o token nunca aparecem em
+viver, sem reservar outro. Se o processo receber SIGINT/SIGTERM no meio de um
+lançamento, ele tenta devolver o resultado **uma única vez**, sem o signal
+abortado e com o timeout de 15 s do cliente, antes de sair. Se o processo cair,
+o XET vence a reserva e a próxima tentativa procura antes de lançar. A senha do legado e o token nunca aparecem em
 log, erro ou arquivo: o log troca os dois por `***`.
 
 ### Arquivo de dados
