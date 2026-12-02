@@ -125,7 +125,11 @@ test('administrador escolhe o setor para iniciar o chamado', async ({ page, base
   await sheet.getByRole('button', { name: new RegExp(name) }).click()
   await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem do setor escolhido')
   await sheet.getByRole('button', { name: 'Enviar' }).click()
-  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  // O chamado abre com o setor escolhido no filtro da tela (#610).
+  await expect(page).toHaveURL(new RegExp(`/chamados/\\d+\\?setor=${sector.id}$`))
+  await expect(page.getByRole('combobox', { name: 'Setor', exact: true })).toContainText(
+    sector.name,
+  )
   await expect(page.getByRole('heading', { name })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
     'Mensagem do setor escolhido',

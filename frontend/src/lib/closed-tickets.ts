@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { type ClosureKind } from '@/lib/format'
-import { type Page, pageParams, type PageRequest, useQueryState } from '@/lib/paging'
+import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
 
 export type ClosureType = ClosureKind
@@ -81,10 +81,6 @@ export const closedTicketsKey = ['closed-tickets']
 export type ClosedTicketFilterOptions = {
   assignees: { id: number; name: string; active: boolean }[]
   modules: { id: number; name: string; active: boolean }[]
-}
-
-function positiveId(raw: string | null) {
-  return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : undefined
 }
 
 // Busca e filtros guardados no endereço (?busca=, ?periodo=, ?de=, ?ate=, ?canal=,
