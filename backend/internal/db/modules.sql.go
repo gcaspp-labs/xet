@@ -246,6 +246,8 @@ type SetModuleLegacySectorParams struct {
 	SectorID     int64
 }
 
+// The mapping to the legacy sector, written apart from the supervisor's edit
+// (UpdateModule) so saving the module keeps it; it wins over the ticket's sector.
 func (q *Queries) SetModuleLegacySector(ctx context.Context, arg SetModuleLegacySectorParams) (Module, error) {
 	row := q.db.QueryRow(ctx, setModuleLegacySector, arg.LegacySector, arg.ID, arg.SectorID)
 	var i Module
