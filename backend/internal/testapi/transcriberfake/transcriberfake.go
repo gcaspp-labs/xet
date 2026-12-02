@@ -105,6 +105,12 @@ func (f *Fake) Hold() {
 func (f *Fake) Release() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.releaseLocked()
+}
+
+// releaseLocked lets the transcriptions waiting for the hold go. The caller
+// holds f.mu.
+func (f *Fake) releaseLocked() {
 	if f.gate != nil {
 		close(f.gate)
 		f.gate = nil
@@ -118,9 +124,7 @@ func (f *Fake) Release() {
 func (f *Fake) ReleaseAndHold() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.gate != nil {
-		close(f.gate)
-	}
+	f.releaseLocked()
 	f.gate = make(chan struct{})
 }
 

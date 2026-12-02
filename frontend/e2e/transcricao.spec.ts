@@ -17,11 +17,11 @@ import {
 } from './fixtures'
 
 // O serviço falso da transcrição é um só para toda a execução, e os controles (/hold, /release,
-// /release-and-hold e /fail) valem para todos os áudios: os testes deste arquivo seguem em série para não segurar
-// nem forçar a falha de outro teste. Outro arquivo que passe a usar o falso (ou os controles)
-// precisa rodar em série com este: com fullyParallel, isso pede uma execução só de um worker
-// (--workers=1) ou uma dependência entre projetos — `test.describe.configure({ mode: 'serial' })`
-// vale apenas dentro do arquivo.
+// /release-and-hold e /fail) valem para todos os áudios: os testes deste arquivo seguem em
+// série para não segurar nem forçar a falha de outro teste. Outro arquivo que passe a usar o
+// falso (ou os controles) precisa rodar em série com este: com fullyParallel, isso pede uma
+// execução só de um worker (--workers=1) ou uma dependência entre projetos —
+// `test.describe.configure({ mode: 'serial' })` vale apenas dentro do arquivo.
 test.describe.configure({ mode: 'serial' })
 
 const transcriber = '/api/test/transcriber'
