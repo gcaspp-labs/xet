@@ -201,6 +201,22 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await filteredSheet.getByRole('button', { name: 'Cancelar' }).click()
   await expect(filteredSheet).toHaveCount(0)
 
+  // Enquanto a lista de setores não chega, o "+" fica desabilitado: com um setor no endereço, a
+  // janela ainda não sabe se ele está ativo e não pode pedir setor à toa. A busca é segurada e
+  // depois segue para a interceptação do onlySectors, que filtra os setores do teste.
+  await page.route('**/api/sectors', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await route.fallback()
+  })
+  const sectorsResponse = page.waitForResponse(
+    (response) => response.url().endsWith('/api/sectors') && response.ok(),
+  )
+  await page.goto(`/chamados?setor=${first.sector.id}`)
+  await expect(page.getByRole('button', { name: 'Novo chamado' })).toBeDisabled()
+  await sectorsResponse
+  await expect(page.getByRole('button', { name: 'Novo chamado' })).toBeEnabled()
+  await page.unroute('**/api/sectors')
+
   // ?setor inválido cai em Todos os setores, e o endereço é corrigido.
   await page.goto('/chamados?setor=999999999')
   await expect(pickerOf(page)).toContainText('Todos os setores')

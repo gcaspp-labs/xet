@@ -55,7 +55,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import { useSectors } from '@/lib/admin'
+import { type Sector, useSectors } from '@/lib/admin'
 import { isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { ticketKey, useAssignTicket, useResumeTicket, useTicket } from '@/lib/conversation'
@@ -356,13 +356,20 @@ function PendingLine({
   )
 }
 
+// Setor do "+" Novo chamado do administrador: vale o setor ativo escolhido no filtro; em Todos os
+// setores, ou com um setor desativado no filtro, a janela pede um dos ativos.
+function startSectorOf(sectors: Sector[], filterSectorId: number | undefined) {
+  const sector = sectors.find((item) => item.id === filterSectorId)
+  return sector?.active ? sector.id : undefined
+}
+
 export default function ConversasPage() {
   const { ticketId: param } = useParams()
   // Sem id é a tela sem seleção; com id que não é número, Não encontrado (sem chamar a API).
   const invalidId = param !== undefined && parseTicketId(param) === null
   const ticketId = parseTicketId(param) ?? undefined
   const { data: user } = useCurrentUser()
-  const { data: sectors = [] } = useSectors()
+  const { data: sectors = [], isPending: sectorsPending } = useSectors()
   const visible = sectors.filter((sector) => user?.role === 'admin' || sector.id === user?.sectorId)
   const results = useQueries({ queries: visible.map((sector) => ticketsQuery(sector.id)) })
   const pendingResults = useQueries({
@@ -422,14 +429,13 @@ export default function ConversasPage() {
   const ticketLink = (id: number) =>
     `/chamados/${id}${isAdmin && filterSectorId !== undefined ? `?setor=${filterSectorId}` : ''}`
   const activeSectorIds = new Set(sectors.filter((item) => item.active).map((item) => item.id))
-  // O setor do "+" Novo chamado: com um setor ativo escolhido, o dele; em Todos os setores, ou com
-  // um setor desativado no filtro, a janela pede um dos ativos.
   const startSectorId = isAdmin
-    ? filterSectorId !== undefined && activeSectorIds.has(filterSectorId)
-      ? filterSectorId
-      : undefined
+    ? startSectorOf(sectors, filterSectorId)
     : (user?.sectorId ?? undefined)
   const showNew = isAdmin || startSectorId !== undefined
+  // Enquanto a lista de setores não chega, o administrador não abre o "+" já com um setor no
+  // endereço: sem saber se ele está ativo, a janela pediria um setor à toa. O botão espera a lista.
+  const waitingSectors = isAdmin && filterChoice !== null && sectorsPending
   const sectorItems = [
     { value: 'all', label: 'Todos os setores' },
     ...sectors.map((item) => ({ value: item.id.toString(), label: item.name })),
@@ -768,6 +774,7 @@ export default function ConversasPage() {
                   size="icon"
                   aria-label="Novo chamado"
                   title="Novo chamado"
+                  disabled={waitingSectors}
                   onClick={() => setStarting(true)}
                 >
                   <Plus strokeWidth={1.7} aria-hidden />
