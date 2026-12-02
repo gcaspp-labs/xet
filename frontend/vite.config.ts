@@ -1,12 +1,32 @@
+import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 
 const backendURL = process.env.BACKEND_URL ?? 'http://localhost:8090'
 
+// Id do build: fica no bundle e em /version.json, e o app compara os dois para saber
+// se saiu uma versão nova (#623).
+const buildId = Date.now().toString(36)
+
+// O bundle leva o id pelo `define`; o arquivo é escrito no fim do build.
+function versionFile(id: string): Plugin {
+  return {
+    name: 'xet-version-file',
+    apply: 'build',
+    writeBundle(options) {
+      const outDir = options.dir ?? 'dist'
+      writeFileSync(path.join(outDir, 'version.json'), `${JSON.stringify({ id })}\n`)
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  define: {
+    __APP_VERSION__: JSON.stringify(buildId),
+  },
+  plugins: [react(), tailwindcss(), versionFile(buildId)],
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
