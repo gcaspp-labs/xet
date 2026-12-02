@@ -22,6 +22,12 @@ export function pageParams<Sort extends string>(request: PageRequest<Sort>) {
   }
 }
 
+// Um id que veio do endereço (?setor=, ?responsavel=): um número inteiro positivo ou nada. O que
+// não é id — vazio, zero, negativo, texto — vira undefined, e a tela fica sem o filtro.
+export function positiveId(raw: string | null) {
+  return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : undefined
+}
+
 // Atualiza a query string da tela; nulo tira o parâmetro. O estado da navegação
 // (por exemplo, de onde o histórico foi aberto) segue junto com o endereço.
 // O próximo endereço parte do endereço atual do navegador, e não dos parâmetros do

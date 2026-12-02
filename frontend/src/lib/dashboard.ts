@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { Organization } from '@/lib/directory'
+import { positiveId } from '@/lib/paging'
 
 // Sem applicable, o filtro ativo não vale para o número. Com applicable e sem
 // value, uma média não tem chamados para calcular.
@@ -98,10 +99,6 @@ export type PeriodChoice = (typeof namedPeriods)[number] | 'custom'
 // Canal do atendimento: por onde ele aconteceu. Sem escolha, todos os canais.
 const dashboardChannels = ['whatsapp', 'phone'] as const
 export type DashboardChannel = (typeof dashboardChannels)[number]
-
-function positiveId(raw: string | null) {
-  return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : undefined
-}
 
 // Filtros guardados no endereço da página, para sobreviver ao recarregar. Sem nada no
 // endereço, abre em "Hoje" e, para o administrador, em todos os setores.
