@@ -14,6 +14,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype624 from '@/pages/Prototype624'
 
 // Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
@@ -42,6 +43,14 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #624: o cartão do documento recebido com Visualizar e Baixar.
+  // Descartável; não vai para a main.
+  if (
+    import.meta.env.DEV &&
+    window.location.pathname === '/chamados' &&
+    new URLSearchParams(window.location.search).get('prototype') === '624'
+  )
+    return <Prototype624 />
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
