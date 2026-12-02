@@ -249,7 +249,11 @@ async function seedPhoneRecord(baseURL: string) {
 
 // Um setor com dois atendimentos encerrados do mesmo contato: no primeiro o termo está
 // numa mensagem recebida e no nome; no segundo, só no nome. Serve para o achado da busca.
-async function seedSearchMatch(baseURL: string) {
+// `bodies` deixa o teste trocar as mensagens (dois achados, por exemplo).
+async function seedSearchMatch(
+  baseURL: string,
+  bodies = ['A taxa do boleto do Souza está isenta', 'Olá, preciso de ajuda'],
+) {
   const { sector, agent } = await seedSector(baseURL)
   const { id, phone } = unique()
   const contactName = `Maria Souza ${id}`
@@ -268,7 +272,6 @@ async function seedSearchMatch(baseURL: string) {
 
   const system = await apiRequest.newContext({ baseURL })
   const api = await agentApi(baseURL, agent)
-  const bodies = ['A taxa do boleto do Souza está isenta', 'Olá, preciso de ajuda']
   const closed: Ticket[] = []
   for (const [index, body] of bodies.entries()) {
     ok(
@@ -675,6 +678,44 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   await expect(cards.getByRole('listitem')).toHaveCount(1)
   await expect(cards).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
   await expect(cards.locator('mark')).toHaveText('boleto')
+})
+
+test('o destaque do mouse fica no atendimento apontado, sem pintar os de baixo', async ({
+  page,
+  baseURL,
+}) => {
+  // Dois atendimentos com achado: o mouse no primeiro não pode pintar o achado do segundo.
+  const h = await seedSearchMatch(baseURL!, [
+    'A taxa do boleto está isenta',
+    'O boleto de ontem já foi pago',
+  ])
+  await openList(page, h.agent, userPassword)
+  await page.getByRole('searchbox', { name: 'Buscar chamados' }).fill('boleto')
+  const table = page.getByRole('table')
+  await expect(table.locator('mark')).toHaveCount(2)
+  const rows = table.locator('tbody').getByRole('row')
+  await expect(rows).toHaveCount(4)
+  const backgrounds = () =>
+    rows.evaluateAll((elements) =>
+      elements.map((element) => getComputedStyle(element).backgroundColor),
+    )
+  const transparent = 'rgba(0, 0, 0, 0)'
+  // O par `first`/`first + 1` pintado na mesma cor, e todas as outras linhas sem fundo.
+  const onlyPairPainted = async (first: number) => {
+    const colors = await backgrounds()
+    const pair = colors.slice(first, first + 2)
+    const others = colors.filter((_, index) => index < first || index > first + 1)
+    return pair[0] !== transparent && pair[0] === pair[1] && others.every((c) => c === transparent)
+  }
+  expect(await onlyPairPainted(0)).toBe(false)
+
+  await rows.nth(0).hover()
+  await expect.poll(() => onlyPairPainted(0)).toBe(true)
+  expect(await onlyPairPainted(2)).toBe(false)
+
+  await rows.nth(2).hover()
+  await expect.poll(() => onlyPairPainted(2)).toBe(true)
+  expect(await onlyPairPainted(0)).toBe(false)
 })
 
 test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, baseURL }) => {

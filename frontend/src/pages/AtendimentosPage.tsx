@@ -45,6 +45,7 @@ import { PhoneTag } from '@/components/TicketChannel'
 import {
   type ChannelChoice,
   type ClosedTicket,
+  type ClosedTicketSort,
   type ClosedTicketsFilter,
   closedTicketColumns,
   defaultClosedTicketColumn,
@@ -404,9 +405,10 @@ function TicketRow({
   const columns = isAdmin ? 9 : 8
   return (
     <>
-      {/* O fundo do par acompanha o mouse em qualquer uma das duas linhas: a de cima cobre a
-          de baixo (`peer`) e, ao passar o mouse sobre o achado, ela se pinta sozinha (`:has`). */}
-      <TableRow className={cn('relative peer', match && 'border-b-0 has-[+tr:hover]:bg-muted/50')}>
+      {/* O fundo do par acompanha o mouse em qualquer uma das duas linhas: a de cima pinta a
+          de baixo pelo irmão seguinte (`:has(+tr:hover)`) e a de baixo pinta a de cima pelo
+          irmão anterior (`[tr:hover+&]`), sem `peer`, que alcançaria os pares de baixo. */}
+      <TableRow className={cn('relative', match && 'border-b-0 has-[+tr:hover]:bg-muted/50')}>
         <TableCell className="mono-num caption whitespace-nowrap">
           <Link
             to={`/atendimentos/${ticket.id}`}
@@ -448,7 +450,7 @@ function TicketRow({
         </TableCell>
       </TableRow>
       {match && (
-        <TableRow className="relative peer-hover:bg-muted/50">
+        <TableRow className="relative [tr:hover+&]:bg-muted/50">
           <TableCell colSpan={columns} className="px-4 pt-0 pb-2.5 whitespace-normal">
             <MatchLine match={match} term={term} />
             {/* O achado faz parte do resultado: clicar nele também abre o atendimento, sem
@@ -521,18 +523,24 @@ function TicketCard({
   )
 }
 
-// As colunas que ordenam na tabela, para o seletor do celular. Setor só aparece para o
-// administrador, como no cabeçalho.
-const sortChoices = [
-  { value: 'protocolo', label: 'Protocolo' },
-  { value: 'data', label: 'Data' },
-  { value: 'contato', label: 'Contato' },
-  { value: 'orgao', label: 'Órgão' },
-  { value: 'setor', label: 'Setor' },
-  { value: 'responsavel', label: 'Responsável' },
-  { value: 'assunto', label: 'Assunto' },
-  { value: 'situacao', label: 'Situação' },
-]
+// Nome de cada coluna na tela. As colunas em si vêm de `closedTicketColumns`, para o
+// seletor do celular acompanhar a tabela sozinho; aqui ficam só os nomes. Setor só
+// aparece para o administrador, como no cabeçalho.
+const sortLabels: Record<ClosedTicketSort, string> = {
+  protocol: 'Protocolo',
+  date: 'Data',
+  contact: 'Contato',
+  organization: 'Órgão',
+  sector: 'Setor',
+  assignee: 'Responsável',
+  subject: 'Assunto',
+  situation: 'Situação',
+}
+
+const sortChoices = Object.entries(closedTicketColumns).map(([value, column]) => ({
+  value,
+  label: sortLabels[column],
+}))
 
 // No celular não há cabeçalho de coluna: a ordem sai daqui, com as mesmas colunas da
 // tabela e o mesmo estado do endereço (?ordem=, ?direcao=). A linha fica acima dos
