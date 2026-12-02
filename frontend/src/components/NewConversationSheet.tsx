@@ -39,7 +39,7 @@ export function NewConversationSheet({
   const activeSectors = sectors.filter((sector) => sector.active)
   const [chosenSector, setChosenSector] = useState<number>()
   const sectorId = fixedSectorId ?? chosenSector
-  const start = useStartConversation(sectorId ?? 0)
+  const start = useStartConversation(sectorId)
   const [contact, setContact] = useState<Contact | null>(null)
   const [body, setBody] = useState('')
   const [checking, setChecking] = useState(false)

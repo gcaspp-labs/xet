@@ -76,7 +76,7 @@ import {
   type PendingTicket,
   type TicketSummary,
 } from '@/lib/tickets'
-import { useQueryState } from '@/lib/paging'
+import { useQueryState, positiveId } from '@/lib/paging'
 import { useDocumentVisible } from '@/lib/visibility'
 import { SubjectsTab } from '@/pages/ticket/SubjectsTab'
 import {
@@ -405,12 +405,10 @@ export default function ConversasPage() {
   const { update } = useQueryState()
   const isAdmin = user?.role === 'admin'
   // A escolha do seletor: o número do setor, ou null para Todos os setores. Ela nasce do endereço
-  // (?setor=) e volta a ele a cada troca; o estado guarda a escolha enquanto o chamado aberto por um
-  // link sem o parâmetro (sino, Dashboard) muda só o caminho.
-  const [filterChoice, setFilterChoice] = useState<number | null>(() => {
-    const raw = new URLSearchParams(location.search).get('setor')
-    return raw !== null && /^[1-9]\d*$/.test(raw) ? Number(raw) : null
-  })
+  // (?setor=) e volta a ele a cada troca.
+  const [filterChoice, setFilterChoice] = useState<number | null>(
+    () => positiveId(new URLSearchParams(location.search).get('setor')) ?? null,
+  )
   // Sem o parâmetro, com um setor que não existe, ou antes de os setores chegarem, a página fica em
   // Todos os setores.
   const filter =
@@ -449,8 +447,7 @@ export default function ConversasPage() {
   // Voltar e avançar no histórico trazem a escolha do endereço de novo.
   useEffect(() => {
     const onPopState = () => {
-      const raw = new URLSearchParams(window.location.search).get('setor')
-      setFilterChoice(raw !== null && /^[1-9]\d*$/.test(raw) ? Number(raw) : null)
+      setFilterChoice(positiveId(new URLSearchParams(window.location.search).get('setor')) ?? null)
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)

@@ -236,6 +236,32 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
   await expect(pickerOf(page)).toContainText(first.sector.name)
 
+  // Transferir com o setor escolhido volta para Chamados no mesmo setor.
+  const transferName = `Transferido ${unique().id}`
+  const transferApi = await adminApi(baseURL!)
+  await receive(transferApi, first.sector.id, transferName)
+  const transferTicket = await ticketOf(transferApi, first.sector.id, transferName)
+  ok(await transferApi.post(`/api/tickets/${transferTicket.id}/assign`))
+  await transferApi.dispose()
+
+  await page.goto(`/chamados?setor=${first.sector.id}`)
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+  await myTicketsOf(page)
+    .getByRole('link', { name: new RegExp(transferName) })
+    .click()
+  await expect(page).toHaveURL(
+    new RegExp(`/chamados/${transferTicket.id}\\?setor=${first.sector.id}$`),
+  )
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  await page.getByRole('menuitem', { name: 'Transferir', exact: true }).click()
+  const transferSheet = page.getByRole('dialog', { name: 'Transferir chamado' })
+  await transferSheet.getByRole('combobox', { name: 'Transferir para' }).click()
+  await page.getByRole('option', { name: /^agent \d+ · Atendente/ }).click()
+  await transferSheet.getByRole('button', { name: 'Transferir' }).click()
+  await expect(page.getByText('Chamado transferido')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+
   // Atendente do setor continua sem o seletor, preso ao próprio setor.
   const agentContext = await browser.newContext()
   const agentPage = await agentContext.newPage()
