@@ -388,3 +388,152 @@ test('a imagem abre por cima da conversa, com zoom, arrastar e abrir o original'
   expect(page.url()).toBe(chamado)
   expect(popups).toHaveLength(0)
 })
+
+// Documento recebido (#624): o arquivo em cima e, abaixo de um fio, as ações com ícone e
+// palavra. O PDF, que o navegador mostra, ganha "Visualizar" e "Baixar"; o .docx só "Baixar",
+// na largura toda. No celular o balão do documento usa 92% da lista (o texto continua em 78%) e,
+// no desktop, 21,5 rem.
+test('documento recebido tem Visualizar e Baixar, e o .docx só Baixar', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  const pdfName = 'contrato-de-prestacao-de-servicos-2026-assinado.pdf'
+  const docxName = 'termo-de-referencia-017-2026.docx'
+  const receive = (data: string, mimeType: string, fileName: string, body = '') =>
+    phone(request, sector.id, 'receive', {
+      externalMessageId: `E2E-${unique().id}`,
+      phone: number,
+      contactName: 'Clara Cliente',
+      type: 'document',
+      body,
+      media: { data, mimeType, fileName },
+    })
+  await receive(
+    Buffer.from('%PDF-1.7 contrato de prestação').toString('base64'),
+    'application/pdf',
+    pdfName,
+    'Segue o contrato',
+  )
+  await receive(
+    Buffer.from('PK\x03\x04 termo de referência').toString('base64'),
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    docxName,
+  )
+  // SVG, que o navegador não deve abrir direto: também só "Baixar".
+  await receive(
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64'),
+    'image/svg+xml',
+    'desenho.svg',
+  )
+  // Um texto longo, para medir a largura de 78% no celular.
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    type: 'text',
+    body: 'Mensagem longa para ocupar a largura do texto. '.repeat(8),
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
+  await expect(received).toHaveCount(4)
+
+  // O PDF mostra o arquivo e as duas ações, cada uma com o nome inteiro no rótulo acessível e
+  // no title.
+  const pdf = received.nth(0)
+  await expect(pdf).toContainText('Segue o contrato')
+  const preview = pdf.getByRole('link', { name: `Visualizar ${pdfName}` })
+  await expect(preview).toHaveAttribute('href', /^\/api\/media\/\d+$/)
+  await expect(preview).toHaveAttribute('target', '_blank')
+  await expect(preview).toHaveAttribute('rel', 'noopener')
+  await expect(preview).toHaveAttribute('title', pdfName)
+  const download = pdf.getByRole('link', { name: `Baixar ${pdfName}` })
+  await expect(download).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(download).toHaveAttribute('download', pdfName)
+  await expect(download).toHaveAttribute('title', pdfName)
+  await expect(pdf.getByRole('link')).toHaveCount(2)
+
+  // O GET por trás de cada ação: "Visualizar" serve inline e "Baixar" força o anexo, sem sair
+  // da conversa, com o nome original.
+  const inline = await page.request.get((await preview.getAttribute('href'))!)
+  expect(inline.ok()).toBeTruthy()
+  expect(inline.headers()['content-type']).toBe('application/pdf')
+  expect(inline.headers()['content-disposition']).toMatch(/^inline;.*contrato-de-prestacao/)
+  const file = await page.request.get((await download.getAttribute('href'))!)
+  expect(file.ok()).toBeTruthy()
+  expect(file.headers()['content-disposition']).toMatch(/^attachment;.*contrato-de-prestacao/)
+
+  // O .docx não abre no navegador: só o "Baixar", ocupando a largura toda do cartão.
+  const docx = received.nth(1)
+  await expect(docx.getByRole('link')).toHaveCount(1)
+  await expect(docx.getByRole('link', { name: /Visualizar/ })).toHaveCount(0)
+  const docxDownload = docx.getByRole('link', { name: `Baixar ${docxName}` })
+  await expect(docxDownload).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(docxDownload).toHaveAttribute('download', docxName)
+  // Com uma ação só, ela ocupa a largura toda do cartão (por dentro da borda de 1 px).
+  const cardBox = (await docx.locator('[data-slot="document-card"]').boundingBox())!
+  const actionBox = (await docxDownload.boundingBox())!
+  expect(Math.abs(actionBox.x - cardBox.x)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(actionBox.x + actionBox.width - (cardBox.x + cardBox.width))).toBeLessThanOrEqual(
+    1.5,
+  )
+
+  // O SVG também não abre no navegador: só "Baixar".
+  const svg = received.nth(2)
+  await expect(svg.getByRole('link')).toHaveCount(1)
+  await expect(svg.getByRole('link', { name: 'Baixar desenho.svg' })).toHaveAttribute(
+    'href',
+    /^\/api\/media\/\d+\?download=1$/,
+  )
+
+  // Clicar no nome ou no ícone de cima do cartão não abre nem baixa nada.
+  const popups: string[] = []
+  const downloads: string[] = []
+  page.on('popup', (popup) => popups.push(popup.url()))
+  page.on('download', (item) => downloads.push(item.suggestedFilename()))
+  const url = page.url()
+  await pdf.getByText('contrato-de-prestacao-de-servicos-2026-assinado', { exact: true }).click()
+  await page.waitForTimeout(300)
+  expect(page.url()).toBe(url)
+  expect(popups).toHaveLength(0)
+  expect(downloads).toHaveLength(0)
+
+  // Os dois links chegam pelo teclado, com o foco desenhado por dentro da célula.
+  await download.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(download).toBeFocused()
+  const outline = await download.evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { style: style.outlineStyle, offset: style.outlineOffset }
+  })
+  expect(outline.style).not.toBe('none')
+  expect(outline.offset).toBe('-3px')
+
+  // No desktop, o balão do documento tem 21,5 rem.
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  const rem = await page.evaluate(() =>
+    Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+  )
+  const bubble = pdf.locator('[data-slot="message-bubble"]')
+  await expect.poll(async () => (await bubble.boundingBox())!.width).toBeCloseTo(21.5 * rem, 0)
+
+  // No celular, o documento ocupa 92% da lista e o texto continua em 78%; a extensão e o
+  // tamanho ficam à vista, sem estourar a tela.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const list = (await conversation.locator('ol').first().boundingBox())!.width
+  await expect.poll(async () => (await pdf.boundingBox())!.width / list).toBeCloseTo(0.92, 1)
+  await expect
+    .poll(async () => (await received.nth(3).boundingBox())!.width / list)
+    .toBeCloseTo(0.78, 1)
+  await expect(pdf.getByText('.pdf', { exact: true })).toBeVisible()
+  await expect(pdf.getByText('1 KB', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
