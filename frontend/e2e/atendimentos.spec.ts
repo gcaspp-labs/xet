@@ -247,6 +247,54 @@ async function seedPhoneRecord(baseURL: string) {
   return { origin, id, contact, module, organization, whatsapp, phone: registered }
 }
 
+// Um setor com dois atendimentos encerrados do mesmo contato: no primeiro o termo está
+// numa mensagem recebida e no nome; no segundo, só no nome. Serve para o achado da busca.
+async function seedSearchMatch(baseURL: string) {
+  const { sector, agent } = await seedSector(baseURL)
+  const { id, phone } = unique()
+  const contactName = `Maria Souza ${id}`
+  const [organization] = await seedDirectory(
+    baseURL,
+    [{ name: `Prefeitura de Itu ${id}` }],
+    [{ name: contactName, phone, organization: 0, sector: sector.id }],
+  )
+  const admins = await adminApi(baseURL)
+  ok(await admins.post(`/api/sectors/${sector.id}/connection`))
+  ok(await admins.post(`/api/test/messaging/sectors/${sector.id}/pair`))
+  const module = await json<{ id: number }>(
+    await admins.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+  await admins.dispose()
+
+  const system = await apiRequest.newContext({ baseURL })
+  const api = await agentApi(baseURL, agent)
+  const bodies = ['A taxa do boleto do Souza está isenta', 'Olá, preciso de ajuda']
+  const closed: Ticket[] = []
+  for (const [index, body] of bodies.entries()) {
+    ok(
+      await system.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: { externalMessageId: `E2E-${id}-${index}`, phone, contactName, body },
+      }),
+    )
+    const ticket = await queued(api, sector.id, contactName)
+    ok(await api.post(`/api/tickets/${ticket.id}/assign`))
+    ok(
+      await api.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: index === 0 ? 'Isenção da taxa' : 'Atendimento geral',
+          resolution: 'Orientado.',
+          moduleIds: [module.id],
+          organizationId: organization.id,
+        },
+      }),
+    )
+    closed.push(ticket)
+  }
+  await system.dispose()
+  await api.dispose()
+  return { sector, agent, contactName, closed }
+}
+
 test('registro por telefone aparece com a marca Telefone, e o filtro Canal recorta a lista', async ({
   page,
   baseURL,
@@ -545,6 +593,57 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(page.getByRole('button', { name: '7 dias' })).toHaveAttribute('aria-pressed', 'true')
   await h.firstApi.dispose()
   await h.secondApi.dispose()
+})
+
+test('busca pelo texto mostra o achado na linha da tabela e no cartão do celular', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedSearchMatch(baseURL!)
+  await openList(page, h.agent, userPassword)
+  const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+  await expect(search).toHaveAttribute(
+    'placeholder',
+    'Protocolo, contato, telefone, órgão ou texto',
+  )
+  const [withText, onlyName] = h.closed
+
+  // Só a mensagem tem "boleto": a linha mostra a origem e o trecho, com o termo destacado.
+  await search.fill('boleto')
+  const table = page.getByRole('table')
+  await expect(table).toContainText(withText.protocol)
+  await expect(table).not.toContainText(onlyName.protocol)
+  await expect(table).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
+  await expect(table.locator('mark')).toHaveText('boleto')
+  await expect(page).toHaveURL(/busca=boleto/)
+
+  // O termo está no nome do contato e na mensagem: o achado aparece mesmo assim.
+  await search.fill('souza')
+  await expect(table).toContainText(withText.protocol)
+  await expect(table).toContainText(onlyName.protocol)
+  await expect(table.locator('mark')).toHaveText('Souza')
+
+  // Com 2 letras a busca não olha o conteúdo: o nome casa, mas não há achado.
+  await search.fill('so')
+  await expect(table.locator('mark')).toHaveCount(0)
+  await expect(table).not.toContainText('Mensagem:')
+
+  // Voltar de um atendimento mantém a busca no endereço e o achado na linha.
+  await search.fill('boleto')
+  await table.getByRole('link', { name: withText.protocol }).click()
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${withText.id}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(/busca=boleto/)
+  await expect(search).toHaveValue('boleto')
+  await expect(page.getByRole('table').locator('mark')).toHaveText('boleto')
+
+  // No celular a listagem vira cartões, com o achado no fim do cartão.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const cards = page.getByRole('list', { name: 'Atendimentos' })
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await expect(cards.getByRole('listitem')).toHaveCount(1)
+  await expect(cards).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
+  await expect(cards.locator('mark')).toHaveText('boleto')
 })
 
 test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, baseURL }) => {

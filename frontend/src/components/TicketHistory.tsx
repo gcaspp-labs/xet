@@ -1,6 +1,7 @@
-import { CircleCheck, History, MessageSquare, Mic, Tag } from 'lucide-react'
+import { History } from 'lucide-react'
 import { useEffect } from 'react'
 import { Pagination } from '@/components/Pagination'
+import { MatchLine } from '@/components/SearchMatch'
 import { SortableTableHead } from '@/components/SortableTableHead'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { Link, useLocation } from 'react-router'
@@ -14,74 +15,12 @@ import {
 } from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { PhoneTag } from '@/components/TicketChannel'
-import {
-  type HistoryEntry,
-  type HistoryMatch,
-  useContactHistory,
-  useOrganizationHistory,
-} from '@/lib/conversation'
-import { formatDateTime, normalizeSearch, organizationLabel, ticketStatusLabel } from '@/lib/format'
+import { type HistoryEntry, useContactHistory, useOrganizationHistory } from '@/lib/conversation'
+import { formatDateTime, organizationLabel, ticketStatusLabel } from '@/lib/format'
 import { historyReturnState } from '@/lib/history-return'
 import { ticketPath } from '@/lib/tickets'
 import { useQueryState, type SortDirection } from '@/lib/paging'
 import type { HistorySort } from '@/lib/conversation'
-
-// Onde o termo está no trecho, sem diferenciar maiúscula nem acento, com a posição de
-// volta no texto original (que tem acentos). Serve para destacar o que a busca achou.
-function findTerm(text: string, term: string) {
-  const wanted = normalizeSearch(term.trim())
-  if (!wanted) return null
-  const origin: number[] = []
-  let folded = ''
-  for (let i = 0; i < text.length; i++) {
-    const letter = normalizeSearch(text[i])
-    for (let j = 0; j < letter.length; j++) origin.push(i)
-    folded += letter
-  }
-  const start = folded.indexOf(wanted)
-  if (start < 0) return null
-  return { start: origin[start], end: origin[start + wanted.length - 1] + 1 }
-}
-
-// O termo destacado dentro do trecho que o backend devolveu.
-function Highlighted({ text, term }: { text: string; term: string }) {
-  const found = findTerm(text, term)
-  if (!found) return <>{text}</>
-  return (
-    <>
-      {text.slice(0, found.start)}
-      <mark className="rounded-(--radius-6) bg-warning-soft px-0.5 font-medium text-warning-ink">
-        {text.slice(found.start, found.end)}
-      </mark>
-      {text.slice(found.end)}
-    </>
-  )
-}
-
-const matchLabels: Record<HistoryMatch['field'], { label: string; Icon: typeof Tag }> = {
-  message: { label: 'Mensagem', Icon: MessageSquare },
-  transcription: { label: 'Transcrição', Icon: Mic },
-  subject: { label: 'Assunto', Icon: Tag },
-  resolution: { label: 'Resolução', Icon: CircleCheck },
-}
-
-// O achado da busca numa linha, como no protótipo aprovado (versão B): a origem e o
-// trecho, cortado em duas linhas. A mensagem vai entre aspas; transcrição, assunto e
-// resolução, não.
-function MatchLine({ match, term }: { match: HistoryMatch; term: string }) {
-  const { label, Icon } = matchLabels[match.field]
-  return (
-    <p className="caption flex items-start gap-1.5 text-ink">
-      <Icon strokeWidth={1.7} aria-hidden className="mt-0.5 size-[13px] shrink-0 text-ink-faint" />
-      <span className="line-clamp-2">
-        <span className="font-medium text-ink-soft">{label}: </span>
-        {match.field === 'message' && '“'}
-        <Highlighted text={match.excerpt} term={term} />
-        {match.field === 'message' && '”'}
-      </span>
-    </p>
-  )
-}
 
 // Chamados do contato ou do órgão, do mais recente ao mais antigo, só dos
 // setores do usuário (o backend filtra). Cada um abre a conversa completa. Com a

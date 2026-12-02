@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
+import type { HistoryMatch } from '@/lib/conversation'
 import { type ClosureKind } from '@/lib/format'
 import { type Page, pageParams, type PageRequest, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
@@ -39,6 +40,9 @@ export type ClosedTicket = {
   // encerrado em Atendimentos (spec #332). A lista manda nulo quando não é mesclado.
   mergedInto?: MergedInto | null
   modules: string[]
+  // Onde a busca achou o termo no conteúdo (spec #606): a origem e o trecho. Vem nulo sem
+  // busca, ou quando o termo só casou com protocolo, contato, órgão ou telefone.
+  match?: HistoryMatch | null
 }
 
 export type ClosedTicketSort =
