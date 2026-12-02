@@ -84,8 +84,9 @@ type SubjectFilter struct {
 	Unclassified bool
 }
 
-// searchPattern turns a query into an ILIKE pattern for the subject list. An
-// empty query lists everything.
+// searchPattern turns a query into an ILIKE pattern for a text search, with the
+// LIKE signs escaped. An empty query gives an empty pattern, which the subject
+// list understands as no filter.
 func searchPattern(query string) string {
 	if query = strings.TrimSpace(query); query == "" {
 		return ""

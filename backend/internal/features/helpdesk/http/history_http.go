@@ -27,10 +27,10 @@ type historyResponse struct {
 	AssigneeName     *string          `json:"assigneeName"`
 	// Match tells where the search term of the history appeared; nil without
 	// a search.
-	Match *historyMatchResponse `json:"match"`
+	Match *matchResponse `json:"match"`
 }
 
-type historyMatchResponse struct {
+type matchResponse struct {
 	Field   string `json:"field"`
 	Excerpt string `json:"excerpt"`
 }
@@ -47,7 +47,7 @@ func writeHistory(w http.ResponseWriter, rows []helpdesk.HistoryEntry, total int
 			out[i].ClosureType = &t.ClosureType.ClosureType
 		}
 		if t.Match != nil {
-			out[i].Match = &historyMatchResponse{Field: t.Match.Field, Excerpt: t.Match.Excerpt}
+			out[i].Match = &matchResponse{Field: t.Match.Field, Excerpt: t.Match.Excerpt}
 		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, paging.NewPage(out, total, page))

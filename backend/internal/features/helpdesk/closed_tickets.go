@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -33,6 +34,34 @@ type ClosedTicketsFilter struct {
 // phoneSearch is a search made only of digits and the signs of a phone number.
 var phoneSearch = regexp.MustCompile(`^[\d\s()+.-]+$`)
 
+// closedTicketsContentMin is the shortest search, after trimming the spaces,
+// that also looks at the content of the ticket: with one or two characters, the
+// search keeps looking only at the protocol, the contact, the organization and
+// the phone.
+const closedTicketsContentMin = 3
+
+// ClosedTicketEntry is a ticket of the history of Atendimentos, with where the
+// search term appeared in its content.
+type ClosedTicketEntry struct {
+	db.ListClosedTicketsPageRow
+	// Match tells where the search term was found in the content of the ticket:
+	// the field (message, transcription, subject or resolution) and a short
+	// excerpt with the term. It is nil without a search, or when the term only
+	// matched the protocol, the contact, the organization or the phone.
+	Match *HistoryMatch
+}
+
+// closedTicketsContent is the content search of Atendimentos as an ILIKE
+// pattern, or nil when the term is too short. The LIKE signs are escaped, so a
+// term with "%" or "_" is searched as it is written.
+func closedTicketsContent(search *string) *string {
+	if search == nil || utf8.RuneCountInString(*search) < closedTicketsContentMin {
+		return nil
+	}
+	pattern := searchPattern(*search)
+	return &pattern
+}
+
 func nonEmpty(text string) *string {
 	if text = strings.TrimSpace(text); text != "" {
 		return &text
@@ -56,11 +85,13 @@ func searchDigits(search string) *string {
 
 // ClosedTickets lists the closed tickets the user may see (their own sector,
 // or every sector for an admin) with the search, the filters and the order of
-// the page. The sector, the assignee and the module are checked as in the
-// dashboard: an assignee needs a sector and belongs to it. The module is a text
-// the name of any module of the ticket may contain; as the module list is the
-// one of a sector, it needs a sector too.
-func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter ClosedTicketsFilter, page paging.Request) ([]db.ListClosedTicketsPageRow, int64, paging.Request, error) {
+// the page. From three characters on, the search also looks at the content of
+// the ticket, and each row carries where the term appeared. The sector, the
+// assignee and the module are checked as in the dashboard: an assignee needs a
+// sector and belongs to it. The module is a text the name of any module of the
+// ticket may contain; as the module list is the one of a sector, it needs a
+// sector too.
+func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter ClosedTicketsFilter, page paging.Request) ([]ClosedTicketEntry, int64, paging.Request, error) {
 	scope, err := s.CheckDashboardFilter(ctx, actor, DashboardFilter{SectorID: filter.SectorID, AssigneeID: filter.AssigneeID})
 	if err != nil {
 		return nil, 0, page, err
@@ -70,6 +101,7 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		return nil, 0, page, ErrInvalidDashboardFilter
 	}
 	search := nonEmpty(filter.Search)
+	content := closedTicketsContent(search)
 	var digits *string
 	if search != nil {
 		digits = searchDigits(*search)
@@ -77,7 +109,7 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	total, err := s.q.CountClosedTicketsPage(ctx, db.CountClosedTicketsPageParams{
 		SectorID: scope.SectorID, AssigneeID: scope.AssigneeID, Channel: dashboardChannel(filter.Channel), Module: module,
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
-		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits,
+		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits, ContentPattern: content,
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count closed tickets: %w", err)
@@ -86,13 +118,20 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	rows, err := s.q.ListClosedTicketsPage(ctx, db.ListClosedTicketsPageParams{
 		SectorID: scope.SectorID, AssigneeID: scope.AssigneeID, Channel: dashboardChannel(filter.Channel), Module: module,
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
-		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits,
+		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits, ContentPattern: content,
 		Sort: page.Sort, Direction: historyDirection(page), PageOffset: page.Offset(),
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("list closed tickets: %w", err)
 	}
-	return rows, total, page, nil
+	out := make([]ClosedTicketEntry, len(rows))
+	for i, r := range rows {
+		out[i] = ClosedTicketEntry{ListClosedTicketsPageRow: r}
+		if r.MatchField != "" {
+			out[i].Match = &HistoryMatch{Field: r.MatchField, Excerpt: historyExcerpt(r.MatchText, *search)}
+		}
+	}
+	return out, total, page, nil
 }
 
 // ClosedTicketOptions are the options of the filters of a sector.
