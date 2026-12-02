@@ -4,7 +4,7 @@ declare const __APP_VERSION__: string
 
 const versionUrl = '/version.json'
 const reloadedKey = 'xet.app-version-reloaded'
-const checkInterval = 5 * 60 * 1000
+export const VERSION_CHECK_INTERVAL_MS = 5 * 60 * 1000
 
 function runningVersion(): string | null {
   return typeof __APP_VERSION__ === 'string' && __APP_VERSION__ !== '' ? __APP_VERSION__ : null
@@ -13,6 +13,8 @@ function runningVersion(): string | null {
 // Qualquer problema na conferência é silencioso: a tela segue como está.
 async function publishedVersion(): Promise<string | null> {
   try {
+    // /version.json precisa ficar fora de qualquer regra de cache (Cloudflare ou Caddy):
+    // se ele for servido do cache, o app não percebe a versão nova.
     const response = await fetch(versionUrl, { cache: 'no-store' })
     if (!response.ok) return null
     const body: unknown = await response.json()
@@ -65,6 +67,6 @@ export function startVersionCheck() {
     if (document.visibilityState === 'visible') void check()
   })
   window.addEventListener('focus', () => void check())
-  window.setInterval(() => void check(), checkInterval)
+  window.setInterval(() => void check(), VERSION_CHECK_INTERVAL_MS)
   void check()
 }

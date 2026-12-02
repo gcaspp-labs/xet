@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { VERSION_CHECK_INTERVAL_MS } from '../src/lib/app-version'
 
 // O app confere /version.json para saber se saiu uma versão nova (#623). O service worker não
 // guarda nada, mas bloqueá-lo garante que o page.route() veja a requisição.
@@ -7,7 +8,7 @@ test.use({ serviceWorkers: 'block' })
 
 declare global {
   interface Window {
-    __longInterval?: { delay: number; run: () => void }
+    __versionCheckInterval?: { delay: number; run: () => void }
   }
 }
 
@@ -28,21 +29,23 @@ async function countLoads(page: Page) {
 const loads = (page: Page) =>
   page.evaluate(() => Number(sessionStorage.getItem('e2e:loads') ?? '0'))
 
-// Guarda o temporizador longo do app (a conferência de 5 minutos) em vez de esperar por ele.
-async function captureLongInterval(page: Page) {
-  await page.addInitScript(() => {
+// Guarda só o temporizador da conferência de versão (5 minutos) em vez de esperar por ele.
+async function captureVersionCheckInterval(page: Page) {
+  await page.addInitScript((interval) => {
     const original = window.setInterval.bind(window)
     window.setInterval = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
-      if (typeof timeout === 'number' && timeout >= 60_000) {
+      if (timeout === interval) {
         const run = typeof handler === 'function' ? handler : () => {}
         ;(
-          window as unknown as { __longInterval?: { delay: number; run: () => void } }
-        ).__longInterval = { delay: timeout, run: () => run() }
+          window as unknown as {
+            __versionCheckInterval?: { delay: number; run: () => void }
+          }
+        ).__versionCheckInterval = { delay: timeout, run: () => run() }
         return 0
       }
       return original(handler, timeout, ...args)
     }) as typeof window.setInterval
-  })
+  }, VERSION_CHECK_INTERVAL_MS)
 }
 
 // Volta à janela como o app percebe: fica visível e recebe o foco.
@@ -88,7 +91,7 @@ test('id do servidor igual ao do bundle não recarrega ao abrir nem ao voltar à
   })
 
   await countLoads(page)
-  await captureLongInterval(page)
+  await captureVersionCheckInterval(page)
   await page.goto('/login')
   await expect.poll(() => requests).toBeGreaterThan(0)
   // Deixa a conferência da abertura terminar antes de disparar outra.
@@ -101,9 +104,11 @@ test('id do servidor igual ao do bundle não recarrega ao abrir nem ao voltar à
   expect(await loads(page)).toBe(1)
 
   // A conferência periódica de 5 minutos roda a mesma checagem.
-  await expect.poll(() => page.evaluate(() => window.__longInterval?.delay)).toBe(5 * 60 * 1000)
+  await expect
+    .poll(() => page.evaluate(() => window.__versionCheckInterval?.delay))
+    .toBe(VERSION_CHECK_INTERVAL_MS)
   const before = requests
-  await page.evaluate(() => window.__longInterval?.run())
+  await page.evaluate(() => window.__versionCheckInterval?.run())
   await expect.poll(() => requests).toBeGreaterThan(before)
   await page.waitForTimeout(300)
   expect(await loads(page)).toBe(1)
