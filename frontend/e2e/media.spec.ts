@@ -493,7 +493,7 @@ test('documento recebido tem Visualizar e Baixar, e o .docx só Baixar', async (
     /^\/api\/media\/\d+\?download=1$/,
   )
 
-  // Clicar no nome ou no ícone de cima do cartão não abre nem baixa nada.
+  // Clicar no nome ou no ícone de cima do cartão não abre nem baixa nada: só os dois links agem.
   const popups: string[] = []
   const downloads: string[] = []
   page.on('popup', (popup) => popups.push(popup.url()))
@@ -504,16 +504,29 @@ test('documento recebido tem Visualizar e Baixar, e o .docx só Baixar', async (
   expect(page.url()).toBe(url)
   expect(popups).toHaveLength(0)
   expect(downloads).toHaveLength(0)
+  // O ícone do arquivo (o primeiro do cartão, à esquerda do nome) também não age.
+  await pdf.locator('[data-slot="document-card"] svg').first().click()
+  await page.waitForTimeout(300)
+  expect(page.url()).toBe(url)
+  expect(popups).toHaveLength(0)
+  expect(downloads).toHaveLength(0)
 
-  // Os dois links chegam pelo teclado, com o foco desenhado por dentro da célula.
+  // Os dois links chegam pelo teclado, com o foco desenhado por dentro da célula: Shift+Tab volta
+  // do "Baixar" ao "Visualizar" e Tab segue de novo.
+  const outlineOf = (link: Locator) =>
+    link.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { style: style.outlineStyle, offset: style.outlineOffset }
+    })
   await download.focus()
   await page.keyboard.press('Shift+Tab')
+  await expect(preview).toBeFocused()
+  const previewOutline = await outlineOf(preview)
+  expect(previewOutline.style).not.toBe('none')
+  expect(previewOutline.offset).toBe('-3px')
   await page.keyboard.press('Tab')
   await expect(download).toBeFocused()
-  const outline = await download.evaluate((el) => {
-    const style = getComputedStyle(el)
-    return { style: style.outlineStyle, offset: style.outlineOffset }
-  })
+  const outline = await outlineOf(download)
   expect(outline.style).not.toBe('none')
   expect(outline.offset).toBe('-3px')
 
