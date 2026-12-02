@@ -102,8 +102,10 @@ erDiagram
 | `sector_id` | bigint → `sectors` | Obrigatório |
 | `name` | text | Obrigatório; único por setor (sem diferenciar maiúsculas) |
 | `active` | boolean | Padrão `true` |
+| `legacy_system` | text | Opcional; sistema correspondente no legado, que preenche o campo Sistema do lançamento; vazio gravado como nulo e recusa texto em branco. Sem unicidade |
+| `legacy_sector` | text | Opcional; setor correspondente no legado, que preenche o campo Setor do lançamento; tem prioridade sobre o setor do chamado; vazio gravado como nulo e recusa texto em branco. Sem unicidade |
 
-Módulos não são excluídos, apenas desativados, porque encerramentos antigos continuam referenciando-os. Módulos inativos não aparecem para novos encerramentos.
+Módulos não são excluídos, apenas desativados, porque encerramentos antigos continuam referenciando-os. Módulos inativos não aparecem para novos encerramentos, mas mantêm o sistema e o setor do legado, porque um encerramento antigo ainda pode ser lançado.
 
 ## Acesso
 
