@@ -8,6 +8,7 @@ import {
   CircleCheck,
   CirclePause,
   CirclePlay,
+  Clock,
   Contact,
   FileText,
   History,
@@ -208,9 +209,9 @@ function MessageMedia({ message }: { message: Message }) {
   )
 }
 
-// O bloco da transcrição do áudio recebido, abaixo do player: o botão para transcrever, o estado
-// em andamento, o texto, a falha com "Tentar de novo" e o áudio longo demais (#569, #573). O texto
-// é selecionável e copiável como qualquer texto do balão.
+// O bloco da transcrição do áudio recebido, abaixo do player: o botão para transcrever, a espera
+// na fila e o andamento, o texto, a falha com "Tentar de novo" e o áudio longo demais (#569, #573,
+// #622). O texto é selecionável e copiável como qualquer texto do balão.
 function TranscriptionBlock({
   transcription,
   pending,
@@ -254,8 +255,22 @@ function TranscriptionBlock({
           aria-live="polite"
           className="caption flex items-center gap-2 text-ink-soft"
         >
-          <Loader2 strokeWidth={1.7} className="size-[15px] shrink-0 animate-spin" aria-hidden />
-          Transcrevendo…
+          {transcription.status === 'pending' ? (
+            <>
+              {/* Esperando a vez: o serviço transcreve um áudio por vez, então o relógio fica parado. */}
+              <Clock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+              Na fila
+            </>
+          ) : (
+            <>
+              <Loader2
+                strokeWidth={1.7}
+                className="size-[15px] shrink-0 animate-spin"
+                aria-hidden
+              />
+              Transcrevendo…
+            </>
+          )}
         </p>
       )}
       {transcription.status === 'done' && (

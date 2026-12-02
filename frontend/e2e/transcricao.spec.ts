@@ -40,8 +40,17 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
 }
 
 // O controle do serviço falso: segura a resposta, solta, força falha e volta ao normal.
-async function control(request: APIRequestContext, action: 'hold' | 'release' | 'fail' | 'reset') {
+async function control(
+  request: APIRequestContext,
+  action: 'hold' | 'release' | 'fail' | 'busy' | 'reset',
+) {
   ok(await request.post(`${transcriber}/${action}`))
+}
+
+// Quantas transcrições o serviço falso já recebeu, para saber quando a vez de um áudio chegou.
+async function transcribeCalls(request: APIRequestContext) {
+  const response = await request.get(`${transcriber}/calls`)
+  return (await json<{ calls: number }>(response)).calls
 }
 
 test.describe('balão do áudio recebido', () => {
@@ -239,5 +248,58 @@ test.describe('balão do áudio recebido', () => {
       .getByRole('listitem', { name: 'Mensagem recebida' })
     await received.getByRole('button', { name: 'Transcrever' }).click()
     await expect(received).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
+  })
+
+  test('espera na fila a vez do serviço e volta para Na fila quando ele está ocupado', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { sector, agent } = await seedSector(baseURL!)
+    await connectSector(baseURL!, sector.id)
+    await phone(request, sector.id, 'pair')
+    const { phone: number } = unique()
+    const receiveAudio = () =>
+      phone(request, sector.id, 'receive', {
+        externalMessageId: `E2E-${unique().id}`,
+        phone: number,
+        contactName: 'Elisa Espera',
+        type: 'audio',
+        media: { data: 'T2dnUw==', mimeType: 'audio/ogg; codecs=opus', durationSeconds: 7 },
+      })
+    await receiveAudio()
+    await receiveAudio()
+
+    await signIn(page, agent, userPassword)
+    await openQueued(page, 'Elisa Espera', number)
+    const received = page
+      .getByRole('region', { name: 'Conversa', exact: true })
+      .getByRole('listitem', { name: 'Mensagem recebida' })
+    await expect(received).toHaveCount(2)
+    const first = received.nth(0)
+    const second = received.nth(1)
+
+    // O primeiro áudio fica preso no serviço: sai "Transcrevendo…" e segura a vez.
+    await control(request, 'hold')
+    await first.getByRole('button', { name: 'Transcrever' }).click()
+    await expect(first.getByRole('status')).toContainText('Transcrevendo…')
+
+    // O segundo espera a vez: o serviço transcreve um áudio por vez.
+    await second.getByRole('button', { name: 'Transcrever' }).click()
+    await expect(second.getByRole('status')).toContainText('Na fila')
+
+    // Na vez dele o serviço responde ocupado: o pedido volta para a fila, sem falhar.
+    await control(request, 'busy')
+    await control(request, 'release')
+    await expect(first).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
+    await expect.poll(() => transcribeCalls(request)).toBeGreaterThanOrEqual(2)
+    await expect(second.getByRole('status')).toContainText('Na fila')
+
+    // Na tentativa seguinte ele transcreve sozinho, sem um clique novo; o serviço segura a
+    // resposta só para a tela mostrar a troca de "Na fila" para "Transcrevendo…".
+    await control(request, 'hold')
+    await expect(second.getByRole('status')).toContainText('Transcrevendo…', { timeout: 15_000 })
+    await control(request, 'release')
+    await expect(second).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
   })
 })
