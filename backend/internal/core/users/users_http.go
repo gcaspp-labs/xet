@@ -126,6 +126,10 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.service.UpdateUser(r.Context(), auth.CurrentUser(r.Context()), id, UserInput{
 		Name: req.Name, Nickname: req.Nickname, Email: req.Email, Role: req.Role, SectorID: req.SectorID, Active: *req.Active,
+		// O PUT substitui o cadastro inteiro: sem o campo, chega "" e o valor
+		// gravado vira null, apagando o vínculo com o legado sem aviso. O próximo
+		// lançamento falha com "Usuário não encontrado no legado" (#416). Quem
+		// não gerencia o campo precisa devolver o valor atual.
 		LegacyUser: req.LegacyUser,
 	})
 	if err != nil {
