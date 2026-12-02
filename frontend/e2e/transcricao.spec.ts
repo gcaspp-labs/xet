@@ -16,12 +16,12 @@ import {
   userPassword,
 } from './fixtures'
 
-// O serviço falso da transcrição é um só para toda a execução, e os controles (/hold, /release
-// e /fail) valem para todos os áudios: os testes deste arquivo seguem em série para não segurar
-// nem forçar a falha de outro teste. Outro arquivo que passe a usar o falso (ou os controles)
-// precisa rodar em série com este: com fullyParallel, isso pede uma execução só de um worker
-// (--workers=1) ou uma dependência entre projetos — `test.describe.configure({ mode: 'serial' })`
-// vale apenas dentro do arquivo.
+// O serviço falso da transcrição é um só para toda a execução, e os controles (/hold, /release,
+// /release-and-hold e /fail) valem para todos os áudios: os testes deste arquivo seguem em
+// série para não segurar nem forçar a falha de outro teste. Outro arquivo que passe a usar o
+// falso (ou os controles) precisa rodar em série com este: com fullyParallel, isso pede uma
+// execução só de um worker (--workers=1) ou uma dependência entre projetos —
+// `test.describe.configure({ mode: 'serial' })` vale apenas dentro do arquivo.
 test.describe.configure({ mode: 'serial' })
 
 const transcriber = '/api/test/transcriber'
@@ -40,7 +40,10 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
 }
 
 // O controle do serviço falso: segura a resposta, solta, força falha e volta ao normal.
-async function control(request: APIRequestContext, action: 'hold' | 'release' | 'fail' | 'reset') {
+async function control(
+  request: APIRequestContext,
+  action: 'hold' | 'release' | 'release-and-hold' | 'fail' | 'busy' | 'reset',
+) {
   ok(await request.post(`${transcriber}/${action}`))
 }
 
@@ -239,5 +242,104 @@ test.describe('balão do áudio recebido', () => {
       .getByRole('listitem', { name: 'Mensagem recebida' })
     await received.getByRole('button', { name: 'Transcrever' }).click()
     await expect(received).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
+  })
+
+  test('o segundo áudio troca de Na fila para Transcrevendo… quando chega a vez', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { sector, agent } = await seedSector(baseURL!)
+    await connectSector(baseURL!, sector.id)
+    await phone(request, sector.id, 'pair')
+    const { phone: number } = unique()
+    const receiveAudio = () =>
+      phone(request, sector.id, 'receive', {
+        externalMessageId: `E2E-${unique().id}`,
+        phone: number,
+        contactName: 'Eva Vez',
+        type: 'audio',
+        media: { data: 'T2dnUw==', mimeType: 'audio/ogg; codecs=opus', durationSeconds: 7 },
+      })
+    await receiveAudio()
+    await receiveAudio()
+
+    await signIn(page, agent, userPassword)
+    await openQueued(page, 'Eva Vez', number)
+    const received = page
+      .getByRole('region', { name: 'Conversa', exact: true })
+      .getByRole('listitem', { name: 'Mensagem recebida' })
+    await expect(received).toHaveCount(2)
+    const first = received.nth(0)
+    const second = received.nth(1)
+
+    // O primeiro áudio fica preso no serviço e o segundo espera a vez: "Na fila".
+    await control(request, 'hold')
+    await first.getByRole('button', { name: 'Transcrever' }).click()
+    await expect(first.getByRole('status')).toContainText('Transcrevendo…')
+    await second.getByRole('button', { name: 'Transcrever' }).click()
+    await expect(second.getByRole('status')).toContainText('Na fila')
+
+    // Solta o primeiro e já segura o próximo no mesmo controle: o primeiro conclui, e o
+    // segundo, quando a fila o pega, fica em "Transcrevendo…" sem depender de tempo.
+    await control(request, 'release-and-hold')
+    await expect(first).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
+    await expect(second.getByRole('status')).toContainText('Transcrevendo…')
+    await expect(second).not.toContainText('Transcrição de teste do áudio.')
+
+    // Solto, o segundo conclui sozinho.
+    await control(request, 'release')
+    await expect(second).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
+    await expect(second.getByRole('button', { name: 'Transcrever' })).toHaveCount(0)
+  })
+
+  test('espera na fila a vez do serviço e volta para Na fila quando ele está ocupado', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { sector, agent } = await seedSector(baseURL!)
+    await connectSector(baseURL!, sector.id)
+    await phone(request, sector.id, 'pair')
+    const { phone: number } = unique()
+    const receiveAudio = () =>
+      phone(request, sector.id, 'receive', {
+        externalMessageId: `E2E-${unique().id}`,
+        phone: number,
+        contactName: 'Elisa Espera',
+        type: 'audio',
+        media: { data: 'T2dnUw==', mimeType: 'audio/ogg; codecs=opus', durationSeconds: 7 },
+      })
+    await receiveAudio()
+    await receiveAudio()
+
+    await signIn(page, agent, userPassword)
+    await openQueued(page, 'Elisa Espera', number)
+    const received = page
+      .getByRole('region', { name: 'Conversa', exact: true })
+      .getByRole('listitem', { name: 'Mensagem recebida' })
+    await expect(received).toHaveCount(2)
+    const first = received.nth(0)
+    const second = received.nth(1)
+
+    // O primeiro áudio fica preso no serviço: sai "Transcrevendo…" e segura a vez. O serviço já
+    // fica armado para responder ocupado quando essa resposta for liberada: os dois controles
+    // entram antes do clique, então a volta para "Na fila" não depende do tempo da nova tentativa.
+    await control(request, 'hold')
+    await control(request, 'busy')
+    await first.getByRole('button', { name: 'Transcrever' }).click()
+    await expect(first.getByRole('status')).toContainText('Transcrevendo…')
+
+    // O segundo espera a vez: o serviço transcreve um áudio por vez.
+    await second.getByRole('button', { name: 'Transcrever' }).click()
+    await expect(second.getByRole('status')).toContainText('Na fila')
+
+    // Liberado, o primeiro pedido volta ocupado: ele retorna para "Na fila", sem falhar.
+    await control(request, 'release')
+    await expect(first.getByRole('status')).toContainText('Na fila')
+
+    // A fila tenta de novo sozinha e transcreve os dois, sem um clique novo.
+    await expect(first).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
+    await expect(second).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
   })
 })
