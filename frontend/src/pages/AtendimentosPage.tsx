@@ -1,4 +1,4 @@
-import { CircleAlert, Inbox, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleAlert, Inbox, Plus } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
@@ -55,7 +55,7 @@ import {
   useClosedTicketsFilter,
 } from '@/lib/closed-tickets'
 import { closureTypeLabels, formatPhone, organizationLabel } from '@/lib/format'
-import { usePagedList } from '@/lib/paging'
+import { type PagedList, usePagedList } from '@/lib/paging'
 import { cn } from '@/lib/utils'
 
 const periodChoices: { value: PeriodChoice; label: string }[] = [
@@ -341,15 +341,30 @@ function Faint({ children }: { children: ReactNode }) {
   return <span className="text-ink-faint">{children}</span>
 }
 
-function SituationCell({ ticket }: { ticket: ClosedTicket }) {
+// O órgão com o município, como a tabela e o cartão do celular mostram.
+function ticketOrganization(ticket: ClosedTicket) {
+  return ticket.organizationName
+    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
+    : undefined
+}
+
+// O desfecho do atendimento, o mesmo selo na célula de situação e no cartão.
+function SituationBadge({ ticket }: { ticket: ClosedTicket }) {
   const type = ticket.closureType ?? 'resolved'
+  return <Badge tone={type === 'cancelled' ? 'danger' : 'neutral'}>{closureTypeLabels[type]}</Badge>
+}
+
+// Para quem o atendimento foi transferido, na célula de situação e no cartão.
+function TransferredTo({ name }: { name: string }) {
+  return <span className="caption text-ink-faint">para {name}</span>
+}
+
+function SituationCell({ ticket }: { ticket: ClosedTicket }) {
   return (
     <span className="flex flex-col items-start gap-(--space-4)">
-      <Badge tone={type === 'cancelled' ? 'danger' : 'neutral'}>{closureTypeLabels[type]}</Badge>
+      <SituationBadge ticket={ticket} />
       {ticket.channel === 'phone' && <PhoneTag />}
-      {ticket.transferredTo && (
-        <span className="caption text-ink-faint">para {ticket.transferredTo.name}</span>
-      )}
+      {ticket.transferredTo && <TransferredTo name={ticket.transferredTo.name} />}
       {ticket.mergedInto && (
         // Fica por cima do link da linha inteira, e leva ao chamado original (spec #332).
         <MergedIntoLink mergedInto={ticket.mergedInto} className="relative z-10" />
@@ -384,14 +399,14 @@ function TicketRow({
   isAdmin: boolean
   term: string
 }) {
-  const organization = ticket.organizationName
-    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
-    : undefined
+  const organization = ticketOrganization(ticket)
   const match = ticket.match ?? null
   const columns = isAdmin ? 9 : 8
   return (
     <>
-      <TableRow className={cn('relative', match && 'border-b-0')}>
+      {/* O fundo do par acompanha o mouse em qualquer uma das duas linhas: a de cima cobre a
+          de baixo (`peer`) e, ao passar o mouse sobre o achado, ela se pinta sozinha (`:has`). */}
+      <TableRow className={cn('relative peer', match && 'border-b-0 has-[+tr:hover]:bg-muted/50')}>
         <TableCell className="mono-num caption whitespace-nowrap">
           <Link
             to={`/atendimentos/${ticket.id}`}
@@ -433,7 +448,7 @@ function TicketRow({
         </TableCell>
       </TableRow>
       {match && (
-        <TableRow className="relative hover:bg-transparent">
+        <TableRow className="relative peer-hover:bg-muted/50">
           <TableCell colSpan={columns} className="px-4 pt-0 pb-2.5 whitespace-normal">
             <MatchLine match={match} term={term} />
             {/* O achado faz parte do resultado: clicar nele também abre o atendimento, sem
@@ -462,10 +477,7 @@ function TicketCard({
   term: string
   isAdmin: boolean
 }) {
-  const type = ticket.closureType ?? 'resolved'
-  const organization = ticket.organizationName
-    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
-    : undefined
+  const organization = ticketOrganization(ticket)
   return (
     <li className="relative flex flex-col gap-1 border-b border-line-soft px-4 py-3 last:border-0">
       <div className="flex items-center gap-2">
@@ -477,9 +489,7 @@ function TicketCard({
         </Link>
         <span className="ml-auto flex items-center gap-1.5">
           {ticket.channel === 'phone' && <PhoneTag />}
-          <Badge tone={type === 'cancelled' ? 'danger' : 'neutral'}>
-            {closureTypeLabels[type]}
-          </Badge>
+          <SituationBadge ticket={ticket} />
         </span>
       </div>
       <p className="body-strong truncate" title={ticket.contact.name}>
@@ -490,7 +500,12 @@ function TicketCard({
           {ticket.contact.phone ? formatPhone(ticket.contact.phone) : 'Sem telefone'}
         </span>
         {organization && ` · ${organization}`}
-        {ticket.transferredTo && ` · para ${ticket.transferredTo.name}`}
+        {ticket.transferredTo && (
+          <>
+            {' · '}
+            <TransferredTo name={ticket.transferredTo.name} />
+          </>
+        )}
       </p>
       <div className="caption flex flex-wrap items-center gap-x-1.5 text-ink-faint">
         <span className="mono-num">{ticket.closedAt ? formatClosedAt(ticket.closedAt) : '—'}</span>
@@ -503,6 +518,74 @@ function TicketCard({
       )}
       {ticket.match && <MatchLine match={ticket.match} term={term} className="mt-0.5" />}
     </li>
+  )
+}
+
+// As colunas que ordenam na tabela, para o seletor do celular. Setor só aparece para o
+// administrador, como no cabeçalho.
+const sortChoices = [
+  { value: 'protocolo', label: 'Protocolo' },
+  { value: 'data', label: 'Data' },
+  { value: 'contato', label: 'Contato' },
+  { value: 'orgao', label: 'Órgão' },
+  { value: 'setor', label: 'Setor' },
+  { value: 'responsavel', label: 'Responsável' },
+  { value: 'assunto', label: 'Assunto' },
+  { value: 'situacao', label: 'Situação' },
+]
+
+// No celular não há cabeçalho de coluna: a ordem sai daqui, com as mesmas colunas da
+// tabela e o mesmo estado do endereço (?ordem=, ?direcao=). A linha fica acima dos
+// cartões, fora da área que rola, sem mudar a regra de altura da tela (regra 34).
+function MobileSort({
+  list,
+  isAdmin,
+}: {
+  list: Pick<PagedList, 'column' | 'direction' | 'setSort' | 'invertDirection'>
+  isAdmin: boolean
+}) {
+  const items = sortChoices.filter((item) => isAdmin || item.value !== 'setor')
+  const ascending = list.direction === 'asc'
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-line-soft px-4 py-2">
+      <label htmlFor="atendimentos-ordem" className="caption shrink-0 text-ink-faint">
+        Ordenar por
+      </label>
+      <Select
+        items={items}
+        value={list.column}
+        onValueChange={(next) => next && list.setSort(next)}
+      >
+        <SelectTrigger id="atendimentos-ordem" size="sm" className="min-w-0 flex-1">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        onClick={list.invertDirection}
+        aria-label={
+          ascending
+            ? 'Ordem crescente, inverter para decrescente'
+            : 'Ordem decrescente, inverter para crescente'
+        }
+        title={ascending ? 'Ordem crescente' : 'Ordem decrescente'}
+      >
+        {ascending ? (
+          <ArrowUp strokeWidth={1.7} aria-hidden />
+        ) : (
+          <ArrowDown strokeWidth={1.7} aria-hidden />
+        )}
+      </Button>
+    </div>
   )
 }
 
@@ -579,8 +662,11 @@ export default function AtendimentosPage() {
         <Card className="min-h-0 flex-1 gap-0 py-0">
           {tickets && tickets.length > 0 ? (
             isMobile ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <TicketCards tickets={tickets} term={filter.query} isAdmin={filter.isAdmin} />
+              <div className="flex min-h-0 flex-1 flex-col">
+                <MobileSort list={list} isAdmin={filter.isAdmin} />
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <TicketCards tickets={tickets} term={filter.query} isAdmin={filter.isAdmin} />
+                </div>
               </div>
             ) : (
               <Table containerClassName="min-h-0 flex-1 overflow-y-auto">

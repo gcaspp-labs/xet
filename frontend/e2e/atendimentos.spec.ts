@@ -619,6 +619,29 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   await expect(table.getByRole('link')).toHaveCount(1)
   await expect(page).toHaveURL(/busca=boleto/)
 
+  // O mouse sobre o achado pinta a linha inteira: a do atendimento e a do achado, na mesma cor.
+  const rows = table.locator('tbody').getByRole('row')
+  await expect(rows).toHaveCount(2)
+  const backgrounds = () =>
+    rows.evaluateAll((elements) =>
+      elements.map((element) => getComputedStyle(element).backgroundColor),
+    )
+  const transparent = 'rgba(0, 0, 0, 0)'
+  expect(await backgrounds()).toEqual([transparent, transparent])
+  await rows.nth(1).hover()
+  await expect
+    .poll(async () => (await backgrounds()).every((color) => color !== transparent))
+    .toBe(true)
+  expect(new Set(await backgrounds()).size).toBe(1)
+  // E o contrário também: o mouse na linha do atendimento pinta o achado.
+  await rows.nth(0).hover()
+  await expect
+    .poll(async () => {
+      const [row, match] = await backgrounds()
+      return row !== transparent && row === match
+    })
+    .toBe(true)
+
   // O termo está no nome do contato e na mensagem: o achado aparece mesmo assim.
   await search.fill('souza')
   await expect(table).toContainText(withText.protocol)
@@ -715,6 +738,53 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
   await expect(page).toHaveURL(/ordem=responsavel/)
   await h.firstApi.dispose()
   await h.secondApi.dispose()
+})
+
+test('no celular os cartões ordenam pelo controle acima da lista', async ({ page, baseURL }) => {
+  const h = await seedHistory(baseURL!)
+  await openList(page, h.origin.agent, userPassword)
+  const [rita, paulo, lucia, marcos] = h.people.map((person) => person.name)
+  const cards = page.getByRole('list', { name: 'Atendimentos' })
+  const order = async (...names: string[]) => {
+    await expect(cards.getByRole('listitem')).toHaveCount(names.length)
+    for (const [index, name] of names.entries()) {
+      await expect(cards.getByRole('listitem').nth(index)).toContainText(name)
+    }
+  }
+  const sorter = page.getByRole('combobox', { name: 'Ordenar por' })
+  const invert = (direction: 'crescente' | 'decrescente') =>
+    page.getByRole('button', { name: new RegExp(`^Ordem ${direction}, inverter`) })
+
+  // No computador não há esse controle: quem ordena é o cabeçalho da tabela.
+  await expect(sorter).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('table')).toHaveCount(0)
+
+  // Padrão: Data, mais recente primeiro; a seta inverte para a mais antiga primeiro.
+  await expect(sorter).toContainText('Data')
+  await order(marcos, lucia, paulo, rita)
+  await invert('decrescente').click()
+  await expect(page).toHaveURL(/direcao=asc/)
+  await order(rita, paulo, lucia, marcos)
+
+  // Outra coluna começa crescente, com o estado no endereço como no cabeçalho.
+  await choose(page, 'Ordenar por', 'Contato')
+  await expect(page).toHaveURL(/ordem=contato/)
+  await expect(page).not.toHaveURL(/direcao=/)
+  await order(lucia, marcos, paulo, rita)
+  await invert('crescente').click()
+  await expect(page).toHaveURL(/direcao=desc/)
+  await order(rita, paulo, marcos, lucia)
+
+  // Voltar para Data, vindo de outra coluna, começa crescente e sai da coluna padrão.
+  await choose(page, 'Ordenar por', 'Data')
+  await expect(page).not.toHaveURL(/ordem=/)
+  await expect(page).toHaveURL(/direcao=asc/)
+  await order(rita, paulo, lucia, marcos)
+
+  // A ordem escolhida fica no endereço e sobrevive ao recarregar.
+  await page.reload()
+  await order(rita, paulo, lucia, marcos)
 })
 
 test('20 por página, e página e filtro sobrevivem ao recarregar', async ({ page, baseURL }) => {
