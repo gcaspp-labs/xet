@@ -1,10 +1,10 @@
 # Robô do legado (4R)
 
 App separado que lança um atendimento encerrado do XET no **Cadastro de Atendimentos**
-do sistema legado da 4R pela tela, como uma pessoa faria. Nesta fase ele roda pela
-linha de comando, recebe os dados neutros de um arquivo JSON e devolve o número do
-legado. A fila, a API interna com o XET e o contêiner vêm em outras tarefas da
-spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
+do sistema legado da 4R pela tela, como uma pessoa faria. O `npm start` sobe o laço
+que pergunta ao XET o que lançar ([#413](https://github.com/gcaspp-labs/xet/issues/413));
+a linha de comando continua disponível para um lançamento ou uma procura isolada. O
+contêiner vem em outra tarefa da spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
 
 O que a tela tem e como o adaptador a percorre está em
 [`docs/research/legacy-4r-screen.md`](../docs/research/legacy-4r-screen.md). O roteiro
@@ -59,6 +59,49 @@ robô não preenche o campo e registra `finishedAt not editable on screen` no lo
 legado preenche a conclusão sozinho ao confirmar. O Confirmar não devolve o número
 num aviso: o legado volta para a lista de Atendimentos Cadastrados (que abre
 filtrada por Status = PENDENTE) e o robô lê o número na linha do protocolo.
+
+## Laço de trabalho (XET)
+
+`npm start` sobe o robô como processo de longa duração: ele pergunta ao XET o que
+fazer, lança **um atendimento por vez** e devolve o resultado. O robô não guarda
+fila nem dado; a fila é do XET.
+
+| Variável | Para quê |
+| --- | --- |
+| `XET_INTERNAL_URL` | Raiz da API interna do XET (ex.: `http://backend:8080`) |
+| `LEGACY_ROBOT_TOKEN` | Token de serviço, o mesmo dos dois lados |
+| `LEGACY_BASE_URL`, `LEGACY_USER`, `LEGACY_PASSWORD` | Endereço e credenciais do legado |
+| `LEGACY_ROBOT_PORT` | Porta do `POST /wake` (padrão `8091`, própria para não conflitar com o backend do `make dev` em `:8090`) |
+| `LEGACY_HEADLESS` | `false` abre a janela do navegador, para depurar |
+
+O ciclo:
+
+1. `POST /internal/legacy/next` com `Authorization: Bearer <token>`. A resposta é
+   `200` com a reserva achatada (`claimId` + os campos neutros) ou `204` (nada a
+   fazer). Sem trabalho, pergunta de novo a cada 60 segundos; `POST /wake`, com o
+   mesmo token, encurta a espera (`202` com o token certo, `401` sem ele).
+2. Antes de lançar, **procura** o protocolo no legado. Se já existe — lançado à mão
+   ou que caiu depois de confirmar —, não preenche o formulário e devolve o número
+   encontrado.
+3. Lança pelo adaptador e devolve o resultado em
+   `POST /internal/legacy/results`:
+
+   ```json
+   {"claimId":"...","outcome":"launched","legacyNumber":"..."}
+   {"claimId":"...","outcome":"failed","errorKind":"unavailable","errorReason":"Legado indisponível."}
+   ```
+
+   O `errorKind` usa o vocabulário de `legacy_launch_error`: `unavailable` e
+   `unknown_result` são passageiros; `login_refused`, `screen_unrecognized` e
+   `field_refused` esperam correção (no `field_refused`, `errorReason` é a mensagem
+   que o legado mostrou). Quem decide o que fazer com cada um é o XET.
+
+Se a devolução do resultado falhar por rede, o robô insiste enquanto o processo
+viver, sem reservar outro. Se o processo receber SIGINT/SIGTERM no meio de um
+lançamento, ele tenta devolver o resultado **uma única vez**, sem o signal
+abortado e com o timeout de 15 s do cliente, antes de sair. Se o processo cair,
+o XET vence a reserva e a próxima tentativa procura antes de lançar. A senha do legado e o token nunca aparecem em
+log, erro ou arquivo: o log troca os dois por `***`.
 
 ### Arquivo de dados
 
