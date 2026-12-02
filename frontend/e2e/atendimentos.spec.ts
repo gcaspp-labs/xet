@@ -615,6 +615,8 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   await expect(table).not.toContainText(onlyName.protocol)
   await expect(table).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
   await expect(table.locator('mark')).toHaveText('boleto')
+  // O achado não vira um segundo link para o leitor de tela: só o protocolo é acessível.
+  await expect(table.getByRole('link')).toHaveCount(1)
   await expect(page).toHaveURL(/busca=boleto/)
 
   // O termo está no nome do contato e na mensagem: o achado aparece mesmo assim.
@@ -636,6 +638,12 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   await expect(page).toHaveURL(/busca=boleto/)
   await expect(search).toHaveValue('boleto')
   await expect(page.getByRole('table').locator('mark')).toHaveText('boleto')
+
+  // Clicar no achado também abre o atendimento.
+  await page.getByRole('table').getByText('Mensagem:').click({ force: true })
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${withText.id}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(/busca=boleto/)
 
   // No celular a listagem vira cartões, com o achado no fim do cartão.
   await page.setViewportSize({ width: 390, height: 844 })
