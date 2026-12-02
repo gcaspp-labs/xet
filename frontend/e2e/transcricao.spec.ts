@@ -47,12 +47,6 @@ async function control(
   ok(await request.post(`${transcriber}/${action}`))
 }
 
-// Quantas transcrições o serviço falso já recebeu, para saber quando a vez de um áudio chegou.
-async function transcribeCalls(request: APIRequestContext) {
-  const response = await request.get(`${transcriber}/calls`)
-  return (await json<{ calls: number }>(response)).calls
-}
-
 test.describe('balão do áudio recebido', () => {
   test.afterEach(async ({ request }) => {
     // Uma falha no meio do teste não pode deixar o áudio preso nem o serviço falso falhando.
@@ -279,8 +273,11 @@ test.describe('balão do áudio recebido', () => {
     const first = received.nth(0)
     const second = received.nth(1)
 
-    // O primeiro áudio fica preso no serviço: sai "Transcrevendo…" e segura a vez.
+    // O primeiro áudio fica preso no serviço: sai "Transcrevendo…" e segura a vez. O serviço já
+    // fica armado para responder ocupado quando essa resposta for liberada: os dois controles
+    // entram antes do clique, então a volta para "Na fila" não depende do tempo da nova tentativa.
     await control(request, 'hold')
+    await control(request, 'busy')
     await first.getByRole('button', { name: 'Transcrever' }).click()
     await expect(first.getByRole('status')).toContainText('Transcrevendo…')
 
@@ -288,18 +285,12 @@ test.describe('balão do áudio recebido', () => {
     await second.getByRole('button', { name: 'Transcrever' }).click()
     await expect(second.getByRole('status')).toContainText('Na fila')
 
-    // Na vez dele o serviço responde ocupado: o pedido volta para a fila, sem falhar.
-    await control(request, 'busy')
+    // Liberado, o primeiro pedido volta ocupado: ele retorna para "Na fila", sem falhar.
     await control(request, 'release')
-    await expect(first).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
-    await expect.poll(() => transcribeCalls(request)).toBeGreaterThanOrEqual(2)
-    await expect(second.getByRole('status')).toContainText('Na fila')
+    await expect(first.getByRole('status')).toContainText('Na fila')
 
-    // Na tentativa seguinte ele transcreve sozinho, sem um clique novo; o serviço segura a
-    // resposta só para a tela mostrar a troca de "Na fila" para "Transcrevendo…".
-    await control(request, 'hold')
-    await expect(second.getByRole('status')).toContainText('Transcrevendo…', { timeout: 15_000 })
-    await control(request, 'release')
+    // A fila tenta de novo sozinha e transcreve os dois, sem um clique novo.
+    await expect(first).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
     await expect(second).toContainText('Transcrição de teste do áudio.', { timeout: 15_000 })
   })
 })
