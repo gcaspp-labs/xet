@@ -1,8 +1,9 @@
 // PROTÓTIPO #414 — descartável, não vai para a main.
-// Plano: uma proposta dos três campos do de-para do robô do legado nos cadastros:
-// "Código no legado" no órgão, "Setor no legado" no setor e "Sistema no legado" no
-// módulo (este só para o administrador). Telas: ?prototype=414&tela=orgaos|setores|modulos,
-// com &papel=admin|supervisor para a tela de módulos. A janela aberta vem em &form=...
+// Plano: os campos do de-para do robô do legado nos cadastros: "Código no legado" no
+// órgão, "Setor no legado" no setor e "Sistema no legado" + "Setor no legado" no
+// módulo (estes dois só para o administrador). Telas: ?prototype=414&tela=orgaos|setores|modulos,
+// com &papel=admin|supervisor para a tela de módulos; a janela aberta vem em &form=...
+// e a lista de módulos tem duas propostas de linha, em &variante=A|B.
 // Dados fictícios (o repositório é público).
 import { Bell, Plus } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
@@ -99,14 +100,17 @@ type Modulo = {
   id: number
   nome: string
   ativo: boolean
-  legado: string | null
+  sistema: string | null
+  setor: string | null
 }
 
+// Os quatro casos que a lista precisa cobrir: os dois valores, só o Sistema,
+// só o Setor e nenhum.
 const modulos: Modulo[] = [
-  { id: 1, nome: 'Protocolo', ativo: true, legado: 'Protocolo' },
-  { id: 2, nome: 'Licitações', ativo: true, legado: 'Licitações' },
-  { id: 3, nome: 'Certidões', ativo: true, legado: null },
-  { id: 4, nome: 'Tributos', ativo: false, legado: 'Tributos' },
+  { id: 1, nome: 'Protocolo', ativo: true, sistema: 'Protocolo', setor: 'Suporte' },
+  { id: 2, nome: 'Licitações', ativo: true, sistema: 'Licitações', setor: null },
+  { id: 3, nome: 'Certidões', ativo: true, sistema: null, setor: 'GED' },
+  { id: 4, nome: 'Tributos', ativo: false, sistema: null, setor: null },
 ]
 
 // --- textos de ajuda -------------------------------------------------------
@@ -114,6 +118,8 @@ const modulos: Modulo[] = [
 const ajudaOrgao = 'Opcional. Código do órgão no legado; o robô preenche o campo Cliente.'
 const ajudaSetor = 'Opcional. Setor correspondente no legado; o robô preenche o campo Setor.'
 const ajudaModulo = 'Opcional. Item da lista Sistema do legado; o robô preenche o campo Sistema.'
+const ajudaModuloSetor =
+  'Opcional. Setor do módulo no legado; tem prioridade sobre o setor do chamado.'
 
 // --- partes comuns ---------------------------------------------------------
 
@@ -124,6 +130,28 @@ function LinhaLegado({ valor, mono }: { valor: string | null; mono?: boolean }) 
     return null
   }
   return <p className={cn('caption text-ink-soft', mono && 'mono-num')}>No legado: {valor}</p>
+}
+
+// Linha secundária da lista de módulos, com os dois valores de de-para. Duas
+// propostas: A numa linha só ("No legado: Sistema X · Setor Y"), que quebra em
+// duas quando falta espaço; B em uma linha por campo. Só aparece quando há valor.
+function LinhaLegadoModulo({ modulo, variante }: { modulo: Modulo; variante: VarianteLista }) {
+  const { sistema, setor } = modulo
+  if (!sistema && !setor) {
+    return null
+  }
+  if (variante === 'B') {
+    return (
+      <div>
+        {sistema && <p className="caption text-ink-soft">Sistema no legado: {sistema}</p>}
+        {setor && <p className="caption text-ink-soft">Setor no legado: {setor}</p>}
+      </div>
+    )
+  }
+  const partes = [sistema ? `Sistema ${sistema}` : null, setor ? `Setor ${setor}` : null].filter(
+    Boolean,
+  )
+  return <p className="caption text-ink-soft">No legado: {partes.join(' · ')}</p>
 }
 
 // --- telas -----------------------------------------------------------------
@@ -243,9 +271,11 @@ function TelaSetores({ aoAbrir }: { aoAbrir: (setor: Setor | null) => void }) {
 
 function TelaModulos({
   papel,
+  variante,
   aoAbrir,
 }: {
   papel: Papel
+  variante: VarianteLista
   aoAbrir: (modulo: Modulo | null) => void
 }) {
   const admin = papel === 'admin'
@@ -283,12 +313,12 @@ function TelaModulos({
           </Field>
         )}
         <Card>
-          <Table>
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>Módulo</TableHead>
-                <TableHead>Situação</TableHead>
-                <TableHead className="w-0">
+                <TableHead className="w-28">Situação</TableHead>
+                <TableHead className="w-20">
                   <span className="sr-only">Ações</span>
                 </TableHead>
               </TableRow>
@@ -296,10 +326,10 @@ function TelaModulos({
             <TableBody>
               {modulos.map((modulo) => (
                 <TableRow key={modulo.id}>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     <p className="body-strong">{modulo.nome}</p>
-                    {/* O valor do legado é só do administrador: o supervisor não vê. */}
-                    {admin && <LinhaLegado valor={modulo.legado} />}
+                    {/* Os valores do legado são só do administrador: o supervisor não vê. */}
+                    {admin && <LinhaLegadoModulo modulo={modulo} variante={variante} />}
                   </TableCell>
                   <TableCell>
                     <Badge tone={modulo.ativo ? 'success' : 'neutral'}>
@@ -431,12 +461,28 @@ function JanelaModulo({
         <FieldLabel htmlFor="module-name">Nome</FieldLabel>
         <Input id="module-name" defaultValue={modulo?.nome ?? ''} />
       </Field>
-      {/* Campo novo, só do administrador: o supervisor não vê nem edita. */}
+      {/* Campos novos, só do administrador: o supervisor não vê nem edita. O Setor
+          vem depois do Sistema porque só vale quando o chamado tem módulo. */}
       {admin && (
         <Field>
           <FieldLabel htmlFor="module-legacy">Sistema no legado</FieldLabel>
-          <Input id="module-legacy" className="max-w-[260px]" defaultValue={modulo?.legado ?? ''} />
+          <Input
+            id="module-legacy"
+            className="max-w-[260px]"
+            defaultValue={modulo?.sistema ?? ''}
+          />
           <FieldDescription>{ajudaModulo}</FieldDescription>
+        </Field>
+      )}
+      {admin && (
+        <Field>
+          <FieldLabel htmlFor="module-legacy-sector">Setor no legado</FieldLabel>
+          <Input
+            id="module-legacy-sector"
+            className="max-w-[260px]"
+            defaultValue={modulo?.setor ?? ''}
+          />
+          <FieldDescription>{ajudaModuloSetor}</FieldDescription>
         </Field>
       )}
       {modulo && (
@@ -458,11 +504,13 @@ function JanelaModulo({
 
 type Tela = 'orgaos' | 'setores' | 'modulos'
 type Papel = 'admin' | 'supervisor'
+type VarianteLista = 'A' | 'B'
 type Formulario = 'orgao' | 'orgao-novo' | 'setor' | 'modulo' | 'modulo-novo' | null
 
 const params = new URLSearchParams(window.location.search)
 const telaParam = (params.get('tela') ?? 'orgaos') as Tela
 const papelParam = (params.get('papel') ?? 'admin') as Papel
+const varianteParam = params.get('variante') === 'B' ? 'B' : 'A'
 const formParam = (params.get('form') ?? null) as Formulario
 const temaParam = params.get('tema') === 'escuro' ? 'escuro' : 'claro'
 const captura = params.get('captura') === '1'
@@ -484,6 +532,7 @@ const titulosForm: Record<Exclude<Formulario, null>, string> = {
 export default function Prototype414() {
   const [tela, setTela] = useState<Tela>(telaParam)
   const [papel, setPapel] = useState<Papel>(papelParam)
+  const [variante, setVariante] = useState<VarianteLista>(varianteParam)
   const [form, setForm] = useState<Formulario>(formParam)
 
   useEffect(() => {
@@ -520,7 +569,7 @@ export default function Prototype414() {
         ) : tela === 'setores' ? (
           <TelaSetores aoAbrir={abrirSetor} />
         ) : (
-          <TelaModulos papel={papel} aoAbrir={abrirModulo} />
+          <TelaModulos papel={papel} variante={variante} aoAbrir={abrirModulo} />
         )}
       </Shell>
       {janela}
@@ -574,8 +623,23 @@ export default function Prototype414() {
               ))}
             </select>
           </label>
+          <label className="flex items-center gap-1">
+            Lista
+            <select
+              aria-label="Variante da lista"
+              className="rounded-(--radius-7) border border-line bg-card px-1.5 py-1"
+              value={variante}
+              disabled={tela !== 'modulos'}
+              onChange={(event) => setVariante(event.target.value as VarianteLista)}
+            >
+              <option value="A">A — uma linha</option>
+              <option value="B">B — uma linha por campo</option>
+            </select>
+          </label>
           <span className="basis-full text-center text-ink-faint">
-            Uma proposta. A linha “No legado” só aparece quando o valor está preenchido.
+            {tela === 'modulos'
+              ? 'Duas propostas para os dois valores na lista. A linha só aparece quando há valor.'
+              : 'Uma proposta. A linha “No legado” só aparece quando o valor está preenchido.'}
           </span>
         </div>
       )}
@@ -631,7 +695,14 @@ function Shell({
           {item('Assuntos')}
           {item('Setores')}
         </aside>
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">{children}</main>
+        {/* A Topbar é sticky dentro do main que rola; aqui o main já começa abaixo
+            da barra do app, então a altura dela não se soma de novo. */}
+        <main
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+          style={{ '--header-height': '0px' } as CSSProperties}
+        >
+          {children}
+        </main>
       </div>
     </div>
   )
