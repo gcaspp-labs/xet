@@ -64,7 +64,11 @@ export class XetContractError extends XetError {
   }
 }
 
-/** O XET recusou o resultado (reserva repetida, vencida ou de outro pedido). */
+/**
+ * O XET recusou o resultado com um 4xx (reserva repetida, vencida ou de outro
+ * pedido, token errado, pedido inválido): insistir com a mesma devolução não
+ * muda a resposta.
+ */
 export class XetResultRejected extends XetError {
   constructor(status: number) {
     super(`o XET recusou o resultado (${status})`, { status })
@@ -112,10 +116,14 @@ export class XetClient {
     return parseClaim(await readJson(response))
   }
 
-  /** Devolve o resultado da reserva. `409` vira `XetResultRejected`, sem nova tentativa. */
+  /**
+   * Devolve o resultado da reserva. Qualquer 4xx vira `XetResultRejected`, sem
+   * nova tentativa; 5xx e falha de rede continuam `XetError`, para o laço
+   * insistir.
+   */
   async report(report: LaunchReport, signal?: AbortSignal): Promise<void> {
     const response = await this.request(RESULTS_PATH, report, signal)
-    if (response.status === 409) {
+    if (response.status >= 400 && response.status < 500) {
       throw new XetResultRejected(response.status)
     }
     if (response.status !== 200 && response.status !== 204) {

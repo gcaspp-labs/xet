@@ -87,6 +87,26 @@ describe('XetClient', () => {
     }
   })
 
+  for (const status of [400, 401, 403, 429]) {
+    it(`${status} ao devolver o resultado vira XetResultRejected`, async () => {
+      const xet = new FakeXetServer({ reportStatus: status })
+      await xet.start()
+      try {
+        const client = new XetClient({ baseUrl: xet.url, token: 'test-token' })
+        await assert.rejects(
+          client.report({ claimId: 'c1', outcome: 'launched', legacyNumber: '1000' }),
+          (error: unknown) => {
+            assert.ok(error instanceof XetResultRejected)
+            assert.equal(error.status, status)
+            return true
+          },
+        )
+      } finally {
+        await xet.close()
+      }
+    })
+  }
+
   it('503 ao devolver o resultado vira XetError passageiro', async () => {
     const xet = new FakeXetServer({ reportFailures: 1 })
     await xet.start()

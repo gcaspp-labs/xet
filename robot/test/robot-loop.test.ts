@@ -225,6 +225,36 @@ describe('laço do robô com XET falso', () => {
     }
   })
 
+  for (const status of [400, 401, 409, 429]) {
+    it(`devolução recusada com ${status} desiste sem nova tentativa e o laço segue`, async () => {
+      const robot = await startRobot({
+        claims: [claim('c1', 'XET-2026-000950')],
+        reportStatus: status,
+        reportRetryMs: 5,
+      })
+      try {
+        // A próxima pergunta ao XET prova que o laço não morreu nem ficou
+        // preso no intervalo de nova tentativa da devolução.
+        await waitFor(() => robot.xet.nextCalls >= 2, 'a pergunta depois da recusa')
+        // Bem mais que o `reportRetryMs`: uma nova tentativa já teria saído.
+        await sleep(50)
+
+        assert.equal(robot.xet.reportCalls, 1)
+        assert.deepEqual(robot.xet.results, [])
+        const rejected = robot.logs
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .find((entry) => entry.event === 'result rejected')
+        assert.ok(rejected !== undefined, 'a linha "result rejected"')
+        assert.equal(rejected.claimId, 'c1')
+        assert.equal(rejected.protocol, 'XET-2026-000950')
+        assert.equal(rejected.status, status)
+        assert.ok(!robot.logs.join('\n').includes('result delivery failed'))
+      } finally {
+        await robot.stop()
+      }
+    })
+  }
+
   it('sem trabalho espera; wake pergunta na hora', async () => {
     const robot = await startRobot({ claims: [], pollIntervalMs: 60_000 })
     try {

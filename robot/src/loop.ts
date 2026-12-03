@@ -170,9 +170,10 @@ async function deliverReport(
       return
     } catch (error) {
       if (error instanceof XetResultRejected) {
-        // Reserva repetida, vencida ou de outro pedido: insistir não muda nada.
-        // O XET já marcou o lançamento como resultado desconhecido e a próxima
-        // tentativa procura antes de lançar.
+        // O XET recusou a devolução com um 4xx (400, 401, 403, 409, 429...):
+        // repetir o mesmo pedido daria a mesma resposta, então não espera o
+        // `reportRetryMs` nem insiste. O XET já marcou o lançamento como
+        // resultado desconhecido e a próxima tentativa procura antes de lançar.
         deps.logger.error('result rejected', {
           claimId: report.claimId,
           protocol,
