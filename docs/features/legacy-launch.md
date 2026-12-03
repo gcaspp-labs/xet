@@ -83,9 +83,18 @@ Recebe `{claimId, outcome: "launched", legacyNumber}` ou `{claimId, outcome: "fa
 
 Quando há trabalho novo, o XET avisa o robô com o mesmo token e limite de 2 segundos. Se o aviso falhar, o fluxo segue: o robô pergunta sozinho a cada minuto.
 
+## Lote pelo administrador
+
+A API da tela Configurações › Sistema legado ([#420](https://github.com/gcaspp-labs/xet/issues/420)), só para o administrador: supervisor e atendente recebem `403` em todas as rotas. O vocabulário é o da tela: **Lançado**, **Erro** e **A lançar**.
+
+- **`GET /api/legacy-launch/batch?since=AAAA-MM-DD`** — quantos chamados o lote pegaria: encerrados e resolvidos com `closed_at` a partir do começo do dia escolhido, no horário de Brasília, e sem linha em `legacy_launches`. O corte é o `closed_at`, não o `ended_at`: editar o fim do atendimento não tira nem põe o chamado no lote. É a contagem que a tela mostra antes de confirmar. Responde `{since, count}`.
+- **`POST /api/legacy-launch/batch`** com `{since}` — na mesma transação, cria um lançamento **A lançar** para cada um desses chamados e, depois do commit, acorda o robô. A chave do chamado em `legacy_launches` faz repetir a mesma data não duplicar nada, e um chamado que já tem lançamento não entra em outro lote. Responde `{since, created}`. Robô fora do ar não impede o lote: o acordar falha em silêncio e o robô pega o trabalho na pergunta dele.
+- **`GET /api/legacy-launch/status`** — o andamento em quatro grupos que somam todos os lançamentos: `launched` (Lançado), `failed` (Erro que espera alguém corrigir e clicar em Tentar de novo), `pending` (A lançar) e `waitingRetry` (erro passageiro, `unavailable` ou `unknown_result`, que ainda volta sozinho porque está abaixo do limite de tentativas). Traz também `errors`, a lista de **todos** os lançamentos com erro (`ticketId`, `protocol`, `contact`, `organization` do contato, `reason` em português, `kind`, `attempts` e `maxAttempts`), e `paused` (`reason` e `at`, ou `null`): os que esperam nova tentativa aparecem na lista e contam em `waitingRetry`, não em `failed`. O `kind` é o tipo do erro: `mapping_missing` é o erro de de-para, que nunca chega ao robô, e a tela mostra "—" nas tentativas; `unavailable` e `unknown_result` mostram "Xª de `maxAttempts`" enquanto voltam sozinhos.
+- **`POST /api/legacy-launch/{ticketId}/retry`** — o **Tentar de novo**: volta o lançamento a **A lançar**, zera tentativas e a próxima espera e acorda o robô. Responde `404` quando o chamado não tem lançamento. Recusa com `409` o lançamento que existe e não está com erro ou está sendo tentado agora. Com a fila pausada, recusa com `409` e a mensagem "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado."
+
 ## Fora do escopo / limites conhecidos
 
-- O encerramento, o lote, o automático, a tela de Configurações e a situação na ficha são tickets seguintes da spec #410. O encerramento ainda não chama a fila sozinho.
+- O encerramento ainda não chama a fila sozinho, o automático e a chave dele ficam na fase 2 ([#418](https://github.com/gcaspp-labs/xet/issues/418)) e a tela do lote, na [#420](https://github.com/gcaspp-labs/xet/issues/420). A situação do lançamento na ficha do atendimento também é ticket seguinte.
 - O robô em si e o contêiner dele são outro ticket: aqui fica só a API que ele consome.
 
 ## Relacionado
@@ -97,3 +106,4 @@ Quando há trabalho novo, o XET avisa o robô com o mesmo token e limite de 2 se
 
 - 2026-12-02: criado com as regras de lançáveis e de-para do ticket [#416](https://github.com/gcaspp-labs/xet/issues/416), pela spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
 - 2026-12-03: a API interna com o robô (reservar, devolver resultado e acordar), as reservas vencidas e as novas tentativas do ticket [#417](https://github.com/gcaspp-labs/xet/issues/417).
+- 2026-12-03: a API do lote, do andamento e do Tentar de novo, do ticket [#419](https://github.com/gcaspp-labs/xet/issues/419). Na revisão, a rota do lote virou `/batch`, a lista de erros passou a trazer o órgão, o `kind` e o limite de tentativas para a tela do [#420](https://github.com/gcaspp-labs/xet/issues/420), e o retry de um chamado sem lançamento passou a responder `404`.
