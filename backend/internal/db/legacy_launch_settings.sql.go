@@ -29,6 +29,20 @@ func (q *Queries) GetLegacyLaunchSettings(ctx context.Context) (LegacyLaunchSett
 	return i, err
 }
 
+const resetLegacyLaunchConsecutiveFailures = `-- name: ResetLegacyLaunchConsecutiveFailures :exec
+update legacy_launch_settings
+set consecutive_failures = 0,
+    updated_at = now()
+where id = 1
+`
+
+// O lançamento deu certo: zera as falhas seguidas, sem mexer na pausa nem na
+// chave do automático.
+func (q *Queries) ResetLegacyLaunchConsecutiveFailures(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, resetLegacyLaunchConsecutiveFailures)
+	return err
+}
+
 const resetLegacyLaunchPause = `-- name: ResetLegacyLaunchPause :one
 update legacy_launch_settings
 set paused_at = null,

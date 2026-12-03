@@ -482,6 +482,52 @@ func TestReleaseStaleLegacyLaunchClaim(t *testing.T) {
 	}
 }
 
+// Na 5ª tentativa, a reserva vencida não deixa próxima tentativa: o
+// lançamento não volta sozinho e espera o Tentar de novo.
+func TestReleaseStaleFifthLegacyLaunchClaimHasNoNextAttempt(t *testing.T) {
+	t.Parallel()
+	pool, q, b := newLaunchBase(t)
+	ctx := t.Context()
+	contact := newContact(t, pool, b, "Maria", "5511999990000")
+	ticket := newClosedTicket(t, pool, b, "2026-000023", contact, "resolved", time.Now(), nil, "whatsapp")
+	if _, err := q.EnqueueLegacyLaunch(ctx, ticket); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := q.ClaimLegacyLaunch(ctx, db.LegacyLaunchClaimStaleAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.Attempts != 1 {
+		t.Fatalf("attempts = %d, want 1", claimed.Attempts)
+	}
+	// A reserva em curso é a da 5ª tentativa e venceu sem resposta do robô.
+	if _, err := pool.Exec(ctx, `
+		update legacy_launches
+		set attempts = 5, claimed_at = now() - interval '11 minutes'
+		where ticket_id = $1`, ticket); err != nil {
+		t.Fatal(err)
+	}
+	released, err := q.ReleaseStaleLegacyLaunchClaim(ctx, db.LegacyLaunchClaimStaleAfter)
+	if err != nil || released != 1 {
+		t.Fatalf("release of the fifth claim = %d, %v", released, err)
+	}
+	got, err := q.GetLegacyLaunch(ctx, ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != db.LegacyLaunchStatusFailed || !got.ErrorKind.Valid ||
+		got.ErrorKind.LegacyLaunchError != db.LegacyLaunchErrorUnknownResult ||
+		got.Attempts != 5 {
+		t.Fatalf("fifth stale claim = %+v", got)
+	}
+	if got.NextAttemptAt != nil {
+		t.Fatalf("next attempt = %v, want none", got.NextAttemptAt)
+	}
+	if _, err := q.ClaimLegacyLaunch(ctx, db.LegacyLaunchClaimStaleAfter); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("claim after the fifth stale claim = %v, want ErrNoRows", err)
+	}
+}
+
 // O sucesso grava o número e a data e limpa erro e reserva.
 func TestLegacyLaunchRecordLaunched(t *testing.T) {
 	t.Parallel()

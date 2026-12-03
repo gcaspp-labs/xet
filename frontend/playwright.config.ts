@@ -57,6 +57,9 @@ export default defineConfig({
         CNPJ_API_URL: `http://localhost:${cnpjApiPort}/cnpj`,
         // Transcrição ligada no serviço falso da própria API (acima).
         TRANSCRIBER_URL: transcriberUrl,
+        // Token fixo da API interna com o robô: os testes fazem o papel dele.
+        // O mesmo valor está em internal/testapi e scripts/verify/scripts/launch.sh.
+        LEGACY_ROBOT_TOKEN: 'xet-e2e-robot-token',
       },
     },
     {

@@ -24,3 +24,11 @@ set paused_at = null,
     updated_at = now()
 where id = 1
 returning *;
+
+-- name: ResetLegacyLaunchConsecutiveFailures :exec
+-- O lançamento deu certo: zera as falhas seguidas, sem mexer na pausa nem na
+-- chave do automático.
+update legacy_launch_settings
+set consecutive_failures = 0,
+    updated_at = now()
+where id = 1;
