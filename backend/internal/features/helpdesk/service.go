@@ -47,8 +47,9 @@ type Service struct {
 
 	// transcriberURL is the transcription service; empty turns the feature
 	// off, and transcriberHTTP calls it. They are set before the queue starts.
-	transcriberURL       string
-	transcriberHTTP      *http.Client // transcriptionTimeout bounds one audio, in nanoseconds.
+	transcriberURL  string
+	transcriberHTTP *http.Client
+	// transcriptionTimeout bounds one audio, in nanoseconds.
 	transcriptionTimeout atomic.Int64
 	// transcriptionBusyWait is how long the queue waits before trying again an
 	// audio the service refused as busy, in nanoseconds.
