@@ -438,7 +438,7 @@ test('atendente não acessa a administração', async ({ page, baseURL }) => {
   for (const name of ['Módulos', 'Setores', 'Usuários']) {
     await expect(page.getByRole('link', { name })).toHaveCount(0)
   }
-  for (const path of ['/modulos', '/admin/setores', '/admin/usuarios']) {
+  for (const path of ['/modulos', '/admin/setores', '/admin/usuarios', '/admin/legado']) {
     await page.goto(path)
     await expect(page).toHaveURL(/\/chamados$/)
   }
