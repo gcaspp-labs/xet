@@ -233,6 +233,49 @@ func (q *Queries) ListModules(ctx context.Context, sectorID int64) ([]Module, er
 	return items, nil
 }
 
+const listTicketModulesForLegacy = `-- name: ListTicketModulesForLegacy :many
+select m.id, m.name, m.legacy_system, m.legacy_sector
+from ticket_modules tm
+join modules m on m.id = tm.module_id
+where tm.ticket_id = $1
+order by lower(m.name), m.id
+`
+
+type ListTicketModulesForLegacyRow struct {
+	ID           int64
+	Name         string
+	LegacySystem *string
+	LegacySector *string
+}
+
+// Os módulos do chamado com o de-para do legado, para o lançamento escolher o
+// primeiro em ordem alfabética do nome (sem diferenciar maiúsculas, o id
+// desempata, ativo ou não). A ordem é a mesma de ListTicketModules.
+func (q *Queries) ListTicketModulesForLegacy(ctx context.Context, ticketID int64) ([]ListTicketModulesForLegacyRow, error) {
+	rows, err := q.db.Query(ctx, listTicketModulesForLegacy, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTicketModulesForLegacyRow
+	for rows.Next() {
+		var i ListTicketModulesForLegacyRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.LegacySystem,
+			&i.LegacySector,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setModuleLegacySector = `-- name: SetModuleLegacySector :one
 update modules
 set legacy_sector = $1
