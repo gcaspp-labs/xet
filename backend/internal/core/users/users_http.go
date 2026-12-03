@@ -50,6 +50,8 @@ type adminUserResponse struct {
 	auth.UserResponse
 	Nickname string `json:"nickname"`
 	Active   bool   `json:"active"`
+	// LegacyUser is the attendant's name in the legacy User list; null when empty.
+	LegacyUser *string `json:"legacyUser"`
 }
 
 func toAdminUserResponse(u db.User) adminUserResponse {
@@ -57,6 +59,7 @@ func toAdminUserResponse(u db.User) adminUserResponse {
 		UserResponse: auth.UserResponse{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, SectorID: u.SectorID},
 		Nickname:     u.Nickname,
 		Active:       u.Active,
+		LegacyUser:   u.LegacyUser,
 	}
 }
 
@@ -77,12 +80,13 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 type createUserRequest struct {
-	Name     string      `json:"name" validate:"required"`
-	Nickname string      `json:"nickname"`
-	Email    string      `json:"email" validate:"required,email"`
-	Role     db.UserRole `json:"role" validate:"required,oneof=agent supervisor admin"`
-	SectorID *int64      `json:"sectorId"`
-	Password string      `json:"password" validate:"required"`
+	Name       string      `json:"name" validate:"required"`
+	Nickname   string      `json:"nickname"`
+	Email      string      `json:"email" validate:"required,email"`
+	Role       db.UserRole `json:"role" validate:"required,oneof=agent supervisor admin"`
+	SectorID   *int64      `json:"sectorId"`
+	Password   string      `json:"password" validate:"required"`
+	LegacyUser string      `json:"legacyUser"`
 }
 
 func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +96,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.service.CreateUser(r.Context(), auth.CurrentUser(r.Context()), UserInput{
 		Name: req.Name, Nickname: req.Nickname, Email: req.Email, Role: req.Role, SectorID: req.SectorID, Active: true,
+		LegacyUser: req.LegacyUser,
 	}, req.Password)
 	if err != nil {
 		h.userError(w, r, err)
@@ -101,12 +106,13 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateUserRequest struct {
-	Name     string      `json:"name" validate:"required"`
-	Nickname string      `json:"nickname"`
-	Email    string      `json:"email" validate:"required,email"`
-	Role     db.UserRole `json:"role" validate:"required,oneof=agent supervisor admin"`
-	SectorID *int64      `json:"sectorId"`
-	Active   *bool       `json:"active" validate:"required"`
+	Name       string      `json:"name" validate:"required"`
+	Nickname   string      `json:"nickname"`
+	Email      string      `json:"email" validate:"required,email"`
+	Role       db.UserRole `json:"role" validate:"required,oneof=agent supervisor admin"`
+	SectorID   *int64      `json:"sectorId"`
+	Active     *bool       `json:"active" validate:"required"`
+	LegacyUser string      `json:"legacyUser"`
 }
 
 func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +126,11 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.service.UpdateUser(r.Context(), auth.CurrentUser(r.Context()), id, UserInput{
 		Name: req.Name, Nickname: req.Nickname, Email: req.Email, Role: req.Role, SectorID: req.SectorID, Active: *req.Active,
+		// O PUT substitui o cadastro inteiro: sem o campo, chega "" e o valor
+		// gravado vira null, apagando o vínculo com o legado sem aviso. O próximo
+		// lançamento falha com "Usuário não encontrado no legado" (#416). Quem
+		// não gerencia o campo precisa devolver o valor atual.
+		LegacyUser: req.LegacyUser,
 	})
 	if err != nil {
 		h.userError(w, r, err)
@@ -155,6 +166,8 @@ func (h *Handler) userError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusConflict, "Já existe um usuário com este apelido.")
 	case errors.Is(err, ErrSelfLockout):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Você não pode desativar a própria conta nem alterar o próprio papel.")
+	case errors.Is(err, ErrInvalidLegacy):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "O Usuário no legado não pode ficar em branco.")
 	case errors.Is(err, ErrUserNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Usuário não encontrado.")
 	case errors.Is(err, ErrForbidden):
