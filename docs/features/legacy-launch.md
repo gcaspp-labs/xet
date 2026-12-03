@@ -6,11 +6,11 @@ As regras de quais atendimentos entram na fila do sistema legado (o "Cadastro de
 
 Cada atendimento tem no máximo um lançamento, na tabela `legacy_launches`, ligado ao chamado:
 
-| Situação | Significado |
-| --- | --- |
-| `pending` | A lançar: está na fila, sem erro. |
-| `launched` | Lançado, com o número que o legado devolveu e a data. |
-| `failed` | Erro, com o tipo e o motivo em português e o número de tentativas. |
+| Situação   | Significado                                                        |
+| ---------- | ------------------------------------------------------------------ |
+| `pending`  | A lançar: está na fila, sem erro.                                  |
+| `launched` | Lançado, com o número que o legado devolveu e a data.              |
+| `failed`   | Erro, com o tipo e o motivo em português e o número de tentativas. |
 
 Um chamado nunca tem dois lançamentos. Quando a linha já existe, enfileirar de novo não muda nada, e um lançamento `launched` não volta para a fila.
 
@@ -29,23 +29,23 @@ Um chamado nunca tem dois lançamentos. Quando a linha já existe, enfileirar de
 
 O `Prepare` monta o lançamento neutro do contrato do robô ([#411](https://github.com/gcaspp-labs/xet/issues/411)) e confere o de-para antes de entregar:
 
-| Campo | Origem no XET |
-| --- | --- |
-| Protocolo | Protocolo do chamado. |
-| Concluído | Fim do chamado (`ended_at`). |
-| Contato | Nome do contato do chamado. |
-| Cliente | `organizations.legacy_code` do órgão do chamado. |
-| Setor | `modules.legacy_sector` do módulo escolhido, quando preenchido; senão, `sectors.legacy_sector` do setor do chamado. |
-| Usuário | `users.legacy_user` de quem encerrou (`closed_by_id`). |
-| Sistema | `modules.legacy_system` do módulo escolhido. |
+| Campo       | Origem no XET                                                                                                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Protocolo   | Protocolo do chamado.                                                                                                                                                |
+| Concluído   | Fim do chamado (`ended_at`).                                                                                                                                         |
+| Contato     | Nome do contato do chamado.                                                                                                                                          |
+| Cliente     | `organizations.legacy_code` do órgão do chamado.                                                                                                                     |
+| Setor       | `modules.legacy_sector` do módulo escolhido, quando preenchido; senão, `sectors.legacy_sector` do setor do chamado.                                                  |
+| Usuário     | `users.legacy_user` de quem encerrou (`closed_by_id`).                                                                                                               |
+| Sistema     | `modules.legacy_system` do módulo escolhido.                                                                                                                         |
 | Solicitação | Assunto, linha em branco, a primeira mensagem recebida do contato, a linha `Protocolo XET: <protocolo>` e, com mais de um módulo, a linha `Outros módulos: <nomes>`. |
-| Solução | Resolução do formulário de encerramento. |
+| Solução     | Resolução do formulário de encerramento.                                                                                                                             |
 
 O **módulo escolhido** é o primeiro em ordem alfabética do nome entre os módulos do chamado (`ticket_modules`), sem diferenciar maiúsculas e desempatando pelo id, ativo ou não. É **um lançamento só**: nunca um lançamento por módulo. Com mais de um módulo, os demais entram, na mesma ordem alfabética e separados por vírgula, na linha `Outros módulos` da Solicitação.
 
 O **Setor do módulo tem prioridade** sobre o do setor do chamado. É o que separa Social de GED, que no legado são dois setores.
 
-A **Solicitação** não leva mensagem enviada pelo setor. No registro por telefone, que não tem conversa, ficam só o assunto, a linha em branco e o protocolo (e a linha dos outros módulos, quando houver). A primeira mensagem recebida também não entra quando é só mídia, sem texto ou com legenda em branco: nesse caso a Solicitação fica igual à do telefone. A linha do protocolo permite a operação *procurar* do robô e a conferência à mão.
+A **Solicitação** não leva mensagem enviada pelo setor. No registro por telefone, que não tem conversa, ficam só o assunto, a linha em branco e o protocolo (e a linha dos outros módulos, quando houver). A primeira mensagem recebida também não entra quando é só mídia, sem texto ou com legenda em branco: nesse caso a Solicitação fica igual à do telefone. A linha do protocolo permite a operação _procurar_ do robô e a conferência à mão.
 
 ## De-para faltando
 
@@ -92,9 +92,18 @@ A API da tela Configurações › Sistema legado ([#420](https://github.com/gcas
 - **`GET /api/legacy-launch/status`** — o andamento em quatro grupos que somam todos os lançamentos: `launched` (Lançado), `failed` (Erro que espera alguém corrigir e clicar em Tentar de novo), `pending` (A lançar) e `waitingRetry` (erro passageiro, `unavailable` ou `unknown_result`, que ainda volta sozinho porque está abaixo do limite de tentativas). Traz também `errors`, a lista de **todos** os lançamentos com erro (`ticketId`, `protocol`, `contact`, `organization` do contato, `reason` em português, `kind`, `attempts` e `maxAttempts`), e `paused` (`reason` e `at`, ou `null`): os que esperam nova tentativa aparecem na lista e contam em `waitingRetry`, não em `failed`. O `kind` é o tipo do erro: `mapping_missing` é o erro de de-para, que nunca chega ao robô, e a tela mostra "—" nas tentativas; `unavailable` e `unknown_result` mostram "Xª de `maxAttempts`" enquanto voltam sozinhos.
 - **`POST /api/legacy-launch/{ticketId}/retry`** — o **Tentar de novo**: volta o lançamento a **A lançar**, zera tentativas e a próxima espera e acorda o robô. Responde `404` quando o chamado não tem lançamento. Recusa com `409` o lançamento que existe e não está com erro ou está sendo tentado agora. Com a fila pausada, recusa com `409` e a mensagem "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado."
 
+## Tela do lote
+
+Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o administrador; supervisor e atendente voltam ao início. A ordem das seções é a do trabalho: o alerta de pausa, quando houver, o lançamento automático, o lote, o andamento e os erros. As duas primeiras entram nos tickets [#422](https://github.com/gcaspp-labs/xet/issues/422) e [#418](https://github.com/gcaspp-labs/xet/issues/418).
+
+- **Lançar em lote:** a data **Encerrados desde** abre vazia, e a contagem da API aparece ao lado assim que a data é escolhida ("N chamados encerrados desde DD/MM/AAAA ainda não lançados"). **Subir lote** fica desabilitado sem data ou com contagem zero, e a confirmação repete a contagem e a data, avisando que os já lançados não entram de novo.
+- **Andamento:** **Lançado**, **Erro** e **A lançar** somam todos os lançamentos, com a barra empilhada e o total do lote; atualiza sozinho a cada 5 segundos e termina com a pílula **Concluído** quando não sobra nada **A lançar**. **Erro** soma os que esperam o **Tentar de novo** e os passageiros, que aparecem à parte como "N aguardando nova tentativa automática (Xª de 5)".
+- **Lançamentos com erro:** protocolo, contato com o órgão, motivo em português, tentativas e **Tentar de novo**. O erro de de-para mostra "—" nas tentativas (nunca chegou ao robô); os passageiros mostram a tentativa atual. No celular a tabela vira cartões.
+- **Estados:** carregando com esqueletos, nada lançado ainda, concluído sem erros e erro de rede (aviso com **Tentar de novo** e os últimos números marcados como desatualizados).
+
 ## Fora do escopo / limites conhecidos
 
-- O encerramento ainda não chama a fila sozinho, o automático e a chave dele ficam na fase 2 ([#418](https://github.com/gcaspp-labs/xet/issues/418)) e a tela do lote, na [#420](https://github.com/gcaspp-labs/xet/issues/420). A situação do lançamento na ficha do atendimento também é ticket seguinte.
+- O encerramento ainda não chama a fila sozinho, e o automático e a chave dele ficam na fase 2 ([#418](https://github.com/gcaspp-labs/xet/issues/418)). A pausa por falhas seguidas e o aviso dela na tela são a [#422](https://github.com/gcaspp-labs/xet/issues/422). A situação do lançamento na ficha do atendimento também é ticket seguinte.
 - O robô em si e o contêiner dele são outro ticket: aqui fica só a API que ele consome.
 
 ## Relacionado
@@ -107,3 +116,4 @@ A API da tela Configurações › Sistema legado ([#420](https://github.com/gcas
 - 2026-12-02: criado com as regras de lançáveis e de-para do ticket [#416](https://github.com/gcaspp-labs/xet/issues/416), pela spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
 - 2026-12-03: a API interna com o robô (reservar, devolver resultado e acordar), as reservas vencidas e as novas tentativas do ticket [#417](https://github.com/gcaspp-labs/xet/issues/417).
 - 2026-12-03: a API do lote, do andamento e do Tentar de novo, do ticket [#419](https://github.com/gcaspp-labs/xet/issues/419). Na revisão, a rota do lote virou `/batch`, a lista de erros passou a trazer o órgão, o `kind` e o limite de tentativas para a tela do [#420](https://github.com/gcaspp-labs/xet/issues/420), e o retry de um chamado sem lançamento passou a responder `404`.
+- 2026-12-03: a tela Configurações › Sistema legado, do ticket [#420](https://github.com/gcaspp-labs/xet/issues/420): o lote, o andamento que se atualiza sozinho e os erros com o Tentar de novo.
