@@ -73,12 +73,14 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
 
   // Escolher a data mostra a contagem antes de confirmar.
   await page.getByLabel('Encerrados desde').fill(today())
-  await expect(page.getByText(/chamados encerrados desde .* ainda não lançados\./)).toBeVisible()
+  await expect(
+    page.getByText(/chamado(s)? encerrado(s)? desde .* ainda não lançad[oa]s?\./),
+  ).toBeVisible()
   await expect(upload).toBeEnabled()
 
   await upload.click()
   const dialog = page.getByRole('dialog', { name: 'Subir lote' })
-  await expect(dialog).toContainText('vão entrar na fila do robô')
+  await expect(dialog).toContainText(/entrar na fila do robô/)
   await dialog.getByRole('button', { name: 'Subir lote' }).click()
   await expect(page.getByText('Lote enviado')).toBeVisible()
   await expect(dialog).toBeHidden()

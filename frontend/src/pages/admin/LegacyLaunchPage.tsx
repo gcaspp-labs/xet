@@ -125,6 +125,14 @@ function ContagemDoLote({ since, count }: { since: string; count: number }) {
       </p>
     )
   }
+  if (count === 1) {
+    return (
+      <p className="body">
+        <strong className="mono-num font-semibold">1</strong> chamado encerrado desde{' '}
+        {formatDay(since)} ainda não lançado.
+      </p>
+    )
+  }
   return (
     <p className="body">
       <strong className="mono-num font-semibold">{count}</strong> chamados encerrados desde{' '}
@@ -535,11 +543,18 @@ export default function LegacyLaunchPage() {
           }}
         >
           <div className="flex flex-col gap-3">
-            <p className="body">
-              Os <strong className="mono-num font-semibold">{countValue}</strong> chamados
-              encerrados desde <strong>{formatDay(since)}</strong> que ainda não foram lançados vão
-              entrar na fila do robô.
-            </p>
+            {countValue === 1 ? (
+              <p className="body">
+                O chamado encerrado desde <strong>{formatDay(since)}</strong> que ainda não foi
+                lançado vai entrar na fila do robô.
+              </p>
+            ) : (
+              <p className="body">
+                Os <strong className="mono-num font-semibold">{countValue}</strong> chamados
+                encerrados desde <strong>{formatDay(since)}</strong> que ainda não foram lançados
+                vão entrar na fila do robô.
+              </p>
+            )}
             <p className="body text-ink-soft">
               O lançamento acontece em segundo plano, um por vez. Acompanhe nesta tela; os chamados
               que já foram lançados não entram de novo.

@@ -74,7 +74,9 @@ await journey('lancamento-em-lote', async (t) => {
   await t.step('A data mostra a contagem e habilita o Subir lote', async () => {
     await page.getByLabel('Encerrados desde').fill(today())
     await expect(
-      page.getByText(`chamados encerrados desde ${formatDay(today())} ainda não lançados`),
+      page.getByText(
+        new RegExp(`chamados? encerrados? desde ${formatDay(today())} ainda não lançad[oa]s?`),
+      ),
     ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Subir lote' })).toBeEnabled()
     await t.shot(page, 'contagem')
@@ -83,7 +85,9 @@ await journey('lancamento-em-lote', async (t) => {
   await t.step('A confirmação diz quantos entram e o lote sobe', async () => {
     await page.getByRole('button', { name: 'Subir lote' }).click()
     const dialog = page.getByRole('dialog', { name: 'Subir lote' })
-    await expect(dialog).toContainText(`chamados encerrados desde ${formatDay(today())}`)
+    await expect(dialog).toContainText(
+      new RegExp(`chamados? encerrados? desde ${formatDay(today())}`),
+    )
     await t.shot(page, 'confirmacao')
     await dialog.getByRole('button', { name: 'Subir lote' }).click()
     await expect(page.getByText('Lote enviado')).toBeVisible()
@@ -118,6 +122,7 @@ await journey('lancamento-em-lote', async (t) => {
     await expect(row).toBeVisible()
     await expect(row).toContainText(`Usuário não encontrado no legado: atendente`)
     await expect(row.getByText('Não tentado no legado')).toHaveCount(1)
+    await row.scrollIntoViewIfNeeded()
     await t.shot(page, 'erro-de-cadastro')
   })
 
