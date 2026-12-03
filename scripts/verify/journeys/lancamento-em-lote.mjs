@@ -135,7 +135,8 @@ await journey('lancamento-em-lote', async (t) => {
     expect(launch.status).toBe('pending')
     expect(Number(launch.attempts)).toBe(0)
     expect(launch.error_kind).toBe(null)
-    expect(launch.next_attempt_at).toBe(null)
+    // O Tentar de novo deixa o lançamento elegível na hora, sem espera.
+    expect(launch.next_attempt_at).not.toBe(null)
     t.observe('Lançamento do chamado', launch)
     t.observe('Contato do chamado', contact.name)
     t.observe('Setor', sector.name)

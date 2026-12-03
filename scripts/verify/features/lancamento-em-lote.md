@@ -47,6 +47,6 @@ scripts/verify/scripts/drive.sh lancamento-em-lote
 ## Estado final observável
 
 - **Tela:** o andamento com o total do lote, **A lançar** de volta a 1 depois do **Tentar de novo**, e a lista de erros sem a linha do protocolo.
-- **`legacy_launches`:** a linha do chamado com `status = 'pending'`, `attempts = 0`, `error_kind` e `next_attempt_at` nulos.
+- **`legacy_launches`:** a linha do chamado com `status = 'pending'`, `attempts = 0`, `error_kind` nulo e `next_attempt_at` preenchido na hora do clique, sem espera.
 - **`tickets`:** o chamado `closed` com `closure_type = 'resolved'` e o protocolo usado na linha da tela.
 - **`organizations` e `contacts`:** o órgão do contato e o contato cadastrado no setor.
