@@ -378,7 +378,7 @@ describe('laço do robô com XET falso', () => {
       robot.controller.abort()
       // Libera só depois que o XET falso viu a conexão cair: a devolução
       // segurada não pode ser gravada depois que o cliente desistiu.
-      await robot.xet.releaseReports()
+      await robot.xet.releaseAfterAbort()
 
       await robot.loop
 

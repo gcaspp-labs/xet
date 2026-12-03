@@ -23,8 +23,9 @@ export type FakeXetOptions = {
   /** Quantas perguntas responder 200 com uma reserva fora do contrato (#417). */
   malformedNext?: number
   /**
-   * Segura a primeira devolução até `releaseReports()`, para o teste abortar o
-   * pedido em voo. As seguintes passam direto.
+   * Segura a primeira devolução até `releaseAfterAbort()`, para o teste abortar
+   * o pedido em voo. As seguintes passam direto. `releaseAfterAbort()` só pode
+   * ser chamado depois que o cliente abortou: ela espera a conexão cair.
    */
   holdFirstReport?: boolean
 }
@@ -47,10 +48,16 @@ export class FakeXetServer {
   private openReportGate: (() => void) | null = null
   /**
    * Resolve quando a conexão da devolução segurada fecha (o cliente abortou).
-   * `releaseReports()` espera por ela para liberar só depois que o servidor viu
-   * a queda; assim a devolução segurada nunca é gravada depois do abandono.
+   * `releaseAfterAbort()` espera por ela para liberar só depois que o servidor
+   * viu a queda; assim a devolução segurada nunca é gravada depois do abandono.
    */
   private heldReportClosed: Promise<void> | null = null
+  /**
+   * Erros inesperados do handler (corpo malformado, falha de leitura que não é
+   * queda de conexão). O teste falha pela conexão derrubada; isto fica aqui
+   * para o diagnóstico.
+   */
+  readonly handlerErrors: unknown[] = []
 
   constructor(options: FakeXetOptions = {}) {
     this.claims = [...(options.claims ?? [])]
@@ -65,21 +72,61 @@ export class FakeXetServer {
           })
         : null
     this.server = createServer((request, response) => {
-      void this.handle(request, response)
+      void this.handle(request, response).catch((error: unknown) => {
+        // Só cai aqui o que não é queda de conexão (o handler ignora a queda
+        // antes do corpo terminar). Guarda o erro e derruba o socket para o
+        // teste falhar em vez de esconder corpo malformado.
+        this.handlerErrors.push(error)
+        response.destroy(error instanceof Error ? error : undefined)
+      })
     })
   }
 
-  /** Libera a primeira devolução segurada por `holdFirstReport`. */
-  async releaseReports(): Promise<void> {
+  /**
+   * Libera a primeira devolução segurada por `holdFirstReport`.
+   *
+   * Pré-condição: o cliente já abortou o pedido segurado. A função espera a
+   * conexão fechar antes de liberar, garantindo a ordem abortar → servidor
+   * percebe a queda → liberar, sem sleep de folga. Chamada fora dessa
+   * pré-condição, falha rapidamente com mensagem clara (em vez de pendurar até
+   * o timeout do teste).
+   */
+  async releaseAfterAbort(): Promise<void> {
     const open = this.openReportGate
     if (open === null) {
-      return
+      throw new Error(
+        'releaseAfterAbort() exige uma devolução segurada em voo (holdFirstReport); ' +
+          'nenhuma estava aguardando liberação',
+      )
+    }
+    const closed = this.heldReportClosed
+    if (closed === null) {
+      throw new Error(
+        'releaseAfterAbort() foi chamado antes de a devolução segurada chegar ao servidor',
+      )
     }
     // Com a devolução segurada, 'close' do response só vem quando a conexão
-    // cai (o response normal termina em `respond`). Esperar aqui garante a
-    // ordem abortar → servidor percebe a queda → liberar, sem sleep de folga.
-    if (this.heldReportClosed !== null) {
-      await this.heldReportClosed
+    // cai (o response normal termina em `respond`). O limite existe para não
+    // pendurar o teste se o cliente não abortou.
+    let timer: ReturnType<typeof setTimeout> | undefined = undefined
+    try {
+      await Promise.race([
+        closed,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new Error(
+                'releaseAfterAbort() espera a conexão da devolução segurada fechar, ' +
+                  'mas o cliente não abortou o pedido',
+              ),
+            )
+          }, 2000)
+        }),
+      ])
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+      }
     }
     this.openReportGate = null
     open()
@@ -155,9 +202,14 @@ export class FakeXetServer {
       let body: string
       try {
         body = await readBody(request)
-      } catch {
-        // A conexão caiu antes do fim do corpo: não há devolução a gravar.
-        return
+      } catch (error) {
+        // Só a queda da conexão justifica desistir da devolução: o cliente
+        // abortou antes de mandar o corpo inteiro. Qualquer outro erro é
+        // relançado para não esconder corpo malformado em testes futuros.
+        if (request.destroyed || response.destroyed || isConnectionAbort(error)) {
+          return
+        }
+        throw error
       }
       if (gate !== null) {
         await gate
@@ -193,6 +245,21 @@ async function readBody(request: IncomingMessage): Promise<string> {
     chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
   }
   return Buffer.concat(chunks).toString('utf8')
+}
+
+/** Erro que o Node dá quando o cliente derruba a conexão no meio do corpo. */
+function isConnectionAbort(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false
+  }
+  const { name, code, message } = error as { name?: unknown; code?: unknown; message?: unknown }
+  if (name === 'AbortError') {
+    return true
+  }
+  if (code === 'ECONNRESET' || code === 'ERR_STREAM_PREMATURE_CLOSE' || code === 'EPIPE') {
+    return true
+  }
+  return message === 'aborted'
 }
 
 function respond(response: ServerResponse, status: number, body: unknown): void {
