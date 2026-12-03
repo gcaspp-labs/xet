@@ -65,14 +65,15 @@ returning l.*, c.stale_claim;
 -- name: ReleaseStaleLegacyLaunchClaim :execrows
 -- Solta a reserva vencida (sem resposta do robô por stale_after, o mesmo prazo
 -- da reserva) como resultado desconhecido: a próxima tentativa procura antes de
--- lançar.
+-- lançar. Na 5ª tentativa não há próxima: o lançamento fica sem next_attempt_at
+-- e espera o Tentar de novo.
 update legacy_launches
 set status = 'failed',
     error_kind = 'unknown_result',
     error_reason = 'O robô não respondeu; a próxima tentativa procura o lançamento antes de lançar.',
     claimed_at = null,
     claim_id = null,
-    next_attempt_at = now()
+    next_attempt_at = case when attempts >= 5 then null else now() end
 where claimed_at is not null
   and claimed_at < now() - sqlc.arg('stale_after')::interval;
 

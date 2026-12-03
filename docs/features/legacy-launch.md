@@ -68,7 +68,7 @@ O XET é o dono da fila: o robô não guarda nada. As duas rotas ficam em `/inte
 Reserva **um** lançamento com trava no banco (`for update skip locked`), então dois pedidos simultâneos nunca recebem o mesmo. Responde `200` com `claimId` e os dados neutros abaixo, ou `204` quando não há nada a fazer.
 
 - **Elegível:** `pending`, ou `failed` passageiro (`unavailable`, `unknown_result`) com a próxima tentativa vencida e menos de 5 tentativas. `failed` por de-para, login recusado, tela não reconhecida ou campo recusado espera o **Tentar de novo**.
-- **Reserva vencida:** antes de reservar, uma reserva sem resposta do robô há mais de 10 minutos vira `failed` com `unknown_result` e volta a ser elegível. A próxima tentativa procura o protocolo no legado antes de lançar.
+- **Reserva vencida:** antes de reservar, uma reserva sem resposta do robô há mais de 10 minutos vira `failed` com `unknown_result` e volta a ser elegível. A próxima tentativa procura o protocolo no legado antes de lançar. Na 5ª tentativa não há próxima: a reserva vencida também fica sem data de próxima tentativa e espera o **Tentar de novo**.
 - **De-para faltando:** o lançamento vira `failed` com `mapping_missing` e o motivo em português (regra acima), não é entregue, e a reserva seguinte é tentada na mesma chamada.
 
 ### Devolver o resultado — `POST /internal/legacy/results`
