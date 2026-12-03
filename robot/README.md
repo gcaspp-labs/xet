@@ -141,6 +141,8 @@ evento; num erro, a última linha do stderr é o JSON do erro.
 npm test
 ```
 
+Da raiz do repositório, `make test-robot` roda o mesmo `npm ci` + `npm test`.
+
 Compila em modo `strict` e roda os testes com o adaptador falso. A navegação do
 adaptador real é provada contra uma tela falsa local, aberta no Chromium do
 Playwright em modo headless: sem rede e sem o legado. Nenhum teste toca a base real
