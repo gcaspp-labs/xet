@@ -6,6 +6,7 @@ import LoginPage from '@/pages/LoginPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import AtendimentosPage from '@/pages/AtendimentosPage'
 import ConversasPage from '@/pages/ConversasPage'
+import Prototype420 from '@/pages/Prototype420'
 import ModulesPage from '@/pages/admin/ModulesPage'
 import SubjectsPage from '@/pages/admin/SubjectsPage'
 import SectorsPage from '@/pages/admin/SectorsPage'
@@ -42,6 +43,14 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #420: a tela Configurações › Sistema legado (lote, andamento e erros).
+  // Descartável; não vai para a main.
+  if (
+    import.meta.env.DEV &&
+    window.location.pathname === '/admin/legado' &&
+    new URLSearchParams(window.location.search).get('prototype') === '420'
+  )
+    return <Prototype420 />
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
