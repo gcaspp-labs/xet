@@ -161,3 +161,43 @@ where t.status = 'closed'
   and t.closed_at >= @since
   and l.ticket_id is null
 order by t.closed_at, t.id;
+
+-- name: CountLaunchableTicketsSince :one
+-- Quantos chamados o lote pegaria: os mesmos de ListLaunchableTicketsSince,
+-- contados antes de o administrador confirmar.
+select count(*)::bigint
+from tickets t
+left join legacy_launches l on l.ticket_id = t.id
+where t.status = 'closed'
+  and t.closure_type = 'resolved'
+  and t.closed_at >= @since
+  and l.ticket_id is null;
+
+-- name: EnqueueLegacyLaunchBatch :execrows
+-- O lote: cria uma linha a lançar para cada chamado lançável desde a data, sem
+-- esperar o legado. Roda na transação de quem chamar. A chave do chamado no
+-- legacy_launches faz repetir a mesma data não duplicar nada.
+insert into legacy_launches (ticket_id, next_attempt_at)
+select t.id, now()
+from tickets t
+left join legacy_launches l on l.ticket_id = t.id
+where t.status = 'closed'
+  and t.closure_type = 'resolved'
+  and t.closed_at >= @since
+  and l.ticket_id is null
+on conflict (ticket_id) do nothing;
+
+-- name: CountLegacyLaunchesOverview :one
+-- O andamento da tela em quatro grupos que somam todos os lançamentos:
+-- lançados, com erro que espera alguém, a lançar e os erros passageiros que
+-- ainda voltam sozinhos (abaixo do limite de tentativas do robô).
+select
+    count(*) filter (where status = 'launched')::bigint as launched,
+    count(*) filter (where status = 'failed'
+        and not (error_kind in ('unavailable', 'unknown_result')
+                 and attempts < sqlc.arg('max_attempts')::int))::bigint as failed,
+    count(*) filter (where status = 'pending')::bigint as pending,
+    count(*) filter (where status = 'failed'
+        and error_kind in ('unavailable', 'unknown_result')
+        and attempts < sqlc.arg('max_attempts')::int)::bigint as waiting_retry
+from legacy_launches;

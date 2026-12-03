@@ -1,0 +1,149 @@
+package helpdeskhttp
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
+)
+
+// The messages of the legacy launch screen, in the vocabulary of the screen:
+// Lançado, Erro, A lançar.
+const (
+	msgLegacyLaunchSinceRequired = "Informe a data inicial."
+	msgLegacyLaunchSinceInvalid  = "Data inicial inválida."
+	msgLegacyLaunchPaused        = "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado."
+	msgLegacyLaunchNotRetryable  = "O lançamento não está com erro ou já está sendo tentado."
+)
+
+// legacyLaunchSince reads the since of the batch: the start of the chosen day,
+// on the office clock.
+func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
+	if raw == "" {
+		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchSinceRequired)
+		return time.Time{}, false
+	}
+	since, err := helpdesk.ParseDashboardDay(raw)
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchSinceInvalid)
+		return time.Time{}, false
+	}
+	return since, true
+}
+
+type legacyLaunchBatchResponse struct {
+	Since string `json:"since"`
+	// Count is how many tickets the batch would enqueue, in the preview.
+	Count int64 `json:"count"`
+	// Created is how many launches the confirmed batch created.
+	Created int64 `json:"created"`
+}
+
+// legacyLaunchBatchPreview answers how many tickets the batch from the chosen
+// day would enqueue, for the administrator to confirm.
+func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Request) {
+	since, ok := legacyLaunchSince(w, r.URL.Query().Get("since"))
+	if !ok {
+		return
+	}
+	count, err := h.service.CountLegacyLaunchBatch(r.Context(), since)
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchResponse{Since: since.Format(time.DateOnly), Count: count})
+}
+
+// enqueueLegacyLaunchBatch creates the pending launches from the chosen day and
+// wakes the robot after the commit.
+func (h *Handler) enqueueLegacyLaunchBatch(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Since string `json:"since"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	since, ok := legacyLaunchSince(w, body.Since)
+	if !ok {
+		return
+	}
+	created, err := h.service.EnqueueLegacyLaunchBatch(r.Context(), since)
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchResponse{Since: since.Format(time.DateOnly), Created: created})
+}
+
+type legacyLaunchErrorResponse struct {
+	TicketID int64  `json:"ticketId"`
+	Protocol string `json:"protocol"`
+	Contact  string `json:"contact"`
+	Reason   string `json:"reason"`
+	Attempts int32  `json:"attempts"`
+}
+
+type legacyLaunchPauseResponse struct {
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+}
+
+type legacyLaunchStatusResponse struct {
+	Launched     int64                       `json:"launched"`
+	Failed       int64                       `json:"failed"`
+	Pending      int64                       `json:"pending"`
+	WaitingRetry int64                       `json:"waitingRetry"`
+	Errors       []legacyLaunchErrorResponse `json:"errors"`
+	Paused       *legacyLaunchPauseResponse  `json:"paused"`
+}
+
+// legacyLaunchStatus returns the progress of the launches and the errors with
+// the reason and the protocol, for the administrator to follow the batch.
+func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
+	overview, err := h.service.LegacyLaunchOverview(r.Context())
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	out := legacyLaunchStatusResponse{
+		Launched:     overview.Launched,
+		Failed:       overview.Failed,
+		Pending:      overview.Pending,
+		WaitingRetry: overview.WaitingRetry,
+		Errors:       make([]legacyLaunchErrorResponse, 0, len(overview.Errors)),
+	}
+	for _, item := range overview.Errors {
+		out.Errors = append(out.Errors, legacyLaunchErrorResponse{
+			TicketID: item.TicketID,
+			Protocol: item.Protocol,
+			Contact:  item.Contact,
+			Reason:   item.Reason,
+			Attempts: item.Attempts,
+		})
+	}
+	if overview.Paused != nil {
+		out.Paused = &legacyLaunchPauseResponse{Reason: overview.Paused.Reason, At: overview.Paused.At}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// retryLegacyLaunch is the Tentar de novo of one launch with an error, refused
+// while the queue is paused.
+func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
+	ticketID, ok := urlTicketID(w, r)
+	if !ok {
+		return
+	}
+	switch err := h.service.RetryLegacyLaunch(r.Context(), ticketID); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchPaused):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchPaused)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotRetryable):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNotRetryable)
+	default:
+		httpx.InternalError(h.logger, w, r, err)
+	}
+}

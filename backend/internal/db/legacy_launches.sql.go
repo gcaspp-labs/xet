@@ -82,6 +82,25 @@ func (q *Queries) ClaimLegacyLaunch(ctx context.Context, staleAfter time.Duratio
 	return i, err
 }
 
+const countLaunchableTicketsSince = `-- name: CountLaunchableTicketsSince :one
+select count(*)::bigint
+from tickets t
+left join legacy_launches l on l.ticket_id = t.id
+where t.status = 'closed'
+  and t.closure_type = 'resolved'
+  and t.closed_at >= $1
+  and l.ticket_id is null
+`
+
+// Quantos chamados o lote pegaria: os mesmos de ListLaunchableTicketsSince,
+// contados antes de o administrador confirmar.
+func (q *Queries) CountLaunchableTicketsSince(ctx context.Context, since *time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countLaunchableTicketsSince, since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countLegacyLaunchesByStatus = `-- name: CountLegacyLaunchesByStatus :many
 select status, count(*)::bigint as total
 from legacy_launches
@@ -114,6 +133,41 @@ func (q *Queries) CountLegacyLaunchesByStatus(ctx context.Context) ([]CountLegac
 	return items, nil
 }
 
+const countLegacyLaunchesOverview = `-- name: CountLegacyLaunchesOverview :one
+select
+    count(*) filter (where status = 'launched')::bigint as launched,
+    count(*) filter (where status = 'failed'
+        and not (error_kind in ('unavailable', 'unknown_result')
+                 and attempts < $1::int))::bigint as failed,
+    count(*) filter (where status = 'pending')::bigint as pending,
+    count(*) filter (where status = 'failed'
+        and error_kind in ('unavailable', 'unknown_result')
+        and attempts < $1::int)::bigint as waiting_retry
+from legacy_launches
+`
+
+type CountLegacyLaunchesOverviewRow struct {
+	Launched     int64
+	Failed       int64
+	Pending      int64
+	WaitingRetry int64
+}
+
+// O andamento da tela em quatro grupos que somam todos os lançamentos:
+// lançados, com erro que espera alguém, a lançar e os erros passageiros que
+// ainda voltam sozinhos (abaixo do limite de tentativas do robô).
+func (q *Queries) CountLegacyLaunchesOverview(ctx context.Context, maxAttempts int32) (CountLegacyLaunchesOverviewRow, error) {
+	row := q.db.QueryRow(ctx, countLegacyLaunchesOverview, maxAttempts)
+	var i CountLegacyLaunchesOverviewRow
+	err := row.Scan(
+		&i.Launched,
+		&i.Failed,
+		&i.Pending,
+		&i.WaitingRetry,
+	)
+	return i, err
+}
+
 const enqueueLegacyLaunch = `-- name: EnqueueLegacyLaunch :execrows
 insert into legacy_launches (ticket_id, next_attempt_at)
 select t.id, now()
@@ -130,6 +184,29 @@ on conflict (ticket_id) do nothing
 // consulta devolve 0. O next_attempt_at nasce agora, para o robô poder pegar.
 func (q *Queries) EnqueueLegacyLaunch(ctx context.Context, ticketID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueLegacyLaunch, ticketID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const enqueueLegacyLaunchBatch = `-- name: EnqueueLegacyLaunchBatch :execrows
+insert into legacy_launches (ticket_id, next_attempt_at)
+select t.id, now()
+from tickets t
+left join legacy_launches l on l.ticket_id = t.id
+where t.status = 'closed'
+  and t.closure_type = 'resolved'
+  and t.closed_at >= $1
+  and l.ticket_id is null
+on conflict (ticket_id) do nothing
+`
+
+// O lote: cria uma linha a lançar para cada chamado lançável desde a data, sem
+// esperar o legado. Roda na transação de quem chamar. A chave do chamado no
+// legacy_launches faz repetir a mesma data não duplicar nada.
+func (q *Queries) EnqueueLegacyLaunchBatch(ctx context.Context, since *time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, enqueueLegacyLaunchBatch, since)
 	if err != nil {
 		return 0, err
 	}

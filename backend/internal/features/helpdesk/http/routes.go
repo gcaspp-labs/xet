@@ -41,6 +41,16 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/qr.png", h.connectionQR)
 	})
 
+	// Lançamento no legado: só o administrador. O lote escolhe a data inicial,
+	// o andamento mostra os lançamentos e o Tentar de novo devolve um erro à fila.
+	r.Route("/legacy-launch", func(r chi.Router) {
+		r.Use(auth.RequireRole(db.UserRoleAdmin))
+		r.Get("/lote", h.legacyLaunchBatchPreview)
+		r.Post("/lote", h.enqueueLegacyLaunchBatch)
+		r.Get("/status", h.legacyLaunchStatus)
+		r.Post("/{ticketID}/retry", h.retryLegacyLaunch)
+	})
+
 	// Assuntos e soluções: supervisor do próprio setor e administrador. O atendente lê as listas pelo formulário de encerramento.
 	r.Route("/sectors/{sectorID}/subjects", func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin), auth.RequireSector("sectorID"))
