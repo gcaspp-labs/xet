@@ -49,6 +49,10 @@ services:
       TRUST_PROXY: "true"
       STORAGE_DIR: /data/media
       TRANSCRIBER_URL: http://transcriber:8000
+      # API interna com o robô do legado: sem o token, as rotas não sobem.
+      # O endereço do robô é preenchido quando o contêiner dele entrar no Compose.
+      LEGACY_ROBOT_TOKEN: ${LEGACY_ROBOT_TOKEN:-}
+      LEGACY_ROBOT_URL: ${LEGACY_ROBOT_URL:-}
     # O backend continua na rede comum (web, banco) e entra também na rede
     # interna, que é a única do transcriber.
     networks:

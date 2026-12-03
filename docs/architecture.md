@@ -182,6 +182,28 @@ adaptador dentro do robô.
 - **Credenciais** só de `LEGACY_BASE_URL`, `LEGACY_USER` e `LEGACY_PASSWORD`, no
   ambiente do robô.
 
+### API interna XET ↔ robô
+
+O XET é o dono da fila; o robô só executa. A conversa fica em `/internal/legacy/`,
+fora de `/api` e da sessão de usuário, autenticada por `Authorization: Bearer
+<LEGACY_ROBOT_TOKEN>` (comparada em tempo constante). Sem o token no ambiente, as
+rotas não são montadas e respondem `404`; o servidor registra um aviso na subida.
+O Caddy não repassa `/internal`: só o robô alcança as rotas, pela rede interna do
+Compose. O endereço do robô vai em `LEGACY_ROBOT_URL`, para o aviso `POST /wake`
+(limite de 2 segundos; falha é ignorada, porque o robô pergunta sozinho a cada
+minuto).
+
+- `POST /internal/legacy/next` reserva um lançamento com trava no banco e devolve
+  o `claimId` com os dados neutros, ou `204`. Reserva sem resposta há 10 minutos
+  vira resultado desconhecido; de-para faltando é gravado como erro e não chega
+  ao robô.
+- `POST /internal/legacy/results` recebe o resultado da reserva e grava *Lançado*
+  com o número ou *Erro* com o tipo e o motivo. Resultado repetido, vencido ou de
+  outro pedido é recusado com `409`.
+
+As regras de situação, novas tentativas e espera crescente estão em
+[features/legacy-launch.md](features/legacy-launch.md).
+
 ## Regras críticas no banco
 
 As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Idempotência, concorrência e consistência), e as restrições que as garantem, em [data-model.md](data-model.md).
