@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"time"
 )
 
 const getLegacyLaunchSettings = `-- name: GetLegacyLaunchSettings :one
@@ -71,31 +70,26 @@ func (q *Queries) ResetLegacyLaunchPause(ctx context.Context) (LegacyLaunchSetti
 
 const updateLegacyLaunchSettings = `-- name: UpdateLegacyLaunchSettings :one
 update legacy_launch_settings
-set automatic_enabled = $1,
-    consecutive_failures = $2,
-    paused_at = $3,
-    paused_reason = $4,
+set automatic_enabled = coalesce($1::boolean, automatic_enabled),
+    consecutive_failures = case when $2::boolean then 0 else consecutive_failures end,
+    paused_at = case when $2::boolean then null else paused_at end,
+    paused_reason = case when $2::boolean then null else paused_reason end,
     updated_at = now()
 where id = 1
 returning id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at
 `
 
 type UpdateLegacyLaunchSettingsParams struct {
-	AutomaticEnabled    bool
-	ConsecutiveFailures int32
-	PausedAt            *time.Time
-	PausedReason        *string
+	AutomaticEnabled *bool
+	Resume           bool
 }
 
-// Grava a configuração do automático: a chave, o contador de falhas seguidas e
-// a pausa (que sempre tem motivo junto).
+// Grava a configuração do automático: a chave, quando informada, e, com resume,
+// a pausa e a contagem. Sem resume, a pausa fica como está; sem a chave, ela
+// fica como está. É uma gravação só, para dois administradores não perderem a
+// mudança um do outro.
 func (q *Queries) UpdateLegacyLaunchSettings(ctx context.Context, arg UpdateLegacyLaunchSettingsParams) (LegacyLaunchSetting, error) {
-	row := q.db.QueryRow(ctx, updateLegacyLaunchSettings,
-		arg.AutomaticEnabled,
-		arg.ConsecutiveFailures,
-		arg.PausedAt,
-		arg.PausedReason,
-	)
+	row := q.db.QueryRow(ctx, updateLegacyLaunchSettings, arg.AutomaticEnabled, arg.Resume)
 	var i LegacyLaunchSetting
 	err := row.Scan(
 		&i.ID,

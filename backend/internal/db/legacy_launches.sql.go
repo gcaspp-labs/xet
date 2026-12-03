@@ -168,6 +168,24 @@ func (q *Queries) CountLegacyLaunchesOverview(ctx context.Context, maxAttempts i
 	return i, err
 }
 
+const deleteUnlaunchedLegacyLaunch = `-- name: DeleteUnlaunchedLegacyLaunch :execrows
+delete from legacy_launches
+where ticket_id = $1
+  and status <> 'launched'
+  and claimed_at is null
+`
+
+// O chamado que é mesclado num pendente deixa de ser lançável: o lançamento
+// que ainda não chegou ao legado sai da fila. O já lançado fica registrado,
+// porque o legado já o recebeu, e uma reserva em curso não é apagada.
+func (q *Queries) DeleteUnlaunchedLegacyLaunch(ctx context.Context, ticketID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnlaunchedLegacyLaunch, ticketID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const enqueueLegacyLaunch = `-- name: EnqueueLegacyLaunch :execrows
 insert into legacy_launches (ticket_id, next_attempt_at)
 select t.id, now()

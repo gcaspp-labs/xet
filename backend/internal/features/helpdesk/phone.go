@@ -100,6 +100,7 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 	}
 
 	var ticket db.Ticket
+	var enqueued bool
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		// The registration of the contact does not change meanwhile. A missing
@@ -152,7 +153,13 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		changes["module_ids"] = audit.Change{From: []int64{}, To: in.ModuleIDs}
 		changes["started_at"] = audit.Change{From: nil, To: ticket.StartedAt.UTC()}
 		changes["ended_at"] = audit.Change{From: nil, To: ticket.EndedAt.UTC()}
-		return recordTicket(ctx, q, ticket.ID, "ticket_phone_registered", actor.ID, changes)
+		if err := recordTicket(ctx, q, ticket.ID, "ticket_phone_registered", actor.ID, changes); err != nil {
+			return err
+		}
+		// O registro por telefone também entra na fila do legado na mesma
+		// transação, quando a chave do automático está ligada (#418).
+		enqueued, err = enqueueAutomaticLegacyLaunch(ctx, q, ticket.ID)
+		return err
 	})
 	if errors.Is(err, errDuplicate) {
 		t, err := s.q.GetTicketByClientRequestID(ctx, requestID)
@@ -165,6 +172,9 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		return db.Ticket{}, err
 	}
 	s.hub.Publish(TicketChanged(ticket.SectorID, ticket.ID))
+	if enqueued {
+		s.wakeLegacyRobotAfterCommit()
+	}
 	return ticket, nil
 }
 
