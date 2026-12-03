@@ -12,12 +12,12 @@ import (
 
 func (e *testEnv) legacyLaunchBatchPreview(token, since string) response {
 	e.T.Helper()
-	return e.Do(http.MethodGet, "/api/legacy-launch/lote?since="+since, token, nil)
+	return e.Do(http.MethodGet, "/api/legacy-launch/batch?since="+since, token, nil)
 }
 
 func (e *testEnv) legacyLaunchBatch(token, since string) response {
 	e.T.Helper()
-	return e.Do(http.MethodPost, "/api/legacy-launch/lote", token, map[string]any{"since": since})
+	return e.Do(http.MethodPost, "/api/legacy-launch/batch", token, map[string]any{"since": since})
 }
 
 func (e *testEnv) legacyLaunchStatus(token string) response {
@@ -253,16 +253,30 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 	if !ok || len(errors) != 2 {
 		t.Fatalf("errors = %v, want the two failed launches", status.Body["errors"])
 	}
-	reasons := map[string]bool{}
+	byKind := map[string]map[string]any{}
 	for _, item := range errors {
 		row := item.(map[string]any)
 		if row["protocol"] == "" || row["contact"] == "" || row["reason"] == "" || row["ticketId"] == nil {
 			t.Fatalf("error item without the screen data: %v", row)
 		}
-		reasons[row["reason"].(string)] = true
+		// O órgão do contato e o limite de tentativas vão junto para a tela.
+		if row["organization"] != "Prefeitura de Campinas" {
+			t.Fatalf("organization = %v, want the contact's organization", row["organization"])
+		}
+		if row["maxAttempts"] != float64(5) {
+			t.Fatalf("maxAttempts = %v, want 5", row["maxAttempts"])
+		}
+		if row["attempts"] != float64(1) {
+			t.Fatalf("attempts = %v, want 1", row["attempts"])
+		}
+		kind, ok := row["kind"].(string)
+		if !ok || kind == "" {
+			t.Fatalf("error item without the kind: %v", row)
+		}
+		byKind[kind] = row
 	}
-	if !reasons["Senha expirada."] || !reasons["Legado fora do ar."] {
-		t.Fatalf("reasons = %v", reasons)
+	if byKind["login_refused"]["reason"] != "Senha expirada." || byKind["unavailable"]["reason"] != "Legado fora do ar." {
+		t.Fatalf("errors by kind = %v", byKind)
 	}
 	// Os quatro grupos somam todos os lançamentos.
 	total := countOf(t, status.Body, "launched") + countOf(t, status.Body, "failed") +
@@ -309,6 +323,16 @@ func TestLegacyLaunchRetry(t *testing.T) {
 		t.Fatalf("retry of a pending launch: status %d, want 409", resp.Status)
 	}
 
+	// Um chamado sem lançamento e um número inexistente: não encontrado, não
+	// conflito. O 409 fica só para o lançamento que existe e não pode voltar.
+	withoutLaunch := e.queuedTicket(c.sector.ID, "MSG-404", "5511900000404")
+	for _, ticketID := range []int64{withoutLaunch.ID, 999999999} {
+		resp := e.retryLegacyLaunch(ticketID, c.adminToken)
+		if resp.Status != http.StatusNotFound || resp.Body["error"] != "Lançamento não encontrado." {
+			t.Fatalf("retry of %d: status %d, body %v", ticketID, resp.Status, resp.Body)
+		}
+	}
+
 	// Com a fila pausada por falhas seguidas, o Tentar de novo é recusado com o
 	// caminho para retomar.
 	pausedAt := time.Now()
@@ -342,5 +366,66 @@ func TestLegacyLaunchRetry(t *testing.T) {
 	paused, ok := status.Body["paused"].(map[string]any)
 	if !ok || paused["reason"] != reason || paused["at"] == nil {
 		t.Fatalf("paused = %v", status.Body["paused"])
+	}
+}
+
+// TestLegacyLaunchBatchSinceValidation proves the two 400 of the batch date:
+// missing and outside AAAA-MM-DD, in the preview and in the confirmed batch.
+func TestLegacyLaunchBatchSinceValidation(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	e := c.e
+	for name, tt := range map[string]struct{ since, message string }{
+		"sem data":         {"", "Informe a data inicial."},
+		"formato inválido": {"03/12/2026", "Data inicial inválida."},
+	} {
+		if resp := e.legacyLaunchBatchPreview(c.adminToken, tt.since); resp.Status != http.StatusBadRequest || resp.Body["error"] != tt.message {
+			t.Fatalf("preview %s: status %d, body %v", name, resp.Status, resp.Body)
+		}
+		if resp := e.legacyLaunchBatch(c.adminToken, tt.since); resp.Status != http.StatusBadRequest || resp.Body["error"] != tt.message {
+			t.Fatalf("envio %s: status %d, body %v", name, resp.Status, resp.Body)
+		}
+	}
+}
+
+// TestLegacyLaunchStatusMappingErrorShowsKind proves the error list tells the
+// de-para error apart from the passing one: kind mapping_missing, the attempts
+// it never used in the legacy (1, from the reservation), the limit of the
+// automatic retries and the organization of the contact.
+func TestLegacyLaunchStatusMappingErrorShowsKind(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Sem o de-para do atendente, o robô não recebe nada: o servidor grava o
+	// erro de de-para e passa para a próxima.
+	if status, body := c.e.robotNext(t); status != http.StatusNoContent {
+		t.Fatalf("next with a missing mapping: status %d, body %v", status, body)
+	}
+
+	status := c.e.legacyLaunchStatus(c.adminToken)
+	if n := countOf(t, status.Body, "failed"); n != 1 {
+		t.Fatalf("failed = %d, want 1", n)
+	}
+	if n := countOf(t, status.Body, "waitingRetry"); n != 0 {
+		t.Fatalf("waitingRetry = %d, want 0", n)
+	}
+	errors, ok := status.Body["errors"].([]any)
+	if !ok || len(errors) != 1 {
+		t.Fatalf("errors = %v, want one failed launch", status.Body["errors"])
+	}
+	row := errors[0].(map[string]any)
+	if row["kind"] != "mapping_missing" {
+		t.Fatalf("kind = %v, want mapping_missing", row["kind"])
+	}
+	if row["attempts"] != float64(1) || row["maxAttempts"] != float64(5) {
+		t.Fatalf("attempts = %v of %v, want 1 of 5", row["attempts"], row["maxAttempts"])
+	}
+	if row["organization"] != "Prefeitura de Campinas" || row["contact"] == "" || row["protocol"] == "" {
+		t.Fatalf("error row without the screen data: %v", row)
+	}
+	if row["reason"] != "Usuário não encontrado no legado: atendente ana@exemplo.com" {
+		t.Fatalf("reason = %v", row["reason"])
 	}
 }
