@@ -33,10 +33,14 @@ func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
 	return since, true
 }
 
+type legacyLaunchBatchPreviewResponse struct {
+	Since string `json:"since"`
+	// Count is how many tickets the batch from the chosen day would enqueue.
+	Count int64 `json:"count"`
+}
+
 type legacyLaunchBatchResponse struct {
 	Since string `json:"since"`
-	// Count is how many tickets the batch would enqueue, in the preview.
-	Count int64 `json:"count"`
 	// Created is how many launches the confirmed batch created.
 	Created int64 `json:"created"`
 }
@@ -53,7 +57,7 @@ func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Reques
 		httpx.InternalError(h.logger, w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchResponse{Since: since.Format(time.DateOnly), Count: count})
+	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchPreviewResponse{Since: since.Format(time.DateOnly), Count: count})
 }
 
 // enqueueLegacyLaunchBatch creates the pending launches from the chosen day and
