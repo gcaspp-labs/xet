@@ -152,6 +152,7 @@ export function useDashboardFilter() {
             name: organizationLabel,
             cnpj: null,
             municipality: { id: 0, name: '' },
+            legacyCode: null,
           } as Organization),
     [organizationId, organizationLabel],
   )

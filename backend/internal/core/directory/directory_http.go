@@ -52,12 +52,14 @@ type organizationResponse struct {
 	Name         string    `json:"name"`
 	CNPJ         *string   `json:"cnpj"`
 	Municipality httpx.Ref `json:"municipality"`
+	LegacyCode   *string   `json:"legacyCode"`
 }
 
 func toOrganizationResponse(o Organization) organizationResponse {
 	return organizationResponse{
 		ID: o.Organization.ID, Name: o.Organization.Name, CNPJ: o.Organization.Cnpj,
 		Municipality: httpx.Ref{ID: o.Organization.MunicipalityID, Name: o.MunicipalityName},
+		LegacyCode:   o.Organization.LegacyCode,
 	}
 }
 
@@ -135,6 +137,7 @@ type organizationRequest struct {
 	Name           string `json:"name" validate:"required"`
 	CNPJ           string `json:"cnpj"`
 	MunicipalityID int64  `json:"municipalityId"`
+	LegacyCode     string `json:"legacyCode"`
 }
 
 func (h *Handler) createOrganization(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +178,8 @@ func WriteError(logger *slog.Logger, w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o nome.")
 	case errors.Is(err, ErrInvalidCNPJ):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "CNPJ inválido. Confira os 14 caracteres.")
+	case errors.Is(err, ErrInvalidLegacy):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "O Código no legado não pode ficar em branco.")
 	case errors.Is(err, ErrInvalidPhone):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o telefone com DDI e DDD, somente dígitos (ex.: 5511999990000).")
 	case errors.Is(err, ErrOrganizationRequired):

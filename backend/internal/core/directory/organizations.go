@@ -11,6 +11,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
@@ -18,29 +19,34 @@ import (
 type Organization = db.GetOrganizationRow
 
 // OrganizationInput holds the editable fields of an organization. An empty
-// CNPJ means the organization has none.
+// CNPJ means the organization has none; an empty legacy code clears it.
 type OrganizationInput struct {
 	Name           string
 	CNPJ           string
 	MunicipalityID int64
+	LegacyCode     string
 }
 
-func (in OrganizationInput) normalize() (string, *string, error) {
+func (in OrganizationInput) normalize() (string, *string, *string, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
-		return "", nil, ErrInvalidName
+		return "", nil, nil, ErrInvalidName
 	}
 	if in.MunicipalityID == 0 {
-		return "", nil, ErrMunicipalityRequired
+		return "", nil, nil, ErrMunicipalityRequired
+	}
+	legacyCode, err := nullable.Trimmed(in.LegacyCode, ErrInvalidLegacy)
+	if err != nil {
+		return "", nil, nil, err
 	}
 	if strings.TrimSpace(in.CNPJ) == "" {
-		return name, nil, nil
+		return name, nil, legacyCode, nil
 	}
 	cnpj, err := NormalizeCNPJ(in.CNPJ)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	return name, &cnpj, nil
+	return name, &cnpj, legacyCode, nil
 }
 
 // ListMunicipalities returns the municipalities by name, for the organization form.
@@ -131,7 +137,7 @@ func organizationConstraintError(op string, err error) error {
 
 // CreateOrganization registers an organization and its audit log in one transaction.
 func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in OrganizationInput) (Organization, error) {
-	name, cnpj, err := in.normalize()
+	name, cnpj, legacyCode, err := in.normalize()
 	if err != nil {
 		return Organization{}, err
 	}
@@ -139,7 +145,9 @@ func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in Orga
 	var org Organization
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		created, err := q.CreateOrganization(ctx, db.CreateOrganizationParams{Name: name, Cnpj: cnpj, MunicipalityID: in.MunicipalityID})
+		created, err := q.CreateOrganization(ctx, db.CreateOrganizationParams{
+			Name: name, Cnpj: cnpj, MunicipalityID: in.MunicipalityID, LegacyCode: legacyCode,
+		})
 		if err != nil {
 			return organizationConstraintError("create organization", err)
 		}
@@ -147,6 +155,7 @@ func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in Orga
 		changes.Set("name", nil, created.Name)
 		changes.Set("cnpj", nil, created.Cnpj)
 		changes.Set("municipality_id", nil, created.MunicipalityID)
+		changes.Set("legacy_code", nil, created.LegacyCode)
 		if err := record(ctx, q, created.ID, "organization_created", actorID, changes); err != nil {
 			return err
 		}
@@ -163,7 +172,7 @@ func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in Orga
 // organization, locking its row and recording what changed in the same
 // transaction.
 func (s *Service) UpdateOrganization(ctx context.Context, actorID, id int64, in OrganizationInput) (Organization, error) {
-	name, cnpj, err := in.normalize()
+	name, cnpj, legacyCode, err := in.normalize()
 	if err != nil {
 		return Organization{}, err
 	}
@@ -182,8 +191,11 @@ func (s *Service) UpdateOrganization(ctx context.Context, actorID, id int64, in 
 		changes.Set("name", before.Name, name)
 		changes.Set("cnpj", before.Cnpj, cnpj)
 		changes.Set("municipality_id", before.MunicipalityID, in.MunicipalityID)
+		changes.Set("legacy_code", before.LegacyCode, legacyCode)
 		if !changes.Empty() {
-			_, err = q.UpdateOrganization(ctx, db.UpdateOrganizationParams{ID: id, Name: name, Cnpj: cnpj, MunicipalityID: in.MunicipalityID})
+			_, err = q.UpdateOrganization(ctx, db.UpdateOrganizationParams{
+				ID: id, Name: name, Cnpj: cnpj, MunicipalityID: in.MunicipalityID, LegacyCode: legacyCode,
+			})
 			if err != nil {
 				return organizationConstraintError("update organization", err)
 			}

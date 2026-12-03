@@ -13,6 +13,8 @@ export type Sector = {
   connectionStatus: 'disconnected' | 'connecting' | 'connected' | 'logged_out'
   lastConnectedAt: string | null
   active: boolean
+  // Setor correspondente no legado, que preenche o campo Setor do lançamento.
+  legacySector: string | null
 }
 
 export type Module = {
@@ -20,11 +22,26 @@ export type Module = {
   sectorId: number
   name: string
   active: boolean
+  // De-para do módulo com o legado, só do administrador.
+  legacySystem: string | null
+  legacySector: string | null
 }
 
 export type AdminUser = User & { nickname: string; active: boolean; legacyUser: string | null }
 
-export type SectorInput = { name: string; email: string }
+// Falha no de-para depois de o módulo já estar salvo: a janela continua aberta
+// e o próximo envio completa pelo mesmo módulo, sem criar outro.
+export class ModuleLegacySaveError extends Error {
+  readonly module: Module
+
+  constructor(module: Module) {
+    super('O módulo foi salvo, mas o de-para com o legado não. Salve de novo para completar.')
+    this.name = 'ModuleLegacySaveError'
+    this.module = module
+  }
+}
+
+export type SectorInput = { name: string; email: string; legacySector: string }
 
 export type UserInput = {
   name: string
@@ -118,11 +135,51 @@ export function useModules(sectorId: number | undefined) {
 export function useSaveModule(sectorId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...body }: { id?: number; name: string; active: boolean }) =>
-      id === undefined
-        ? api<Module>(`/sectors/${sectorId}/modules`, { method: 'POST', body: { name: body.name } })
-        : api<Module>(`/sectors/${sectorId}/modules/${id}`, { method: 'PUT', body }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: modulesKey(sectorId) }),
+    mutationFn: async ({
+      id,
+      name,
+      active,
+      legacySystem,
+      legacySector,
+    }: {
+      id?: number
+      name: string
+      active: boolean
+      // Só o administrador manda os dois campos do legado; sem eles, o módulo é
+      // salvo como antes e o de-para já gravado continua.
+      legacySystem?: string
+      legacySector?: string
+    }) => {
+      let saved =
+        id === undefined
+          ? await api<Module>(`/sectors/${sectorId}/modules`, { method: 'POST', body: { name } })
+          : await api<Module>(`/sectors/${sectorId}/modules/${id}`, {
+              method: 'PUT',
+              body: { name, active },
+            })
+      // As rotas do de-para são próprias e exigem o módulo já criado; vazio limpa.
+      // Se uma delas falhar, o módulo já está salvo: o formulário avisa e o
+      // próximo envio completa pelo mesmo módulo.
+      try {
+        if (legacySystem !== undefined) {
+          saved = await api<Module>(`/sectors/${sectorId}/modules/${saved.id}/legacy-system`, {
+            method: 'PUT',
+            body: { legacySystem },
+          })
+        }
+        if (legacySector !== undefined) {
+          saved = await api<Module>(`/sectors/${sectorId}/modules/${saved.id}/legacy-sector`, {
+            method: 'PUT',
+            body: { legacySector },
+          })
+        }
+      } catch {
+        throw new ModuleLegacySaveError(saved)
+      }
+      return saved
+    },
+    // Também depois de uma falha no meio: o módulo pode já ter sido salvo.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: modulesKey(sectorId) }),
   })
 }
 
