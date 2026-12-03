@@ -16,7 +16,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
-	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
@@ -254,13 +253,11 @@ func (in UserInput) normalize() (UserInput, error) {
 		return in, ErrInvalidUser
 	}
 	// Empty clears the field; only whitespace is refused, not stored as null.
-	legacyUser, err := nullable.Trimmed(in.LegacyUser, ErrInvalidLegacy)
-	if err != nil {
-		return in, err
-	}
-	in.LegacyUser = ""
-	if legacyUser != nil {
-		in.LegacyUser = *legacyUser
+	if in.LegacyUser != "" {
+		in.LegacyUser = strings.TrimSpace(in.LegacyUser)
+		if in.LegacyUser == "" {
+			return in, ErrInvalidLegacy
+		}
 	}
 	if in.Role == db.UserRoleAdmin {
 		in.SectorID = nil
@@ -272,7 +269,10 @@ func (in UserInput) normalize() (UserInput, error) {
 
 // legacyUser returns the value to store: empty is stored as null.
 func (in UserInput) legacyUser() *string {
-	return nullable.String(in.LegacyUser)
+	if in.LegacyUser == "" {
+		return nil
+	}
+	return &in.LegacyUser
 }
 
 // Columns the user list sorts by: the name (the default), the role, the sector
