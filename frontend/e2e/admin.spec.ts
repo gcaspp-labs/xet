@@ -803,7 +803,8 @@ test('administrador grava o de-para do módulo e o supervisor continua sem vê-l
   await expect(row).toContainText('No legado: Sistema SISTEMA')
   await expect(row).not.toContainText('SOCIAL')
 
-  // Só espaço é recusado na rota do campo, com a mensagem dele.
+  // Só espaço é recusado no formulário, antes de qualquer chamada, com a
+  // mensagem do campo.
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   await edit.getByLabel('Sistema no legado').fill('   ')
   await edit.getByRole('button', { name: 'Salvar' }).click()
@@ -854,4 +855,81 @@ test('administrador grava o de-para do módulo e o supervisor continua sem vê-l
   const renamed = page.getByRole('row', { name: new RegExp(`${name} revisado`) })
   await expect(renamed).toContainText('No legado: Sistema SISTEMA · Setor SOCIAL')
   await context.close()
+})
+
+test('salvar o módulo só chama o de-para quando o valor muda', async ({ page, baseURL }) => {
+  const { sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Módulo sem mudança ${id}`
+
+  let legacyCalls = 0
+  page.on('request', (request) => {
+    if (/\/legacy-(system|sector)$/.test(new URL(request.url()).pathname)) {
+      legacyCalls += 1
+    }
+  })
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/modulos')
+  await chooseOption(page, 'Setor', sector.name)
+
+  // Só o Sistema mudou: uma chamada do de-para.
+  await page.getByRole('button', { name: 'Novo módulo' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Novo módulo' })
+  await drawer.getByLabel('Nome').fill(name)
+  await drawer.getByLabel('Sistema no legado').fill('SISTEMA')
+  await drawer.getByRole('button', { name: 'Cadastrar módulo' }).click()
+  await expect(drawer).toBeHidden()
+  await expect.poll(() => legacyCalls).toBe(1)
+
+  // Salvar só o nome não chama nenhuma rota do de-para.
+  await page.getByRole('button', { name: `Editar ${name}` }).click()
+  const edit = page.getByRole('dialog', { name: 'Editar módulo' })
+  await edit.getByLabel('Nome').fill(`${name} revisado`)
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit).toBeHidden()
+  await expect.poll(() => legacyCalls).toBe(1)
+})
+
+test('falha no de-para do módulo mantém a janela aberta e o reenvio completa', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Módulo com falha ${id}`
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/modulos')
+  await chooseOption(page, 'Setor', sector.name)
+
+  // O módulo é salvo, mas a primeira gravação do Sistema cai antes de chegar.
+  let failNext = true
+  await page.route('**/legacy-system', async (route) => {
+    if (failNext) {
+      failNext = false
+      await route.abort('failed')
+      return
+    }
+    await route.continue()
+  })
+
+  await page.getByRole('button', { name: 'Novo módulo' }).click()
+  const drawer = page.getByRole('dialog')
+  await drawer.getByLabel('Nome').fill(name)
+  await drawer.getByLabel('Sistema no legado').fill('SISTEMA')
+  await drawer.getByRole('button', { name: 'Cadastrar módulo' }).click()
+
+  // A janela continua aberta, com o aviso e o que foi digitado.
+  await expect(drawer.getByRole('alert')).toContainText(
+    'O módulo foi salvo, mas o de-para com o legado não. Salve de novo para completar.',
+  )
+  await expect(drawer.getByLabel('Sistema no legado')).toHaveValue('SISTEMA')
+
+  // Salvar de novo completa o de-para do mesmo módulo, sem criar outro.
+  await drawer.getByRole('button', { name: 'Salvar' }).click()
+  await expect(drawer).toBeHidden()
+  const rows = page.getByRole('row', { name: new RegExp(name) })
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('No legado: Sistema SISTEMA')
 })

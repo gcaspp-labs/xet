@@ -34,7 +34,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { type Module, useModules, useSaveModule, useSectors } from '@/lib/admin'
+import {
+  type Module,
+  ModuleLegacySaveError,
+  useModules,
+  useSaveModule,
+  useSectors,
+} from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
 
 const schema = z.object({
@@ -73,6 +79,10 @@ function ModuleSheet({
   onOpenChange: (open: boolean) => void
 }) {
   const save = useSaveModule(sectorId)
+  // Depois de uma falha no de-para, o módulo já existe: o reenvio completa por
+  // ele e a janela passa a se chamar "Editar módulo", sem criar um segundo.
+  const [savedModule, setSavedModule] = useState<Module | null>(null)
+  const current = module ?? savedModule
   const {
     register,
     control,
@@ -88,30 +98,47 @@ function ModuleSheet({
     },
   })
 
-  const onSubmit = handleSubmit((values) =>
+  const onSubmit = handleSubmit((values) => {
+    // Só chama a rota do de-para quando o valor mudou; salvar o nome não gera
+    // duas chamadas sem efeito. Depois de uma falha, o que faltou continua diferente.
+    const legacy = admin
+      ? {
+          ...(values.legacySystem.trim() !== (current?.legacySystem ?? '')
+            ? { legacySystem: values.legacySystem }
+            : {}),
+          ...(values.legacySector.trim() !== (current?.legacySector ?? '')
+            ? { legacySector: values.legacySector }
+            : {}),
+        }
+      : {}
     save.mutate(
       {
-        id: module?.id,
+        id: current?.id,
         name: values.name,
         active: values.active,
         // Supervisor salva só nome e situação; os valores do legado continuam.
-        ...(admin ? { legacySystem: values.legacySystem, legacySector: values.legacySector } : {}),
+        ...legacy,
       },
       {
         onSuccess: () => {
           toast.success('Módulo salvo')
           onOpenChange(false)
         },
+        onError: (error) => {
+          if (error instanceof ModuleLegacySaveError) {
+            setSavedModule(error.module)
+          }
+        },
       },
-    ),
-  )
+    )
+  })
 
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={module ? 'Editar módulo' : 'Novo módulo'}
-      submitLabel={module ? 'Salvar' : 'Cadastrar módulo'}
+      title={current ? 'Editar módulo' : 'Novo módulo'}
+      submitLabel={current ? 'Salvar' : 'Cadastrar módulo'}
       pending={save.isPending}
       error={save.error?.message}
       onSubmit={onSubmit}
@@ -153,7 +180,7 @@ function ModuleSheet({
           <FieldError errors={[errors.legacySector]} />
         </Field>
       )}
-      {module && (
+      {current && (
         <Field orientation="horizontal">
           <Controller
             control={control}
@@ -247,6 +274,9 @@ export default function ModulesPage() {
         )}
         <Card>
           {modules && modules.length > 0 ? (
+            // Larguras fixas como no protótipo aprovado (Prototype414.tsx): com a
+            // tabela automática, a coluna Situação avança para o meio e deixa de
+            // ficar junto de Editar, como nas capturas 414-modulos-admin-A.
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>

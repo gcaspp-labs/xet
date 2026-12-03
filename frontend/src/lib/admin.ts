@@ -29,6 +29,18 @@ export type Module = {
 
 export type AdminUser = User & { nickname: string; active: boolean; legacyUser: string | null }
 
+// Falha no de-para depois de o módulo já estar salvo: a janela continua aberta
+// e o próximo envio completa pelo mesmo módulo, sem criar outro.
+export class ModuleLegacySaveError extends Error {
+  readonly module: Module
+
+  constructor(module: Module) {
+    super('O módulo foi salvo, mas o de-para com o legado não. Salve de novo para completar.')
+    this.name = 'ModuleLegacySaveError'
+    this.module = module
+  }
+}
+
 export type SectorInput = { name: string; email: string; legacySector: string }
 
 export type UserInput = {
@@ -146,17 +158,23 @@ export function useSaveModule(sectorId: number) {
               body: { name, active },
             })
       // As rotas do de-para são próprias e exigem o módulo já criado; vazio limpa.
-      if (legacySystem !== undefined) {
-        saved = await api<Module>(`/sectors/${sectorId}/modules/${saved.id}/legacy-system`, {
-          method: 'PUT',
-          body: { legacySystem },
-        })
-      }
-      if (legacySector !== undefined) {
-        saved = await api<Module>(`/sectors/${sectorId}/modules/${saved.id}/legacy-sector`, {
-          method: 'PUT',
-          body: { legacySector },
-        })
+      // Se uma delas falhar, o módulo já está salvo: o formulário avisa e o
+      // próximo envio completa pelo mesmo módulo.
+      try {
+        if (legacySystem !== undefined) {
+          saved = await api<Module>(`/sectors/${sectorId}/modules/${saved.id}/legacy-system`, {
+            method: 'PUT',
+            body: { legacySystem },
+          })
+        }
+        if (legacySector !== undefined) {
+          saved = await api<Module>(`/sectors/${sectorId}/modules/${saved.id}/legacy-sector`, {
+            method: 'PUT',
+            body: { legacySector },
+          })
+        }
+      } catch {
+        throw new ModuleLegacySaveError(saved)
       }
       return saved
     },

@@ -14,6 +14,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
 // Provider of new sectors; the official API comes later (docs/architecture.md).
@@ -61,42 +62,25 @@ func (in SectorInput) normalize() (SectorInput, error) {
 	if in.Email != "" && validate.Var(in.Email, "email") != nil {
 		return in, ErrInvalidEmail
 	}
-	if in.LegacySector != "" {
-		in.LegacySector = strings.TrimSpace(in.LegacySector)
-		if in.LegacySector == "" {
-			return in, ErrInvalidLegacy
-		}
+	legacySector, err := nullable.Trimmed(in.LegacySector, ErrInvalidLegacy)
+	if err != nil {
+		return in, err
+	}
+	in.LegacySector = ""
+	if legacySector != nil {
+		in.LegacySector = *legacySector
 	}
 	return in, nil
 }
 
 // email returns the value to store: an empty email is stored as null.
 func (in SectorInput) email() *string {
-	if in.Email == "" {
-		return nil
-	}
-	return &in.Email
+	return nullable.String(in.Email)
 }
 
 // legacySector returns the value to store: empty is stored as null.
 func (in SectorInput) legacySector() *string {
-	if in.LegacySector == "" {
-		return nil
-	}
-	return &in.LegacySector
-}
-
-// moduleLegacy trims a legacy value of a module; empty is stored as null and
-// only whitespace is refused, like the other de-para fields.
-func moduleLegacy(value string, blank error) (*string, error) {
-	if value == "" {
-		return nil, nil
-	}
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil, blank
-	}
-	return &value, nil
+	return nullable.String(in.LegacySector)
 }
 
 // List returns the sectors ordered by name.
@@ -276,20 +260,53 @@ func (s *Service) UpdateModule(ctx context.Context, actorID, sectorID, id int64,
 	return module, nil
 }
 
+// moduleLegacyField tells the shared write path how to read and write one of
+// the module's legacy fields, so it never has to ask "which field is it?"
+// twice by comparing a string.
+type moduleLegacyField struct {
+	column   string
+	blank    error
+	previous func(db.Module) *string
+	write    func(context.Context, *db.Queries, int64, int64, *string) (db.Module, error)
+}
+
+var (
+	moduleLegacySystem = moduleLegacyField{
+		column:   "legacy_system",
+		blank:    ErrInvalidSystem,
+		previous: func(m db.Module) *string { return m.LegacySystem },
+		write: func(ctx context.Context, q *db.Queries, sectorID, id int64, value *string) (db.Module, error) {
+			return q.SetModuleLegacySystem(ctx, db.SetModuleLegacySystemParams{
+				LegacySystem: value, SectorID: sectorID, ID: id,
+			})
+		},
+	}
+	moduleLegacySector = moduleLegacyField{
+		column:   "legacy_sector",
+		blank:    ErrInvalidModuleSector,
+		previous: func(m db.Module) *string { return m.LegacySector },
+		write: func(ctx context.Context, q *db.Queries, sectorID, id int64, value *string) (db.Module, error) {
+			return q.SetModuleLegacySector(ctx, db.SetModuleLegacySectorParams{
+				LegacySector: value, SectorID: sectorID, ID: id,
+			})
+		},
+	}
+)
+
 // SetModuleLegacySystem writes the module's legacy system, apart from the
 // supervisor's edit, and records it in the audit log.
 func (s *Service) SetModuleLegacySystem(ctx context.Context, actorID, sectorID, id int64, value string) (db.Module, error) {
-	return s.setModuleLegacy(ctx, actorID, sectorID, id, "legacy_system", value, ErrInvalidSystem)
+	return s.setModuleLegacy(ctx, actorID, sectorID, id, moduleLegacySystem, value)
 }
 
 // SetModuleLegacySector writes the module's legacy sector, which wins over the
 // ticket's sector, apart from the supervisor's edit.
 func (s *Service) SetModuleLegacySector(ctx context.Context, actorID, sectorID, id int64, value string) (db.Module, error) {
-	return s.setModuleLegacy(ctx, actorID, sectorID, id, "legacy_sector", value, ErrInvalidModuleSector)
+	return s.setModuleLegacy(ctx, actorID, sectorID, id, moduleLegacySector, value)
 }
 
-func (s *Service) setModuleLegacy(ctx context.Context, actorID, sectorID, id int64, field, value string, blank error) (db.Module, error) {
-	legacy, err := moduleLegacy(value, blank)
+func (s *Service) setModuleLegacy(ctx context.Context, actorID, sectorID, id int64, field moduleLegacyField, value string) (db.Module, error) {
+	legacy, err := nullable.Trimmed(value, field.blank)
 	if err != nil {
 		return db.Module{}, err
 	}
@@ -305,24 +322,12 @@ func (s *Service) setModuleLegacy(ctx context.Context, actorID, sectorID, id int
 			return fmt.Errorf("get module: %w", err)
 		}
 		changes := audit.Changes{}
-		if field == "legacy_system" {
-			changes.Set(field, before.LegacySystem, legacy)
-		} else {
-			changes.Set(field, before.LegacySector, legacy)
-		}
+		changes.Set(field.column, field.previous(before), legacy)
 		if changes.Empty() {
 			module = before
 			return nil
 		}
-		if field == "legacy_system" {
-			module, err = q.SetModuleLegacySystem(ctx, db.SetModuleLegacySystemParams{
-				LegacySystem: legacy, ID: id, SectorID: sectorID,
-			})
-		} else {
-			module, err = q.SetModuleLegacySector(ctx, db.SetModuleLegacySectorParams{
-				LegacySector: legacy, ID: id, SectorID: sectorID,
-			})
-		}
+		module, err = field.write(ctx, q, sectorID, id, legacy)
 		if err != nil {
 			return moduleError("set module legacy field", err)
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/audit"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
@@ -34,7 +35,7 @@ func (in OrganizationInput) normalize() (string, *string, *string, error) {
 	if in.MunicipalityID == 0 {
 		return "", nil, nil, ErrMunicipalityRequired
 	}
-	legacyCode, err := legacyValue(in.LegacyCode)
+	legacyCode, err := nullable.Trimmed(in.LegacyCode, ErrInvalidLegacy)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -46,19 +47,6 @@ func (in OrganizationInput) normalize() (string, *string, *string, error) {
 		return "", nil, nil, err
 	}
 	return name, &cnpj, legacyCode, nil
-}
-
-// legacyValue trims the legacy code; an empty value is stored as null, and only
-// whitespace is refused, so clearing with "" and a typed blank are different.
-func legacyValue(value string) (*string, error) {
-	if value == "" {
-		return nil, nil
-	}
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil, ErrInvalidLegacy
-	}
-	return &value, nil
 }
 
 // ListMunicipalities returns the municipalities by name, for the organization form.
