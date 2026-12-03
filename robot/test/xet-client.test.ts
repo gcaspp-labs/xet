@@ -87,6 +87,26 @@ describe('XetClient', () => {
     }
   })
 
+  for (const status of [400, 401, 403, 408, 429]) {
+    it(`${status} ao devolver o resultado vira XetResultRejected`, async () => {
+      const xet = new FakeXetServer({ reportStatus: status })
+      await xet.start()
+      try {
+        const client = new XetClient({ baseUrl: xet.url, token: 'test-token' })
+        await assert.rejects(
+          client.report({ claimId: 'c1', outcome: 'launched', legacyNumber: '1000' }),
+          (error: unknown) => {
+            assert.ok(error instanceof XetResultRejected)
+            assert.equal(error.status, status)
+            return true
+          },
+        )
+      } finally {
+        await xet.close()
+      }
+    })
+  }
+
   it('503 ao devolver o resultado vira XetError passageiro', async () => {
     const xet = new FakeXetServer({ reportFailures: 1 })
     await xet.start()
@@ -103,6 +123,26 @@ describe('XetClient', () => {
           assert.ok(error instanceof XetError)
           assert.ok(!(error instanceof XetResultRejected))
           assert.equal(error.status, 503)
+          return true
+        },
+      )
+    } finally {
+      await xet.close()
+    }
+  })
+
+  it('falha de rede ao devolver o resultado vira XetError passageiro, não recusa', async () => {
+    const xet = new FakeXetServer({ reportNetworkFailures: 1 })
+    await xet.start()
+    try {
+      const client = new XetClient({ baseUrl: xet.url, token: 'test-token' })
+      await assert.rejects(
+        client.report({ claimId: 'c1', outcome: 'launched', legacyNumber: '1000' }),
+        (error: unknown) => {
+          assert.ok(error instanceof XetError)
+          assert.ok(!(error instanceof XetResultRejected))
+          // Sem status HTTP: a conexão caiu antes de qualquer resposta.
+          assert.equal(error.status, undefined)
           return true
         },
       )

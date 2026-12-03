@@ -25,6 +25,11 @@ export type FakeXetOptions = {
   token?: string
   /** Quantas devoluções responder 503 antes de aceitar. */
   reportFailures?: number
+  /**
+   * Quantas devoluções derrubar a conexão sem responder, para simular falha de
+   * rede (o cliente não recebe status HTTP nenhum).
+   */
+  reportNetworkFailures?: number
   /** Responde este status a toda devolução e não a registra (ex.: 409). */
   reportStatus?: number
   /** Quantas perguntas responder 200 com uma reserva fora do contrato (#417). */
@@ -43,6 +48,7 @@ export class FakeXetServer {
   nextCalls = 0
   reportCalls = 0
   reportFailures: number
+  reportNetworkFailures: number
   readonly reportStatus: number | undefined
   malformedNext: number
   readonly events: string[] = []
@@ -70,6 +76,7 @@ export class FakeXetServer {
     this.claims = [...(options.claims ?? [])]
     this.token = options.token ?? 'test-token'
     this.reportFailures = options.reportFailures ?? 0
+    this.reportNetworkFailures = options.reportNetworkFailures ?? 0
     this.reportStatus = options.reportStatus
     this.malformedNext = options.malformedNext ?? 0
     this.reportGate =
@@ -225,6 +232,14 @@ export class FakeXetServer {
         if (request.destroyed || response.destroyed) {
           return
         }
+      }
+      if (this.reportNetworkFailures > 0) {
+        this.reportNetworkFailures -= 1
+        this.events.push('report network failure')
+        // Derruba a conexão sem responder: do lado do cliente é falha de rede,
+        // não recusa HTTP, e o laço tem que insistir.
+        response.destroy()
+        return
       }
       if (this.reportStatus !== undefined) {
         respond(response, this.reportStatus, { error: 'rejected' })

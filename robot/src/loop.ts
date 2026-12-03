@@ -170,14 +170,11 @@ async function deliverReport(
       return
     } catch (error) {
       if (error instanceof XetResultRejected) {
-        // Reserva repetida, vencida ou de outro pedido: insistir não muda nada.
-        // O XET já marcou o lançamento como resultado desconhecido e a próxima
-        // tentativa procura antes de lançar.
-        deps.logger.error('result rejected', {
-          claimId: report.claimId,
-          protocol,
-          status: error.status,
-        })
+        // O XET recusou a devolução com um 4xx (400, 401, 403, 408, 409...):
+        // repetir o mesmo pedido daria a mesma resposta, então não espera o
+        // `reportRetryMs` nem insiste. O XET já marcou o lançamento como
+        // resultado desconhecido e a próxima tentativa procura antes de lançar.
+        logResultRejected(report, protocol, error, deps)
         return
       }
       if (aborted(deps.signal)) {
@@ -206,11 +203,7 @@ async function deliverBeforeShutdown(
     await deps.client.report(report)
   } catch (error) {
     if (error instanceof XetResultRejected) {
-      deps.logger.error('result rejected', {
-        claimId: report.claimId,
-        protocol,
-        status: error.status,
-      })
+      logResultRejected(report, protocol, error, deps)
       return
     }
     deps.logger.error('result delivery abandoned', {
@@ -221,6 +214,36 @@ async function deliverBeforeShutdown(
     return
   }
   logDelivered(report, protocol, deps)
+}
+
+/**
+ * Loga a recusa definitiva da devolução. 401/403 são problema de configuração
+ * (token errado ou sem permissão) e 409 é a reserva (vencida, repetida ou de
+ * outro pedido); os demais 4xx continuam sem `reason`, como antes.
+ */
+function logResultRejected(
+  report: LaunchReport,
+  protocol: string,
+  error: XetResultRejected,
+  deps: ClaimDeps,
+): void {
+  const reason = rejectionReason(error.status)
+  deps.logger.error('result rejected', {
+    claimId: report.claimId,
+    protocol,
+    status: error.status,
+    ...(reason === undefined ? {} : { reason }),
+  })
+}
+
+function rejectionReason(status: number | undefined): string | undefined {
+  if (status === 401 || status === 403) {
+    return 'config'
+  }
+  if (status === 409) {
+    return 'reservation'
+  }
+  return undefined
 }
 
 function logDelivered(report: LaunchReport, protocol: string, deps: ClaimDeps): void {
