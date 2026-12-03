@@ -81,6 +81,44 @@ jobs:
       # O ffmpeg e as dependências já vêm na imagem do estágio `test`; o modelo não.
       - run: make test-transcriber
 
+  robot:
+    name: Testes do robô
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: robot/package-lock.json
+      # A suíte abre a tela falsa no Chromium do Playwright, sem tocar no legado.
+      - run: npm ci
+        working-directory: robot
+      - name: Ler a versão do playwright
+        id: playwright-version
+        working-directory: robot
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache dos navegadores do Playwright
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+      - name: Instalar o Chromium do Playwright
+        working-directory: robot
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - run: make test-robot
+
   e2e:
     name: Testes ponta a ponta
     runs-on: ubuntu-latest

@@ -13,6 +13,7 @@ Lint
 Código gerado
 Testes do backend
 Testes do transcriber
+Testes do robô
 Testes ponta a ponta
 ```
 
