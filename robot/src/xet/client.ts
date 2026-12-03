@@ -16,6 +16,10 @@ import type { LaunchData } from '../legacy/adapter.js'
  *   `screen_unrecognized`, `field_refused`, `unknown_result`), o mesmo de
  *   `legacy_launch_error`.
  *
+ * Na devolução do resultado, qualquer 4xx — inclusive o 408 (Request Timeout)
+ * — é recusa definitiva: repetir a mesma devolução não mudaria a resposta. Só
+ * 5xx e falha de rede são passageiros e o robô insiste.
+ *
  * O token e o endereço vêm só do ambiente; nenhum dos dois aparece em log,
  * mensagem de erro ou corpo de resposta.
  */
@@ -64,7 +68,11 @@ export class XetContractError extends XetError {
   }
 }
 
-/** O XET recusou o resultado (reserva repetida, vencida ou de outro pedido). */
+/**
+ * O XET recusou o resultado com um 4xx (reserva repetida, vencida ou de outro
+ * pedido, token errado, pedido inválido): insistir com a mesma devolução não
+ * muda a resposta.
+ */
 export class XetResultRejected extends XetError {
   constructor(status: number) {
     super(`o XET recusou o resultado (${status})`, { status })
@@ -112,10 +120,14 @@ export class XetClient {
     return parseClaim(await readJson(response))
   }
 
-  /** Devolve o resultado da reserva. `409` vira `XetResultRejected`, sem nova tentativa. */
+  /**
+   * Devolve o resultado da reserva. Qualquer 4xx (inclusive o 408) vira
+   * `XetResultRejected`, sem nova tentativa; 5xx e falha de rede continuam
+   * `XetError`, para o laço insistir.
+   */
   async report(report: LaunchReport, signal?: AbortSignal): Promise<void> {
     const response = await this.request(RESULTS_PATH, report, signal)
-    if (response.status === 409) {
+    if (response.status >= 400 && response.status < 500) {
       throw new XetResultRejected(response.status)
     }
     if (response.status !== 200 && response.status !== 204) {
