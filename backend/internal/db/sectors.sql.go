@@ -10,19 +10,25 @@ import (
 )
 
 const createSector = `-- name: CreateSector :one
-insert into sectors (name, email, provider)
-values ($1, $2, $3)
+insert into sectors (name, email, provider, legacy_sector)
+values ($1, $2, $3, $4)
 returning id, name, phone, provider, external_account_id, connection_status, last_connected_at, active, created_at, updated_at, connection_error, email, legacy_sector
 `
 
 type CreateSectorParams struct {
-	Name     string
-	Email    *string
-	Provider string
+	Name         string
+	Email        *string
+	Provider     string
+	LegacySector *string
 }
 
 func (q *Queries) CreateSector(ctx context.Context, arg CreateSectorParams) (Sector, error) {
-	row := q.db.QueryRow(ctx, createSector, arg.Name, arg.Email, arg.Provider)
+	row := q.db.QueryRow(ctx, createSector,
+		arg.Name,
+		arg.Email,
+		arg.Provider,
+		arg.LegacySector,
+	)
 	var i Sector
 	err := row.Scan(
 		&i.ID,
@@ -162,19 +168,26 @@ func (q *Queries) ListSectors(ctx context.Context) ([]Sector, error) {
 const updateSector = `-- name: UpdateSector :one
 update sectors
 set name = $1,
-    email = $2
-where id = $3
+    email = $2,
+    legacy_sector = $3
+where id = $4
 returning id, name, phone, provider, external_account_id, connection_status, last_connected_at, active, created_at, updated_at, connection_error, email, legacy_sector
 `
 
 type UpdateSectorParams struct {
-	Name  string
-	Email *string
-	ID    int64
+	Name         string
+	Email        *string
+	LegacySector *string
+	ID           int64
 }
 
 func (q *Queries) UpdateSector(ctx context.Context, arg UpdateSectorParams) (Sector, error) {
-	row := q.db.QueryRow(ctx, updateSector, arg.Name, arg.Email, arg.ID)
+	row := q.db.QueryRow(ctx, updateSector,
+		arg.Name,
+		arg.Email,
+		arg.LegacySector,
+		arg.ID,
+	)
 	var i Sector
 	err := row.Scan(
 		&i.ID,

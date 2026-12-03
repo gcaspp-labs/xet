@@ -1,6 +1,6 @@
 -- name: CreateSector :one
-insert into sectors (name, email, provider)
-values (@name, @email, @provider)
+insert into sectors (name, email, provider, legacy_sector)
+values (@name, @email, @provider, @legacy_sector)
 returning *;
 
 -- name: GetSector :one
@@ -19,7 +19,8 @@ for update;
 -- name: UpdateSector :one
 update sectors
 set name = @name,
-    email = @email
+    email = @email,
+    legacy_sector = @legacy_sector
 where id = @id
 returning *;
 

@@ -21,6 +21,8 @@ export type Organization = {
   name: string
   cnpj: string | null
   municipality: MunicipalityRef
+  // Código do órgão no legado, que preenche o campo Cliente do lançamento.
+  legacyCode: string | null
 }
 
 export type Contact = {
@@ -41,7 +43,12 @@ export type ContactModule = { id: number; sectorId: number; name: string }
 // Sugestão da consulta de CNPJ; sem município, ele fica para escolher à mão.
 export type CnpjSuggestion = { name: string; municipality: MunicipalityRef | null }
 
-export type OrganizationInput = { name: string; cnpj: string; municipalityId: number }
+export type OrganizationInput = {
+  name: string
+  cnpj: string
+  municipalityId: number
+  legacyCode: string
+}
 
 export type ContactInput = {
   name: string

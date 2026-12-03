@@ -31,6 +31,7 @@ const schema = z.object({
     .refine((value) => value === '' || z.email().safeParse(value).success, {
       error: 'Informe um e-mail válido.',
     }),
+  legacySector: z.string(),
 })
 
 type FormValues = z.input<typeof schema>
@@ -51,7 +52,11 @@ function SectorSheet({
     formState: { errors },
   } = useForm<FormValues, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
-    defaultValues: { name: sector?.name ?? '', email: sector?.email ?? '' },
+    defaultValues: {
+      name: sector?.name ?? '',
+      email: sector?.email ?? '',
+      legacySector: sector?.legacySector ?? '',
+    },
   })
 
   const onSubmit = handleSubmit((values) =>
@@ -91,6 +96,20 @@ function SectorSheet({
         />
         <FieldDescription>Opcional. E-mail universal do setor.</FieldDescription>
         <FieldError errors={[errors.email]} />
+      </Field>
+      {/* Depois do e-mail, com o mesmo peso dos outros campos opcionais. */}
+      <Field data-invalid={!!errors.legacySector}>
+        <FieldLabel htmlFor="sector-legacy">Setor no legado</FieldLabel>
+        <Input
+          id="sector-legacy"
+          className="max-w-[260px]"
+          aria-invalid={!!errors.legacySector}
+          {...register('legacySector')}
+        />
+        <FieldDescription>
+          Opcional. Setor correspondente no legado; o robô preenche o campo Setor.
+        </FieldDescription>
+        <FieldError errors={[errors.legacySector]} />
       </Field>
     </FormDialog>
   )
@@ -141,7 +160,12 @@ export default function SectorsPage() {
                   const connection = connectionLabels[sector.connectionStatus]
                   return (
                     <TableRow key={sector.id}>
-                      <TableCell className="body-strong">{sector.name}</TableCell>
+                      <TableCell>
+                        <p className="body-strong">{sector.name}</p>
+                        {sector.legacySector && (
+                          <p className="caption text-ink-soft">No legado: {sector.legacySector}</p>
+                        )}
+                      </TableCell>
                       <TableCell
                         className={
                           sector.email

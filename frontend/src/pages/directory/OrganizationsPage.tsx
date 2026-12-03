@@ -50,6 +50,7 @@ const schema = z.object({
     .string()
     .transform(normalizeCnpj)
     .refine((value) => value === '' || isValidCnpj(value), invalidCnpjMessage),
+  legacyCode: z.string(),
 })
 
 type FormValues = z.input<typeof schema>
@@ -81,6 +82,7 @@ function OrganizationSheet({
       name: organization?.name ?? '',
       municipality: organization?.municipality ?? null,
       cnpj: organization?.cnpj ? formatCnpj(organization.cnpj) : '',
+      legacyCode: organization?.legacyCode ?? '',
     },
   })
 
@@ -91,6 +93,7 @@ function OrganizationSheet({
         name: values.name,
         cnpj: values.cnpj,
         municipalityId: values.municipality!.id,
+        legacyCode: values.legacyCode,
       },
       {
         onSuccess: () => {
@@ -184,6 +187,20 @@ function OrganizationSheet({
         />
         <FieldError errors={[errors.municipality]} />
       </Field>
+      {/* No fim do formulário: é um detalhe do de-para, que pode ser preenchido depois. */}
+      <Field data-invalid={!!errors.legacyCode}>
+        <FieldLabel htmlFor="organization-legacy">Código no legado</FieldLabel>
+        <Input
+          id="organization-legacy"
+          className="mono-num max-w-[220px]"
+          aria-invalid={!!errors.legacyCode}
+          {...register('legacyCode')}
+        />
+        <FieldDescription>
+          Opcional. Código do órgão no legado; o robô preenche o campo Cliente.
+        </FieldDescription>
+        <FieldError errors={[errors.legacyCode]} />
+      </Field>
     </FormDialog>
   )
 }
@@ -263,7 +280,14 @@ export default function OrganizationsPage() {
               <TableBody>
                 {organizations.map((organization) => (
                   <TableRow key={organization.id}>
-                    <TableCell className="body-strong">{organization.name}</TableCell>
+                    <TableCell>
+                      <p className="body-strong">{organization.name}</p>
+                      {organization.legacyCode && (
+                        <p className="caption text-ink-soft mono-num">
+                          No legado: {organization.legacyCode}
+                        </p>
+                      )}
+                    </TableCell>
                     <TableCell>{organization.municipality.name}</TableCell>
                     <TableCell className="mono-num">
                       {organization.cnpj ? formatCnpj(organization.cnpj) : '—'}
