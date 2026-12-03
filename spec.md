@@ -39,6 +39,7 @@ As regras de cada funcionalidade, como o sistema funciona hoje, ficam em `docs/f
 | Encerramento e correções | [closing.md](docs/features/closing.md) | O formulário que registra cada atendimento ao finalizar e a correção posterior dos dados, sempre com auditoria. |
 | Assuntos e soluções | [subjects.md](docs/features/subjects.md) | Cada setor tem uma lista de assuntos, e cada assunto, uma lista de soluções, sugeridas no formulário de encerramento. O supervisor cuida das listas do setor pela tela Assuntos. |
 | Cancelamento | [cancellation.md](docs/features/cancellation.md) | Finaliza um chamado sem lançar o atendimento, para spam, golpes e engano. |
+| Lançamento no legado | [legacy-launch.md](docs/features/legacy-launch.md) | Quais atendimentos encerrados entram na fila do sistema legado (o Cadastro de Atendimentos da 4R), com quais dados e os motivos de de-para faltando. O robô e a tela ficam nos tickets seguintes da spec [#410](https://github.com/gcaspp-labs/xet/issues/410). |
 | Dashboard do atendimento | [dashboard.md](docs/features/dashboard.md) | Mostra a situação e o desempenho do atendimento, com filtros. É só leitura, para supervisores e administradores. |
 | Interface geral | [interface.md](docs/features/interface.md) | Regras que valem para todas as telas: acessibilidade e o comportamento das janelas de formulário. |
 

@@ -45,7 +45,7 @@ O **módulo escolhido** é o primeiro em ordem alfabética do nome entre os mód
 
 O **Setor do módulo tem prioridade** sobre o do setor do chamado. É o que separa Social de GED, que no legado são dois setores.
 
-A **Solicitação** não leva mensagem enviada pelo setor. No registro por telefone, que não tem conversa, ficam só o assunto, a linha em branco e o protocolo (e a linha dos outros módulos, quando houver). A linha do protocolo permite a operação *procurar* do robô e a conferência à mão.
+A **Solicitação** não leva mensagem enviada pelo setor. No registro por telefone, que não tem conversa, ficam só o assunto, a linha em branco e o protocolo (e a linha dos outros módulos, quando houver). A primeira mensagem recebida também não entra quando é só mídia, sem texto ou com legenda em branco: nesse caso a Solicitação fica igual à do telefone. A linha do protocolo permite a operação *procurar* do robô e a conferência à mão.
 
 ## De-para faltando
 
