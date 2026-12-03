@@ -102,12 +102,16 @@ type legacyLaunchPauseResponse struct {
 }
 
 type legacyLaunchStatusResponse struct {
-	Launched     int64                       `json:"launched"`
-	Failed       int64                       `json:"failed"`
-	Pending      int64                       `json:"pending"`
-	WaitingRetry int64                       `json:"waitingRetry"`
-	Errors       []legacyLaunchErrorResponse `json:"errors"`
-	Paused       *legacyLaunchPauseResponse  `json:"paused"`
+	Launched     int64 `json:"launched"`
+	Failed       int64 `json:"failed"`
+	Pending      int64 `json:"pending"`
+	WaitingRetry int64 `json:"waitingRetry"`
+	// WaitingRetryAttempt is the attempt number shown in the "Xª de 5" legend:
+	// the farthest along among the launches still waiting for an automatic
+	// retry. Launches that already spent the last attempt do not count.
+	WaitingRetryAttempt int32                       `json:"waitingRetryAttempt"`
+	Errors              []legacyLaunchErrorResponse `json:"errors"`
+	Paused              *legacyLaunchPauseResponse  `json:"paused"`
 }
 
 // legacyLaunchStatus returns the progress of the launches and the errors with
@@ -119,11 +123,12 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := legacyLaunchStatusResponse{
-		Launched:     overview.Launched,
-		Failed:       overview.Failed,
-		Pending:      overview.Pending,
-		WaitingRetry: overview.WaitingRetry,
-		Errors:       make([]legacyLaunchErrorResponse, 0, len(overview.Errors)),
+		Launched:            overview.Launched,
+		Failed:              overview.Failed,
+		Pending:             overview.Pending,
+		WaitingRetry:        overview.WaitingRetry,
+		WaitingRetryAttempt: overview.WaitingRetryAttempt,
+		Errors:              make([]legacyLaunchErrorResponse, 0, len(overview.Errors)),
 	}
 	for _, item := range overview.Errors {
 		out.Errors = append(out.Errors, legacyLaunchErrorResponse{

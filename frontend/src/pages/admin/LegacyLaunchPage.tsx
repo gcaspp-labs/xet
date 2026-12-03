@@ -227,12 +227,10 @@ function CartaoAndamento({
   const total = launched + comErro + aLancar
   const started = total > 0
   const waiting = status?.waitingRetry ?? 0
-  const waitAttempts = Math.max(
-    1,
-    ...(status?.errors ?? [])
-      .filter((item) => item.kind === 'unavailable' || item.kind === 'unknown_result')
-      .map((item) => item.attempts),
-  )
+  // Concluído só quando não sobra nada A lançar nem esperando nova tentativa
+  // automática: um erro passageiro ainda vai voltar sozinho.
+  const done = aLancar === 0 && waiting === 0
+  const waitAttempts = Math.max(1, status?.waitingRetryAttempt ?? 0)
 
   return (
     <Card>
@@ -247,9 +245,7 @@ function CartaoAndamento({
         </CardDescription>
         {started && !loading && (
           <CardAction>
-            <Badge tone={aLancar > 0 ? 'warning' : 'success'}>
-              {aLancar > 0 ? 'Em andamento' : 'Concluído'}
-            </Badge>
+            <Badge tone={done ? 'success' : 'warning'}>{done ? 'Concluído' : 'Em andamento'}</Badge>
           </CardAction>
         )}
       </CardHeader>

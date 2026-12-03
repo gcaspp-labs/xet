@@ -120,6 +120,79 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   expect((await statusOf(page)).pending).toBeGreaterThan(0)
 })
 
+test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({ page }) => {
+  // A etiqueta é decidida pelo estado que a API devolve; a rota é interceptada
+  // para montar a espera de nova tentativa, que um teste com banco real não
+  // consegue prender no momento certo.
+  type Progress = {
+    launched: number
+    failed: number
+    pending: number
+    waitingRetry: number
+    waitingRetryAttempt: number
+    errors: {
+      ticketId: number
+      protocol: string
+      contact: string
+      organization: string
+      reason: string
+      kind: string
+      attempts: number
+      maxAttempts: number
+    }[]
+    paused: null
+  }
+  let progress: Progress = {
+    launched: 2,
+    failed: 0,
+    pending: 1,
+    waitingRetry: 0,
+    waitingRetryAttempt: 0,
+    errors: [],
+    paused: null,
+  }
+
+  await signIn(page, admin.email, admin.password)
+  await page.route('**/api/legacy-launch/status', (route) => route.fulfill({ json: progress }))
+  await page.goto('/admin/legado')
+
+  // Um chamado A lançar: em andamento.
+  await expect(page.getByText('Em andamento', { exact: true })).toBeVisible()
+  await expect(page.getByText('Concluído', { exact: true })).toHaveCount(0)
+
+  // Nada A lançar, mas um erro passageiro ainda volta sozinho: continua em andamento.
+  progress = {
+    launched: 2,
+    failed: 0,
+    pending: 0,
+    waitingRetry: 1,
+    waitingRetryAttempt: 2,
+    errors: [
+      {
+        ticketId: 1,
+        protocol: '2026120300001',
+        contact: 'Maria',
+        organization: 'Prefeitura de Campinas',
+        reason: 'Legado fora do ar.',
+        kind: 'unavailable',
+        attempts: 2,
+        maxAttempts: 5,
+      },
+    ],
+    paused: null,
+  }
+  await page.reload()
+  await expect(page.getByText('Em andamento', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 aguardando nova tentativa automática (2ª de 5)')).toBeVisible()
+  await expect(page.getByText('Concluído', { exact: true })).toHaveCount(0)
+
+  // Sem A lançar e sem nova tentativa: concluído.
+  progress = { ...progress, waitingRetry: 0, waitingRetryAttempt: 0, errors: [] }
+  await page.reload()
+  await expect(page.getByText('Concluído', { exact: true })).toBeVisible()
+  await expect(page.getByText('Em andamento', { exact: true })).toHaveCount(0)
+})
+
 test('atendente e supervisor não abrem a tela do sistema legado', async ({ page, baseURL }) => {
   const { agent, supervisor } = await seedSector(baseURL!)
 

@@ -25,6 +25,9 @@ export type LegacyLaunchStatus = {
   failed: number
   pending: number
   waitingRetry: number
+  // Maior tentativa entre os lançamentos que ainda voltam sozinhos, para a
+  // legenda "Xª de 5". Quem já gastou a 5ª espera o Tentar de novo e não conta.
+  waitingRetryAttempt: number
   errors: LegacyLaunchError[]
   paused: LegacyLaunchPause | null
 }

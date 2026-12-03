@@ -249,6 +249,10 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 	if n := countOf(t, status.Body, "waitingRetry"); n != 1 {
 		t.Fatalf("waitingRetry = %d, want 1", n)
 	}
+	// A legenda "Xª de 5" conta só o passageiro, na 1ª tentativa.
+	if n := countOf(t, status.Body, "waitingRetryAttempt"); n != 1 {
+		t.Fatalf("waitingRetryAttempt = %d, want 1", n)
+	}
 	errors, ok := status.Body["errors"].([]any)
 	if !ok || len(errors) != 2 {
 		t.Fatalf("errors = %v, want the two failed launches", status.Body["errors"])
@@ -283,6 +287,44 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		countOf(t, status.Body, "pending") + countOf(t, status.Body, "waitingRetry")
 	if total != 3 {
 		t.Fatalf("the groups add up to %d launches, want 3", total)
+	}
+}
+
+// TestLegacyLaunchWaitingRetryAttempt proves the "Xª de 5" legend counts only
+// the launches that still come back on their own. One that already spent the
+// fifth attempt waits for the Tentar de novo and does not push the number.
+func TestLegacyLaunchWaitingRetryAttempt(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	// O segundo chamado já entra na fila pelo próprio auxiliar; falta o primeiro.
+	second := c.anotherClosedTicket(t, "MSG-620", "5511912340620")
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	failPassing := func(ticketID int64, attempts int32) {
+		t.Helper()
+		if _, err := c.e.Pool.Exec(t.Context(), `
+			update legacy_launches
+			set status = 'failed', error_kind = 'unavailable',
+				error_reason = 'Legado fora do ar.', attempts = $2,
+				next_attempt_at = case when $2 >= 5 then null else now() + interval '1 minute' end
+			where ticket_id = $1`, ticketID, attempts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failPassing(c.ticket.ID, 5)
+	failPassing(second.ID, 2)
+
+	status := c.e.legacyLaunchStatus(c.adminToken)
+	if n := countOf(t, status.Body, "waitingRetry"); n != 1 {
+		t.Fatalf("waitingRetry = %d, want 1", n)
+	}
+	if n := countOf(t, status.Body, "failed"); n != 1 {
+		t.Fatalf("failed = %d, want 1", n)
+	}
+	if n := countOf(t, status.Body, "waitingRetryAttempt"); n != 2 {
+		t.Fatalf("waitingRetryAttempt = %d, want 2 (the 5th waits for Tentar de novo)", n)
 	}
 }
 
