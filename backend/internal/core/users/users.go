@@ -30,6 +30,7 @@ var (
 	ErrInvalidUser     = errors.New("invalid user data")
 	ErrSectorRequired  = errors.New("sector required for agents and supervisors")
 	ErrSectorNotFound  = errors.New("sector not found")
+	ErrInvalidLegacy   = errors.New("legacy user cannot be blank")
 	ErrSelfLockout     = errors.New("admin cannot deactivate or change the role of their own account")
 	ErrWrongPassword   = errors.New("current password is wrong")
 	ErrSamePassword    = errors.New("new password equals the current one")
@@ -216,14 +217,16 @@ func (s *Service) CreateAdmin(ctx context.Context, name, email, password string)
 }
 
 // UserInput holds the fields an administrator sets on a user. Admins have no
-// sector; agents and supervisors need one.
+// sector; agents and supervisors need one. LegacyUser is the attendant's name
+// in the legacy User list (#415): optional, trimmed, and empty means null.
 type UserInput struct {
-	Name     string
-	Nickname string
-	Email    string
-	Role     db.UserRole
-	SectorID *int64
-	Active   bool
+	Name       string
+	Nickname   string
+	Email      string
+	Role       db.UserRole
+	SectorID   *int64
+	Active     bool
+	LegacyUser string
 }
 
 // defaultNickname is the first and last words of the name, or the only word.
@@ -249,12 +252,27 @@ func (in UserInput) normalize() (UserInput, error) {
 	if in.Name == "" || in.Email == "" || !in.Role.Valid() {
 		return in, ErrInvalidUser
 	}
+	// Empty clears the field; only whitespace is refused, not stored as null.
+	if in.LegacyUser != "" {
+		in.LegacyUser = strings.TrimSpace(in.LegacyUser)
+		if in.LegacyUser == "" {
+			return in, ErrInvalidLegacy
+		}
+	}
 	if in.Role == db.UserRoleAdmin {
 		in.SectorID = nil
 	} else if in.SectorID == nil {
 		return in, ErrSectorRequired
 	}
 	return in, nil
+}
+
+// legacyUser returns the value to store: empty is stored as null.
+func (in UserInput) legacyUser() *string {
+	if in.LegacyUser == "" {
+		return nil
+	}
+	return &in.LegacyUser
 }
 
 // Columns the user list sorts by: the name (the default), the role, the sector
@@ -330,6 +348,7 @@ func (s *Service) CreateUser(ctx context.Context, actor auth.User, in UserInput,
 			PasswordHash: hash,
 			Role:         in.Role,
 			SectorID:     in.SectorID,
+			LegacyUser:   in.legacyUser(),
 		})
 		if err != nil {
 			return userError("create user", err)
@@ -340,6 +359,7 @@ func (s *Service) CreateUser(ctx context.Context, actor auth.User, in UserInput,
 		changes.Set("email", nil, u.Email)
 		changes.Set("role", nil, u.Role)
 		changes.Set("sector_id", nil, u.SectorID)
+		changes.Set("legacy_user", nil, u.LegacyUser)
 		return recordUser(ctx, q, u.ID, "user_created", actor.ID, changes)
 	})
 	if err != nil {
@@ -381,6 +401,7 @@ func (s *Service) UpdateUser(ctx context.Context, actor auth.User, targetID int6
 		changes.Set("role", before.Role, in.Role)
 		changes.Set("sector_id", before.SectorID, in.SectorID)
 		changes.Set("active", before.Active, in.Active)
+		changes.Set("legacy_user", before.LegacyUser, in.legacyUser())
 		if changes.Empty() {
 			u = before
 			return nil
@@ -396,13 +417,14 @@ func (s *Service) UpdateUser(ctx context.Context, actor auth.User, targetID int6
 			}
 		}
 		u, err = q.UpdateUser(ctx, db.UpdateUserParams{
-			ID:       targetID,
-			Name:     in.Name,
-			Nickname: in.Nickname,
-			Email:    in.Email,
-			Role:     in.Role,
-			SectorID: in.SectorID,
-			Active:   in.Active,
+			ID:         targetID,
+			Name:       in.Name,
+			Nickname:   in.Nickname,
+			Email:      in.Email,
+			Role:       in.Role,
+			SectorID:   in.SectorID,
+			Active:     in.Active,
+			LegacyUser: in.legacyUser(),
 		})
 		if err != nil {
 			return userError("update user", err)
@@ -450,6 +472,8 @@ func userError(op string, err error) error {
 			return ErrSectorNotFound
 		case "users_admin_without_sector":
 			return ErrSectorRequired
+		case "users_legacy_user_not_blank":
+			return ErrInvalidLegacy
 		case "users_email_check", "users_name_check", "users_nickname_check":
 			return ErrInvalidUser
 		}

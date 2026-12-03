@@ -22,7 +22,7 @@ export type Module = {
   active: boolean
 }
 
-export type AdminUser = User & { nickname: string; active: boolean }
+export type AdminUser = User & { nickname: string; active: boolean; legacyUser: string | null }
 
 export type SectorInput = { name: string; email: string }
 
@@ -32,6 +32,7 @@ export type UserInput = {
   email: string
   role: Role
   sectorId: number | null
+  legacyUser: string
 }
 
 const sectorsKey = ['sectors']

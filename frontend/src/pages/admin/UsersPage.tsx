@@ -67,6 +67,7 @@ const baseSchema = z.object({
   sectorId: z.string(),
   active: z.boolean(),
   password: z.string(),
+  legacyUser: z.string(),
 })
 
 // Atendentes e supervisores pertencem a um setor; o administrador não tem setor.
@@ -179,6 +180,7 @@ function UserSheet({
       sectorId: user?.sectorId?.toString() ?? '',
       active: user?.active ?? true,
       password: '',
+      legacyUser: user?.legacyUser ?? '',
     },
   })
   const role = useWatch({ control, name: 'role' })
@@ -193,6 +195,7 @@ function UserSheet({
       email: values.email,
       role: values.role,
       sectorId: values.role === 'admin' ? null : Number(values.sectorId),
+      legacyUser: values.legacyUser,
     }
     const onSuccess = () => {
       toast.success('Usuário salvo')
@@ -342,6 +345,21 @@ function UserSheet({
           <FieldError errors={[errors.password]} />
         </Field>
       )}
+      {/* No fim do formulário: depois da senha inicial ao criar, depois do Ativo ao editar. */}
+      <Field data-invalid={!!errors.legacyUser}>
+        <FieldLabel htmlFor="user-legacy">Usuário no legado</FieldLabel>
+        <Input
+          id="user-legacy"
+          className="max-w-[260px]"
+          aria-invalid={!!errors.legacyUser}
+          {...register('legacyUser')}
+        />
+        <FieldDescription>
+          Opcional. Nome deste usuário na lista Usuário do legado; o robô lança no nome de quem
+          encerrou.
+        </FieldDescription>
+        <FieldError errors={[errors.legacyUser]} />
+      </Field>
     </FormDialog>
   )
 }
@@ -427,6 +445,9 @@ export default function UsersPage() {
                     <TableCell className="w-full max-w-0 whitespace-normal [overflow-wrap:anywhere] sm:w-auto sm:max-w-none">
                       <p className="body-strong">{user.name}</p>
                       <p className="caption text-ink-faint">{user.email}</p>
+                      {user.legacyUser && (
+                        <p className="caption text-ink-soft">No legado: {user.legacyUser}</p>
+                      )}
                       <p className="caption text-ink-soft sm:hidden">
                         {roleLabels[user.role]} · {sectorLabel(user)}
                       </p>

@@ -663,3 +663,57 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
     ratio: 1,
   })
 })
+
+test('administrador grava, troca e limpa o Usuário no legado', async ({ page, baseURL }) => {
+  const { id } = unique()
+  const { sector } = await seedSector(baseURL!)
+  const email = `legado.${id}@e2e.test`
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/usuarios')
+
+  await page.getByRole('button', { name: 'Novo usuário' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Novo usuário' })
+  await expect(
+    drawer.getByText(
+      'Opcional. Nome deste usuário na lista Usuário do legado; o robô lança no nome de quem encerrou.',
+    ),
+  ).toBeVisible()
+  await drawer.getByLabel('Nome').fill(`Fulana ${id}`)
+  await drawer.getByLabel('E-mail').fill(email)
+  await chooseOption(page, 'Papel', 'Atendente')
+  await chooseOption(page, 'Setor', sector.name)
+  await drawer.getByLabel('Senha inicial').fill(userPassword)
+  // O campo vem no fim, depois de "Senha inicial".
+  await drawer.getByLabel('Usuário no legado').fill('  fulana.legado  ')
+  await drawer.getByRole('button', { name: 'Cadastrar usuário' }).click()
+  await expect(drawer).toBeHidden()
+
+  await page.getByRole('searchbox', { name: 'Buscar usuários' }).fill(email)
+  const row = page.getByRole('row', { name: new RegExp(email) })
+  await expect(row).toContainText('No legado: fulana.legado')
+
+  // Só espaço é recusado: a janela continua aberta com o aviso.
+  await page.getByRole('button', { name: `Editar Fulana ${id}` }).click()
+  const editDrawer = page.getByRole('dialog', { name: 'Editar usuário' })
+  await expect(editDrawer.getByLabel('Usuário no legado')).toHaveValue('fulana.legado')
+  await editDrawer.getByLabel('Usuário no legado').fill('   ')
+  await editDrawer.getByRole('button', { name: 'Salvar' }).click()
+  await expect(editDrawer.getByRole('alert')).toHaveText(
+    'O Usuário no legado não pode ficar em branco.',
+  )
+
+  // Trocar o valor atualiza a linha da lista.
+  await editDrawer.getByLabel('Usuário no legado').fill('fulana.nova')
+  await editDrawer.getByRole('button', { name: 'Salvar' }).click()
+  await expect(editDrawer).toBeHidden()
+  await expect(row).toContainText('No legado: fulana.nova')
+
+  // Limpar tira a linha "No legado" sem deixar "—".
+  await page.getByRole('button', { name: `Editar Fulana ${id}` }).click()
+  await expect(editDrawer.getByLabel('Usuário no legado')).toHaveValue('fulana.nova')
+  await editDrawer.getByLabel('Usuário no legado').fill('')
+  await editDrawer.getByRole('button', { name: 'Salvar' }).click()
+  await expect(editDrawer).toBeHidden()
+  await expect(row).not.toContainText('No legado')
+})
