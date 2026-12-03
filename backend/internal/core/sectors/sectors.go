@@ -20,13 +20,16 @@ import (
 const DefaultProvider = "whatsmeow"
 
 var (
-	ErrNotFound        = errors.New("sector not found")
-	ErrInvalidName     = errors.New("invalid name")
-	ErrNameTaken       = errors.New("sector name already in use")
-	ErrInvalidEmail    = errors.New("invalid email")
-	ErrEmailTaken      = errors.New("sector email already in use")
-	ErrModuleNotFound  = errors.New("module not found")
-	ErrModuleNameTaken = errors.New("module name already in use in the sector")
+	ErrNotFound            = errors.New("sector not found")
+	ErrInvalidName         = errors.New("invalid name")
+	ErrNameTaken           = errors.New("sector name already in use")
+	ErrInvalidEmail        = errors.New("invalid email")
+	ErrEmailTaken          = errors.New("sector email already in use")
+	ErrModuleNotFound      = errors.New("module not found")
+	ErrModuleNameTaken     = errors.New("module name already in use in the sector")
+	ErrInvalidLegacy       = errors.New("legacy sector is blank")
+	ErrInvalidSystem       = errors.New("legacy system is blank")
+	ErrInvalidModuleSector = errors.New("module legacy sector is blank")
 )
 
 // The email is optional and trimmed before validation, so it is checked here
@@ -44,8 +47,9 @@ func NewService(pool *pgxpool.Pool) *Service {
 
 // SectorInput holds the editable fields of a sector.
 type SectorInput struct {
-	Name  string
-	Email string
+	Name         string
+	Email        string
+	LegacySector string
 }
 
 func (in SectorInput) normalize() (SectorInput, error) {
@@ -57,6 +61,12 @@ func (in SectorInput) normalize() (SectorInput, error) {
 	if in.Email != "" && validate.Var(in.Email, "email") != nil {
 		return in, ErrInvalidEmail
 	}
+	if in.LegacySector != "" {
+		in.LegacySector = strings.TrimSpace(in.LegacySector)
+		if in.LegacySector == "" {
+			return in, ErrInvalidLegacy
+		}
+	}
 	return in, nil
 }
 
@@ -66,6 +76,27 @@ func (in SectorInput) email() *string {
 		return nil
 	}
 	return &in.Email
+}
+
+// legacySector returns the value to store: empty is stored as null.
+func (in SectorInput) legacySector() *string {
+	if in.LegacySector == "" {
+		return nil
+	}
+	return &in.LegacySector
+}
+
+// moduleLegacy trims a legacy value of a module; empty is stored as null and
+// only whitespace is refused, like the other de-para fields.
+func moduleLegacy(value string, blank error) (*string, error) {
+	if value == "" {
+		return nil, nil
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, blank
+	}
+	return &value, nil
 }
 
 // List returns the sectors ordered by name.
@@ -99,7 +130,9 @@ func (s *Service) Create(ctx context.Context, actorID int64, in SectorInput) (db
 	var sector db.Sector
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		sector, err = q.CreateSector(ctx, db.CreateSectorParams{Name: in.Name, Email: in.email(), Provider: DefaultProvider})
+		sector, err = q.CreateSector(ctx, db.CreateSectorParams{
+			Name: in.Name, Email: in.email(), Provider: DefaultProvider, LegacySector: in.legacySector(),
+		})
 		if err != nil {
 			return sectorError("create sector", err)
 		}
@@ -107,6 +140,7 @@ func (s *Service) Create(ctx context.Context, actorID int64, in SectorInput) (db
 		changes.Set("name", nil, sector.Name)
 		changes.Set("email", nil, sector.Email)
 		changes.Set("provider", nil, sector.Provider)
+		changes.Set("legacy_sector", nil, sector.LegacySector)
 		return record(ctx, q, "sector", sector.ID, "sector_created", &actorID, changes)
 	})
 	if err != nil {
@@ -136,11 +170,14 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, in SectorInput)
 		changes := audit.Changes{}
 		changes.Set("name", before.Name, in.Name)
 		changes.Set("email", before.Email, in.email())
+		changes.Set("legacy_sector", before.LegacySector, in.legacySector())
 		if changes.Empty() {
 			sector = before
 			return nil
 		}
-		sector, err = q.UpdateSector(ctx, db.UpdateSectorParams{ID: id, Name: in.Name, Email: in.email()})
+		sector, err = q.UpdateSector(ctx, db.UpdateSectorParams{
+			ID: id, Name: in.Name, Email: in.email(), LegacySector: in.legacySector(),
+		})
 		if err != nil {
 			return sectorError("update sector", err)
 		}
@@ -230,6 +267,64 @@ func (s *Service) UpdateModule(ctx context.Context, actorID, sectorID, id int64,
 		module, err = q.UpdateModule(ctx, db.UpdateModuleParams{ID: id, Name: in.Name, Active: in.Active})
 		if err != nil {
 			return moduleError("update module", err)
+		}
+		return record(ctx, q, "module", id, "module_updated", &actorID, changes)
+	})
+	if err != nil {
+		return db.Module{}, err
+	}
+	return module, nil
+}
+
+// SetModuleLegacySystem writes the module's legacy system, apart from the
+// supervisor's edit, and records it in the audit log.
+func (s *Service) SetModuleLegacySystem(ctx context.Context, actorID, sectorID, id int64, value string) (db.Module, error) {
+	return s.setModuleLegacy(ctx, actorID, sectorID, id, "legacy_system", value, ErrInvalidSystem)
+}
+
+// SetModuleLegacySector writes the module's legacy sector, which wins over the
+// ticket's sector, apart from the supervisor's edit.
+func (s *Service) SetModuleLegacySector(ctx context.Context, actorID, sectorID, id int64, value string) (db.Module, error) {
+	return s.setModuleLegacy(ctx, actorID, sectorID, id, "legacy_sector", value, ErrInvalidModuleSector)
+}
+
+func (s *Service) setModuleLegacy(ctx context.Context, actorID, sectorID, id int64, field, value string, blank error) (db.Module, error) {
+	legacy, err := moduleLegacy(value, blank)
+	if err != nil {
+		return db.Module{}, err
+	}
+
+	var module db.Module
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		before, err := q.GetModuleForUpdate(ctx, db.GetModuleForUpdateParams{ID: id, SectorID: sectorID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrModuleNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get module: %w", err)
+		}
+		changes := audit.Changes{}
+		if field == "legacy_system" {
+			changes.Set(field, before.LegacySystem, legacy)
+		} else {
+			changes.Set(field, before.LegacySector, legacy)
+		}
+		if changes.Empty() {
+			module = before
+			return nil
+		}
+		if field == "legacy_system" {
+			module, err = q.SetModuleLegacySystem(ctx, db.SetModuleLegacySystemParams{
+				LegacySystem: legacy, ID: id, SectorID: sectorID,
+			})
+		} else {
+			module, err = q.SetModuleLegacySector(ctx, db.SetModuleLegacySectorParams{
+				LegacySector: legacy, ID: id, SectorID: sectorID,
+			})
+		}
+		if err != nil {
+			return moduleError("set module legacy field", err)
 		}
 		return record(ctx, q, "module", id, "module_updated", &actorID, changes)
 	})

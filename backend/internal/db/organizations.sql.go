@@ -38,8 +38,8 @@ func (q *Queries) CountOrganizations(ctx context.Context, arg CountOrganizations
 }
 
 const createOrganization = `-- name: CreateOrganization :one
-insert into organizations (name, cnpj, municipality_id)
-values ($1, $2, $3)
+insert into organizations (name, cnpj, municipality_id, legacy_code)
+values ($1, $2, $3, $4)
 returning id, name, cnpj, created_at, updated_at, municipality_id, legacy_code
 `
 
@@ -47,10 +47,16 @@ type CreateOrganizationParams struct {
 	Name           string
 	Cnpj           *string
 	MunicipalityID int64
+	LegacyCode     *string
 }
 
 func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error) {
-	row := q.db.QueryRow(ctx, createOrganization, arg.Name, arg.Cnpj, arg.MunicipalityID)
+	row := q.db.QueryRow(ctx, createOrganization,
+		arg.Name,
+		arg.Cnpj,
+		arg.MunicipalityID,
+		arg.LegacyCode,
+	)
 	var i Organization
 	err := row.Scan(
 		&i.ID,
@@ -239,8 +245,9 @@ func (q *Queries) SearchOrganizations(ctx context.Context, arg SearchOrganizatio
 
 const updateOrganization = `-- name: UpdateOrganization :one
 update organizations
-set name = $1, cnpj = $2, municipality_id = $3
-where id = $4
+set name = $1, cnpj = $2, municipality_id = $3,
+    legacy_code = $4
+where id = $5
 returning id, name, cnpj, created_at, updated_at, municipality_id, legacy_code
 `
 
@@ -248,6 +255,7 @@ type UpdateOrganizationParams struct {
 	Name           string
 	Cnpj           *string
 	MunicipalityID int64
+	LegacyCode     *string
 	ID             int64
 }
 
@@ -256,6 +264,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		arg.Name,
 		arg.Cnpj,
 		arg.MunicipalityID,
+		arg.LegacyCode,
 		arg.ID,
 	)
 	var i Organization
