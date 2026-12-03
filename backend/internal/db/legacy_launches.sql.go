@@ -113,11 +113,17 @@ func (q *Queries) CountLegacyLaunchesByStatus(ctx context.Context) ([]CountLegac
 
 const enqueueLegacyLaunch = `-- name: EnqueueLegacyLaunch :execrows
 insert into legacy_launches (ticket_id, next_attempt_at)
-values ($1, now())
+select t.id, now()
+from tickets t
+where t.id = $1
+  and t.status = 'closed'
+  and t.closure_type = 'resolved'
 on conflict (ticket_id) do nothing
 `
 
-// Põe o chamado na fila do legado; se ele já tem lançamento, nada muda e a
+// Põe o chamado na fila do legado só quando ele é lançável: encerrado
+// normalmente (inclusive o registro por telefone), nunca cancelado,
+// transferido ou mesclado. Se o chamado já tem lançamento, nada muda e a
 // consulta devolve 0. O next_attempt_at nasce agora, para o robô poder pegar.
 func (q *Queries) EnqueueLegacyLaunch(ctx context.Context, ticketID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueLegacyLaunch, ticketID)
@@ -147,6 +153,59 @@ func (q *Queries) GetLegacyLaunch(ctx context.Context, ticketID int64) (LegacyLa
 		&i.ClaimID,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getLegacyLaunchTicket = `-- name: GetLegacyLaunchTicket :one
+select t.id, t.protocol, t.ended_at, t.subject, t.resolution,
+       c.name as contact_name,
+       o.name as organization_name, o.legacy_code,
+       s.name as sector_name, s.legacy_sector,
+       u.name as closed_by_name, u.legacy_user
+from tickets t
+join contacts c on c.id = t.contact_id
+join organizations o on o.id = t.organization_id
+join sectors s on s.id = t.sector_id
+join users u on u.id = t.closed_by_id
+where t.id = $1
+`
+
+type GetLegacyLaunchTicketRow struct {
+	ID               int64
+	Protocol         string
+	EndedAt          *time.Time
+	Subject          *string
+	Resolution       *string
+	ContactName      string
+	OrganizationName string
+	LegacyCode       *string
+	SectorName       string
+	LegacySector     *string
+	ClosedByName     string
+	LegacyUser       *string
+}
+
+// O que o lançamento tira do chamado, do contato, do órgão, do setor e do
+// atendente que encerrou, numa leitura só. Os módulos vêm de
+// ListTicketModulesForLegacy e a primeira mensagem recebida, de
+// GetFirstInboundMessageBody.
+func (q *Queries) GetLegacyLaunchTicket(ctx context.Context, ticketID int64) (GetLegacyLaunchTicketRow, error) {
+	row := q.db.QueryRow(ctx, getLegacyLaunchTicket, ticketID)
+	var i GetLegacyLaunchTicketRow
+	err := row.Scan(
+		&i.ID,
+		&i.Protocol,
+		&i.EndedAt,
+		&i.Subject,
+		&i.Resolution,
+		&i.ContactName,
+		&i.OrganizationName,
+		&i.LegacyCode,
+		&i.SectorName,
+		&i.LegacySector,
+		&i.ClosedByName,
+		&i.LegacyUser,
 	)
 	return i, err
 }
