@@ -87,6 +87,10 @@ func run() error {
 	hub := realtime.NewHub()
 	tickets := helpdesk.NewService(pool, storage.NewDisk(cfg.StorageDir), hub)
 	defer tickets.Wait()
+	if cfg.LegacyRobotToken == "" {
+		logger.Warn("LEGACY_ROBOT_TOKEN is empty: the internal legacy routes are disabled")
+	}
+	tickets.SetLegacyRobot(cfg.LegacyRobotURL, cfg.LegacyRobotToken)
 	// An empty TRANSCRIBER_URL turns the transcription of audio off.
 	if cfg.TranscriberURL != "" {
 		tickets.SetTranscriber(cfg.TranscriberURL)
@@ -107,7 +111,7 @@ func run() error {
 	if uncertain > 0 {
 		logger.Warn("pending message changes marked as uncertain", "count", uncertain)
 	}
-	opts := server.Options{SecureCookie: cfg.CookieSecure, TrustProxy: cfg.TrustProxy}
+	opts := server.Options{SecureCookie: cfg.CookieSecure, TrustProxy: cfg.TrustProxy, LegacyRobotToken: cfg.LegacyRobotToken}
 	switch cfg.MessagingProvider {
 	case "fake":
 		provider := fake.New(tickets.HandleEvent)

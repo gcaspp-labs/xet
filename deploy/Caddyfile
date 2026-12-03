@@ -12,6 +12,12 @@
 		reverse_proxy backend:8080
 	}
 
+	# A API interna com o robô do legado só existe na rede interna do Compose:
+	# o Caddy nunca repassa /internal para o backend.
+	handle /internal/* {
+		respond 404
+	}
+
 	# Arquivos com hash do build: guardados por um ano. Sem try_files, o que não existe dá 404.
 	handle /assets/* {
 		root * /srv

@@ -34,6 +34,11 @@ import (
 
 const Password = "Cofre#Azul47"
 
+// LegacyRobotToken is the fixed service token of the end-to-end tests, the
+// same one in frontend/playwright.config.ts and scripts/verify/scripts/launch.sh.
+// The tests play the robot on the internal API.
+const LegacyRobotToken = "xet-e2e-robot-token"
+
 // passwordHash is the hash of Password shared by the users the tests create.
 // It uses the minimum bcrypt cost: at the default cost each hash and each
 // login take seconds under -race, and that made up most of the time of the
@@ -86,9 +91,24 @@ func (e *Env) Stop() { e.stop() }
 // RouterWith is the router of the API on the same database with another
 // provider, for a test of what a provider may not offer.
 func (e *Env) RouterWith(provider messaging.Provider) http.Handler {
+	return e.RouterWithOptions(server.Options{SecureCookie: true, Messaging: provider})
+}
+
+// RouterWithOptions is the router of the API on the same database with the
+// given server options, for a test of what a missing option changes.
+func (e *Env) RouterWithOptions(opts server.Options) http.Handler {
+	if opts.Messaging == nil {
+		opts.Messaging = e.WhatsApp
+	}
 	return server.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), server.Services{
 		Auth: auth.NewService(e.Pool), Users: users.NewService(e.Pool, e.TicketService), Sectors: e.Sectors, Directory: directory.NewService(e.Pool, e.CNPJAPI.URL()), Helpdesk: e.TicketService, Hub: realtime.NewHub(),
-	}, server.Options{SecureCookie: true, Messaging: provider})
+	}, opts)
+}
+
+// RouterWithoutLegacyRobot is the router of the API with the internal legacy
+// routes off, as an empty LEGACY_ROBOT_TOKEN does.
+func (e *Env) RouterWithoutLegacyRobot() http.Handler {
+	return e.RouterWithOptions(server.Options{SecureCookie: true})
 }
 
 // New starts the API on a fresh database. extra registers routes used only by
@@ -142,6 +162,7 @@ func StartWith(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r c
 		Auth: auth.NewService(pool), Users: users.NewService(pool, tickets), Sectors: sectorService, Directory: directory.NewService(pool, cnpjAPI.URL()), Helpdesk: tickets, Hub: hub,
 	}, server.Options{
 		SecureCookie: true, Messaging: whatsapp, SessionCheckInterval: 200 * time.Millisecond,
+		LegacyRobotToken: LegacyRobotToken,
 	})
 	if extra != nil {
 		a := auth.NewHandler(logger, auth.NewService(pool), true, false)

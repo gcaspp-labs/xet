@@ -18,7 +18,8 @@ with candidate as (
            l.claimed_at is not null and l.claimed_at < now() - $1::interval as stale_claim
     from legacy_launches l
     where (l.status = 'pending'
-           or (l.status = 'failed' and l.error_kind in ('unavailable', 'unknown_result')))
+           or (l.status = 'failed' and l.error_kind in ('unavailable', 'unknown_result')
+               and l.attempts < 5))
       and (
           (l.next_attempt_at is not null and l.next_attempt_at <= now())
           or (l.claimed_at is not null and l.claimed_at < now() - $1::interval)
@@ -58,7 +59,9 @@ type ClaimLegacyLaunchRow struct {
 // stale_after, o prazo único que o Go passa), mesmo que a reserva tenha zerado
 // next_attempt_at. O for update skip locked faz dois robôs pegarem lançamentos
 // diferentes. A reserva conta a tentativa e zera next_attempt_at; stale_claim
-// avisa quem chamou que o robô anterior não respondeu.
+// avisa quem chamou que o robô anterior não respondeu. Erro passageiro só
+// volta enquanto houver tentativa: na 5ª, o lançamento espera o Tentar de novo
+// e nunca é entregue de novo sozinho.
 func (q *Queries) ClaimLegacyLaunch(ctx context.Context, staleAfter time.Duration) (ClaimLegacyLaunchRow, error) {
 	row := q.db.QueryRow(ctx, claimLegacyLaunch, staleAfter)
 	var i ClaimLegacyLaunchRow
@@ -140,6 +143,32 @@ where ticket_id = $1
 
 func (q *Queries) GetLegacyLaunch(ctx context.Context, ticketID int64) (LegacyLaunch, error) {
 	row := q.db.QueryRow(ctx, getLegacyLaunch, ticketID)
+	var i LegacyLaunch
+	err := row.Scan(
+		&i.TicketID,
+		&i.Status,
+		&i.LegacyNumber,
+		&i.LaunchedAt,
+		&i.ErrorKind,
+		&i.ErrorReason,
+		&i.Attempts,
+		&i.ClaimedAt,
+		&i.ClaimID,
+		&i.NextAttemptAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getLegacyLaunchByClaimID = `-- name: GetLegacyLaunchByClaimID :one
+select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at from legacy_launches
+where claim_id = $1
+`
+
+// A reserva pelo identificador que o robô devolveu. Sem linha, a reserva não
+// existe mais: já foi respondida, venceu ou é de outro pedido.
+func (q *Queries) GetLegacyLaunchByClaimID(ctx context.Context, claimID pgtype.UUID) (LegacyLaunch, error) {
+	row := q.db.QueryRow(ctx, getLegacyLaunchByClaimID, claimID)
 	var i LegacyLaunch
 	err := row.Scan(
 		&i.TicketID,

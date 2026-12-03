@@ -35,13 +35,16 @@ where t.id = @ticket_id;
 -- stale_after, o prazo único que o Go passa), mesmo que a reserva tenha zerado
 -- next_attempt_at. O for update skip locked faz dois robôs pegarem lançamentos
 -- diferentes. A reserva conta a tentativa e zera next_attempt_at; stale_claim
--- avisa quem chamou que o robô anterior não respondeu.
+-- avisa quem chamou que o robô anterior não respondeu. Erro passageiro só
+-- volta enquanto houver tentativa: na 5ª, o lançamento espera o Tentar de novo
+-- e nunca é entregue de novo sozinho.
 with candidate as (
     select l.ticket_id,
            l.claimed_at is not null and l.claimed_at < now() - sqlc.arg('stale_after')::interval as stale_claim
     from legacy_launches l
     where (l.status = 'pending'
-           or (l.status = 'failed' and l.error_kind in ('unavailable', 'unknown_result')))
+           or (l.status = 'failed' and l.error_kind in ('unavailable', 'unknown_result')
+               and l.attempts < 5))
       and (
           (l.next_attempt_at is not null and l.next_attempt_at <= now())
           or (l.claimed_at is not null and l.claimed_at < now() - sqlc.arg('stale_after')::interval)
@@ -122,6 +125,12 @@ where ticket_id = @ticket_id
 -- name: GetLegacyLaunch :one
 select * from legacy_launches
 where ticket_id = @ticket_id;
+
+-- name: GetLegacyLaunchByClaimID :one
+-- A reserva pelo identificador que o robô devolveu. Sem linha, a reserva não
+-- existe mais: já foi respondida, venceu ou é de outro pedido.
+select * from legacy_launches
+where claim_id = @claim_id;
 
 -- name: CountLegacyLaunchesByStatus :many
 select status, count(*)::bigint as total

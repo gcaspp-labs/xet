@@ -53,6 +53,13 @@ func EnqueueLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) err
 	return nil
 }
 
+// ErrLegacyLaunchClaimLost says the claim of the launch no longer exists when
+// the missing mapping was about to be recorded: it expired and was released as
+// an unknown result before this write. The caller of PrepareLegacyLaunch (#417)
+// treats it as a lost claim and moves on, without delivering anything to the
+// robot.
+var ErrLegacyLaunchClaimLost = errors.New("legacy launch claim lost")
+
 // PrepareLegacyLaunch builds the neutral launch of a claimed ticket and checks
 // the de-para before the robot receives anything. Use it only with the claim of
 // the reserved launch (ClaimLegacyLaunch): the missing mapping is recorded on
@@ -153,7 +160,9 @@ func buildLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (Laun
 }
 
 // recordLegacyMappingMissing marks the claimed launch as failed for a missing
-// mapping, without a next attempt: it waits for the Tentar de novo.
+// mapping, without a next attempt: it waits for the Tentar de novo. A claim
+// that vanished before this write — expired and released as an unknown result
+// — comes back as ErrLegacyLaunchClaimLost.
 func recordLegacyMappingMissing(ctx context.Context, q *db.Queries, ticketID int64, claimID pgtype.UUID, reason string) error {
 	_, err := q.RecordLegacyLaunchFailed(ctx, db.RecordLegacyLaunchFailedParams{
 		ErrorKind:     db.NullLegacyLaunchError{LegacyLaunchError: db.LegacyLaunchErrorMappingMissing, Valid: true},
@@ -162,6 +171,9 @@ func recordLegacyMappingMissing(ctx context.Context, q *db.Queries, ticketID int
 		TicketID:      ticketID,
 		ClaimID:       claimID,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrLegacyLaunchClaimLost
+	}
 	if err != nil {
 		return fmt.Errorf("record missing mapping: %w", err)
 	}
