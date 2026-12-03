@@ -6,6 +6,7 @@ import LoginPage from '@/pages/LoginPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import AtendimentosPage from '@/pages/AtendimentosPage'
 import ConversasPage from '@/pages/ConversasPage'
+import LegacyLaunchPage from '@/pages/admin/LegacyLaunchPage'
 import ModulesPage from '@/pages/admin/ModulesPage'
 import SubjectsPage from '@/pages/admin/SubjectsPage'
 import SectorsPage from '@/pages/admin/SectorsPage'
@@ -63,6 +64,7 @@ export default function App() {
           <Route element={<RequireRole roles={['admin']} />}>
             <Route path="/admin/setores" element={<SectorsPage />} />
             <Route path="/admin/usuarios" element={<UsersPage />} />
+            <Route path="/admin/legado" element={<LegacyLaunchPage />} />
           </Route>
           {/* Endereço desconhecido, logado (inclusive os antigos, sem alias): Não encontrado no layout. */}
           <Route path="*" element={<NotFoundPage />} />

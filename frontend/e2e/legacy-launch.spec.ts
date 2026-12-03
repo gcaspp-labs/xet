@@ -1,0 +1,214 @@
+import { expect, request as apiRequest, test, type Page } from '@playwright/test'
+import { admin, clearSession, seedClosedTicket, seedSector, signIn, userPassword } from './fixtures'
+
+// A API interna com o robô não passa pelo proxy do frontend: fala direto com o
+// backend da suíte, na mesma porta do playwright.config.ts.
+const backendURL = 'http://localhost:18080'
+// Token fixo do ambiente de teste, o mesmo de playwright.config.ts e de
+// internal/testapi: o teste faz o papel do robô.
+const robotToken = 'xet-e2e-robot-token'
+
+// Hoje no fuso de Brasília, o mesmo corte do lote. O input de data espera AAAA-MM-DD.
+const today = () =>
+  new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+
+type Status = {
+  launched: number
+  failed: number
+  pending: number
+  waitingRetry: number
+  errors: { ticketId: number; protocol: string; reason: string; kind: string }[]
+}
+
+async function statusOf(page: Page) {
+  const response = await page.request.get('/api/legacy-launch/status')
+  expect(response.ok()).toBeTruthy()
+  return (await response.json()) as Status
+}
+
+// Faz o papel do robô até a fila não ter mais o que entregar: as reservas que
+// saem e não são do teste recebem um erro passageiro, para não ficarem presas.
+async function drainRobotQueue() {
+  const api = await apiRequest.newContext({
+    baseURL: backendURL,
+    extraHTTPHeaders: { Authorization: `Bearer ${robotToken}` },
+  })
+  for (let i = 0; i < 20; i++) {
+    const response = await api.post('/internal/legacy/next')
+    if (response.status() === 204) {
+      break
+    }
+    expect(response.status()).toBe(200)
+    const claim = (await response.json()) as { claimId: string }
+    const result = await api.post('/internal/legacy/results', {
+      data: {
+        claimId: claim.claimId,
+        outcome: 'failed',
+        errorKind: 'unavailable',
+        errorReason: 'Teste ponta a ponta.',
+      },
+    })
+    expect(result.status()).toBe(204)
+  }
+  await api.dispose()
+}
+
+test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId } = await seedClosedTicket(baseURL!)
+  await signIn(page, admin.email, admin.password)
+
+  // O item novo fica no menu Configurações, logo depois de Usuários.
+  await page.getByRole('button', { name: 'Configurações' }).click()
+  await page.getByRole('menuitem', { name: 'Sistema legado' }).click()
+  await expect(page).toHaveURL(/\/admin\/legado$/)
+  await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
+
+  // Sem data, o Subir lote fica desabilitado e a tela convida a escolher.
+  const upload = page.getByRole('button', { name: 'Subir lote' })
+  await expect(upload).toBeDisabled()
+  await expect(page.getByText('Escolha a data para ver quantos chamados')).toBeVisible()
+
+  // Escolher a data mostra a contagem antes de confirmar.
+  await page.getByLabel('Encerrados desde').fill(today())
+  await expect(
+    page.getByText(/chamado(s)? encerrado(s)? desde .* ainda não lançad[oa]s?\./),
+  ).toBeVisible()
+  await expect(upload).toBeEnabled()
+
+  await upload.click()
+  const dialog = page.getByRole('dialog', { name: 'Subir lote' })
+  await expect(dialog).toContainText(/entrar na fila do robô/)
+  await dialog.getByRole('button', { name: 'Subir lote' }).click()
+  await expect(page.getByText('Lote enviado')).toBeVisible()
+  await expect(dialog).toBeHidden()
+
+  // O andamento passa a mostrar o lote, com tudo A lançar.
+  await expect(page.getByText(/chamados? no lote/)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('img', { name: /a lançar, de/ })).toBeVisible({ timeout: 15_000 })
+
+  // O robô pega a fila: sem o de-para, o lançamento vira erro de cadastro.
+  await drainRobotQueue()
+  await expect
+    .poll(async () => (await statusOf(page)).errors.some((item) => item.ticketId === ticketId), {
+      timeout: 15_000,
+    })
+    .toBe(true)
+  const withError = (await statusOf(page)).errors.find((item) => item.ticketId === ticketId)!
+  expect(withError.kind).toBe('mapping_missing')
+  expect(withError.reason).toContain('Usuário não encontrado no legado')
+
+  // A lista de erros mostra o protocolo, o motivo e "—" nas tentativas.
+  const row = page.getByRole('row', { name: new RegExp(withError.protocol) })
+  await expect(row).toBeVisible({ timeout: 15_000 })
+  await expect(row).toContainText(withError.reason)
+  await expect(row.getByText('Não tentado no legado')).toHaveCount(1)
+
+  // Tentar de novo devolve o chamado para A lançar e tira a linha da lista.
+  await row
+    .getByRole('button', { name: `Tentar de novo o protocolo ${withError.protocol}` })
+    .click()
+  await expect(page.getByText('Chamado de volta para A lançar')).toBeVisible()
+  await expect(page.getByRole('row', { name: new RegExp(withError.protocol) })).toHaveCount(0)
+
+  // Estado final pela API: o chamado saiu dos erros e voltou para A lançar.
+  await expect
+    .poll(async () => (await statusOf(page)).errors.some((item) => item.ticketId === ticketId))
+    .toBe(false)
+  expect((await statusOf(page)).pending).toBeGreaterThan(0)
+})
+
+test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({ page }) => {
+  // A etiqueta é decidida pelo estado que a API devolve; a rota é interceptada
+  // para montar a espera de nova tentativa, que um teste com banco real não
+  // consegue prender no momento certo.
+  type Progress = {
+    launched: number
+    failed: number
+    pending: number
+    waitingRetry: number
+    waitingRetryAttempt: number
+    errors: {
+      ticketId: number
+      protocol: string
+      contact: string
+      organization: string
+      reason: string
+      kind: string
+      attempts: number
+      maxAttempts: number
+    }[]
+    paused: null
+  }
+  let progress: Progress = {
+    launched: 2,
+    failed: 0,
+    pending: 1,
+    waitingRetry: 0,
+    waitingRetryAttempt: 0,
+    errors: [],
+    paused: null,
+  }
+
+  await signIn(page, admin.email, admin.password)
+  await page.route('**/api/legacy-launch/status', (route) => route.fulfill({ json: progress }))
+  await page.goto('/admin/legado')
+
+  // Um chamado A lançar: em andamento.
+  await expect(page.getByText('Em andamento', { exact: true })).toBeVisible()
+  await expect(page.getByText('Concluído', { exact: true })).toHaveCount(0)
+
+  // Nada A lançar, mas um erro passageiro ainda volta sozinho: continua em andamento.
+  progress = {
+    launched: 2,
+    failed: 0,
+    pending: 0,
+    waitingRetry: 1,
+    waitingRetryAttempt: 2,
+    errors: [
+      {
+        ticketId: 1,
+        protocol: '2026120300001',
+        contact: 'Maria',
+        organization: 'Prefeitura de Campinas',
+        reason: 'Legado fora do ar.',
+        kind: 'unavailable',
+        attempts: 2,
+        maxAttempts: 5,
+      },
+    ],
+    paused: null,
+  }
+  await page.reload()
+  await expect(page.getByText('Em andamento', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 aguardando nova tentativa automática (2ª de 5)')).toBeVisible()
+  await expect(page.getByText('Concluído', { exact: true })).toHaveCount(0)
+
+  // Sem A lançar e sem nova tentativa: concluído.
+  progress = { ...progress, waitingRetry: 0, waitingRetryAttempt: 0, errors: [] }
+  await page.reload()
+  await expect(page.getByText('Concluído', { exact: true })).toBeVisible()
+  await expect(page.getByText('Em andamento', { exact: true })).toHaveCount(0)
+})
+
+test('atendente e supervisor não abrem a tela do sistema legado', async ({ page, baseURL }) => {
+  const { agent, supervisor } = await seedSector(baseURL!)
+
+  await signIn(page, agent, userPassword)
+  await page.goto('/admin/legado')
+  await expect(page).toHaveURL(/\/chamados$/)
+
+  await page.getByRole('button', { name: 'Configurações' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Sistema legado' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await clearSession(page)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/admin/legado')
+  await expect(page).toHaveURL(/\/dashboard$/)
+
+  // O backend recusa a API mesmo chamando direto.
+  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(403)
+})

@@ -30,8 +30,13 @@ type LegacyLaunchOverview struct {
 	Failed       int64
 	Pending      int64
 	WaitingRetry int64
-	Errors       []LegacyLaunchError
-	Paused       *LegacyLaunchPause
+	// WaitingRetryAttempt is the attempt number of the launch that is farthest
+	// along among the ones still waiting for an automatic retry; 0 when none is
+	// waiting. It feeds the "Xª de MaxAttempts" legend and never counts a launch
+	// that already spent the last attempt and waits for the Tentar de novo.
+	WaitingRetryAttempt int32
+	Errors              []LegacyLaunchError
+	Paused              *LegacyLaunchPause
 }
 
 // LegacyLaunchError is one launch with an error, as the screen lists it. Kind
@@ -130,6 +135,13 @@ func (s *Service) LegacyLaunchOverview(ctx context.Context) (LegacyLaunchOvervie
 		}
 		if row.ErrorKind.Valid {
 			item.Kind = string(row.ErrorKind.LegacyLaunchError)
+			// Só quem ainda volta sozinho entra na legenda "Xª de 5": o erro
+			// que gastou a última tentativa espera o Tentar de novo.
+			if legacyLaunchPassingError(row.ErrorKind.LegacyLaunchError) &&
+				row.Attempts < legacyLaunchMaxAttempts &&
+				row.Attempts > overview.WaitingRetryAttempt {
+				overview.WaitingRetryAttempt = row.Attempts
+			}
 		}
 		overview.Errors = append(overview.Errors, item)
 	}

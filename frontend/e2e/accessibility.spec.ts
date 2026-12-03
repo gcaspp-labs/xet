@@ -764,6 +764,7 @@ test('na largura do celular, em "Maior", a página não rola para o lado', async
     ['/conexao', 'Conexão do WhatsApp'],
     ['/admin/setores', 'Setores'],
     ['/admin/usuarios', 'Usuários'],
+    ['/admin/legado', 'Sistema legado'],
   ]) {
     await adminPage.goto(path)
     await expect(adminPage.getByRole('heading', { name: title, exact: true })).toBeVisible()
