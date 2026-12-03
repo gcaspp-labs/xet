@@ -12,6 +12,7 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
 // legacyLaunchSetup is a ticket closed with the closing form, the organization
@@ -484,6 +485,106 @@ func TestLegacyLaunchPreparePhoneHasNoMessageLine(t *testing.T) {
 	want := "Contracheque\n\nProtocolo XET: " + protocol + "\nOutros módulos: Patrimônio"
 	if data.Request != want {
 		t.Fatalf("request = %q, want %q", data.Request, want)
+	}
+}
+
+// TestLegacyLaunchPrepareSkipsFirstMessageWithMediaOnly proves the first
+// received message without text (an image without caption or with a blank
+// caption) leaves no line in the Solicitação, as in the phone registration.
+func TestLegacyLaunchPrepareSkipsFirstMessageWithMediaOnly(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		externalID string
+		body       string
+	}{
+		{name: "image without caption", externalID: "IMG-1"},
+		{name: "image with a blank caption", externalID: "IMG-2", body: "   "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := newClosing(t)
+			e := c.e
+			const phone = "5513977776666"
+			e.receive(c.sector.ID, messaging.Message{
+				ExternalMessageID: tt.externalID,
+				ExternalContactID: phone + "@s.whatsapp.net",
+				Phone:             phone,
+				Type:              messaging.TypeImage,
+				Body:              tt.body,
+				Media:             &messaging.Media{Data: []byte("png"), MimeType: "image/png"},
+				SentAt:            time.Now().Truncate(time.Microsecond),
+			})
+
+			var ticketID, contactID int64
+			if err := e.Pool.QueryRow(t.Context(), `
+				select t.id, t.contact_id from tickets t join contacts c on c.id = t.contact_id
+				where c.phone = $1 and t.sector_id = $2`, phone, c.sector.ID).Scan(&ticketID, &contactID); err != nil {
+				t.Fatal(err)
+			}
+			if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", contactID), c.anaToken, map[string]any{
+				"name": "Maria", "phone": phone, "organizationId": c.org, "sectorIds": []int64{c.sector.ID},
+			}); resp.Status != http.StatusOK {
+				t.Fatalf("register contact: status %d, body %v", resp.Status, resp.Body)
+			}
+			e.assign(ticketID, c.anaToken)
+			e.setLegacyOrganization(c.org, "CLI-1")
+			e.setLegacySector(c.sector.ID, "SOCIAL")
+			e.setLegacyUser(c.ana.ID, "ANA")
+			system := "SIS-FOLHA"
+			e.setModuleLegacy(c.modules[0], c.sector.ID, &system, nil)
+			if resp := e.closeForm(ticketID, c.anaToken, map[string]any{
+				"subject": "Boleto", "resolution": "Resolvido.",
+				"moduleIds": []int64{c.modules[0]}, "organizationId": c.org,
+			}); resp.Status != http.StatusOK {
+				t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
+			}
+			if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, ticketID); err != nil {
+				t.Fatal(err)
+			}
+			claim := e.claimLegacyLaunch()
+			data, err := helpdesk.PrepareLegacyLaunch(t.Context(), e.Q, claim.TicketID, claim.ClaimID)
+			if err != nil {
+				t.Fatalf("prepare: %v", err)
+			}
+			var protocol string
+			if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
+				t.Fatal(err)
+			}
+			want := "Boleto\n\nProtocolo XET: " + protocol
+			if data.Request != want {
+				t.Fatalf("request = %q, want %q", data.Request, want)
+			}
+		})
+	}
+}
+
+// TestLegacyLaunchPreviewWritesNothing proves the preview returns the missing
+// mapping without touching the queue: nothing is claimed, failed or retried.
+func TestLegacyLaunchPreviewWritesNothing(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	c.configureLegacyMappings()
+	c.e.clearLegacyUser(c.ana.ID)
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := helpdesk.PreviewLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID)
+	var missing *helpdesk.MappingMissingError
+	if !errors.As(err, &missing) {
+		t.Fatalf("err = %v, want *MappingMissingError", err)
+	}
+	if missing.Reason != "Usuário não encontrado no legado: atendente ana@exemplo.com" {
+		t.Fatalf("reason = %q", missing.Reason)
+	}
+	launch, ok := c.e.legacyLaunch(c.ticket.ID)
+	if !ok || launch.Status != db.LegacyLaunchStatusPending {
+		t.Fatalf("launch = %+v, want pending", launch)
+	}
+	if launch.ErrorKind.Valid || launch.ErrorReason != nil || launch.ClaimedAt != nil || launch.ClaimID.Valid {
+		t.Fatalf("preview touched the launch: %+v", launch)
 	}
 }
 

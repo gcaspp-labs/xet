@@ -53,12 +53,15 @@ func EnqueueLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) err
 	return nil
 }
 
-// PrepareLegacyLaunch builds the neutral launch of the ticket and checks the
-// de-para before the robot receives anything. The module chosen for the
-// Sistema is the first of the ticket by name, ignoring case and breaking ties
-// by the id, active or not; the Setor comes from that module when it is set,
-// and from the ticket's sector otherwise. With one launch per ticket, the other
-// modules go in the Solicitação.
+// PrepareLegacyLaunch builds the neutral launch of a claimed ticket and checks
+// the de-para before the robot receives anything. Use it only with the claim of
+// the reserved launch (ClaimLegacyLaunch): the missing mapping is recorded on
+// that claim. For a preview that writes nothing, use PreviewLegacyLaunch.
+//
+// The module chosen for the Sistema is the first of the ticket by name,
+// ignoring case and breaking ties by the id, active or not; the Setor comes
+// from that module when it is set, and from the ticket's sector otherwise. With
+// one launch per ticket, the other modules go in the Solicitação.
 //
 // A missing mapping is recorded on the claimed row as failed with
 // mapping_missing and no automatic retry, and returned as
@@ -66,6 +69,34 @@ func EnqueueLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) err
 // it again after the cadastro is fixed. It does not count as a followed
 // failure, so it never pauses the queue.
 func PrepareLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64, claimID pgtype.UUID) (LaunchData, error) {
+	if !claimID.Valid {
+		return LaunchData{}, errors.New("prepare legacy launch: claim required; use PreviewLegacyLaunch to preview")
+	}
+	data, err := buildLegacyLaunch(ctx, q, ticketID)
+	if err == nil {
+		return data, nil
+	}
+	var missing *MappingMissingError
+	if !errors.As(err, &missing) {
+		return LaunchData{}, err
+	}
+	if err := recordLegacyMappingMissing(ctx, q, ticketID, claimID, missing.Reason); err != nil {
+		return LaunchData{}, err
+	}
+	return LaunchData{}, err
+}
+
+// PreviewLegacyLaunch builds the neutral launch of the ticket without a claim
+// and writes nothing: a missing mapping comes back only as
+// *MappingMissingError. It is the preview of the data before queueing, with no
+// launch to mark as failed.
+func PreviewLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (LaunchData, error) {
+	return buildLegacyLaunch(ctx, q, ticketID)
+}
+
+// buildLegacyLaunch reads the ticket and mounts the neutral launch, refusing a
+// missing de-para with *MappingMissingError. It never writes.
+func buildLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (LaunchData, error) {
 	row, err := q.GetLegacyLaunchTicket(ctx, ticketID)
 	if err != nil {
 		return LaunchData{}, fmt.Errorf("get legacy launch ticket: %w", err)
@@ -76,9 +107,6 @@ func PrepareLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64, cla
 	}
 
 	refuse := func(reason string) (LaunchData, error) {
-		if err := recordLegacyMappingMissing(ctx, q, ticketID, claimID, reason); err != nil {
-			return LaunchData{}, err
-		}
 		return LaunchData{}, &MappingMissingError{Reason: reason}
 	}
 
@@ -125,12 +153,8 @@ func PrepareLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64, cla
 }
 
 // recordLegacyMappingMissing marks the claimed launch as failed for a missing
-// mapping, without a next attempt: it waits for the Tentar de novo. Without a
-// claim, as in a preview, only the error is returned.
+// mapping, without a next attempt: it waits for the Tentar de novo.
 func recordLegacyMappingMissing(ctx context.Context, q *db.Queries, ticketID int64, claimID pgtype.UUID, reason string) error {
-	if !claimID.Valid {
-		return nil
-	}
 	_, err := q.RecordLegacyLaunchFailed(ctx, db.RecordLegacyLaunchFailedParams{
 		ErrorKind:     db.NullLegacyLaunchError{LegacyLaunchError: db.LegacyLaunchErrorMappingMissing, Valid: true},
 		ErrorReason:   &reason,
