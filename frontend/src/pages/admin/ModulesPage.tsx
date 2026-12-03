@@ -40,6 +40,21 @@ import { useCurrentUser } from '@/lib/auth'
 const schema = z.object({
   name: z.string().trim().min(1, 'Informe o nome do módulo.'),
   active: z.boolean(),
+  // Só o administrador vê e grava estes dois, por rotas próprias. Vazio limpa;
+  // só espaço é recusado aqui, antes das rotas separadas, para não salvar o
+  // módulo pela metade quando o de-para falhar.
+  legacySystem: z
+    .string()
+    .refine(
+      (value) => value === '' || value.trim() !== '',
+      'O Sistema no legado não pode ficar em branco.',
+    ),
+  legacySector: z
+    .string()
+    .refine(
+      (value) => value === '' || value.trim() !== '',
+      'O Setor no legado do módulo não pode ficar em branco.',
+    ),
 })
 
 type FormValues = z.infer<typeof schema>
@@ -47,11 +62,13 @@ type FormValues = z.infer<typeof schema>
 function ModuleSheet({
   sectorId,
   module,
+  admin,
   open,
   onOpenChange,
 }: {
   sectorId: number
   module: Module | null
+  admin: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -63,12 +80,23 @@ function ModuleSheet({
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: module?.name ?? '', active: module?.active ?? true },
+    defaultValues: {
+      name: module?.name ?? '',
+      active: module?.active ?? true,
+      legacySystem: module?.legacySystem ?? '',
+      legacySector: module?.legacySector ?? '',
+    },
   })
 
   const onSubmit = handleSubmit((values) =>
     save.mutate(
-      { id: module?.id, ...values },
+      {
+        id: module?.id,
+        name: values.name,
+        active: values.active,
+        // Supervisor salva só nome e situação; os valores do legado continuam.
+        ...(admin ? { legacySystem: values.legacySystem, legacySector: values.legacySector } : {}),
+      },
       {
         onSuccess: () => {
           toast.success('Módulo salvo')
@@ -93,6 +121,38 @@ function ModuleSheet({
         <Input id="module-name" aria-invalid={!!errors.name} {...register('name')} />
         <FieldError errors={[errors.name]} />
       </Field>
+      {/* Só do administrador: o supervisor não vê nem edita. O Setor vem depois do
+          Sistema porque só vale quando o chamado tem módulo. */}
+      {admin && (
+        <Field data-invalid={!!errors.legacySystem}>
+          <FieldLabel htmlFor="module-legacy">Sistema no legado</FieldLabel>
+          <Input
+            id="module-legacy"
+            className="max-w-[260px]"
+            aria-invalid={!!errors.legacySystem}
+            {...register('legacySystem')}
+          />
+          <FieldDescription>
+            Opcional. Item da lista Sistema do legado; o robô preenche o campo Sistema.
+          </FieldDescription>
+          <FieldError errors={[errors.legacySystem]} />
+        </Field>
+      )}
+      {admin && (
+        <Field data-invalid={!!errors.legacySector}>
+          <FieldLabel htmlFor="module-legacy-sector">Setor no legado</FieldLabel>
+          <Input
+            id="module-legacy-sector"
+            className="max-w-[260px]"
+            aria-invalid={!!errors.legacySector}
+            {...register('legacySector')}
+          />
+          <FieldDescription>
+            Opcional. Setor do módulo no legado; tem prioridade sobre o setor do chamado.
+          </FieldDescription>
+          <FieldError errors={[errors.legacySector]} />
+        </Field>
+      )}
       {module && (
         <Field orientation="horizontal">
           <Controller
@@ -114,8 +174,23 @@ function ModuleSheet({
   )
 }
 
+// A linha do de-para na lista, só do administrador: junta os dois valores
+// preenchidos ("Sistema X · Setor Y") e não aparece sem nenhum.
+function ModuleLegacyLine({ module }: { module: Module }) {
+  const parts = [
+    module.legacySystem ? `Sistema ${module.legacySystem}` : null,
+    module.legacySector ? `Setor ${module.legacySector}` : null,
+  ].filter((part) => part !== null)
+  if (parts.length === 0) {
+    return null
+  }
+  return <p className="caption text-ink-soft">No legado: {parts.join(' · ')}</p>
+}
+
 export default function ModulesPage() {
   const { data: user } = useCurrentUser()
+  // Os dois campos do legado do módulo são só do administrador.
+  const admin = user?.role === 'admin'
   const { data: sectors = [] } = useSectors()
   // O supervisor vê só o próprio setor; o administrador escolhe entre todos.
   const [chosen, setChosen] = useState<number | null>(null)
@@ -172,12 +247,12 @@ export default function ModulesPage() {
         )}
         <Card>
           {modules && modules.length > 0 ? (
-            <Table>
+            <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
                   <TableHead>Módulo</TableHead>
-                  <TableHead>Situação</TableHead>
-                  <TableHead className="w-0">
+                  <TableHead className="w-28">Situação</TableHead>
+                  <TableHead className="w-20">
                     <span className="sr-only">Ações</span>
                   </TableHead>
                 </TableRow>
@@ -185,7 +260,11 @@ export default function ModulesPage() {
               <TableBody>
                 {modules.map((module) => (
                   <TableRow key={module.id}>
-                    <TableCell className="body-strong">{module.name}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      <p className="body-strong">{module.name}</p>
+                      {/* Só o administrador vê o de-para; os dois valores dividem uma linha. */}
+                      {admin && <ModuleLegacyLine module={module} />}
+                    </TableCell>
                     <TableCell>
                       <Badge tone={module.active ? 'success' : 'neutral'}>
                         {module.active ? 'Ativo' : 'Inativo'}
@@ -226,6 +305,7 @@ export default function ModulesPage() {
           key={sheetKey}
           sectorId={sectorId}
           module={editing}
+          admin={admin}
           open={open}
           onOpenChange={setOpen}
         />

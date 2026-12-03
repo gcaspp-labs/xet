@@ -48,6 +48,7 @@ const organizationSchema = z.object({
   name: z.string(),
   cnpj: z.string().nullable(),
   municipality: z.object({ id: z.number(), name: z.string() }),
+  legacyCode: z.string().nullable(),
 })
 
 const schema = z.object({
