@@ -3,6 +3,13 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { LaunchData } from '../../src/legacy/adapter.js'
 
 /**
+ * Limite só para o teste falhar em vez de travar se o cliente não abortar a
+ * devolução segurada. A ordem abortar → servidor percebe a queda → liberar é
+ * garantida pelo evento de fechamento da conexão, não por este tempo.
+ */
+const ABORT_RELEASE_TIMEOUT_MS = 2000
+
+/**
  * XET falso dos testes: um servidor HTTP local com as duas rotas internas.
  * Nenhuma rede de verdade e nenhum legado; o próprio teste é o XET, como a
  * spec pede. `reportFailures` derruba as próximas devoluções para exercitar a
@@ -120,7 +127,7 @@ export class FakeXetServer {
                   'mas o cliente não abortou o pedido',
               ),
             )
-          }, 2000)
+          }, ABORT_RELEASE_TIMEOUT_MS)
         }),
       ])
     } finally {
@@ -247,19 +254,21 @@ async function readBody(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+/** Códigos com que o Node sinaliza a queda da conexão no meio do corpo. */
+const CONNECTION_ABORT_CODES = new Set([
+  'ECONNRESET',
+  'ERR_STREAM_PREMATURE_CLOSE',
+  'EPIPE',
+  'ABORT_ERR',
+])
+
 /** Erro que o Node dá quando o cliente derruba a conexão no meio do corpo. */
 function isConnectionAbort(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) {
     return false
   }
-  const { name, code, message } = error as { name?: unknown; code?: unknown; message?: unknown }
-  if (name === 'AbortError') {
-    return true
-  }
-  if (code === 'ECONNRESET' || code === 'ERR_STREAM_PREMATURE_CLOSE' || code === 'EPIPE') {
-    return true
-  }
-  return message === 'aborted'
+  const { code } = error as { code?: unknown }
+  return typeof code === 'string' && CONNECTION_ABORT_CODES.has(code)
 }
 
 function respond(response: ServerResponse, status: number, body: unknown): void {
