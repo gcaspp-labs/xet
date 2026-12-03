@@ -16,6 +16,7 @@ const (
 	msgLegacyLaunchSinceInvalid  = "Data inicial inválida."
 	msgLegacyLaunchPaused        = "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado."
 	msgLegacyLaunchNotRetryable  = "O lançamento não está com erro ou já está sendo tentado."
+	msgLegacyLaunchNotFound      = "Lançamento não encontrado."
 )
 
 // legacyLaunchSince reads the since of the batch: the start of the chosen day,
@@ -82,11 +83,17 @@ func (h *Handler) enqueueLegacyLaunchBatch(w http.ResponseWriter, r *http.Reques
 }
 
 type legacyLaunchErrorResponse struct {
-	TicketID int64  `json:"ticketId"`
-	Protocol string `json:"protocol"`
-	Contact  string `json:"contact"`
-	Reason   string `json:"reason"`
-	Attempts int32  `json:"attempts"`
+	TicketID     int64  `json:"ticketId"`
+	Protocol     string `json:"protocol"`
+	Contact      string `json:"contact"`
+	Organization string `json:"organization"`
+	Reason       string `json:"reason"`
+	// Kind is the error type. mapping_missing means the de-para is missing and
+	// the launch never reached the robot ("—" in the attempts column);
+	// unavailable and unknown_result still come back on their own.
+	Kind        string `json:"kind"`
+	Attempts    int32  `json:"attempts"`
+	MaxAttempts int32  `json:"maxAttempts"`
 }
 
 type legacyLaunchPauseResponse struct {
@@ -120,11 +127,14 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, item := range overview.Errors {
 		out.Errors = append(out.Errors, legacyLaunchErrorResponse{
-			TicketID: item.TicketID,
-			Protocol: item.Protocol,
-			Contact:  item.Contact,
-			Reason:   item.Reason,
-			Attempts: item.Attempts,
+			TicketID:     item.TicketID,
+			Protocol:     item.Protocol,
+			Contact:      item.Contact,
+			Organization: item.Organization,
+			Reason:       item.Reason,
+			Kind:         item.Kind,
+			Attempts:     item.Attempts,
+			MaxAttempts:  item.MaxAttempts,
 		})
 	}
 	if overview.Paused != nil {
@@ -143,6 +153,8 @@ func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 	switch err := h.service.RetryLegacyLaunch(r.Context(), ticketID); {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotFound):
+		httpx.WriteError(w, http.StatusNotFound, msgLegacyLaunchNotFound)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchPaused):
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchPaused)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchNotRetryable):

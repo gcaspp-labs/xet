@@ -45,8 +45,8 @@ func (h *Handler) Routes(r chi.Router) {
 	// o andamento mostra os lançamentos e o Tentar de novo devolve um erro à fila.
 	r.Route("/legacy-launch", func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAdmin))
-		r.Get("/lote", h.legacyLaunchBatchPreview)
-		r.Post("/lote", h.enqueueLegacyLaunchBatch)
+		r.Get("/batch", h.legacyLaunchBatchPreview)
+		r.Post("/batch", h.enqueueLegacyLaunchBatch)
 		r.Get("/status", h.legacyLaunchStatus)
 		r.Post("/{ticketID}/retry", h.retryLegacyLaunch)
 	})

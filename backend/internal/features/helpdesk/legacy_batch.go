@@ -17,6 +17,10 @@ var ErrLegacyLaunchPaused = errors.New("legacy launch paused")
 // not failed or is being attempted right now.
 var ErrLegacyLaunchNotRetryable = errors.New("legacy launch not retryable")
 
+// ErrLegacyLaunchNotFound says the Tentar de novo points to a ticket without a
+// launch: there is nothing to retry.
+var ErrLegacyLaunchNotFound = errors.New("legacy launch not found")
+
 // LegacyLaunchOverview is the progress of the batch screen: the four groups add
 // up to every launch of legacy_launches. WaitingRetry is the passing errors
 // that still come back on their own; Failed is what waits for someone to fix
@@ -30,13 +34,20 @@ type LegacyLaunchOverview struct {
 	Paused       *LegacyLaunchPause
 }
 
-// LegacyLaunchError is one launch with an error, as the screen lists it.
+// LegacyLaunchError is one launch with an error, as the screen lists it. Kind
+// is the type of the error: mapping_missing is the de-para error, which never
+// reaches the robot, and the screen shows "—" in the attempts column. The
+// passing errors (unavailable, unknown_result) show "Xª de MaxAttempts" while
+// they still come back on their own.
 type LegacyLaunchError struct {
-	TicketID int64
-	Protocol string
-	Contact  string
-	Reason   string
-	Attempts int32
+	TicketID     int64
+	Protocol     string
+	Contact      string
+	Organization string
+	Reason       string
+	Kind         string
+	Attempts     int32
+	MaxAttempts  int32
 }
 
 // LegacyLaunchPause is why the queue is paused and since when.
@@ -106,13 +117,21 @@ func (s *Service) LegacyLaunchOverview(ctx context.Context) (LegacyLaunchOvervie
 		Errors:       make([]LegacyLaunchError, 0, len(rows)),
 	}
 	for _, row := range rows {
-		overview.Errors = append(overview.Errors, LegacyLaunchError{
-			TicketID: row.TicketID,
-			Protocol: row.Protocol,
-			Contact:  row.ContactName,
-			Reason:   optional(row.ErrorReason),
-			Attempts: row.Attempts,
-		})
+		item := LegacyLaunchError{
+			TicketID:    row.TicketID,
+			Protocol:    row.Protocol,
+			Contact:     row.ContactName,
+			Reason:      optional(row.ErrorReason),
+			Attempts:    row.Attempts,
+			MaxAttempts: legacyLaunchMaxAttempts,
+		}
+		if row.OrganizationName != nil {
+			item.Organization = *row.OrganizationName
+		}
+		if row.ErrorKind.Valid {
+			item.Kind = string(row.ErrorKind.LegacyLaunchError)
+		}
+		overview.Errors = append(overview.Errors, item)
 	}
 	if settings.PausedAt != nil {
 		overview.Paused = &LegacyLaunchPause{Reason: optional(settings.PausedReason), At: *settings.PausedAt}
@@ -121,10 +140,17 @@ func (s *Service) LegacyLaunchOverview(ctx context.Context) (LegacyLaunchOvervie
 }
 
 // RetryLegacyLaunch is the Tentar de novo: a launch with an error goes back to
-// pending, without attempts or a next wait, and the robot is woken. A paused
-// queue comes back as ErrLegacyLaunchPaused, and a launch that is not failed or
-// is being attempted now, as ErrLegacyLaunchNotRetryable.
+// pending, without attempts or a next wait, and the robot is woken. A ticket
+// without a launch comes back as ErrLegacyLaunchNotFound; a paused queue as
+// ErrLegacyLaunchPaused; and a launch that is not failed or is being attempted
+// now, as ErrLegacyLaunchNotRetryable.
 func (s *Service) RetryLegacyLaunch(ctx context.Context, ticketID int64) error {
+	if _, err := s.q.GetLegacyLaunch(ctx, ticketID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrLegacyLaunchNotFound
+		}
+		return fmt.Errorf("get legacy launch: %w", err)
+	}
 	settings, err := s.q.GetLegacyLaunchSettings(ctx)
 	if err != nil {
 		return fmt.Errorf("get legacy launch settings: %w", err)
