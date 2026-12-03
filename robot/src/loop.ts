@@ -35,7 +35,7 @@ export type RobotLoopOptions = {
   logger: Logger
   wake: WakeGate
   /** Encerra o laço quando disparado (o `main` liga em SIGINT/SIGTERM). */
-  signal?: AbortSignal
+  signal?: AbortSignal | undefined
   /** Espera sem trabalho; o padrão é um minuto. */
   pollIntervalMs?: number
   /** Espera entre tentativas de devolver o resultado. */
@@ -78,11 +78,7 @@ export async function runRobotLoop(options: RobotLoopOptions): Promise<void> {
   }
 }
 
-type ClaimDeps = {
-  client: Client
-  adapter: LegacyAdapter
-  logger: Logger
-  signal: AbortSignal | undefined
+type ClaimDeps = Pick<RobotLoopOptions, 'client' | 'adapter' | 'logger' | 'signal'> & {
   reportRetryMs: number
 }
 
