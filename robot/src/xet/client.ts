@@ -16,6 +16,10 @@ import type { LaunchData } from '../legacy/adapter.js'
  *   `screen_unrecognized`, `field_refused`, `unknown_result`), o mesmo de
  *   `legacy_launch_error`.
  *
+ * Na devolução do resultado, qualquer 4xx — inclusive o 408 (Request Timeout)
+ * — é recusa definitiva: repetir a mesma devolução não mudaria a resposta. Só
+ * 5xx e falha de rede são passageiros e o robô insiste.
+ *
  * O token e o endereço vêm só do ambiente; nenhum dos dois aparece em log,
  * mensagem de erro ou corpo de resposta.
  */
@@ -117,9 +121,9 @@ export class XetClient {
   }
 
   /**
-   * Devolve o resultado da reserva. Qualquer 4xx vira `XetResultRejected`, sem
-   * nova tentativa; 5xx e falha de rede continuam `XetError`, para o laço
-   * insistir.
+   * Devolve o resultado da reserva. Qualquer 4xx (inclusive o 408) vira
+   * `XetResultRejected`, sem nova tentativa; 5xx e falha de rede continuam
+   * `XetError`, para o laço insistir.
    */
   async report(report: LaunchReport, signal?: AbortSignal): Promise<void> {
     const response = await this.request(RESULTS_PATH, report, signal)

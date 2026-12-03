@@ -29,6 +29,7 @@ async function startRobot(
     claims?: FakeClaim[]
     adapter?: LegacyAdapter
     reportFailures?: number
+    reportNetworkFailures?: number
     reportRetryMs?: number
     pollIntervalMs?: number
     xetRetryMs?: number
@@ -41,6 +42,9 @@ async function startRobot(
   const xet = new FakeXetServer({
     claims: options.claims ?? [],
     ...(options.reportFailures === undefined ? {} : { reportFailures: options.reportFailures }),
+    ...(options.reportNetworkFailures === undefined
+      ? {}
+      : { reportNetworkFailures: options.reportNetworkFailures }),
     ...(options.malformedNext === undefined ? {} : { malformedNext: options.malformedNext }),
     ...(options.reportStatus === undefined ? {} : { reportStatus: options.reportStatus }),
     ...(options.holdFirstReport === undefined ? {} : { holdFirstReport: options.holdFirstReport }),
@@ -225,7 +229,43 @@ describe('laço do robô com XET falso', () => {
     }
   })
 
-  for (const status of [400, 401, 409, 429]) {
+  it('falha de rede ao devolver o resultado insiste sem lançar de novo', async () => {
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000550')],
+      reportNetworkFailures: 2,
+      reportRetryMs: 5,
+    })
+    const fake = robot.adapter as FakeLegacyAdapter
+    try {
+      await waitFor(
+        () => robot.xet.results.length === 1,
+        'o resultado aceito depois das quedas de rede',
+      )
+
+      assert.equal(robot.xet.reportCalls, 3)
+      assert.equal(fake.launches.length, 1)
+      assert.deepEqual(robot.xet.results[0], {
+        claimId: 'c1',
+        outcome: 'launched',
+        legacyNumber: '1000',
+      })
+      const output = robot.logs.join('\n')
+      assert.ok(output.includes('result delivery failed'))
+      assert.ok(!output.includes('result rejected'))
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  const rejections = [
+    { status: 400, reason: undefined },
+    { status: 401, reason: 'config' },
+    { status: 403, reason: 'config' },
+    { status: 409, reason: 'reservation' },
+    { status: 429, reason: undefined },
+  ] as const
+
+  for (const { status, reason } of rejections) {
     it(`devolução recusada com ${status} desiste sem nova tentativa e o laço segue`, async () => {
       const robot = await startRobot({
         claims: [claim('c1', 'XET-2026-000950')],
@@ -248,6 +288,7 @@ describe('laço do robô com XET falso', () => {
         assert.equal(rejected.claimId, 'c1')
         assert.equal(rejected.protocol, 'XET-2026-000950')
         assert.equal(rejected.status, status)
+        assert.equal(rejected.reason, reason)
         assert.ok(!robot.logs.join('\n').includes('result delivery failed'))
       } finally {
         await robot.stop()
