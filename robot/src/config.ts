@@ -33,24 +33,51 @@ function readPasswordFile(path: string): string {
   return password
 }
 
+type LegacyPasswordSource =
+  | { readonly kind: 'file'; readonly path: string }
+  | { readonly kind: 'env'; readonly value: string }
+
 /**
- * Senha do legado para a lista de redação do log, lida da mesma fonte que
- * `loadLegacyConfig`: o arquivo de `LEGACY_PASSWORD_FILE`, quando definido,
- * tem prioridade sobre `LEGACY_PASSWORD`. Não valida o resto da configuração;
- * devolve `undefined` quando não há senha legível, porque aí quem falha é o
+ * Diz de onde a senha vem, sem ler o arquivo: `LEGACY_PASSWORD_FILE`, quando
+ * definido e não vazio, tem prioridade sobre `LEGACY_PASSWORD`. É o único
+ * lugar com essa regra; o carregamento e a redação do log usam esta função.
+ */
+function legacyPasswordSource(env: NodeJS.ProcessEnv): LegacyPasswordSource | undefined {
+  const path = (env.LEGACY_PASSWORD_FILE ?? '').trim()
+  if (path !== '') {
+    return { kind: 'file', path }
+  }
+  const value = env.LEGACY_PASSWORD
+  if (value === undefined || value.trim() === '') {
+    return undefined
+  }
+  return { kind: 'env', value }
+}
+
+/**
+ * Resolve a senha a partir da fonte. Para arquivo, pode lançar `ConfigError`
+ * (ausente, ilegível ou vazio), sempre citando o caminho, nunca o conteúdo.
+ */
+function resolveLegacyPassword(env: NodeJS.ProcessEnv): string | undefined {
+  const source = legacyPasswordSource(env)
+  if (source === undefined) {
+    return undefined
+  }
+  return source.kind === 'file' ? readPasswordFile(source.path) : source.value
+}
+
+/**
+ * Senha do legado para a lista de redação do log, resolvida pela mesma fonte
+ * que `loadLegacyConfig`. Não valida o resto da configuração; devolve
+ * `undefined` quando não há senha legível, porque aí quem falha é o
  * carregamento da configuração, não o log.
  */
 export function legacyPassword(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const passwordFile = (env.LEGACY_PASSWORD_FILE ?? '').trim()
-  if (passwordFile !== '') {
-    try {
-      return readPasswordFile(passwordFile)
-    } catch {
-      return undefined
-    }
+  try {
+    return resolveLegacyPassword(env)
+  } catch {
+    return undefined
   }
-  const value = env.LEGACY_PASSWORD
-  return value === undefined || value.trim() === '' ? undefined : value
 }
 
 /**
@@ -60,11 +87,10 @@ export function legacyPassword(env: NodeJS.ProcessEnv = process.env): string | u
  * variáveis e o caminho do arquivo, nunca o valor de nenhuma delas.
  */
 export function loadLegacyConfig(env: NodeJS.ProcessEnv = process.env): LegacyConfig {
-  const passwordFile = (env.LEGACY_PASSWORD_FILE ?? '').trim()
   const missing = ['LEGACY_BASE_URL', 'LEGACY_USER'].filter(
     (name) => (env[name] ?? '').trim() === '',
   )
-  if (passwordFile === '' && (env.LEGACY_PASSWORD ?? '').trim() === '') {
+  if (legacyPasswordSource(env) === undefined) {
     missing.push('LEGACY_PASSWORD (ou LEGACY_PASSWORD_FILE)')
   }
   if (missing.length > 0) {
@@ -82,10 +108,16 @@ export function loadLegacyConfig(env: NodeJS.ProcessEnv = process.env): LegacyCo
     throw new ConfigError('LEGACY_BASE_URL deve começar com http:// ou https://')
   }
 
+  const password = resolveLegacyPassword(env)
+  if (password === undefined) {
+    // Inalcançável: a checagem de variáveis acima já cobriu a ausência da senha.
+    throw new ConfigError('faltam variáveis de ambiente: LEGACY_PASSWORD (ou LEGACY_PASSWORD_FILE)')
+  }
+
   return {
     baseUrl,
     user: env.LEGACY_USER!.trim(),
-    password: passwordFile === '' ? env.LEGACY_PASSWORD! : readPasswordFile(passwordFile),
+    password,
   }
 }
 
