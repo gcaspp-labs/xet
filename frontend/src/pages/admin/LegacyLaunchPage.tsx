@@ -36,7 +36,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { formatDateTime } from '@/lib/format'
+import { formatDate, formatTime } from '@/lib/format'
 import {
   type LegacyLaunchError,
   type LegacyLaunchSettings,
@@ -561,8 +561,8 @@ function AlertaPausa({
         <div className="min-w-0 flex-1">
           <AlertTitle className="body-strong">Lançamento pausado</AlertTitle>
           <AlertDescription>
-            {paused.reason} em {formatDateTime(paused.at).replace(' ', ' às ')}. Nada foi perdido: o
-            que faltava continua A lançar.
+            {paused.reason} em {formatDate(paused.at)} às {formatTime(paused.at)}. Nada foi perdido:
+            o que faltava continua A lançar.
           </AlertDescription>
         </div>
         <Button
