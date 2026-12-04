@@ -17,7 +17,8 @@ FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     LEGACY_HEADLESS=true \
-    LEGACY_ROBOT_PORT=8090
+    LEGACY_ROBOT_PORT=8090 \
+    HOME=/home/robot
 WORKDIR /app
 
 # As dependências de runtime e o Chromium (com as bibliotecas do sistema) vêm
@@ -28,9 +29,23 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev \
  && npx playwright install --with-deps chromium \
- && rm -rf /root/.npm /var/lib/apt/lists/*
+ && rm -rf /root/.npm /home/robot/.npm /var/lib/apt/lists/*
 
-COPY --from=build /app/dist ./dist
+# O robô roda como usuário comum (uid 1001), nunca como root: o Chromium do
+# Playwright já sobe sem o sandbox dele e só precisa de um HOME gravável, que
+# este usuário tem. /home/robot pode já existir (o `playwright install` usa o
+# HOME), então ele é criado/ajustado aqui e o dono passa a ser o robô, junto de
+# /app e /ms-playwright: o navegador e o Node leem sem privilégio.
+RUN groupadd --gid 1001 robot \
+ && useradd --uid 1001 --gid robot --no-create-home --home-dir /home/robot \
+      --shell /usr/sbin/nologin robot \
+ && mkdir -p /home/robot \
+ && chown -R robot:robot /home/robot /app /ms-playwright
+USER robot
+
+# Só o código de execução: os testes compilados (dist/test) ficam na imagem de
+# compilação, onde o `npm test` roda; a imagem final leva apenas dist/src.
+COPY --from=build /app/dist/src ./dist/src
 
 # O processo é o PID 1 e trata SIGTERM: o laço tenta devolver o último
 # resultado ao XET antes de sair (por isso o stop_grace_period de 20 s no

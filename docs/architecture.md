@@ -188,8 +188,17 @@ robô fica nesta seção.
 - **Serviço `legacy-robot`** em `deploy/compose.yml`, construído por
   `robot/Dockerfile` (Node 24 + Chromium do Playwright). O `npm ci` e o build
   saem de uma imagem de compilação; a de execução leva só as dependências de
-  produção, o Chromium com as bibliotecas do sistema e o `dist/`. O processo
-  começa em `node dist/src/main.js`, o laço de trabalho do #413.
+  produção, o Chromium com as bibliotecas do sistema e o `dist/src` (os testes
+  compilados ficam na imagem de compilação). O processo começa em
+  `node dist/src/main.js`, o laço de trabalho do #413, e roda como usuário
+  comum (uid 1001), nunca root: o Chromium do Playwright sobe sem o sandbox
+  dele e só precisa de um `HOME` gravável.
+- **Profile `robot`:** o serviço só sobe com `--profile robot` (ou
+  `COMPOSE_PROFILES=robot`). Sem ele, o XET sobe sem o robô e sem as
+  credenciais dele. As variáveis usam `:-` e não `:?` porque o Compose
+  interpola o arquivo inteiro antes de aplicar o profile; com o profile ligado
+  e alguma chave faltando, só o robô sai com `invalidConfig` e reinicia com
+  espera crescente até as chaves entrarem; o resto do stack segue no ar.
 - **Por que um app separado:** o Chromium roda com as próprias bibliotecas e
   limites e não divide processo com o backend. Se a tela do legado travar o
   navegador, o backend e o WhatsApp continuam no ar; o contêiner reinicia

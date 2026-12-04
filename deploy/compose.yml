@@ -73,7 +73,16 @@ services:
   # legado fica SÓ aqui, no ambiente deste serviço; o backend e o banco não a
   # conhecem. Sem porta publicada: o backend o alcança pela rede interna e ele
   # usa a rede de saída só para chegar à tela da 4R.
+  #
+  # Fica no profile `robot`: sem `--profile robot` (ou COMPOSE_PROFILES=robot)
+  # o XET sobe sem o robô e sem precisar das credenciais dele. As chaves usam
+  # `:-` e não `:?` porque o Compose interpola o arquivo inteiro antes de
+  # aplicar o profile: um `:?` derrubaria o `make up` mesmo com o profile
+  # desligado. Com o profile ligado e alguma chave faltando, só o robô sai com
+  # `invalidConfig` (código 2, sem citar valores) e reinicia até as chaves
+  # entrarem; o resto do stack segue no ar.
   legacy-robot:
+    profiles: [robot]
     build:
       context: ../robot
     restart: unless-stopped
@@ -87,11 +96,11 @@ services:
     stop_grace_period: 20s
     environment:
       XET_INTERNAL_URL: http://backend:8080
-      LEGACY_ROBOT_TOKEN: ${LEGACY_ROBOT_TOKEN:?defina LEGACY_ROBOT_TOKEN no .env}
+      LEGACY_ROBOT_TOKEN: ${LEGACY_ROBOT_TOKEN:-}
       LEGACY_ROBOT_PORT: "8090"
-      LEGACY_BASE_URL: ${LEGACY_BASE_URL:?defina LEGACY_BASE_URL no .env}
-      LEGACY_USER: ${LEGACY_USER:?defina LEGACY_USER no .env}
-      LEGACY_PASSWORD: ${LEGACY_PASSWORD:?defina LEGACY_PASSWORD no .env}
+      LEGACY_BASE_URL: ${LEGACY_BASE_URL:-}
+      LEGACY_USER: ${LEGACY_USER:-}
+      LEGACY_PASSWORD: ${LEGACY_PASSWORD:-}
     networks:
       - robot-internal
       - robot-egress
