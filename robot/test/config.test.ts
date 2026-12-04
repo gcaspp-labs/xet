@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { ConfigError, loadLegacyConfig, loadRobotConfig } from '../src/config.js'
+import { ConfigError, legacyPassword, loadLegacyConfig, loadRobotConfig } from '../src/config.js'
 
 /** Arquivo temporário com o conteúdo exato de um secret, sem toque do editor. */
 function secretFile(content: string): string {
@@ -145,6 +145,34 @@ describe('loadLegacyConfig', () => {
           LEGACY_PASSWORD: 's3nh4',
         }),
       ConfigError,
+    )
+  })
+})
+
+describe('legacyPassword', () => {
+  it('lê do arquivo, com prioridade sobre a variável', () => {
+    assert.equal(
+      legacyPassword({
+        LEGACY_PASSWORD: 'do-ambiente',
+        LEGACY_PASSWORD_FILE: secretFile('do-arquivo\n'),
+      }),
+      'do-arquivo',
+    )
+  })
+
+  it('cai para LEGACY_PASSWORD sem arquivo, preservando os espaços', () => {
+    assert.equal(legacyPassword({ LEGACY_PASSWORD: ' s3 nh4 ' }), ' s3 nh4 ')
+  })
+
+  it('sem senha legível, devolve undefined sem lançar', () => {
+    const missing = join(mkdtempSync(join(tmpdir(), 'robot-config-')), 'nao-existe')
+
+    assert.equal(legacyPassword({}), undefined)
+    assert.equal(legacyPassword({ LEGACY_PASSWORD: '  ' }), undefined)
+    assert.equal(legacyPassword({ LEGACY_PASSWORD_FILE: missing }), undefined)
+    assert.equal(
+      legacyPassword({ LEGACY_PASSWORD: 'do-ambiente', LEGACY_PASSWORD_FILE: missing }),
+      undefined,
     )
   })
 })

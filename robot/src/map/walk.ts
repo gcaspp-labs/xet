@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
-import { loadLegacyConfig, ConfigError } from '../config.js'
+import { loadLegacyConfig, legacyPassword, ConfigError } from '../config.js'
 import { createLogger } from '../log.js'
 import type { Logger } from '../log.js'
 import { LegacyError } from '../legacy/adapter.js'
@@ -107,7 +107,7 @@ async function main(): Promise<number> {
   }
 
   const logger = createLogger({
-    secrets: [process.env.LEGACY_PASSWORD ?? ''],
+    secrets: [legacyPassword(process.env) ?? ''],
     write: (line) => process.stderr.write(`${line}\n`),
   })
 

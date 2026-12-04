@@ -34,6 +34,26 @@ function readPasswordFile(path: string): string {
 }
 
 /**
+ * Senha do legado para a lista de redação do log, lida da mesma fonte que
+ * `loadLegacyConfig`: o arquivo de `LEGACY_PASSWORD_FILE`, quando definido,
+ * tem prioridade sobre `LEGACY_PASSWORD`. Não valida o resto da configuração;
+ * devolve `undefined` quando não há senha legível, porque aí quem falha é o
+ * carregamento da configuração, não o log.
+ */
+export function legacyPassword(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const passwordFile = (env.LEGACY_PASSWORD_FILE ?? '').trim()
+  if (passwordFile !== '') {
+    try {
+      return readPasswordFile(passwordFile)
+    } catch {
+      return undefined
+    }
+  }
+  const value = env.LEGACY_PASSWORD
+  return value === undefined || value.trim() === '' ? undefined : value
+}
+
+/**
  * Credenciais e endereço do legado vêm do ambiente; a senha também pode vir
  * de um arquivo apontado por `LEGACY_PASSWORD_FILE` (Docker secret), que tem
  * prioridade sobre `LEGACY_PASSWORD`. A mensagem de erro cita o nome das
