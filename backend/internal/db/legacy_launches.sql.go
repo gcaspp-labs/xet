@@ -168,6 +168,24 @@ func (q *Queries) CountLegacyLaunchesOverview(ctx context.Context, maxAttempts i
 	return i, err
 }
 
+const deleteUnlaunchedLegacyLaunch = `-- name: DeleteUnlaunchedLegacyLaunch :execrows
+delete from legacy_launches
+where ticket_id = $1
+  and status <> 'launched'
+  and claimed_at is null
+`
+
+// O chamado que é mesclado num pendente deixa de ser lançável: o lançamento
+// que ainda não chegou ao legado sai da fila. O já lançado fica registrado,
+// porque o legado já o recebeu, e uma reserva em curso não é apagada.
+func (q *Queries) DeleteUnlaunchedLegacyLaunch(ctx context.Context, ticketID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnlaunchedLegacyLaunch, ticketID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const enqueueLegacyLaunch = `-- name: EnqueueLegacyLaunch :execrows
 insert into legacy_launches (ticket_id, next_attempt_at)
 select t.id, now()
@@ -246,6 +264,34 @@ where claim_id = $1
 // existe mais: já foi respondida, venceu ou é de outro pedido.
 func (q *Queries) GetLegacyLaunchByClaimID(ctx context.Context, claimID pgtype.UUID) (LegacyLaunch, error) {
 	row := q.db.QueryRow(ctx, getLegacyLaunchByClaimID, claimID)
+	var i LegacyLaunch
+	err := row.Scan(
+		&i.TicketID,
+		&i.Status,
+		&i.LegacyNumber,
+		&i.LaunchedAt,
+		&i.ErrorKind,
+		&i.ErrorReason,
+		&i.Attempts,
+		&i.ClaimedAt,
+		&i.ClaimID,
+		&i.NextAttemptAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getLegacyLaunchForUpdate = `-- name: GetLegacyLaunchForUpdate :one
+select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at from legacy_launches
+where ticket_id = $1
+for update
+`
+
+// O lançamento do chamado, travado até o fim da transação. A mesclagem usa
+// para conferir, sem janela, se o robô já o reservou (claimed_at) antes de
+// apagá-lo: a reserva em curso recusa a mesclagem.
+func (q *Queries) GetLegacyLaunchForUpdate(ctx context.Context, ticketID int64) (LegacyLaunch, error) {
+	row := q.db.QueryRow(ctx, getLegacyLaunchForUpdate, ticketID)
 	var i LegacyLaunch
 	err := row.Scan(
 		&i.TicketID,

@@ -49,6 +49,8 @@ func (h *Handler) mergeIntoPending(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, "Registro por telefone não pode ser mesclado em pendente.")
 	case errors.Is(err, helpdesk.ErrPendingAfterClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este pendente começou depois deste atendimento. Escolha um pendente aberto antes do fim dele.")
+	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
+		httpx.WriteError(w, http.StatusConflict, "Este chamado está sendo lançado no sistema legado agora. Tente mesclar de novo em alguns minutos.")
 	case errors.Is(err, helpdesk.ErrNotClosed):
 		httpx.WriteError(w, http.StatusConflict, "Só um atendimento encerrado ou cancelado é mesclado num pendente.")
 	case errors.Is(err, helpdesk.ErrTransferred):

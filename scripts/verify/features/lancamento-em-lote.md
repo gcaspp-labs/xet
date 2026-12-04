@@ -13,7 +13,7 @@ lançamento até o fim, tratando os erros de cadastro pelo **Tentar de novo**.
 - [jornada] O andamento mostra **Lançado**, **Erro** e **A lançar**, com a barra e o total do lote, e se atualiza sozinho a cada 5 segundos.
 - [jornada] O de-para faltando aparece na lista de erros com o protocolo, o contato com o órgão, o motivo em português e "—" nas tentativas; **Tentar de novo** devolve o chamado para **A lançar**.
 - [não coberto] Erro passageiro (`unavailable`/`unknown_result`) na legenda "N aguardando nova tentativa automática (Xª de 5)": a jornada não deixa um lançamento nesse estado.
-- [não coberto] O alerta de pausa e o botão **Retomar lançamentos** (#422) e a chave do lançamento automático (#418), que entram nesta tela nos tickets deles.
+- [não coberto] O alerta de pausa e o botão **Retomar lançamentos** (#422), que entram nesta tela no ticket deles.
 - [não coberto] A rota protegida para supervisor e atendente está em `frontend/e2e/legacy-launch.spec.ts`, não na jornada, porque a jornada entra só como administrador.
 
 ## How to get to it
@@ -42,7 +42,7 @@ scripts/verify/scripts/drive.sh lancamento-em-lote
 - O lote pega **todos** os chamados encerrados desde a data ainda sem lançamento, não só os da jornada. Em `drive.sh all`, jornadas anteriores deixam chamados encerrados que entram no mesmo lote; a jornada localiza a linha dela pelo protocolo.
 - Sem de-para (usuário, módulo/Sistema, setor ou órgão), o robô não lança: o lançamento vira erro `mapping_missing`, que é o erro que a jornada prova. Por isso a tela mostra **Lançado** em 0 nesta jornada.
 - O aparecimento do erro depende da atualização automática de 5 segundos; a espera da jornada é de 20 segundos.
-- O protótipo aprovado (variante A) tem a chave do automático e o alerta de pausa, que ainda não existem nesta tela (tickets #418 e #422). A jornada não os procura.
+- O protótipo aprovado (variante A) tem a chave do automático e o alerta de pausa. A chave tem a jornada própria `chave-automatico`; esta jornada não a procura, nem o alerta de pausa (#422).
 
 ## Estado final observável
 

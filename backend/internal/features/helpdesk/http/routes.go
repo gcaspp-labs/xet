@@ -50,6 +50,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/status", h.legacyLaunchStatus)
 		r.Post("/{ticketID}/retry", h.retryLegacyLaunch)
 	})
+	// A chave do lançamento automático e o Retomar lançamentos: só o
+	// administrador, como o resto da tela do legado.
+	r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/legacy-launch-settings", h.getLegacyLaunchSettings)
+	r.With(auth.RequireRole(db.UserRoleAdmin)).Put("/legacy-launch-settings", h.updateLegacyLaunchSettings)
 
 	// Assuntos e soluções: supervisor do próprio setor e administrador. O atendente lê as listas pelo formulário de encerramento.
 	r.Route("/sectors/{sectorID}/subjects", func(r chi.Router) {

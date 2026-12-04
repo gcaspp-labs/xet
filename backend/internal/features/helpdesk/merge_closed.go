@@ -58,6 +58,7 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 	}
 
 	var closed, merged db.Ticket
+	var launch automaticLegacyLaunch
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		// A first, then B, always in this order: the merge of a new ticket into
@@ -103,6 +104,23 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		// so the registration of the contact never waits on this one.
 		if _, err := q.GetContactForShare(ctx, b.ContactID); err != nil {
 			return fmt.Errorf("lock contact: %w", err)
+		}
+
+		// B deixa de ser lançável: se ele já tinha entrado na fila do legado
+		// (chave do automático ligada quando foi encerrado), o lançamento que
+		// ainda não chegou ao legado sai dela. O já lançado fica registrado,
+		// porque o legado o recebeu; A, que recebe a mesclagem, é quem entra.
+		// A linha é travada até o fim da transação: a conferência da reserva e o
+		// apagamento não podem ter uma janela em que o robô reserve B.
+		queued, lookupErr := q.GetLegacyLaunchForUpdate(ctx, b.ID)
+		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return fmt.Errorf("lock legacy launch of the merged ticket: %w", lookupErr)
+		}
+		if lookupErr == nil && queued.ClaimedAt != nil {
+			return ErrLegacyLaunchInProgress
+		}
+		if _, err := q.DeleteUnlaunchedLegacyLaunch(ctx, b.ID); err != nil {
+			return fmt.Errorf("delete unlaunched legacy launch of the merged ticket: %w", err)
 		}
 
 		// O motivo do cancelamento ficou só na auditoria de B, que passa a ser
@@ -187,7 +205,13 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		closedChanges.Set("assignee_id", a.AssigneeID, closed.AssigneeID)
 		closedChanges.Set("merged_ticket_id", nil, b.ID)
 		closedChanges.Set("merged_protocol", nil, b.Protocol)
-		return recordTicketReason(ctx, q, a.ID, "ticket_closed_by_merge", actor.ID, cancelReason, closedChanges)
+		if err := recordTicketReason(ctx, q, a.ID, "ticket_closed_by_merge", actor.ID, cancelReason, closedChanges); err != nil {
+			return err
+		}
+		// A, que recebeu a mesclagem, entra na fila do legado na mesma
+		// transação, quando a chave do automático está ligada (#418). B, o
+		// mesclado, nunca é lançável.
+		return launch.enqueue(ctx, q, closed.ID)
 	})
 	if err != nil {
 		return db.Ticket{}, err
@@ -195,5 +219,6 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 	// Both lists change: B leaves the attendance and A leaves the pending ones.
 	s.hub.Publish(TicketChanged(closed.SectorID, closed.ID))
 	s.hub.Publish(TicketChanged(merged.SectorID, merged.ID))
+	launch.wake(s)
 	return closed, nil
 }

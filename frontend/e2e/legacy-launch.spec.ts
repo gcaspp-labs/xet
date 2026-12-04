@@ -120,6 +120,63 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   expect((await statusOf(page)).pending).toBeGreaterThan(0)
 })
 
+test('a chave do automático salva na hora e funciona durante a pausa', async ({ page }) => {
+  // A chave e a pausa são separadas: durante a pausa ela mostra o estado real e
+  // continua funcionando. A rota é interceptada para não ligar o automático no
+  // banco compartilhado pelos outros testes.
+  type Settings = {
+    automaticEnabled: boolean
+    paused: boolean
+    pausedReason: string | null
+    consecutiveFailures: number
+  }
+  let settings: Settings = {
+    automaticEnabled: false,
+    paused: true,
+    pausedReason: 'Legado fora do ar.',
+    consecutiveFailures: 3,
+  }
+  const puts: { automaticEnabled?: boolean; resume?: boolean }[] = []
+  await page.route('**/api/legacy-launch-settings', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as {
+        automaticEnabled?: boolean
+        resume?: boolean
+      }
+      puts.push(body)
+      if (body.automaticEnabled !== undefined) {
+        settings = { ...settings, automaticEnabled: body.automaticEnabled }
+      }
+      await route.fulfill({ json: settings })
+      return
+    }
+    await route.fulfill({ json: settings })
+  })
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/legado')
+  await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
+
+  // Pausada e desligada: a chave mostra o estado real e não fica travada.
+  await expect(page.getByText('A chave salva assim que você muda.')).toBeVisible()
+  const off = page.getByRole('switch', { name: 'Desligado' })
+  await expect(off).toBeEnabled()
+
+  // Ligar salva na hora, sem deploy.
+  await off.click()
+  await expect(page.getByRole('switch', { name: 'Ligado' })).toBeVisible()
+  await expect.poll(() => puts.at(-1)).toEqual({ automaticEnabled: true })
+  await expect(page.getByText('Lançamento automático ligado')).toBeVisible()
+
+  // Desligar também, e o estado real continua à mostra durante a pausa.
+  await page.getByRole('switch', { name: 'Ligado' }).click()
+  await expect(page.getByRole('switch', { name: 'Desligado' })).toBeVisible()
+  await expect.poll(() => puts.at(-1)).toEqual({ automaticEnabled: false })
+  await expect(
+    page.getByText('Os chamados encerrados antes de ligar a chave entram pelo lote.'),
+  ).toBeVisible()
+})
+
 test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({ page }) => {
   // A etiqueta é decidida pelo estado que a API devolve; a rota é interceptada
   // para montar a espera de nova tentativa, que um teste com banco real não

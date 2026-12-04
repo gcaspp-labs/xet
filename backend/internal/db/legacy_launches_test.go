@@ -687,7 +687,7 @@ func TestListLaunchableTicketsSince(t *testing.T) {
 
 func TestLegacyLaunchSettings(t *testing.T) {
 	t.Parallel()
-	_, q, _ := newLaunchBase(t)
+	pool, q, _ := newLaunchBase(t)
 	ctx := t.Context()
 
 	settings, err := q.GetLegacyLaunchSettings(ctx)
@@ -699,26 +699,41 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("default settings = %+v", settings)
 	}
 
-	pausedAt := time.Now()
-	updated, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{
-		AutomaticEnabled:    true,
-		ConsecutiveFailures: 3,
-		PausedAt:            &pausedAt,
-		PausedReason:        ptr("Login recusado."),
+	// Só a chave, sem resume: liga sem mexer na pausa.
+	on, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{
+		AutomaticEnabled: ptr(true),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !updated.AutomaticEnabled || updated.ConsecutiveFailures != 3 || updated.PausedAt == nil ||
-		updated.PausedReason == nil || *updated.PausedReason != "Login recusado." {
-		t.Fatalf("updated settings = %+v", updated)
+	if !on.AutomaticEnabled || on.ConsecutiveFailures != 0 || on.PausedAt != nil {
+		t.Fatalf("settings after turning on = %+v", on)
 	}
 
-	reset, err := q.ResetLegacyLaunchPause(ctx)
+	// A pausa gravada pela #422 fica; mudar a chave não a limpa.
+	if _, err := pool.Exec(ctx, `
+		update legacy_launch_settings
+		set paused_at = now(), paused_reason = 'Login recusado.', consecutive_failures = 3
+		where id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	off, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{
+		AutomaticEnabled: ptr(false),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reset.AutomaticEnabled || reset.ConsecutiveFailures != 0 || reset.PausedAt != nil || reset.PausedReason != nil {
-		t.Fatalf("reset settings = %+v", reset)
+	if off.AutomaticEnabled || off.ConsecutiveFailures != 3 || off.PausedAt == nil ||
+		off.PausedReason == nil || *off.PausedReason != "Login recusado." {
+		t.Fatalf("settings after turning off while paused = %+v", off)
+	}
+
+	// Só o resume limpa a pausa e a contagem, sem mexer na chave.
+	resumed, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{Resume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.AutomaticEnabled || resumed.ConsecutiveFailures != 0 || resumed.PausedAt != nil || resumed.PausedReason != nil {
+		t.Fatalf("settings after resume = %+v", resumed)
 	}
 }

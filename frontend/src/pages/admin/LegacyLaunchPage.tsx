@@ -23,9 +23,10 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -37,18 +38,20 @@ import {
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
   type LegacyLaunchError,
+  type LegacyLaunchSettings,
   type LegacyLaunchStatus,
   useEnqueueLegacyLaunchBatch,
   useLegacyLaunchBatchCount,
+  useLegacyLaunchSettings,
   useLegacyLaunchStatus,
   useRetryLegacyLaunch,
+  useUpdateLegacyLaunchSettings,
 } from '@/lib/legacy-launch'
 import { cn } from '@/lib/utils'
 
 // Configurações › Sistema legado (spec #410, lote fase 1; protótipo aprovado na
-// variante A, seções empilhadas). O lugar do alerta de pausa (#422) é o topo da
-// página, antes dos cartões, e o da chave do lançamento automático (#418) é o
-// primeiro cartão; os dois entram nos tickets deles.
+// variante A, seções empilhadas). A chave do lançamento automático (#418) é o
+// primeiro cartão; o alerta de pausa (#422) é o topo da página.
 
 // Data do lote no formato da tela, sem passar por fuso: o valor já é AAAA-MM-DD.
 const formatDay = (day: string) => day.split('-').reverse().join('/')
@@ -138,6 +141,84 @@ function ContagemDoLote({ since, count }: { since: string; count: number }) {
       <strong className="mono-num font-semibold">{count}</strong> chamados encerrados desde{' '}
       {formatDay(since)} ainda não lançados.
     </p>
+  )
+}
+
+function CartaoAutomatico({
+  settings,
+  loading,
+  failed,
+  saving,
+  error,
+  onRetry,
+  onChange,
+}: {
+  settings: LegacyLaunchSettings | undefined
+  loading: boolean
+  failed: boolean
+  saving: boolean
+  error: string | undefined
+  onRetry: () => void
+  onChange: (enabled: boolean) => void
+}) {
+  const enabled = settings?.automaticEnabled ?? false
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Lançamento automático</CardTitle>
+        <CardDescription>
+          Liga e desliga o lançamento sem deploy. A chave salva assim que você muda.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {loading ? (
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-5 w-32" />
+            <Skeleton className="h-4 w-80 max-w-full" />
+          </div>
+        ) : failed ? (
+          <Alert variant="warning">
+            <TriangleAlert strokeWidth={1.7} aria-hidden />
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              Não foi possível carregar a chave do lançamento automático.
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                Tentar de novo
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <>
+            <Field orientation="horizontal">
+              <Switch
+                id="legado-automatico"
+                checked={enabled}
+                disabled={saving}
+                onCheckedChange={onChange}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="legado-automatico">
+                  {enabled ? 'Ligado' : 'Desligado'}
+                </FieldLabel>
+                <FieldDescription>
+                  {enabled
+                    ? 'Chamados encerrados entram na fila e o robô lança sozinho, de poucos em poucos minutos.'
+                    : 'Os chamados encerrados só entram na fila pelo lote. Os que já estão na fila continuam.'}
+                </FieldDescription>
+              </FieldContent>
+            </Field>
+            {error && (
+              <Alert variant="warning">
+                <TriangleAlert strokeWidth={1.7} aria-hidden />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <p className="caption text-ink-faint">
+              Os chamados encerrados antes de ligar a chave entram pelo lote.
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -461,7 +542,10 @@ export default function LegacyLaunchPage() {
   const [since, setSince] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [retryError, setRetryError] = useState<string>()
+  const [settingsError, setSettingsError] = useState<string>()
   const status = useLegacyLaunchStatus()
+  const settings = useLegacyLaunchSettings()
+  const updateSettings = useUpdateLegacyLaunchSettings()
   const count = useLegacyLaunchBatchCount(since)
   const enqueue = useEnqueueLegacyLaunchBatch()
   const retry = useRetryLegacyLaunch()
@@ -489,11 +573,34 @@ export default function LegacyLaunchPage() {
     })
   }
 
+  const toggleAutomatic = (enabled: boolean) => {
+    setSettingsError(undefined)
+    updateSettings.mutate(
+      { automaticEnabled: enabled },
+      {
+        onSuccess: () =>
+          toast.success(
+            enabled ? 'Lançamento automático ligado' : 'Lançamento automático desligado',
+          ),
+        onError: (error) => setSettingsError(error.message),
+      },
+    )
+  }
+
   return (
     <>
       <Topbar breadcrumb="Configurações" title="Sistema legado" />
       <PageContent>
         {status.isError && <AlertaRede onRetry={() => void status.refetch()} />}
+        <CartaoAutomatico
+          settings={settings.data}
+          loading={settings.isPending}
+          failed={settings.isError}
+          saving={updateSettings.isPending}
+          error={settingsError}
+          onRetry={() => void settings.refetch()}
+          onChange={toggleAutomatic}
+        />
         <CartaoLote
           since={since}
           onSinceChange={setSince}

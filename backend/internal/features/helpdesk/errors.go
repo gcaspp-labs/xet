@@ -106,6 +106,10 @@ var (
 	// ErrMerged refuses correcting a ticket that was merged into another: it
 	// keeps no subject nor resolution, and the link is not undone.
 	ErrMerged = errors.New("ticket merged into another")
+	// ErrLegacyLaunchInProgress refuses merging a ticket whose launch the robot
+	// already reserved: it may be reaching the legacy system now, and the merge
+	// would end up sending both tickets.
+	ErrLegacyLaunchInProgress = errors.New("ticket is being launched to the legacy system")
 )
 
 var (

@@ -168,3 +168,58 @@ func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(h.logger, w, r, err)
 	}
 }
+
+// legacyLaunchSettingsResponse is the state of the automatic launch: the key,
+// the pause and why it happened. The key and the pause are separate.
+type legacyLaunchSettingsResponse struct {
+	AutomaticEnabled    bool    `json:"automaticEnabled"`
+	Paused              bool    `json:"paused"`
+	PausedReason        *string `json:"pausedReason"`
+	ConsecutiveFailures int32   `json:"consecutiveFailures"`
+}
+
+func legacyLaunchSettingsResponseOf(settings helpdesk.LegacyLaunchSettings) legacyLaunchSettingsResponse {
+	out := legacyLaunchSettingsResponse{
+		AutomaticEnabled:    settings.AutomaticEnabled,
+		Paused:              settings.Paused,
+		ConsecutiveFailures: settings.ConsecutiveFailures,
+	}
+	if settings.Paused {
+		reason := settings.PausedReason
+		out.PausedReason = &reason
+	}
+	return out
+}
+
+// getLegacyLaunchSettings shows the key of the automatic launch and the
+// current pause, for the top of the screen.
+func (h *Handler) getLegacyLaunchSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := h.service.LegacyLaunchSettings(r.Context())
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, legacyLaunchSettingsResponseOf(settings))
+}
+
+// updateLegacyLaunchSettings turns the automatic launch on or off and, with
+// resume, clears the pause and the followed failures. The key is saved without
+// a deploy, and changing it never resumes the queue.
+func (h *Handler) updateLegacyLaunchSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		AutomaticEnabled *bool `json:"automaticEnabled"`
+		Resume           bool  `json:"resume"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	settings, err := h.service.UpdateLegacyLaunchSettings(r.Context(), helpdesk.LegacyLaunchSettingsUpdate{
+		AutomaticEnabled: body.AutomaticEnabled,
+		Resume:           body.Resume,
+	})
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, legacyLaunchSettingsResponseOf(settings))
+}
