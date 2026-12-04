@@ -172,6 +172,53 @@ describe('FourRAdapter: erros e listas do legado', () => {
     }
   })
 
+  it('lista de clientes vazia que demora a desenhar só vira "Cliente não encontrado" depois de estável', async () => {
+    // A grade vazia enquanto busca não é lista vazia: aqui a própria lista vazia
+    // só aparece depois do atraso. O robô tem de esperar a grade desenhar e ficar
+    // estável, sem responder "Cliente não encontrado" durante o carregamento.
+    const site = await startFakeLegacySite({ emptyClientLookup: true, gridDelayMs: 4_000 })
+    const adapter = adapterFor(site, { clientGridTimeoutMs: 10_000 })
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, clientCode: '111' }),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'fieldRefused' &&
+          error.fieldMessage === 'Cliente não encontrado na lista do legado',
+      )
+      const servedAt = site.clientLookupServedAt
+      assert.ok(servedAt !== undefined)
+      // Se tivesse concluído com a grade ainda carregando, a resposta chegaria
+      // antes de a lista vazia aparecer (o atraso é maior que a espera de
+      // estabilidade sozinha).
+      assert.ok(
+        Date.now() - servedAt >= 4_000,
+        `respondeu ${String(Date.now() - servedAt)} ms depois de servir a pesquisa, antes do atraso`,
+      )
+      assert.equal(site.launches.length, 0)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('botão "Próximo" que não deixa conferir o estado vira tela desconhecida, nunca "Cliente não encontrado"', async () => {
+    // Sem conseguir provar que não há próxima página, "Cliente não encontrado"
+    // seria um erro falso: a tela é desconhecida.
+    const site = await startFakeLegacySite({ unreadableNextButton: true })
+    const adapter = adapterFor(site)
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, clientCode: '333' }),
+        (error: unknown) => error instanceof LegacyError && error.code === 'screenUnknown',
+      )
+      assert.equal(site.launches.length, 0)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
   it('cliente fora de todas as páginas vira fieldRefused, sem lançar', async () => {
     const site = await startFakeLegacySite()
     const adapter = adapterFor(site)

@@ -370,13 +370,23 @@ export class FourRAdapter implements LegacyAdapter {
     if ((await next.count()) === 0) {
       return false
     }
-    const disabled = await next
-      .evaluate(
+    // Só o botão ausente ou comprovadamente desabilitado prova que não há
+    // próxima página. Se não der para ler o estado do botão, a tela é
+    // desconhecida: "Cliente não encontrado" seria um erro falso.
+    let disabled: boolean
+    try {
+      disabled = await next.evaluate(
         (element) =>
           element.classList.contains('gx-grid-paging-disabled') ||
           element.getAttribute('aria-disabled') === 'true',
       )
-      .catch(() => true)
+    } catch (cause) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('não foi possível verificar o botão "Próximo" da pesquisa de clientes', {
+          cause,
+        }),
+      })
+    }
     if (disabled) {
       return false
     }

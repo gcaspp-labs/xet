@@ -29,6 +29,8 @@ export type FakeLegacySite = {
   launches: FakeLaunch[]
   loginCount: number
   noticesShown: number
+  /** Quando a última página da "Pesquisa de Clientes" foi servida (epoch ms). */
+  clientLookupServedAt: number | undefined
   close(): Promise<void>
 }
 
@@ -52,8 +54,11 @@ export type FakeLegacyOptions = {
    * A grade chega vazia e só é preenchida depois deste tempo: imita a recarga
    * da GeneXus, que mostra a grade vazia enquanto busca. Vale para a lista de
    * Atendimentos Cadastrados (o `find` não pode concluir "nunca foi lançado"
-   * antes de a linha aparecer) e para as linhas da "Pesquisa de Clientes" (o
-   * robô não pode concluir "Cliente não encontrado" antes de elas desenharem).
+   * antes de a linha aparecer) e para a "Pesquisa de Clientes" (o robô não
+   * pode concluir "Cliente não encontrado" antes de as linhas desenharem).
+   * Combinado com `emptyClientLookup`, atrasa também a lista vazia de verdade:
+   * a grade — com as linhas, o campo escondido e a paginação — só aparece
+   * depois do atraso.
    */
   gridDelayMs?: number
   /**
@@ -62,6 +67,12 @@ export type FakeLegacyOptions = {
    * lista vazia).
    */
   emptyClientLookup?: boolean
+  /**
+   * O estado do botão "Próximo" não pode ser lido (a tela falha ao responder o
+   * `classList`): imita a tela que não deixa o robô provar que não há próxima
+   * página. Não pode virar "Cliente não encontrado".
+   */
+  unreadableNextButton?: boolean
 }
 
 const ROBOT_USER = 'robo'
@@ -99,6 +110,8 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     ignoreSearch: options.ignoreSearch ?? false,
     gridDelayMs: options.gridDelayMs ?? 0,
     emptyClientLookup: options.emptyClientLookup ?? false,
+    unreadableNextButton: options.unreadableNextButton ?? false,
+    clientLookupServedAt: undefined as number | undefined,
   }
 
   const server = createServer((request, response) => {
@@ -121,6 +134,9 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     get noticesShown() {
       return state.noticesShown
     },
+    get clientLookupServedAt() {
+      return state.clientLookupServedAt
+    },
     close: () => closeServer(server),
   }
 }
@@ -136,6 +152,8 @@ type State = {
   ignoreSearch: boolean
   gridDelayMs: number
   emptyClientLookup: boolean
+  unreadableNextButton: boolean
+  clientLookupServedAt: number | undefined
 }
 
 async function handle(state: State, request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -194,6 +212,7 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
       )
       return
     case '/prompt-cliente':
+      state.clientLookupServedAt = Date.now()
       send(
         response,
         200,
@@ -201,6 +220,7 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
           Number(url.searchParams.get('pagina') ?? '1'),
           state.gridDelayMs,
           state.emptyClientLookup,
+          state.unreadableNextButton,
         ),
       )
       return
@@ -369,7 +389,12 @@ function techniciansPage(state: State, search: string, status: string): string {
  * linha volta para o cadastro com o cliente e o setor escolhidos — é o que
  * recarrega a tela no legado real e refaz as listas de Usuário e Sistema.
  */
-function clientLookupPage(pageNumber: number, gridDelayMs: number, empty = false): string {
+function clientLookupPage(
+  pageNumber: number,
+  gridDelayMs: number,
+  empty = false,
+  unreadableNextButton = false,
+): string {
   const clients = empty ? [] : FAKE_CLIENTS
   const pages = Math.max(1, Math.ceil(clients.length / CLIENTS_PER_PAGE))
   const current = Math.min(Math.max(1, Number.isFinite(pageNumber) ? pageNumber : 1), pages)
@@ -394,30 +419,45 @@ function clientLookupPage(pageNumber: number, gridDelayMs: number, empty = false
     return `<span class="${classes}" title="${title}"${action}>&nbsp;&nbsp;</span>`
   }
 
-  const table = `<table>
+  const gridContent = `<table>
        <tr><th>RAZÃO SOCIAL</th><th style="display:none">CHAVE</th><th></th></tr>
        ${rows}
-     </table>`
-  // A GeneXus mostra a grade vazia enquanto busca e só depois desenha as linhas.
-  const grid =
-    gridDelayMs > 0 && rows.length > 0
-      ? `<div id="grade"></div>
-         <script>setTimeout(function () {
-           document.getElementById('grade').innerHTML = ${JSON.stringify(table)}
-         }, ${gridDelayMs})</script>`
-      : table
-
-  return page(
-    'Pesquisa de Clientes',
-    `<h1>Pesquisa de Clientes</h1>
-     ${grid}
+     </table>
      <input type="hidden" name="GridContainerDataV" value="${escapeHtml(data)}">
      <div class="gx-grid-paging-bar">
        ${paging('First', 'Primeiro', 1, current === 1)}
        ${paging('Previous', 'Anterior', current - 1, current === 1)}
        ${paging('Next', 'Próximo', current + 1, current === pages)}
        ${paging('Last', 'Último', pages, current === pages)}
-     </div>`,
+     </div>`
+  // A GeneXus mostra a grade vazia enquanto busca e só depois desenha o
+  // resultado: as linhas ou a lista vazia de verdade. Enquanto o atraso corre,
+  // a grade ainda não existe — nem as linhas, nem a lista vazia, nem a
+  // paginação —, então vazio por um instante não é "lista vazia".
+  const grid =
+    gridDelayMs > 0
+      ? `<div id="grade"></div>
+         <script>setTimeout(function () {
+           document.getElementById('grade').innerHTML = ${JSON.stringify(gridContent)}
+         }, ${gridDelayMs})</script>`
+      : gridContent
+
+  const breakNext = unreadableNextButton
+    ? `<script>(function () {
+         var next = document.querySelector('.PagingButtonsNext')
+         if (next !== null) {
+           Object.defineProperty(next, 'classList', {
+             get: function () { throw new Error('estado do botão indisponível') },
+           })
+         }
+       })()</script>`
+    : ''
+
+  return page(
+    'Pesquisa de Clientes',
+    `<h1>Pesquisa de Clientes</h1>
+     ${grid}
+     ${breakNext}`,
   )
 }
 
