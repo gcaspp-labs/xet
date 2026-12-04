@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 import type { Page } from 'playwright'
+import { legacyPassword } from '../config.js'
 import { capture, stamp, summarize } from './dump.js'
 
 /**
@@ -19,7 +20,9 @@ import { capture, stamp, summarize } from './dump.js'
  * Sem `--headless`, o navegador abre com janela: entre, percorra
  * Movimento → Atendimentos → Técnicos, clique no "+" e volte ao terminal para
  * pressionar Enter. Com `--headless`, tenta entrar sozinha com as variáveis
- * acima; para percorrer o caminho até o cadastro sem janela, use `npm run walk`.
+ * acima; a senha pode vir de `LEGACY_PASSWORD` ou do arquivo apontado por
+ * `LEGACY_PASSWORD_FILE`, que tem prioridade. Para percorrer o caminho até o
+ * cadastro sem janela, use `npm run walk`.
  */
 
 type MapOptions = {
@@ -94,7 +97,7 @@ function parseOptions(args: string[]): MapOptions | undefined {
   return {
     baseUrl,
     user: optionalEnv('LEGACY_USER'),
-    password: optionalEnv('LEGACY_PASSWORD'),
+    password: legacyPassword(process.env),
     targetUrl,
     headless: args.includes('--headless'),
     withOptions: args.includes('--lists'),

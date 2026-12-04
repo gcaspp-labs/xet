@@ -1,8 +1,8 @@
 # Contêiner do robô do legado: Node 24 com o Chromium do Playwright.
 #
 # O robô é um app separado (spec #410): se o navegador travar, o backend e o
-# WhatsApp continuam no ar. A senha do legado só existe no ambiente deste
-# processo, nunca na imagem, no backend, no banco ou no log.
+# WhatsApp continuam no ar. A senha do legado só existe no arquivo do Docker
+# secret montado neste processo, nunca na imagem, no backend, no banco ou no log.
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /app

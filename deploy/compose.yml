@@ -70,9 +70,10 @@ services:
 
   # Robô do legado (spec #410): app separado com Chromium próprio, para uma
   # trava no navegador não derrubar o backend nem o WhatsApp. A senha do
-  # legado fica SÓ aqui, no ambiente deste serviço; o backend e o banco não a
-  # conhecem. Sem porta publicada: o backend o alcança pela rede interna e ele
-  # usa a rede de saída só para chegar à tela da 4R.
+  # legado chega SÓ a este serviço, como Docker secret montado em arquivo
+  # (`/run/secrets/legacy_password`); o backend e o banco não a conhecem. Sem
+  # porta publicada: o backend o alcança pela rede interna e ele usa a rede de
+  # saída só para chegar à tela da 4R.
   #
   # Fica no profile `robot`: sem `--profile robot` (ou COMPOSE_PROFILES=robot)
   # o XET sobe sem o robô e sem precisar das credenciais dele. As chaves usam
@@ -101,7 +102,12 @@ services:
       # do robot/Dockerfile é o único lugar onde esse padrão é definido.
       LEGACY_BASE_URL: ${LEGACY_BASE_URL:-}
       LEGACY_USER: ${LEGACY_USER:-}
-      LEGACY_PASSWORD: ${LEGACY_PASSWORD:-}
+      # Só o caminho. A senha em si vem do secret `legacy_password`, criado a
+      # partir de LEGACY_PASSWORD do `.env`; assim ela não aparece no
+      # `docker inspect` nem no ambiente do contêiner.
+      LEGACY_PASSWORD_FILE: /run/secrets/legacy_password
+    secrets:
+      - legacy_password
     networks:
       - robot-internal
       - robot-egress
@@ -136,6 +142,17 @@ volumes:
   media-data:
   caddy-data:
   caddy-config:
+
+# A senha do legado (4R) vai ao robô como arquivo, não como variável de
+# ambiente. O Compose lê LEGACY_PASSWORD do `.env` e a monta em
+# `/run/secrets/legacy_password` só no `legacy-robot`; por isso ela não aparece
+# no `docker inspect`. Com o profile `robot` ligado, a chave precisa existir no
+# `.env` (vazia é aceita; ausente faz o Compose recusar a subida). Ao trocar a
+# senha, recrie o robô para o secret novo valer:
+# `docker compose ... --profile robot up -d --force-recreate legacy-robot`.
+secrets:
+  legacy_password:
+    environment: LEGACY_PASSWORD
 
 networks:
   # Sem saída para fora: só o backend e o transcriber falam nela.

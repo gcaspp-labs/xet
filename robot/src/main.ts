@@ -9,8 +9,9 @@ import { XetClient } from './xet/client.js'
 
 /**
  * Entrada do processo de longa duração: sobe o `POST /wake`, monta o adaptador
- * real e o cliente do XET e entra no laço. A senha do legado e o token ficam
- * só no ambiente; o log troca os dois por `***` se algum dia aparecerem.
+ * real e o cliente do XET e entra no laço. A senha do legado (do arquivo do
+ * Docker secret ou, localmente, do ambiente) e o token nunca entram no log: o
+ * logger troca os dois por `***` se algum dia aparecerem.
  */
 export type StartDeps = {
   createAdapter?: (config: RobotConfig, logger: Logger) => LegacyAdapter

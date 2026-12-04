@@ -157,6 +157,36 @@ describe('credenciais', () => {
     assert.ok(!result.stderr.includes(secret))
   })
 
+  it('a senha lida do arquivo de LEGACY_PASSWORD_FILE é redigida no log', async () => {
+    const secret = 'senha-do-arquivo-123'
+    const dir = mkdtempSync(join(tmpdir(), 'robot-cli-'))
+    const path = join(dir, 'legacy_password')
+    writeFileSync(path, `${secret}\n`, 'utf8')
+    const err: string[] = []
+
+    const code = await main(
+      ['launch', '--data', dataFile(sampleData)],
+      {
+        stdout: () => undefined,
+        stderr: (text) => err.push(text),
+        env: { LEGACY_PASSWORD_FILE: path },
+      },
+      {
+        createAdapter: () => ({
+          launch: async () => {
+            throw new Error(`falhou com ${secret}`)
+          },
+          find: async () => null,
+        }),
+      },
+    )
+
+    const stderr = err.join('\n')
+    assert.equal(code, 3)
+    assert.match(stderr, /\*\*\*/)
+    assert.ok(!stderr.includes(secret))
+  })
+
   it('a saída de erro de um lançamento não carrega credencial', async () => {
     const fake = new FakeLegacyAdapter()
     fake.failAlways(new LegacyError('loginRefused'))

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { parseLaunchData, LaunchDataError } from './launch-data.js'
 import { LegacyError, type LegacyAdapter } from './legacy/adapter.js'
-import { loadLegacyConfig, ConfigError } from './config.js'
+import { loadLegacyConfig, legacyPassword, ConfigError } from './config.js'
 import { createLogger, type Logger } from './log.js'
 import { FourRAdapter } from './legacy/fourr.js'
 
@@ -23,7 +23,8 @@ const USAGE = `Uso:
   npm run launch -- --data <arquivo.json>   lança um atendimento e imprime o número do legado
   npm run find -- --protocol <protocolo>    procura o lançamento pelo protocolo do XET
 
-Credenciais e endereço vêm só de LEGACY_BASE_URL, LEGACY_USER e LEGACY_PASSWORD.
+Credenciais e endereço vêm só de LEGACY_BASE_URL, LEGACY_USER e LEGACY_PASSWORD; a
+senha também pode vir do arquivo apontado por LEGACY_PASSWORD_FILE, que tem prioridade.
 Saída: JSON no stdout. Código de saída: 0 sucesso, 1 erro do legado, 2 entrada ou configuração inválida, 3 erro inesperado.
 `
 
@@ -46,7 +47,7 @@ export async function main(
   }
 
   const logger = createLogger({
-    secrets: [io.env.LEGACY_PASSWORD ?? ''],
+    secrets: [legacyPassword(io.env) ?? ''],
     write: (line) => io.stderr(line),
   })
 
