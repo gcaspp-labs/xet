@@ -34,6 +34,31 @@ async function statusOf(page: Page) {
   return (await response.json()) as Status
 }
 
+// Deixa o setor do teste conectado, como o celular do setor: o sino do
+// supervisor mostraria o número desconectado e a contagem deixaria de medir só
+// a pausa do lançamento.
+async function connectTestSector(baseURL: string, sectorId: number) {
+  const api = await apiRequest.newContext({ baseURL })
+  const login = await api.post('/api/auth/login', {
+    data: { email: admin.email, password: admin.password },
+  })
+  expect(login.ok()).toBeTruthy()
+  expect((await api.post(`/api/sectors/${sectorId}/connection`)).ok()).toBeTruthy()
+  expect((await api.post(`/api/test/messaging/sectors/${sectorId}/pair`)).ok()).toBeTruthy()
+  // O sino do supervisor considera desconectado enquanto a conexão não fecha.
+  let status = ''
+  for (let i = 0; i < 50 && status !== 'connected'; i++) {
+    const sectors = (await (await api.get('/api/sectors')).json()) as {
+      id: number
+      connectionStatus: string
+    }[]
+    status = sectors.find((s) => s.id === sectorId)?.connectionStatus ?? ''
+    if (status !== 'connected') await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  await api.dispose()
+  expect(status).toBe('connected')
+}
+
 // Faz o papel do robô até a fila não ter mais o que entregar: as reservas que
 // saem e não são do teste recebem um erro de campo recusado, que não conta para
 // a pausa por falhas seguidas (#422), para não ficarem presas.
@@ -279,10 +304,14 @@ test('atendente e supervisor não abrem a tela do sistema legado', async ({ page
   expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(403)
 })
 
-test('a pausa do lançamento aparece no sino, na tela e o Retomar a limpa', async ({
+test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a limpa', async ({
   page,
+  baseURL,
   onlySectors,
 }) => {
+  const { sector, agent, supervisor } = await seedSector(baseURL!)
+  await connectTestSector(baseURL!, sector.id)
+
   // O estado da pausa é montado nas rotas: o banco é compartilhado pelos testes
   // em paralelo, e pausar de verdade aqui pararia o robô dos outros.
   type Settings = {
@@ -338,8 +367,9 @@ test('a pausa do lançamento aparece no sino, na tela e o Retomar a limpa', asyn
       },
     }),
   )
-  // Só a pausa no sino: sem setores, não há número desconectado de outro teste.
-  await onlySectors()
+  // Só o setor do teste no sino: a pausa é o único item possível, e o
+  // supervisor não vê número desconectado de outro teste.
+  await onlySectors(sector.id)
 
   await signIn(page, admin.email, admin.password)
   const bell = page.getByRole('banner').getByRole('button', { name: /^Notificações/ })
@@ -356,7 +386,33 @@ test('a pausa do lançamento aparece no sino, na tela e o Retomar a limpa', asyn
   await expect(alert).toContainText(`O login no legado foi recusado em ${expectedPausedAt}`)
   await expect(alert).toContainText('Nada foi perdido')
 
-  // Retomar limpa a pausa e a contagem, e o item sai do sino.
+  // A pausa é só do administrador: o atendente não vê o item nem a contagem.
+  await clearSession(page)
+  await signIn(page, agent, userPassword)
+  await expect(bell).toHaveAccessibleName('Notificações')
+  await bell.click()
+  await expect(page.getByRole('dialog').getByText('Nenhuma notificação.')).toBeVisible()
+  await expect(
+    page.getByRole('dialog').getByRole('link', { name: /Lançamento no legado pausado/ }),
+  ).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // O supervisor também não, mesmo com o setor dele no sino.
+  await clearSession(page)
+  await signIn(page, supervisor, userPassword)
+  await expect(bell).toHaveAccessibleName('Notificações')
+  await bell.click()
+  await expect(page.getByRole('dialog').getByText('Nenhuma notificação.')).toBeVisible()
+  await expect(
+    page.getByRole('dialog').getByRole('link', { name: /Lançamento no legado pausado/ }),
+  ).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // O administrador volta e retoma: a pausa sai do alerta e do sino.
+  await clearSession(page)
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/legado')
+  await expect(alert).toBeVisible()
   await alert.getByRole('button', { name: 'Retomar lançamentos' }).click()
   await expect.poll(() => puts.at(-1)).toEqual({ resume: true })
   await expect(page.getByText('Lançamentos retomados')).toBeVisible()
