@@ -95,6 +95,8 @@ O XET conta as falhas seguidas do robô em `legacy_launch_settings.consecutive_f
 
 Enquanto a fila está pausada, `POST /internal/legacy/next` responde `204` e não entrega nada ao robô, em qualquer modo: o lote já enfileirado continua **A lançar** e nada se perde. Os resultados de reservas que já estavam com o robô continuam aceitos. A pausa guarda o motivo em português (`O legado ficou fora do ar`, `O login no legado foi recusado` ou `A tela do legado mudou`) e a data da primeira falha que a causou. Só o **Retomar lançamentos** (`resume: true`) limpa a pausa e a contagem, sem mexer na chave do automático.
 
+Uma reserva que vence sem resposta do robô vira `unknown_result` direto no banco (`ReleaseStaleLegacyLaunchClaim`) e **não** conta para a pausa: não é uma falha reportada pelo robô. Com a fila pausada, o `next` responde `204` antes de soltar a reserva vencida, então ela fica presa até o **Retomar lançamentos**: nada se perde, só espera.
+
 ### Acordar — `POST <LEGACY_ROBOT_URL>/wake`
 
 Quando há trabalho novo, o XET avisa o robô com o mesmo token e limite de 2 segundos. Se o aviso falhar, o fluxo segue: o robô pergunta sozinho a cada minuto.
