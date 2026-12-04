@@ -458,8 +458,9 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   await clearSession(page)
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
-  await expect(page.getByRole('heading', { name: 'Atendimento' })).toBeVisible()
-  await expect(page.getByRole('status', { name: 'Lançamento no 4R' })).toHaveCount(0)
+  const ficha = page.getByRole('region', { name: 'Atendimento' })
+  await expect(ficha).toBeVisible()
+  await expect(ficha.getByRole('status', { name: 'Lançamento no 4R' })).toHaveCount(0)
 
   // O atendente e o supervisor de outro setor recebem 403 no retry, mesmo pela API.
   expect((await page.request.post(`/api/legacy-launch/${ticketId}/retry`)).status()).toBe(403)
