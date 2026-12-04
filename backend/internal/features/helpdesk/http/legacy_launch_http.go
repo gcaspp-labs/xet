@@ -163,7 +163,7 @@ func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, helpdesk.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, msgLegacyLaunchNotFound)
 	case errors.Is(err, helpdesk.ErrForbidden):
-		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchNotFound):
 		httpx.WriteError(w, http.StatusNotFound, msgLegacyLaunchNotFound)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchPaused):

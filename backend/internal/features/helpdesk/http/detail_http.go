@@ -156,9 +156,12 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 			ID: *t.MergedIntoID, Protocol: *t.MergedIntoProtocol, Status: t.MergedIntoStatus.TicketStatus,
 		}
 	}
-	// A situação do lançamento é do supervisor e do administrador; o atendente
-	// não a recebe, mesmo tendo acesso ao chamado (#421, spec #410).
-	if t.LegacyLaunchStatus.Valid && auth.CurrentUser(r.Context()).HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
+	// A situação do lançamento é do supervisor e do administrador que atuam no
+	// setor do chamado, a mesma permissão do Tentar de novo (#421, spec #410):
+	// quem só vê o chamado pela cadeia de transferências não recebe o bloco,
+	// para a tela não oferecer um botão que a API recusaria com 403.
+	actor := auth.CurrentUser(r.Context())
+	if t.LegacyLaunchStatus.Valid && actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) && actor.CanAccessSector(t.SectorID) {
 		out.LegacyLaunch = &legacyLaunchResponse{
 			Status:       t.LegacyLaunchStatus.LegacyLaunchStatus,
 			LegacyNumber: t.LegacyNumber,

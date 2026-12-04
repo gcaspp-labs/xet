@@ -771,6 +771,45 @@ func TestLegacyLaunchInTicketDetail(t *testing.T) {
 	}
 }
 
+// TestLegacyLaunchHiddenFromDestinationSupervisor proves the situation of the
+// launch in the details follows the same permission as the Tentar de novo: a
+// supervisor who only sees the ticket through the chain of transfers does not
+// receive the block, so the screen never offers a button the API refuses with
+// 403 (#421).
+func TestLegacyLaunchHiddenFromDestinationSupervisor(t *testing.T) {
+	t.Parallel()
+	c := newSectorTransfer(t)
+	e := c.e
+	e.connectSector(c.rh)
+
+	// O setor de destino tem um supervisor, que passa a ver a origem pela
+	// cadeia de transferências.
+	sup := e.User("sup-rh@exemplo.com", db.UserRoleSupervisor, &c.rh)
+	supToken := e.Login(sup.Email, testPassword)
+
+	if resp := e.sectorTransfer(c.ticket.ID, c.anaToken, map[string]any{"sectorId": c.rh}); resp.Status != http.StatusOK {
+		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
+	}
+	// A linha é gravada à mão: um chamado transferido não entra na fila, mas o
+	// detalhe não pode entregar o bloco a quem não pode tentar de novo.
+	if _, err := e.Pool.Exec(t.Context(), `insert into legacy_launches (ticket_id) values ($1)`, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// O destino vê o chamado, mas não a situação do lançamento, e continua sem
+	// poder tentar de novo.
+	if detail := e.detailOf(c.ticket.ID, supToken); detail["legacyLaunch"] != nil {
+		t.Fatalf("destination supervisor: legacyLaunch = %v, want null", detail["legacyLaunch"])
+	}
+	if resp := e.retryLegacyLaunch(c.ticket.ID, supToken); resp.Status != http.StatusForbidden {
+		t.Fatalf("destination supervisor retry: status %d, body %v", resp.Status, resp.Body)
+	}
+	// O supervisor do setor do chamado continua recebendo o bloco.
+	if block, ok := e.detailOf(c.ticket.ID, c.supToken)["legacyLaunch"].(map[string]any); !ok || block["status"] != "pending" {
+		t.Fatalf("sector supervisor: legacyLaunch = %v, want the block", block)
+	}
+}
+
 // TestLegacyLaunchErrorReasonInTicketDetail proves the reason of a failed
 // launch comes in Portuguese in the block of the details (#421).
 func TestLegacyLaunchErrorReasonInTicketDetail(t *testing.T) {
