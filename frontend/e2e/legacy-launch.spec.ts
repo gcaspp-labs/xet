@@ -1,5 +1,13 @@
-import { expect, request as apiRequest, test, type Page } from '@playwright/test'
-import { admin, clearSession, seedClosedTicket, seedSector, signIn, userPassword } from './fixtures'
+import { expect, request as apiRequest, type Page } from '@playwright/test'
+import {
+  admin,
+  clearSession,
+  seedClosedTicket,
+  seedSector,
+  signIn,
+  test,
+  userPassword,
+} from './fixtures'
 
 // A API interna com o robô não passa pelo proxy do frontend: fala direto com o
 // backend da suíte, na mesma porta do playwright.config.ts.
@@ -27,7 +35,8 @@ async function statusOf(page: Page) {
 }
 
 // Faz o papel do robô até a fila não ter mais o que entregar: as reservas que
-// saem e não são do teste recebem um erro passageiro, para não ficarem presas.
+// saem e não são do teste recebem um erro de campo recusado, que não conta para
+// a pausa por falhas seguidas (#422), para não ficarem presas.
 async function drainRobotQueue() {
   const api = await apiRequest.newContext({
     baseURL: backendURL,
@@ -44,7 +53,7 @@ async function drainRobotQueue() {
       data: {
         claimId: claim.claimId,
         outcome: 'failed',
-        errorKind: 'unavailable',
+        errorKind: 'field_refused',
         errorReason: 'Teste ponta a ponta.',
       },
     })
@@ -268,4 +277,89 @@ test('atendente e supervisor não abrem a tela do sistema legado', async ({ page
 
   // O backend recusa a API mesmo chamando direto.
   expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(403)
+})
+
+test('a pausa do lançamento aparece no sino, na tela e o Retomar a limpa', async ({
+  page,
+  onlySectors,
+}) => {
+  // O estado da pausa é montado nas rotas: o banco é compartilhado pelos testes
+  // em paralelo, e pausar de verdade aqui pararia o robô dos outros.
+  type Settings = {
+    automaticEnabled: boolean
+    paused: boolean
+    pausedReason: string | null
+    consecutiveFailures: number
+  }
+  type Pause = { reason: string; at: string } | null
+  const pausedAt = '2026-12-03T11:41:00.000Z'
+  const date = new Date(pausedAt)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  // A tela usa a data e a hora locais do navegador, como o resto do XET.
+  const expectedPausedAt = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} às ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  let settings: Settings = {
+    automaticEnabled: false,
+    paused: true,
+    pausedReason: 'O login no legado foi recusado',
+    consecutiveFailures: 1,
+  }
+  let pause: Pause = { reason: settings.pausedReason!, at: pausedAt }
+  const puts: { automaticEnabled?: boolean; resume?: boolean }[] = []
+
+  await page.route('**/api/legacy-launch-settings', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as {
+        automaticEnabled?: boolean
+        resume?: boolean
+      }
+      puts.push(body)
+      if (body.resume) {
+        settings = { ...settings, paused: false, pausedReason: null, consecutiveFailures: 0 }
+        pause = null
+      }
+      if (body.automaticEnabled !== undefined) {
+        settings = { ...settings, automaticEnabled: body.automaticEnabled }
+      }
+      await route.fulfill({ json: settings })
+      return
+    }
+    await route.fulfill({ json: settings })
+  })
+  await page.route('**/api/legacy-launch/status', (route) =>
+    route.fulfill({
+      json: {
+        launched: 0,
+        failed: 0,
+        pending: 1,
+        waitingRetry: 0,
+        waitingRetryAttempt: 0,
+        errors: [],
+        paused: pause,
+      },
+    }),
+  )
+  // Só a pausa no sino: sem setores, não há número desconectado de outro teste.
+  await onlySectors()
+
+  await signIn(page, admin.email, admin.password)
+  const bell = page.getByRole('banner').getByRole('button', { name: /^Notificações/ })
+  await expect(bell).toHaveAccessibleName('Notificações, 1 pendente')
+
+  // O item fixo do sino leva à tela do sistema legado.
+  await bell.click()
+  const popover = page.getByRole('dialog')
+  await popover.getByRole('link', { name: /Lançamento no legado pausado/ }).click()
+  await expect(page).toHaveURL(/\/admin\/legado$/)
+
+  // O alerta mostra o motivo e a data da pausa.
+  const alert = page.getByRole('alert').filter({ hasText: 'Lançamento pausado' })
+  await expect(alert).toContainText(`O login no legado foi recusado em ${expectedPausedAt}`)
+  await expect(alert).toContainText('Nada foi perdido')
+
+  // Retomar limpa a pausa e a contagem, e o item sai do sino.
+  await alert.getByRole('button', { name: 'Retomar lançamentos' }).click()
+  await expect.poll(() => puts.at(-1)).toEqual({ resume: true })
+  await expect(page.getByText('Lançamentos retomados')).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  await expect(bell).toHaveAccessibleName('Notificações')
 })
