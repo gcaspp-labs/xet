@@ -1057,7 +1057,8 @@ select
     n.id as next_id, n.protocol as next_protocol, ns.name as next_sector_name,
     t.transfer_reason as next_transfer_reason,
     t.pending_reason, t.pending_at, t.pending_by_id, pu.name as pending_by_name,
-    t.merged_into_ticket_id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status
+    t.merged_into_ticket_id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
+    l.status as legacy_launch_status, l.legacy_number, l.launched_at, l.error_reason
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -1072,6 +1073,7 @@ left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join users pu on pu.id = t.pending_by_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
+left join legacy_launches l on l.ticket_id = t.id
 where t.id = $1
 `
 
@@ -1121,8 +1123,15 @@ type GetTicketDetailRow struct {
 	MergedIntoID           *int64
 	MergedIntoProtocol     *string
 	MergedIntoStatus       NullTicketStatus
+	LegacyLaunchStatus     NullLegacyLaunchStatus
+	LegacyNumber           *string
+	LaunchedAt             *time.Time
+	ErrorReason            *string
 }
 
+// The detail comes with the situation of the legacy launch, if any (#421): the
+// situation, the number and the date of the launched one and the reason of the
+// error. The handler only shows it to the supervisor and the administrator.
 func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetailRow, error) {
 	row := q.db.QueryRow(ctx, getTicketDetail, id)
 	var i GetTicketDetailRow
@@ -1172,6 +1181,10 @@ func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetai
 		&i.MergedIntoID,
 		&i.MergedIntoProtocol,
 		&i.MergedIntoStatus,
+		&i.LegacyLaunchStatus,
+		&i.LegacyNumber,
+		&i.LaunchedAt,
+		&i.ErrorReason,
 	)
 	return i, err
 }

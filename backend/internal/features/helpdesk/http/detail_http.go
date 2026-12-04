@@ -41,6 +41,20 @@ type ticketDetailResponse struct {
 	CanMergeIntoPending bool `json:"canMergeIntoPending,omitempty"`
 	// MergedInto is the ticket this one was merged into; only on a merged one.
 	MergedInto *mergedTicketResponse `json:"mergedInto,omitempty"`
+	// LegacyLaunch is the situation of the launch in the legacy 4R (#421),
+	// shown to the supervisor and the administrator; null when the ticket has
+	// no launch or the user is an attendant.
+	LegacyLaunch *legacyLaunchResponse `json:"legacyLaunch"`
+}
+
+// legacyLaunchResponse is the situation of the launch in the legacy, as the
+// details of the ticket show it: A lançar, Lançado with the number and the
+// date, or Erro with the reason in Portuguese (#421).
+type legacyLaunchResponse struct {
+	Status       db.LegacyLaunchStatus `json:"status"`
+	LegacyNumber *string               `json:"legacyNumber"`
+	LaunchedAt   *time.Time            `json:"launchedAt"`
+	ErrorReason  *string               `json:"errorReason"`
 }
 
 // pendingChoiceResponse is a pending ticket the user may resume from a new
@@ -140,6 +154,19 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 	if t.MergedIntoID != nil && t.MergedIntoProtocol != nil && t.MergedIntoStatus.Valid {
 		out.MergedInto = &mergedTicketResponse{
 			ID: *t.MergedIntoID, Protocol: *t.MergedIntoProtocol, Status: t.MergedIntoStatus.TicketStatus,
+		}
+	}
+	// A situação do lançamento é do supervisor do setor do chamado e do
+	// administrador, a mesma permissão do Tentar de novo (#421, spec #410):
+	// quem só vê o chamado pela cadeia de transferências não recebe o bloco,
+	// para a tela não oferecer um botão que a API recusaria com 403.
+	actor := auth.CurrentUser(r.Context())
+	if t.LegacyLaunchStatus.Valid && actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) && actor.CanAccessSector(t.SectorID) {
+		out.LegacyLaunch = &legacyLaunchResponse{
+			Status:       t.LegacyLaunchStatus.LegacyLaunchStatus,
+			LegacyNumber: t.LegacyNumber,
+			LaunchedAt:   t.LaunchedAt,
+			ErrorReason:  t.ErrorReason,
 		}
 	}
 	// O chamado em atendimento ou na fila traz os pendentes do mesmo contato e

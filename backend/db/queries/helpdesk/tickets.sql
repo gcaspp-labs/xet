@@ -103,6 +103,9 @@ where id = @id
 for update;
 
 -- name: GetTicketDetail :one
+-- The detail comes with the situation of the legacy launch, if any (#421): the
+-- situation, the number and the date of the launched one and the reason of the
+-- error. The handler only shows it to the supervisor and the administrator.
 select
     t.id, t.protocol, t.status, t.sector_id, s.name as sector_name,
     t.arrived_at, t.assigned_at, t.started_at, t.ended_at, t.closed_at, t.subject, t.resolution,
@@ -117,7 +120,8 @@ select
     n.id as next_id, n.protocol as next_protocol, ns.name as next_sector_name,
     t.transfer_reason as next_transfer_reason,
     t.pending_reason, t.pending_at, t.pending_by_id, pu.name as pending_by_name,
-    t.merged_into_ticket_id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status
+    t.merged_into_ticket_id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
+    l.status as legacy_launch_status, l.legacy_number, l.launched_at, l.error_reason
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -132,6 +136,7 @@ left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join users pu on pu.id = t.pending_by_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
+left join legacy_launches l on l.ticket_id = t.id
 where t.id = @id;
 
 -- name: CountContactTickets :one

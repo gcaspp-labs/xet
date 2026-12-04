@@ -111,7 +111,7 @@ A API da tela Configurações › Sistema legado ([#420](https://github.com/gcas
 - **`GET /api/legacy-launch/batch?since=AAAA-MM-DD`** — quantos chamados o lote pegaria: encerrados e resolvidos com `closed_at` a partir do começo do dia escolhido, no horário de Brasília, e sem linha em `legacy_launches`. O corte é o `closed_at`, não o `ended_at`: editar o fim do atendimento não tira nem põe o chamado no lote. É a contagem que a tela mostra antes de confirmar. Responde `{since, count}`.
 - **`POST /api/legacy-launch/batch`** com `{since}` — na mesma transação, cria um lançamento **A lançar** para cada um desses chamados e, depois do commit, acorda o robô. A chave do chamado em `legacy_launches` faz repetir a mesma data não duplicar nada, e um chamado que já tem lançamento não entra em outro lote. Responde `{since, created}`. Robô fora do ar não impede o lote: o acordar falha em silêncio e o robô pega o trabalho na pergunta dele.
 - **`GET /api/legacy-launch/status`** — o andamento em quatro grupos que somam todos os lançamentos: `launched` (Lançado), `failed` (Erro que espera alguém corrigir e clicar em Tentar de novo), `pending` (A lançar) e `waitingRetry` (erro passageiro, `unavailable` ou `unknown_result`, que ainda volta sozinho porque está abaixo do limite de tentativas). Traz também `waitingRetryAttempt`, a maior tentativa entre os que ainda voltam sozinhos (0 quando nenhum espera nova tentativa; quem já gastou a 5ª não conta), que alimenta a legenda "Xª de `maxAttempts`"; `errors`, a lista de **todos** os lançamentos com erro (`ticketId`, `protocol`, `contact`, `organization` do contato, `reason` em português, `kind`, `attempts` e `maxAttempts`), e `paused` (`reason` e `at`, ou `null`): os que esperam nova tentativa aparecem na lista e contam em `waitingRetry`, não em `failed`. O `kind` é o tipo do erro: `mapping_missing` é o erro de de-para, que nunca chega ao robô, e a tela mostra "—" nas tentativas; `unavailable` e `unknown_result` mostram "Xª de `maxAttempts`" enquanto voltam sozinhos.
-- **`POST /api/legacy-launch/{ticketId}/retry`** — o **Tentar de novo**: volta o lançamento a **A lançar**, zera tentativas e a próxima espera e acorda o robô. Responde `404` quando o chamado não tem lançamento. Recusa com `409` o lançamento que existe e não está com erro ou está sendo tentado agora. Com a fila pausada, recusa com `409` e a mensagem "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado."
+- **`POST /api/legacy-launch/{ticketId}/retry`** — o **Tentar de novo**: volta o lançamento a **A lançar**, zera tentativas e a próxima espera e acorda o robô. É do **supervisor do setor do chamado** e do **administrador**; o atendente e o supervisor de outro setor recebem `403`. Responde `404` quando o chamado não tem lançamento. Recusa com `409` o lançamento que existe e não está com erro ou está sendo tentado agora. Com a fila pausada, recusa com `409` e a mensagem "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado." As outras rotas de `/legacy-launch` (lote, contagem, andamento e configurações) continuam só do administrador.
 
 ## Tela do lote
 
@@ -126,9 +126,18 @@ Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o adm
 - **Lançamentos com erro:** protocolo, contato com o órgão, motivo em português, tentativas e **Tentar de novo**. O erro de de-para mostra "—" nas tentativas (nunca chegou ao robô); os passageiros mostram a tentativa atual. No celular a tabela vira cartões.
 - **Estados:** carregando com esqueletos, nada lançado ainda, concluído sem erros e erro de rede (aviso com **Tentar de novo** e os últimos números marcados como desatualizados).
 
+## Situação na ficha do atendimento
+
+Na ficha de um atendimento encerrado ([#421](https://github.com/gcaspp-labs/xet/issues/421)), **o supervisor do setor do chamado e o administrador** veem a situação do lançamento no 4R no topo da aba Detalhes, numa faixa no tom do estado:
+
+- **A lançar** (neutra): "Aguardando o lançamento.", sem botão.
+- **Lançado** (verde): "nº <número> em <data>", com o número e a data do legado.
+- **Erro** (vermelha): o motivo em português e o **Tentar de novo** logo abaixo. Com a fila pausada, a recusa do `retry` aparece como aviso e o caminho para retomar é Configurações › Sistema legado.
+
+Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente não vê nada**: a API do detalhe só devolve o bloco `legacyLaunch` (`status`, `legacyNumber`, `launchedAt` e `errorReason`, ou nulo) ao supervisor do setor do chamado e ao administrador, a mesma permissão do Tentar de novo. Quem só vê o chamado pela cadeia de transferências não recebe o bloco, para a ficha não oferecer um botão que a API recusaria com `403`. O Tentar de novo chama a rota do `retry` e a ficha volta para **A lançar** sem recarregar.
+
 ## Fora do escopo / limites conhecidos
 
-- A situação do lançamento na ficha do atendimento é o ticket seguinte.
 - O robô em si e o contêiner dele são outro ticket: aqui fica só a API que ele consome.
 
 ## Relacionado
@@ -145,3 +154,4 @@ Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o adm
 - 2026-12-03: o lançamento automático do ticket [#418](https://github.com/gcaspp-labs/xet/issues/418): a chave em Configurações › Sistema legado (`GET`/`PUT /api/legacy-launch-settings`, com `resume`) e o enfileiramento no encerramento, no registro por telefone e na mesclagem, na mesma transação e sem esperar o legado; o robô é acordado depois do commit.
 - 2026-12-03: na revisão, a mesclagem de um atendimento com o lançamento já reservado pelo robô passou a ser recusada com `409`, e a conferência da reserva e o apagamento do lançamento ficaram na mesma transação; ticket [#418](https://github.com/gcaspp-labs/xet/issues/418).
 - 2026-12-04: a pausa por falhas seguidas e o aviso aos administradores do ticket [#422](https://github.com/gcaspp-labs/xet/issues/422): a contagem, as regras de parada, a reserva devolvendo nada enquanto a fila está pausada e o **Retomar lançamentos** limpando a pausa e a contagem. O item fixo no sino está em [notifications.md](notifications.md), regra 19.
+- 2026-12-04: a situação do lançamento na ficha do atendimento, do ticket [#421](https://github.com/gcaspp-labs/xet/issues/421): a faixa no topo de Detalhes para supervisor e administrador, o `legacyLaunch` na API do detalhe e o **Tentar de novo** aberto ao supervisor do setor do chamado. Na revisão, o bloco passou a exigir a mesma permissão do `retry` (atuar no setor do chamado), então quem só vê o chamado pela cadeia de transferências não recebe a faixa nem o botão.

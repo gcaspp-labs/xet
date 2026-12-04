@@ -77,6 +77,18 @@ export type TicketDetail = {
   } | null
   // Setor e protocolo para onde este chamado foi transferido, com o motivo escrito, sem acesso a ele.
   next: { protocol: string; sectorName: string; reason: string | null } | null
+  // Situação do lançamento no legado 4R, só para supervisor e administrador: A lançar, Lançado
+  // com o número e a data, ou Erro com o motivo (spec #410, #421). Nulo sem lançamento, e o
+  // atendente nunca recebe o bloco.
+  legacyLaunch: LegacyLaunch | null
+}
+
+// A situação do lançamento no legado como a ficha a mostra (#421).
+export type LegacyLaunch = {
+  status: 'pending' | 'launched' | 'failed'
+  legacyNumber: string | null
+  launchedAt: string | null
+  errorReason: string | null
 }
 
 // Um pendente do contato no setor, como a janela Retomar chamado o mostra: o suficiente para

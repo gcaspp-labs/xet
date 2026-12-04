@@ -1,13 +1,22 @@
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
+  adminApi,
   clearSession,
+  json,
+  ok,
   seedClosedTicket,
   seedSector,
   signIn,
   test,
+  unique,
   userPassword,
 } from './fixtures'
+
+// Os testes deste arquivo compartilham a fila do robô e a pausa do lançamento no
+// mesmo banco: o lote pega os chamados encerrados de todos eles. Em série, um
+// drain não responde a reserva do outro e não derruba o teste que está lançando.
+test.describe.configure({ mode: 'serial' })
 
 // A API interna com o robô não passa pelo proxy do frontend: fala direto com o
 // backend da suíte, na mesma porta do playwright.config.ts.
@@ -59,21 +68,89 @@ async function connectTestSector(baseURL: string, sectorId: number) {
   expect(status).toBe('connected')
 }
 
+// Completa o de-para que o robô exige para entregar o lançamento de verdade: o
+// código do órgão, o setor no legado, o sistema dos módulos do setor e o nome
+// de quem encerrou. Só assim a fila entrega o chamado em vez de registrar o
+// erro de cadastro (mapping_missing).
+async function configureLegacyMappings(
+  baseURL: string,
+  seed: Awaited<ReturnType<typeof seedClosedTicket>>,
+) {
+  const api = await adminApi(baseURL)
+  ok(
+    await api.put(`/api/organizations/${seed.organization.id}`, {
+      data: {
+        name: seed.organization.name,
+        cnpj: seed.organization.cnpj ?? '',
+        municipalityId: seed.organization.municipality.id,
+        legacyCode: 'CLI-1',
+      },
+    }),
+  )
+  ok(
+    await api.put(`/api/sectors/${seed.sector.id}`, {
+      data: { name: seed.sector.name, legacySector: 'SOCIAL' },
+    }),
+  )
+  for (const [index, module] of seed.modules.entries()) {
+    ok(
+      await api.put(`/api/sectors/${seed.sector.id}/modules/${module.id}/legacy-system`, {
+        data: { legacySystem: `SIS-${index + 1}` },
+      }),
+    )
+  }
+  // Quem encerra é o atendente do setor; o PUT substitui o cadastro, então o
+  // corpo devolve os campos atuais junto do vínculo novo.
+  type AdminUser = { id: number; name: string; email: string; role: string; sectorId: number }
+  const users = await json<{ items: AdminUser[] }>(
+    await api.get(`/api/users?q=${encodeURIComponent(seed.agent)}`),
+  )
+  const agent = users.items.find((user) => user.email === seed.agent)
+  expect(agent).toBeTruthy()
+  ok(
+    await api.put(`/api/users/${agent!.id}`, {
+      data: {
+        name: agent!.name,
+        email: agent!.email,
+        role: agent!.role,
+        sectorId: agent!.sectorId,
+        active: true,
+        legacyUser: 'ATENDENTE',
+      },
+    }),
+  )
+  await api.dispose()
+}
+
 // Faz o papel do robô até a fila não ter mais o que entregar: as reservas que
 // saem e não são do teste recebem um erro de campo recusado, que não conta para
-// a pausa por falhas seguidas (#422), para não ficarem presas.
-async function drainRobotQueue() {
+// a pausa por falhas seguidas (#422), para não ficarem presas. Com `launch`, a
+// reserva do protocolo combinado volta como Lançado com o número do legado.
+async function drainRobotQueue(launch?: { protocol: string; legacyNumber: string }) {
   const api = await apiRequest.newContext({
     baseURL: backendURL,
     extraHTTPHeaders: { Authorization: `Bearer ${robotToken}` },
   })
+  let launched = false
   for (let i = 0; i < 20; i++) {
     const response = await api.post('/internal/legacy/next')
     if (response.status() === 204) {
       break
     }
     expect(response.status()).toBe(200)
-    const claim = (await response.json()) as { claimId: string }
+    const claim = (await response.json()) as { claimId: string; protocol: string }
+    if (launch && claim.protocol === launch.protocol) {
+      const result = await api.post('/internal/legacy/results', {
+        data: {
+          claimId: claim.claimId,
+          outcome: 'launched',
+          legacyNumber: launch.legacyNumber,
+        },
+      })
+      expect(result.status()).toBe(204)
+      launched = true
+      continue
+    }
     const result = await api.post('/internal/legacy/results', {
       data: {
         claimId: claim.claimId,
@@ -85,6 +162,7 @@ async function drainRobotQueue() {
     expect(result.status()).toBe(204)
   }
   await api.dispose()
+  if (launch) expect(launched).toBe(true)
 }
 
 test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
@@ -418,4 +496,98 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   await expect(page.getByText('Lançamentos retomados')).toBeVisible()
   await expect(alert).toHaveCount(0)
   await expect(bell).toHaveAccessibleName('Notificações')
+})
+
+test('a ficha mostra a situação do lançamento e o Tentar de novo do supervisor', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId, agent, supervisor } = await seedClosedTicket(baseURL!)
+
+  // O administrador põe o chamado no lote e o robô (o teste) o pega: sem o
+  // de-para, o lançamento vira erro de cadastro.
+  await signIn(page, admin.email, admin.password)
+  const batch = await page.request.post('/api/legacy-launch/batch', { data: { since: today() } })
+  expect(batch.ok()).toBeTruthy()
+  await drainRobotQueue()
+  await expect
+    .poll(
+      async () => (await statusOf(page)).errors.find((item) => item.ticketId === ticketId)?.reason,
+      { timeout: 15_000 },
+    )
+    .toBeTruthy()
+  const reason = (await statusOf(page)).errors.find((item) => item.ticketId === ticketId)!.reason
+
+  // O supervisor vê a faixa no topo de Detalhes, com o motivo e o Tentar de novo.
+  await clearSession(page)
+  await signIn(page, supervisor, userPassword)
+  await page.goto(`/atendimentos/${ticketId}`)
+  const banner = page.getByRole('status', { name: 'Lançamento no 4R' })
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+  await expect(banner).toContainText('Erro')
+  await expect(banner).toContainText(reason)
+  await banner.getByRole('button', { name: 'Tentar de novo' }).click()
+
+  // O item volta a A lançar na hora, sem recarregar a tela.
+  await expect(banner).toContainText('A lançar')
+  await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+
+  // O atendente não vê a situação.
+  await clearSession(page)
+  await signIn(page, agent, userPassword)
+  await page.goto(`/atendimentos/${ticketId}`)
+  const ficha = page.getByRole('region', { name: 'Atendimento' })
+  await expect(ficha).toBeVisible()
+  await expect(ficha.getByRole('status', { name: 'Lançamento no 4R' })).toHaveCount(0)
+
+  // O atendente e o supervisor de outro setor recebem 403 no retry, mesmo pela API.
+  expect((await page.request.post(`/api/legacy-launch/${ticketId}/retry`)).status()).toBe(403)
+  const other = await seedSector(baseURL!)
+  await clearSession(page)
+  await signIn(page, other.supervisor, userPassword)
+  expect((await page.request.post(`/api/legacy-launch/${ticketId}/retry`)).status()).toBe(403)
+})
+
+test('a ficha mostra o número e a data do lançamento concluído', async ({ page, baseURL }) => {
+  const seed = await seedClosedTicket(baseURL!)
+  await configureLegacyMappings(baseURL!, seed)
+
+  // O administrador põe o chamado no lote e o robô (o teste) o lança de verdade,
+  // com o número que o legado devolveria.
+  await signIn(page, admin.email, admin.password)
+  const detail = await json<{ protocol: string }>(
+    await page.request.get(`/api/tickets/${seed.ticketId}`),
+  )
+  const batch = await page.request.post('/api/legacy-launch/batch', { data: { since: today() } })
+  expect(batch.ok()).toBeTruthy()
+  // Número único por execução: o legado não repete número e o retry do teste
+  // cria outro chamado no mesmo banco, que receberia o mesmo 9001 e colidiria
+  // com o índice único de legacy_number (500 no robô).
+  const legacyNumber = unique().id
+  await drainRobotQueue({ protocol: detail.protocol, legacyNumber })
+  await expect
+    .poll(
+      async () => {
+        const body = await json<{
+          legacyLaunch: { status: string; legacyNumber: string | null } | null
+        }>(await page.request.get(`/api/tickets/${seed.ticketId}`))
+        return body.legacyLaunch?.status === 'launched'
+          ? body.legacyLaunch.legacyNumber
+          : (body.legacyLaunch?.status ?? null)
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(legacyNumber)
+
+  // O supervisor vê a faixa verde com o número do legado e a data.
+  await clearSession(page)
+  await signIn(page, seed.supervisor, userPassword)
+  await page.goto(`/atendimentos/${seed.ticketId}`)
+  const banner = page.getByRole('status', { name: 'Lançamento no 4R' })
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+  await expect(banner).toContainText('Lançado')
+  await expect(banner).toContainText(
+    new RegExp(`nº ${legacyNumber} em \\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}`),
+  )
+  await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
 })

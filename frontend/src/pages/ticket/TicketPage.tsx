@@ -87,6 +87,7 @@ import {
   type AssignmentLog,
   type Correction,
   type CorrectionChange,
+  type LegacyLaunch,
   type Message,
   type MessageStatus,
   type MessageTranscription,
@@ -123,7 +124,8 @@ import {
   organizationLabel,
   ticketStatusLabel,
 } from '@/lib/format'
-import { isNotFound } from '@/lib/api'
+import { ApiError, isNotFound } from '@/lib/api'
+import { useRetryLegacyLaunch } from '@/lib/legacy-launch'
 import { canCorrect, canResumePending, conducts } from '@/lib/permissions'
 import { clearDraft, readDraft, saveDraft } from '@/lib/message-draft'
 import { type Recording, useVoiceRecorder } from '@/lib/recorder'
@@ -1735,6 +1737,98 @@ function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) 
   )
 }
 
+// Situação do lançamento no legado 4R na ficha (spec #410, #421): faixa no topo de Detalhes, no
+// tom do estado, com ícone, pílula e o detalhe, na versão B aprovada. No erro, o motivo em
+// português e o Tentar de novo logo abaixo. A API só manda o bloco para o supervisor do
+// setor do chamado e para o administrador, então o atendente não vê nada.
+// Os três estados da faixa na versão B aprovada: cada um com o seu tom, a sua pílula e o seu
+// ícone. O status vem da API e é um destes três (spec #410, #421).
+const launchBand: Record<
+  LegacyLaunch['status'],
+  { label: string; tone: 'success' | 'danger' | 'neutral'; icon: LucideIcon; band: string }
+> = {
+  failed: {
+    label: 'Erro',
+    tone: 'danger',
+    icon: CircleAlert,
+    band: 'bg-danger-soft text-danger',
+  },
+  launched: {
+    label: 'Lançado',
+    tone: 'success',
+    icon: CircleCheck,
+    band: 'bg-success-soft text-success',
+  },
+  pending: {
+    label: 'A lançar',
+    tone: 'neutral',
+    icon: Clock,
+    band: 'bg-surface-2 text-foreground',
+  },
+}
+
+function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: LegacyLaunch }) {
+  const retry = useRetryLegacyLaunch()
+  const [notice, setNotice] = useState<string | null>(null)
+  const failed = launch.status === 'failed'
+  const launched = launch.status === 'launched'
+  const band = launchBand[launch.status]
+  const Icon = band.icon
+
+  function tryAgain() {
+    setNotice(null)
+    retry.mutate(ticketId, {
+      // Com a fila pausada, a API recusa com 409 e o caminho para retomar.
+      onError: (error) =>
+        setNotice(error instanceof ApiError ? error.message : 'Erro inesperado. Tente novamente.'),
+    })
+  }
+
+  return (
+    <div
+      role="status"
+      aria-label="Lançamento no 4R"
+      className={cn('flex flex-col gap-2 rounded-(--radius-9) px-3 py-2.5', band.band)}
+    >
+      <div className="flex items-start gap-2">
+        <Icon strokeWidth={1.7} className="mt-0.5 size-[15px] shrink-0" aria-hidden />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="body-strong flex flex-wrap items-center gap-2">
+            Lançamento no 4R <Badge tone={band.tone}>{band.label}</Badge>
+          </p>
+          <p className="caption break-words">
+            {launched ? (
+              <>
+                nº <span className="mono-num">{launch.legacyNumber}</span> em{' '}
+                <span className="mono-num">
+                  {launch.launchedAt ? formatDateTime(launch.launchedAt) : '—'}
+                </span>
+              </>
+            ) : failed ? (
+              (launch.errorReason ?? 'O lançamento falhou. Tente de novo.')
+            ) : (
+              'Aguardando o lançamento.'
+            )}
+          </p>
+        </div>
+      </div>
+      {failed && (
+        <div className="flex flex-col items-start gap-1.5 pl-[23px]">
+          <Button variant="outline" size="sm" onClick={tryAgain} disabled={retry.isPending}>
+            <RotateCcw strokeWidth={1.7} aria-hidden />
+            Tentar de novo
+          </Button>
+          {notice && (
+            <p role="alert" className="caption">
+              {notice}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function DetailsTab({ ticket }: { ticket: TicketDetail }) {
   const status = ticketStatusLabel(ticket.status, ticket.closureType)
   const cancelled = ticket.closureType === 'cancelled'
@@ -1751,58 +1845,63 @@ function DetailsTab({ ticket }: { ticket: TicketDetail }) {
     </div>
   )
   return (
-    <dl className="flex flex-col gap-3">
-      {(ticket.previous || ticket.next) && <TransferChain ticket={ticket} />}
-      {row('Protocolo', <span className="mono-num">{ticket.protocol}</span>)}
-      {row('Situação', <Badge tone={status.tone}>{status.label}</Badge>)}
-      {row('Canal', ticket.channel === 'phone' ? <PhoneTag /> : 'WhatsApp')}
-      {row('Setor', ticket.sector.name)}
-      {row(
-        'Contato',
-        <>
-          {ticket.contact.name}
-          <PhoneCopy phone={ticket.contact.phone} />
-        </>,
+    <div className="flex flex-col gap-3">
+      {ticket.legacyLaunch && (
+        <LegacyLaunchBanner ticketId={ticket.id} launch={ticket.legacyLaunch} />
       )}
-      {row(
-        'Órgão',
-        ticket.organization
-          ? organizationLabel(ticket.organization.name, ticket.organization.municipality.name)
-          : 'Não cadastrado',
-      )}
-      {row('Responsável', ticket.assignee?.name ?? 'Sem responsável')}
-      {row('Chegada', <span className="mono-num">{formatDateTime(ticket.arrivedAt)}</span>)}
-      {ticket.assignedAt &&
-        row('Assumido em', <span className="mono-num">{formatDateTime(ticket.assignedAt)}</span>)}
-      {ticket.closedAt &&
-        row(
-          cancelled ? 'Cancelado em' : merged ? 'Mesclado em' : 'Encerrado em',
-          <span className="mono-num">{formatDateTime(ticket.closedAt)}</span>,
+      <dl className="flex flex-col gap-3">
+        {(ticket.previous || ticket.next) && <TransferChain ticket={ticket} />}
+        {row('Protocolo', <span className="mono-num">{ticket.protocol}</span>)}
+        {row('Situação', <Badge tone={status.tone}>{status.label}</Badge>)}
+        {row('Canal', ticket.channel === 'phone' ? <PhoneTag /> : 'WhatsApp')}
+        {row('Setor', ticket.sector.name)}
+        {row(
+          'Contato',
+          <>
+            {ticket.contact.name}
+            <PhoneCopy phone={ticket.contact.phone} />
+          </>,
         )}
-      {closed && (
-        <>
-          {row('Assunto', ticket.subject)}
-          {row(
-            'Resolução',
-            <span className="whitespace-pre-wrap break-words">{ticket.resolution}</span>,
+        {row(
+          'Órgão',
+          ticket.organization
+            ? organizationLabel(ticket.organization.name, ticket.organization.municipality.name)
+            : 'Não cadastrado',
+        )}
+        {row('Responsável', ticket.assignee?.name ?? 'Sem responsável')}
+        {row('Chegada', <span className="mono-num">{formatDateTime(ticket.arrivedAt)}</span>)}
+        {ticket.assignedAt &&
+          row('Assumido em', <span className="mono-num">{formatDateTime(ticket.assignedAt)}</span>)}
+        {ticket.closedAt &&
+          row(
+            cancelled ? 'Cancelado em' : merged ? 'Mesclado em' : 'Encerrado em',
+            <span className="mono-num">{formatDateTime(ticket.closedAt)}</span>,
           )}
-          {row(
-            'Módulos',
-            <span className="flex flex-wrap gap-1">
-              {modules.map((module) => (
-                <Badge key={module.id} variant="tag">
-                  {module.name}
-                </Badge>
-              ))}
-            </span>,
-          )}
-          {row('Início', <span className="mono-num">{formatDateTime(ticket.startedAt)}</span>)}
-          {ticket.endedAt &&
-            row('Fim', <span className="mono-num">{formatDateTime(ticket.endedAt)}</span>)}
-        </>
-      )}
-      {corrections && <CorrectionHistory corrections={corrections} />}
-    </dl>
+        {closed && (
+          <>
+            {row('Assunto', ticket.subject)}
+            {row(
+              'Resolução',
+              <span className="whitespace-pre-wrap break-words">{ticket.resolution}</span>,
+            )}
+            {row(
+              'Módulos',
+              <span className="flex flex-wrap gap-1">
+                {modules.map((module) => (
+                  <Badge key={module.id} variant="tag">
+                    {module.name}
+                  </Badge>
+                ))}
+              </span>,
+            )}
+            {row('Início', <span className="mono-num">{formatDateTime(ticket.startedAt)}</span>)}
+            {ticket.endedAt &&
+              row('Fim', <span className="mono-num">{formatDateTime(ticket.endedAt)}</span>)}
+          </>
+        )}
+        {corrections && <CorrectionHistory corrections={corrections} />}
+      </dl>
+    </div>
   )
 }
 
