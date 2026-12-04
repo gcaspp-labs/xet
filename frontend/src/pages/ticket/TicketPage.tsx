@@ -1739,8 +1739,8 @@ function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) 
 
 // Situação do lançamento no legado 4R na ficha (spec #410, #421): faixa no topo de Detalhes, no
 // tom do estado, com ícone, pílula e o detalhe, na versão B aprovada. No erro, o motivo em
-// português e o Tentar de novo logo abaixo. A API só manda o bloco para o supervisor e o
-// administrador que atuam no setor do chamado, então o atendente não vê nada.
+// português e o Tentar de novo logo abaixo. A API só manda o bloco para o supervisor do
+// setor do chamado e para o administrador, então o atendente não vê nada.
 // Os três estados da faixa na versão B aprovada: cada um com o seu tom, a sua pílula e o seu
 // ícone. O status vem da API e é um destes três (spec #410, #421).
 const launchBand: Record<

@@ -128,13 +128,13 @@ Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o adm
 
 ## Situação na ficha do atendimento
 
-Na ficha de um atendimento encerrado ([#421](https://github.com/gcaspp-labs/xet/issues/421)), **supervisor e administrador do setor do chamado** veem a situação do lançamento no 4R no topo da aba Detalhes, numa faixa no tom do estado:
+Na ficha de um atendimento encerrado ([#421](https://github.com/gcaspp-labs/xet/issues/421)), **o supervisor do setor do chamado e o administrador** veem a situação do lançamento no 4R no topo da aba Detalhes, numa faixa no tom do estado:
 
 - **A lançar** (neutra): "Aguardando o lançamento.", sem botão.
 - **Lançado** (verde): "nº <número> em <data>", com o número e a data do legado.
 - **Erro** (vermelha): o motivo em português e o **Tentar de novo** logo abaixo. Com a fila pausada, a recusa do `retry` aparece como aviso e o caminho para retomar é Configurações › Sistema legado.
 
-Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente não vê nada**: a API do detalhe só devolve o bloco `legacyLaunch` (`status`, `legacyNumber`, `launchedAt` e `errorReason`, ou nulo) ao supervisor e ao administrador que **atuam no setor do chamado**, a mesma permissão do Tentar de novo. Quem só vê o chamado pela cadeia de transferências não recebe o bloco, para a ficha não oferecer um botão que a API recusaria com `403`. O Tentar de novo chama a rota do `retry` e a ficha volta para **A lançar** sem recarregar.
+Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente não vê nada**: a API do detalhe só devolve o bloco `legacyLaunch` (`status`, `legacyNumber`, `launchedAt` e `errorReason`, ou nulo) ao supervisor do setor do chamado e ao administrador, a mesma permissão do Tentar de novo. Quem só vê o chamado pela cadeia de transferências não recebe o bloco, para a ficha não oferecer um botão que a API recusaria com `403`. O Tentar de novo chama a rota do `retry` e a ficha volta para **A lançar** sem recarregar.
 
 ## Fora do escopo / limites conhecidos
 
