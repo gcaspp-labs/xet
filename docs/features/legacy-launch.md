@@ -128,13 +128,13 @@ Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o adm
 
 ## Situação na ficha do atendimento
 
-Na ficha de um atendimento encerrado ([#421](https://github.com/gcaspp-labs/xet/issues/421)), **supervisor e administrador** veem a situação do lançamento no 4R no topo da aba Detalhes, numa faixa no tom do estado:
+Na ficha de um atendimento encerrado ([#421](https://github.com/gcaspp-labs/xet/issues/421)), **supervisor e administrador do setor do chamado** veem a situação do lançamento no 4R no topo da aba Detalhes, numa faixa no tom do estado:
 
 - **A lançar** (neutra): "Aguardando o lançamento.", sem botão.
 - **Lançado** (verde): "nº <número> em <data>", com o número e a data do legado.
 - **Erro** (vermelha): o motivo em português e o **Tentar de novo** logo abaixo. Com a fila pausada, a recusa do `retry` aparece como aviso e o caminho para retomar é Configurações › Sistema legado.
 
-Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente não vê nada**: a API do detalhe só devolve o bloco `legacyLaunch` (`status`, `legacyNumber`, `launchedAt` e `errorReason`, ou nulo) ao supervisor e ao administrador que podem ver o chamado. O Tentar de novo chama a rota do `retry` e a ficha volta para **A lançar** sem recarregar.
+Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente não vê nada**: a API do detalhe só devolve o bloco `legacyLaunch` (`status`, `legacyNumber`, `launchedAt` e `errorReason`, ou nulo) ao supervisor e ao administrador que **atuam no setor do chamado**, a mesma permissão do Tentar de novo. Quem só vê o chamado pela cadeia de transferências não recebe o bloco, para a ficha não oferecer um botão que a API recusaria com `403`. O Tentar de novo chama a rota do `retry` e a ficha volta para **A lançar** sem recarregar.
 
 ## Fora do escopo / limites conhecidos
 
@@ -154,4 +154,4 @@ Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente 
 - 2026-12-03: o lançamento automático do ticket [#418](https://github.com/gcaspp-labs/xet/issues/418): a chave em Configurações › Sistema legado (`GET`/`PUT /api/legacy-launch-settings`, com `resume`) e o enfileiramento no encerramento, no registro por telefone e na mesclagem, na mesma transação e sem esperar o legado; o robô é acordado depois do commit.
 - 2026-12-03: na revisão, a mesclagem de um atendimento com o lançamento já reservado pelo robô passou a ser recusada com `409`, e a conferência da reserva e o apagamento do lançamento ficaram na mesma transação; ticket [#418](https://github.com/gcaspp-labs/xet/issues/418).
 - 2026-12-04: a pausa por falhas seguidas e o aviso aos administradores do ticket [#422](https://github.com/gcaspp-labs/xet/issues/422): a contagem, as regras de parada, a reserva devolvendo nada enquanto a fila está pausada e o **Retomar lançamentos** limpando a pausa e a contagem. O item fixo no sino está em [notifications.md](notifications.md), regra 19.
-- 2026-12-04: a situação do lançamento na ficha do atendimento, do ticket [#421](https://github.com/gcaspp-labs/xet/issues/421): a faixa no topo de Detalhes para supervisor e administrador, o `legacyLaunch` na API do detalhe e o **Tentar de novo** aberto ao supervisor do setor do chamado.
+- 2026-12-04: a situação do lançamento na ficha do atendimento, do ticket [#421](https://github.com/gcaspp-labs/xet/issues/421): a faixa no topo de Detalhes para supervisor e administrador, o `legacyLaunch` na API do detalhe e o **Tentar de novo** aberto ao supervisor do setor do chamado. Na revisão, o bloco passou a exigir a mesma permissão do `retry` (atuar no setor do chamado), então quem só vê o chamado pela cadeia de transferências não recebe a faixa nem o botão.
