@@ -42,32 +42,6 @@ func (q *Queries) ResetLegacyLaunchConsecutiveFailures(ctx context.Context) erro
 	return err
 }
 
-const resetLegacyLaunchPause = `-- name: ResetLegacyLaunchPause :one
-update legacy_launch_settings
-set paused_at = null,
-    paused_reason = null,
-    consecutive_failures = 0,
-    updated_at = now()
-where id = 1
-returning id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at
-`
-
-// Zera a pausa e o contador de falhas seguidas, sem ligar nem desligar o
-// automático.
-func (q *Queries) ResetLegacyLaunchPause(ctx context.Context) (LegacyLaunchSetting, error) {
-	row := q.db.QueryRow(ctx, resetLegacyLaunchPause)
-	var i LegacyLaunchSetting
-	err := row.Scan(
-		&i.ID,
-		&i.AutomaticEnabled,
-		&i.ConsecutiveFailures,
-		&i.PausedAt,
-		&i.PausedReason,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const updateLegacyLaunchSettings = `-- name: UpdateLegacyLaunchSettings :one
 update legacy_launch_settings
 set automatic_enabled = coalesce($1::boolean, automatic_enabled),

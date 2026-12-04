@@ -106,7 +106,7 @@ func (s *Service) Close(ctx context.Context, actor auth.User, ticketID int64, in
 	}
 
 	var ticket db.Ticket
-	var enqueued bool
+	var launch automaticLegacyLaunch
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		var changes audit.Changes
@@ -122,16 +122,13 @@ func (s *Service) Close(ctx context.Context, actor auth.User, ticketID int64, in
 		}
 		// O lançamento entra na mesma transação do encerramento (#418); o robô
 		// só é acordado depois do commit e nunca segura a resposta.
-		enqueued, err = enqueueAutomaticLegacyLaunch(ctx, q, ticket.ID)
-		return err
+		return launch.enqueue(ctx, q, ticket.ID)
 	})
 	if err != nil {
 		return db.Ticket{}, err
 	}
 	s.hub.Publish(TicketChanged(ticket.SectorID, ticket.ID))
-	if enqueued {
-		s.wakeLegacyRobotAfterCommit()
-	}
+	launch.wake(s)
 	return ticket, nil
 }
 

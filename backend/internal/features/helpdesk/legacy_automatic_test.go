@@ -218,6 +218,12 @@ func TestCloseEnqueuesWithAutomaticKey(t *testing.T) {
 		c := newConversation(t)
 		c.e.setAutomaticLaunch(t, c.adminToken, true)
 		a, b, _, _ := c.pendingAndClosed()
+		// B was closed with the key on, so it was already in the queue: the test
+		// proves that the merge deletes a launch that existed, not that B never
+		// had one.
+		if n := c.e.legacyLaunchCount(b.ID); n != 1 {
+			t.Fatalf("launches of the merged source before the merge = %d, want 1", n)
+		}
 		if resp := c.e.mergeIntoPending(b.ID, c.anaToken, a.ID); resp.Status != http.StatusOK {
 			t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
 		}

@@ -58,7 +58,7 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 	}
 
 	var closed, merged db.Ticket
-	var enqueued bool
+	var launch automaticLegacyLaunch
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		// A first, then B, always in this order: the merge of a new ticket into
@@ -202,8 +202,7 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		// A, que recebeu a mesclagem, entra na fila do legado na mesma
 		// transação, quando a chave do automático está ligada (#418). B, o
 		// mesclado, nunca é lançável.
-		enqueued, err = enqueueAutomaticLegacyLaunch(ctx, q, closed.ID)
-		return err
+		return launch.enqueue(ctx, q, closed.ID)
 	})
 	if err != nil {
 		return db.Ticket{}, err
@@ -211,8 +210,6 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 	// Both lists change: B leaves the attendance and A leaves the pending ones.
 	s.hub.Publish(TicketChanged(closed.SectorID, closed.ID))
 	s.hub.Publish(TicketChanged(merged.SectorID, merged.ID))
-	if enqueued {
-		s.wakeLegacyRobotAfterCommit()
-	}
+	launch.wake(s)
 	return closed, nil
 }

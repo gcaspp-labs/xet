@@ -100,7 +100,7 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 	}
 
 	var ticket db.Ticket
-	var enqueued bool
+	var launch automaticLegacyLaunch
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		// The registration of the contact does not change meanwhile. A missing
@@ -158,8 +158,7 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		}
 		// O registro por telefone também entra na fila do legado na mesma
 		// transação, quando a chave do automático está ligada (#418).
-		enqueued, err = enqueueAutomaticLegacyLaunch(ctx, q, ticket.ID)
-		return err
+		return launch.enqueue(ctx, q, ticket.ID)
 	})
 	if errors.Is(err, errDuplicate) {
 		t, err := s.q.GetTicketByClientRequestID(ctx, requestID)
@@ -172,9 +171,7 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		return db.Ticket{}, err
 	}
 	s.hub.Publish(TicketChanged(ticket.SectorID, ticket.ID))
-	if enqueued {
-		s.wakeLegacyRobotAfterCommit()
-	}
+	launch.wake(s)
 	return ticket, nil
 }
 

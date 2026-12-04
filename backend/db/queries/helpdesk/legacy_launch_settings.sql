@@ -16,17 +16,6 @@ set automatic_enabled = coalesce(sqlc.narg('automatic_enabled')::boolean, automa
 where id = 1
 returning *;
 
--- name: ResetLegacyLaunchPause :one
--- Zera a pausa e o contador de falhas seguidas, sem ligar nem desligar o
--- automático.
-update legacy_launch_settings
-set paused_at = null,
-    paused_reason = null,
-    consecutive_failures = 0,
-    updated_at = now()
-where id = 1
-returning *;
-
 -- name: ResetLegacyLaunchConsecutiveFailures :exec
 -- O lançamento deu certo: zera as falhas seguidas, sem mexer na pausa nem na
 -- chave do automático.
