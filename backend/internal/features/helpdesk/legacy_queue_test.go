@@ -106,6 +106,18 @@ func (e *testEnv) makeLegacyLaunchDue(ticketID int64) {
 	}
 }
 
+// resumeLegacyLaunchQueue clears the pause and the followed failures, as the
+// Retomar lançamentos does, for tests that only need the queue running.
+func (e *testEnv) resumeLegacyLaunchQueue() {
+	e.T.Helper()
+	if _, err := e.Pool.Exec(e.T.Context(), `
+		update legacy_launch_settings
+		set consecutive_failures = 0, paused_at = null, paused_reason = null
+		where id = 1`); err != nil {
+		e.T.Fatal(err)
+	}
+}
+
 func assertNextAttempt(t *testing.T, launch db.LegacyLaunch, want time.Duration) {
 	t.Helper()
 	if want == 0 {
@@ -463,6 +475,11 @@ func TestLegacyInternalAPIGrowingWait(t *testing.T) {
 		if i > 0 {
 			c.e.makeLegacyLaunchDue(c.ticket.ID)
 		}
+		// A terceira falha passageira pausa a fila (#422). Este teste é da espera
+		// crescente, não da pausa: retoma a fila para chegar às tentativas 4 e 5.
+		if i >= 3 {
+			c.e.resumeLegacyLaunchQueue()
+		}
 		status, body := c.e.robotNext(t)
 		if status != http.StatusOK {
 			t.Fatalf("attempt %d: status %d, want 200", i+1, status)
@@ -481,7 +498,8 @@ func TestLegacyInternalAPIGrowingWait(t *testing.T) {
 	}
 
 	// The fifth attempt happened: a failure has no next, and the launch is no
-	// longer delivered on its own.
+	// longer delivered on its own. Retoma a fila, pausada pela terceira falha.
+	c.e.resumeLegacyLaunchQueue()
 	c.e.makeLegacyLaunchDue(c.ticket.ID)
 	status, body := c.e.robotNext(t)
 	if status != http.StatusOK {
