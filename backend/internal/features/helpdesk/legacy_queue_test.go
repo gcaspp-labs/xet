@@ -498,8 +498,8 @@ func TestLegacyInternalAPIGrowingWait(t *testing.T) {
 	}
 
 	// The fifth attempt happened: a failure has no next, and the launch is no
-	// longer delivered on its own. Retoma a fila, pausada pela terceira falha.
-	c.e.resumeLegacyLaunchQueue()
+	// longer delivered on its own. The queue is not paused here: the resume
+	// before the fourth attempt and its failure left the count at one.
 	c.e.makeLegacyLaunchDue(c.ticket.ID)
 	status, body := c.e.robotNext(t)
 	if status != http.StatusOK {
