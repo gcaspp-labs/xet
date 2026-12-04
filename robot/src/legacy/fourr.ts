@@ -139,6 +139,11 @@ export type FourROptions = {
   findTimeoutMs?: number
   /** Espera o login sair da tela (teste usa um valor curto). */
   loginTimeoutMs?: number
+  /**
+   * Espera a grade da "Pesquisa de Clientes" ficar pronta antes de ler as
+   * linhas (teste usa um valor curto). Padrão: `ACTION_TIMEOUT_MS`.
+   */
+  clientGridTimeoutMs?: number
 }
 
 export class FourRAdapter implements LegacyAdapter {
@@ -288,14 +293,21 @@ export class FourRAdapter implements LegacyAdapter {
     if (!opened || frame === undefined) {
       throw new LegacyError('screenUnknown', { cause: new Error('a pesquisa de clientes não abriu') })
     }
-    await frame.waitForLoadState('domcontentloaded').catch(() => undefined)
+    // A grade da pesquisa começa vazia enquanto a GeneXus busca. Ler as linhas
+    // antes de ela desenhar concluiria "não encontrado" por engano.
+    const gridTimeout = this.options.clientGridTimeoutMs ?? ACTION_TIMEOUT_MS
+    if (!(await this.waitForClientGrid(frame, gridTimeout))) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('a pesquisa de clientes não terminou de carregar'),
+      })
+    }
 
     // A pesquisa mostra dez linhas por página; a CHAVE pode estar em qualquer
     // uma delas. Procura na página atual e, sem achar, avança até o fim.
     let picked = false
     for (let pageIndex = 0; pageIndex < MAX_CLIENT_PAGES; pageIndex += 1) {
       picked = await this.pickClientOnPage(frame, code)
-      if (picked || !(await this.nextClientPage(frame))) {
+      if (picked || !(await this.nextClientPage(frame, gridTimeout))) {
         break
       }
     }
@@ -344,8 +356,14 @@ export class FourRAdapter implements LegacyAdapter {
       .catch(() => false)
   }
 
-  /** Avança uma página da "Pesquisa de Clientes"; `false` quando não há mais. */
-  private async nextClientPage(frame: Frame): Promise<boolean> {
+  /**
+   * Avança uma página da "Pesquisa de Clientes"; `false` quando não há mais.
+   * O chamador só chega aqui com a grade da página atual pronta (o
+   * `setClientCode` espera antes de procurar), então o botão ausente é o fim
+   * da lista. Tempo esgotado ou página que não troca vira `screenUnknown`,
+   * nunca "Cliente não encontrado".
+   */
+  private async nextClientPage(frame: Frame, timeoutMs: number): Promise<boolean> {
     const next = frame
       .locator('span.PagingButtonsNext, [title="Próximo" i], [title="Próxima" i]')
       .first()
@@ -363,21 +381,90 @@ export class FourRAdapter implements LegacyAdapter {
       return false
     }
     const before = await this.clientGridSignature(frame)
-    await next.click().catch(() => undefined)
-    return waitUntil(async () => (await this.clientGridSignature(frame)) !== before, ACTION_TIMEOUT_MS)
+    // Sem engolir o erro do clique: um clique que falha não pode virar "não há
+    // mais páginas" e esconder a chave que está numa página seguinte.
+    await next.click()
+    const changed = await waitUntil(
+      async () => (await this.clientGridSignature(frame)) !== before,
+      timeoutMs,
+    )
+    if (!changed) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('a pesquisa de clientes não avançou de página'),
+      })
+    }
+    // A assinatura mudar não basta: a grade da página nova também precisa
+    // terminar de desenhar antes de o robô ler as linhas.
+    if (!(await this.waitForClientGrid(frame, timeoutMs))) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('a pesquisa de clientes não terminou de carregar'),
+      })
+    }
+    return true
   }
 
-  private async clientGridSignature(frame: Frame): Promise<string> {
+  /**
+   * Espera a grade da "Pesquisa de Clientes" terminar de desenhar: há linhas,
+   * ou a grade está vazia e assim ficou por `SEARCH_SETTLE_MS` — a GeneXus
+   * mostra a grade vazia enquanto busca, então vazio por um instante não é
+   * "lista vazia". Devolve `false` no tempo limite.
+   */
+  private async waitForClientGrid(frame: Frame, timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    let last: string | undefined
+    let stableSince: number | undefined
+    for (;;) {
+      const state = await this.clientGridState(frame)
+      if (state.rows > 0) {
+        return true
+      }
+      if (state.hasGrid && !state.loading) {
+        if (state.signature === last) {
+          stableSince ??= Date.now()
+          if (Date.now() - stableSince >= SEARCH_SETTLE_MS) {
+            return true
+          }
+        } else {
+          last = state.signature
+          stableSince = undefined
+        }
+      } else {
+        // Documento antigo ou ainda carregando: não conta como lista vazia.
+        last = undefined
+        stableSince = undefined
+      }
+      if (Date.now() >= deadline) {
+        return false
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+  }
+
+  private async clientGridState(
+    frame: Frame,
+  ): Promise<{ rows: number; loading: boolean; hasGrid: boolean; signature: string }> {
     return frame
       .evaluate(() => {
         const selects = Array.from(document.querySelectorAll<HTMLElement>('input[id^="vSELECT_"]'))
-        const firstRow = selects[0]?.closest('tr')?.innerText ?? ''
         const paging = Array.from(document.querySelectorAll('[class*="PagingButtons"]'))
-          .map((item) => item.className)
-          .join('|')
-        return `${selects.map((item) => item.id).join(',')}|${firstRow}|${paging}`
+        const firstRow = selects[0]?.closest('tr')?.innerText ?? ''
+        return {
+          rows: selects.length,
+          loading: document.readyState === 'loading',
+          hasGrid:
+            selects.length > 0 ||
+            paging.length > 0 ||
+            document.querySelector('input[name="GridContainerDataV"]') !== null,
+          signature: `${selects.map((item) => item.id).join(',')}|${firstRow}|${paging
+            .map((item) => item.className)
+            .join('|')}`,
+        }
       })
-      .catch(() => '')
+      .catch(() => ({ rows: 0, loading: true, hasGrid: false, signature: '' }))
+  }
+
+  private async clientGridSignature(frame: Frame): Promise<string> {
+    return (await this.clientGridState(frame)).signature
   }
 
   /**

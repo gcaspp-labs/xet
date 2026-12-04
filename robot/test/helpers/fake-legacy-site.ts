@@ -49,11 +49,19 @@ export type FakeLegacyOptions = {
    */
   ignoreSearch?: boolean
   /**
-   * A grade da lista chega vazia e só é preenchida depois deste tempo: imita a
-   * recarga da GeneXus, que mostra a grade vazia enquanto busca. O `find` não
-   * pode concluir "nunca foi lançado" antes de a linha aparecer.
+   * A grade chega vazia e só é preenchida depois deste tempo: imita a recarga
+   * da GeneXus, que mostra a grade vazia enquanto busca. Vale para a lista de
+   * Atendimentos Cadastrados (o `find` não pode concluir "nunca foi lançado"
+   * antes de a linha aparecer) e para as linhas da "Pesquisa de Clientes" (o
+   * robô não pode concluir "Cliente não encontrado" antes de elas desenharem).
    */
   gridDelayMs?: number
+  /**
+   * A "Pesquisa de Clientes" abre sem nenhum cliente: imita a lista vazia de
+   * verdade, que só vale depois de estável (a grade vazia enquanto busca não é
+   * lista vazia).
+   */
+  emptyClientLookup?: boolean
 }
 
 const ROBOT_USER = 'robo'
@@ -90,6 +98,7 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     menuDelayMs: options.menuDelayMs ?? 0,
     ignoreSearch: options.ignoreSearch ?? false,
     gridDelayMs: options.gridDelayMs ?? 0,
+    emptyClientLookup: options.emptyClientLookup ?? false,
   }
 
   const server = createServer((request, response) => {
@@ -126,6 +135,7 @@ type State = {
   menuDelayMs: number
   ignoreSearch: boolean
   gridDelayMs: number
+  emptyClientLookup: boolean
 }
 
 async function handle(state: State, request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -184,7 +194,15 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
       )
       return
     case '/prompt-cliente':
-      send(response, 200, clientLookupPage(Number(url.searchParams.get('pagina') ?? '1')))
+      send(
+        response,
+        200,
+        clientLookupPage(
+          Number(url.searchParams.get('pagina') ?? '1'),
+          state.gridDelayMs,
+          state.emptyClientLookup,
+        ),
+      )
       return
     case '/novo':
       send(
@@ -351,10 +369,11 @@ function techniciansPage(state: State, search: string, status: string): string {
  * linha volta para o cadastro com o cliente e o setor escolhidos — é o que
  * recarrega a tela no legado real e refaz as listas de Usuário e Sistema.
  */
-function clientLookupPage(pageNumber: number): string {
-  const pages = Math.max(1, Math.ceil(FAKE_CLIENTS.length / CLIENTS_PER_PAGE))
+function clientLookupPage(pageNumber: number, gridDelayMs: number, empty = false): string {
+  const clients = empty ? [] : FAKE_CLIENTS
+  const pages = Math.max(1, Math.ceil(clients.length / CLIENTS_PER_PAGE))
   const current = Math.min(Math.max(1, Number.isFinite(pageNumber) ? pageNumber : 1), pages)
-  const shown = FAKE_CLIENTS.slice((current - 1) * CLIENTS_PER_PAGE, current * CLIENTS_PER_PAGE)
+  const shown = clients.slice((current - 1) * CLIENTS_PER_PAGE, current * CLIENTS_PER_PAGE)
   const rows = shown
     .map(
       ({ code, name }, index) => `<tr>
@@ -375,13 +394,23 @@ function clientLookupPage(pageNumber: number): string {
     return `<span class="${classes}" title="${title}"${action}>&nbsp;&nbsp;</span>`
   }
 
+  const table = `<table>
+       <tr><th>RAZÃO SOCIAL</th><th style="display:none">CHAVE</th><th></th></tr>
+       ${rows}
+     </table>`
+  // A GeneXus mostra a grade vazia enquanto busca e só depois desenha as linhas.
+  const grid =
+    gridDelayMs > 0 && rows.length > 0
+      ? `<div id="grade"></div>
+         <script>setTimeout(function () {
+           document.getElementById('grade').innerHTML = ${JSON.stringify(table)}
+         }, ${gridDelayMs})</script>`
+      : table
+
   return page(
     'Pesquisa de Clientes',
     `<h1>Pesquisa de Clientes</h1>
-     <table>
-       <tr><th>RAZÃO SOCIAL</th><th style="display:none">CHAVE</th><th></th></tr>
-       ${rows}
-     </table>
+     ${grid}
      <input type="hidden" name="GridContainerDataV" value="${escapeHtml(data)}">
      <div class="gx-grid-paging-bar">
        ${paging('First', 'Primeiro', 1, current === 1)}

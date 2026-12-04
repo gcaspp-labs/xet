@@ -122,6 +122,56 @@ describe('FourRAdapter: erros e listas do legado', () => {
     }
   })
 
+  it('acha a chave do cliente numa página depois da primeira com a grade demorando a desenhar', async () => {
+    // A GeneXus mostra a grade vazia enquanto busca. Sem esperar as linhas da
+    // "Pesquisa de Clientes", o robô concluiria "Cliente não encontrado".
+    const site = await startFakeLegacySite({ gridDelayMs: 1_500 })
+    const adapter = adapterFor(site, { clientGridTimeoutMs: 8_000 })
+    try {
+      const launched = await adapter.launch({ ...sampleData, clientCode: '333' })
+      assert.deepEqual(launched, { legacyNumber: '700001' })
+      assert.equal(site.launches[0]?.clientCode, '333')
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('grade da pesquisa que não fica pronta vira tela desconhecida, nunca "Cliente não encontrado"', async () => {
+    const site = await startFakeLegacySite({ gridDelayMs: 5_000 })
+    const adapter = adapterFor(site, { clientGridTimeoutMs: 700 })
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, clientCode: '111' }),
+        (error: unknown) => error instanceof LegacyError && error.code === 'screenUnknown',
+      )
+      assert.equal(site.launches.length, 0)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('lista de clientes vazia, depois de estável, vira "Cliente não encontrado"', async () => {
+    // A grade vazia enquanto busca não é lista vazia; a lista de verdade vazia
+    // é: o cliente não está em página nenhuma e o robô não lança.
+    const site = await startFakeLegacySite({ emptyClientLookup: true })
+    const adapter = adapterFor(site)
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, clientCode: '111' }),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'fieldRefused' &&
+          error.fieldMessage === 'Cliente não encontrado na lista do legado',
+      )
+      assert.equal(site.launches.length, 0)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
   it('cliente fora de todas as páginas vira fieldRefused, sem lançar', async () => {
     const site = await startFakeLegacySite()
     const adapter = adapterFor(site)
