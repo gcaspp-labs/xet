@@ -41,6 +41,20 @@ type ticketDetailResponse struct {
 	CanMergeIntoPending bool `json:"canMergeIntoPending,omitempty"`
 	// MergedInto is the ticket this one was merged into; only on a merged one.
 	MergedInto *mergedTicketResponse `json:"mergedInto,omitempty"`
+	// LegacyLaunch is the situation of the launch in the legacy 4R (#421),
+	// shown to the supervisor and the administrator; null when the ticket has
+	// no launch or the user is an attendant.
+	LegacyLaunch *legacyLaunchResponse `json:"legacyLaunch"`
+}
+
+// legacyLaunchResponse is the situation of the launch in the legacy, as the
+// details of the ticket show it: A lançar, Lançado with the number and the
+// date, or Erro with the reason in Portuguese (#421).
+type legacyLaunchResponse struct {
+	Status       db.LegacyLaunchStatus `json:"status"`
+	LegacyNumber *string               `json:"legacyNumber"`
+	LaunchedAt   *time.Time            `json:"launchedAt"`
+	ErrorReason  *string               `json:"errorReason"`
 }
 
 // pendingChoiceResponse is a pending ticket the user may resume from a new
@@ -140,6 +154,16 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 	if t.MergedIntoID != nil && t.MergedIntoProtocol != nil && t.MergedIntoStatus.Valid {
 		out.MergedInto = &mergedTicketResponse{
 			ID: *t.MergedIntoID, Protocol: *t.MergedIntoProtocol, Status: t.MergedIntoStatus.TicketStatus,
+		}
+	}
+	// A situação do lançamento é do supervisor e do administrador; o atendente
+	// não a recebe, mesmo tendo acesso ao chamado (#421, spec #410).
+	if t.LegacyLaunchStatus.Valid && auth.CurrentUser(r.Context()).HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
+		out.LegacyLaunch = &legacyLaunchResponse{
+			Status:       t.LegacyLaunchStatus.LegacyLaunchStatus,
+			LegacyNumber: t.LegacyNumber,
+			LaunchedAt:   t.LaunchedAt,
+			ErrorReason:  t.ErrorReason,
 		}
 	}
 	// O chamado em atendimento ou na fila traz os pendentes do mesmo contato e

@@ -708,3 +708,156 @@ func TestLegacyLaunchCorrectionAfterLaunchDoesNotQueueAgain(t *testing.T) {
 func ptr(value string) *string {
 	return &value
 }
+
+// detailOf reads the detail of the ticket as the token and returns the whole
+// body: the situation of the launch is inside legacyLaunch (#421).
+func (e *testEnv) detailOf(ticketID int64, token string) map[string]any {
+	e.T.Helper()
+	resp := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", ticketID), token, nil)
+	if resp.Status != http.StatusOK {
+		e.T.Fatalf("detail: status %d, body %v", resp.Status, resp.Body)
+	}
+	return resp.Body
+}
+
+// TestLegacyLaunchInTicketDetail proves the situation of the launch in the
+// details of the ticket: the supervisor and the administrator receive the
+// block, the attendant does not, and a ticket without launch comes null (#421).
+func TestLegacyLaunchInTicketDetail(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	e := c.e
+
+	// Sem lançamento, o bloco vem nulo para todos.
+	for name, token := range map[string]string{"supervisor": c.supToken, "administrator": c.adminToken, "attendant": c.anaToken} {
+		if got := e.detailOf(c.ticket.ID, token)["legacyLaunch"]; got != nil {
+			t.Fatalf("%s without launch: legacyLaunch = %v, want null", name, got)
+		}
+	}
+
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A lançar: o supervisor e o administrador recebem o bloco; o atendente, nulo.
+	for name, token := range map[string]string{"supervisor": c.supToken, "administrator": c.adminToken} {
+		block, ok := e.detailOf(c.ticket.ID, token)["legacyLaunch"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s pending: legacyLaunch is not a block", name)
+		}
+		if block["status"] != "pending" || block["legacyNumber"] != nil || block["launchedAt"] != nil || block["errorReason"] != nil {
+			t.Fatalf("%s pending: legacyLaunch = %v", name, block)
+		}
+	}
+	if got := e.detailOf(c.ticket.ID, c.anaToken)["legacyLaunch"]; got != nil {
+		t.Fatalf("attendant: legacyLaunch = %v, want null", got)
+	}
+
+	// Lançado: o número do legado e a data, sem motivo de erro.
+	claim := e.claimLegacyLaunch()
+	launchedAt := time.Now().UTC().Truncate(time.Second)
+	if _, err := e.Q.RecordLegacyLaunchLaunched(t.Context(), db.RecordLegacyLaunchLaunchedParams{
+		TicketID: c.ticket.ID, ClaimID: claim.ClaimID, LegacyNumber: ptr("123456"), LaunchedAt: &launchedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	block, ok := e.detailOf(c.ticket.ID, c.supToken)["legacyLaunch"].(map[string]any)
+	if !ok || block["status"] != "launched" || block["legacyNumber"] != "123456" ||
+		block["launchedAt"] == nil || block["errorReason"] != nil {
+		t.Fatalf("launched: legacyLaunch = %v", block)
+	}
+	if got := e.detailOf(c.ticket.ID, c.anaToken)["legacyLaunch"]; got != nil {
+		t.Fatalf("attendant after the launch: legacyLaunch = %v, want null", got)
+	}
+}
+
+// TestLegacyLaunchErrorReasonInTicketDetail proves the reason of a failed
+// launch comes in Portuguese in the block of the details (#421).
+func TestLegacyLaunchErrorReasonInTicketDetail(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	e := c.e
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+	claim := e.claimLegacyLaunch()
+	var missing *helpdesk.MappingMissingError
+	if _, err := helpdesk.PrepareLegacyLaunch(t.Context(), e.Q, claim.TicketID, claim.ClaimID); !errors.As(err, &missing) {
+		t.Fatalf("prepare: err = %v, want *MappingMissingError", err)
+	}
+
+	block, ok := e.detailOf(c.ticket.ID, c.supToken)["legacyLaunch"].(map[string]any)
+	if !ok || block["status"] != "failed" {
+		t.Fatalf("legacyLaunch = %v, want failed", block)
+	}
+	if block["errorReason"] != missing.Reason || block["legacyNumber"] != nil {
+		t.Fatalf("failed: legacyLaunch = %v, want the reason %q without number", block, missing.Reason)
+	}
+}
+
+// TestLegacyLaunchRetryPermissions proves who may try a failed launch again
+// (#421): the supervisor of the ticket's sector and the administrator; the
+// attendant and the supervisor of another sector get 403. The rest of
+// /legacy-launch stays with the administrator only.
+func TestLegacyLaunchRetryPermissions(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	e := c.e
+	c.configureLegacyMappings()
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// O robô reserva e devolve um erro fixo que não pausa a fila.
+	fail := func() {
+		claim := e.claimLegacyLaunch()
+		reason := "Campo recusado."
+		if _, err := e.Q.RecordLegacyLaunchFailed(t.Context(), db.RecordLegacyLaunchFailedParams{
+			ErrorKind:   db.NullLegacyLaunchError{LegacyLaunchError: db.LegacyLaunchErrorFieldRefused, Valid: true},
+			ErrorReason: &reason, TicketID: c.ticket.ID, ClaimID: claim.ClaimID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail()
+
+	other := e.Sector("Financeiro")
+	e.User("sup-financeiro@exemplo.com", db.UserRoleSupervisor, &other.ID)
+	otherSupToken := e.Login("sup-financeiro@exemplo.com", testPassword)
+
+	// O atendente e o supervisor de outro setor não tentam de novo.
+	for name, token := range map[string]string{"attendant": c.anaToken, "supervisor of another sector": otherSupToken} {
+		if resp := e.retryLegacyLaunch(c.ticket.ID, token); resp.Status != http.StatusForbidden {
+			t.Fatalf("%s retry: status %d, body %v", name, resp.Status, resp.Body)
+		}
+	}
+	if launch, ok := e.legacyLaunch(c.ticket.ID); !ok || launch.Status != db.LegacyLaunchStatusFailed {
+		t.Fatalf("launch after the refused retries = %+v, want still failed", launch)
+	}
+
+	// O supervisor do setor do chamado devolve para A lançar.
+	if resp := e.retryLegacyLaunch(c.ticket.ID, c.supToken); resp.Status != http.StatusNoContent {
+		t.Fatalf("supervisor retry: status %d, body %v", resp.Status, resp.Body)
+	}
+	if launch, ok := e.legacyLaunch(c.ticket.ID); !ok || launch.Status != db.LegacyLaunchStatusPending {
+		t.Fatalf("launch after the supervisor retry = %+v, want pending", launch)
+	}
+
+	// O administrador também.
+	fail()
+	if resp := e.retryLegacyLaunch(c.ticket.ID, c.adminToken); resp.Status != http.StatusNoContent {
+		t.Fatalf("administrator retry: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	// O resto de /legacy-launch continua só do administrador.
+	for name, resp := range map[string]response{
+		"preview":  e.legacyLaunchBatchPreview(c.supToken, batchSince(1)),
+		"batch":    e.legacyLaunchBatch(c.supToken, batchSince(1)),
+		"status":   e.legacyLaunchStatus(c.supToken),
+		"settings": e.legacyLaunchSettings(c.supToken),
+	} {
+		if resp.Status != http.StatusForbidden {
+			t.Fatalf("%s as the supervisor: status %d, want 403", name, resp.Status)
+		}
+	}
+}

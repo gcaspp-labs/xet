@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
@@ -149,15 +150,20 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // retryLegacyLaunch is the Tentar de novo of one launch with an error, refused
-// while the queue is paused.
+// while the queue is paused. The supervisor of the ticket's sector and the
+// administrator may try again; the rest of the user gets 403 (#421).
 func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
 		return
 	}
-	switch err := h.service.RetryLegacyLaunch(r.Context(), ticketID); {
+	switch err := h.service.RetryLegacyLaunch(r.Context(), auth.CurrentUser(r.Context()), ticketID); {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, msgLegacyLaunchNotFound)
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
 	case errors.Is(err, helpdesk.ErrLegacyLaunchNotFound):
 		httpx.WriteError(w, http.StatusNotFound, msgLegacyLaunchNotFound)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchPaused):

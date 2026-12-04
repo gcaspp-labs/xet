@@ -147,13 +147,13 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("preview count of tomorrow = %d, want 0", n)
 	}
 
-	// Só o administrador chega às rotas.
+	// Só o administrador chega ao lote e ao andamento; o Tentar de novo tem o
+	// teste de permissões próprio (TestLegacyLaunchRetryPermissions, #421).
 	for _, token := range []string{c.anaToken, c.supToken} {
 		for name, resp := range map[string]response{
 			"preview": e.legacyLaunchBatchPreview(token, batchSince(1)),
 			"batch":   e.legacyLaunchBatch(token, batchSince(1)),
 			"status":  e.legacyLaunchStatus(token),
-			"retry":   e.retryLegacyLaunch(a.ID, token),
 		} {
 			if resp.Status != http.StatusForbidden {
 				t.Fatalf("%s as a non-admin: status %d, want 403", name, resp.Status)

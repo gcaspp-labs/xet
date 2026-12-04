@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
+	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
 // ErrLegacyLaunchPaused refuses the Tentar de novo while the queue is paused by
@@ -152,11 +155,22 @@ func (s *Service) LegacyLaunchOverview(ctx context.Context) (LegacyLaunchOvervie
 }
 
 // RetryLegacyLaunch is the Tentar de novo: a launch with an error goes back to
-// pending, without attempts or a next wait, and the robot is woken. A ticket
-// without a launch comes back as ErrLegacyLaunchNotFound; a paused queue as
-// ErrLegacyLaunchPaused; and a launch that is not failed or is being attempted
-// now, as ErrLegacyLaunchNotRetryable.
-func (s *Service) RetryLegacyLaunch(ctx context.Context, ticketID int64) error {
+// pending, without attempts or a next wait, and the robot is woken. It is the
+// supervisor of the ticket's sector and the administrator (#421); any other
+// user comes back as ErrForbidden. A ticket without a launch comes back as
+// ErrLegacyLaunchNotFound; a paused queue as ErrLegacyLaunchPaused; and a
+// launch that is not failed or is being attempted now, as
+// ErrLegacyLaunchNotRetryable.
+func (s *Service) RetryLegacyLaunch(ctx context.Context, actor auth.User, ticketID int64) error {
+	if !actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
+		return ErrForbidden
+	}
+	// O supervisor só tenta de novo no setor do chamado; o administrador, em
+	// qualquer setor. accessible também devolve ErrNotFound para um chamado que
+	// não existe.
+	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
+		return err
+	}
 	if _, err := s.q.GetLegacyLaunch(ctx, ticketID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrLegacyLaunchNotFound
