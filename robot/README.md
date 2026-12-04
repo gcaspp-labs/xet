@@ -3,8 +3,10 @@
 App separado que lança um atendimento encerrado do XET no **Cadastro de Atendimentos**
 do sistema legado da 4R pela tela, como uma pessoa faria. O `npm start` sobe o laço
 que pergunta ao XET o que lançar ([#413](https://github.com/gcaspp-labs/xet/issues/413));
-a linha de comando continua disponível para um lançamento ou uma procura isolada. O
-contêiner vem em outra tarefa da spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
+a linha de comando continua disponível para um lançamento ou uma procura isolada. No
+servidor ele roda no contêiner `legacy-robot` do Compose, atrás do profile `robot`
+(spec [#410](https://github.com/gcaspp-labs/xet/issues/410)); o "Como rodar" abaixo é
+para a máquina de desenvolvimento.
 
 O que a tela tem e como o adaptador a percorre está em
 [`docs/research/legacy-4r-screen.md`](../docs/research/legacy-4r-screen.md). O roteiro
@@ -23,9 +25,57 @@ npm ci
 npx playwright install chromium
 ```
 
+## Contêiner (Docker Compose)
+
+No servidor o robô não é um processo solto: ele é o serviço `legacy-robot` de
+`deploy/compose.yml`, construído por [`robot/Dockerfile`](Dockerfile). A imagem é
+Node 24 com o Chromium do Playwright e as bibliotecas do sistema; o processo é
+`node dist/src/main.js`, o mesmo laço do `npm start`. A imagem final **não** leva os
+testes compilados (`dist/test`) e roda como usuário comum (uid 1001), nunca root.
+
+O serviço fica no profile `robot`, então o `make up` e o `docker compose up` sem o
+profile sobem o XET **sem** o robô e sem precisar das credenciais dele. Para ligar o
+robô, preencha no `deploy/.env` (a partir de `deploy/.env.example`) as quatro chaves
+dele — `LEGACY_ROBOT_TOKEN` (o mesmo valor do backend), `LEGACY_BASE_URL`,
+`LEGACY_USER` e `LEGACY_PASSWORD` — e suba com o profile:
+
+```bash
+docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot up -d --build
+```
+
+O mesmo efeito pela variável de ambiente: `COMPOSE_PROFILES=robot make up`. Para
+acompanhar só o robô:
+
+```bash
+docker compose -f deploy/compose.yml --env-file deploy/.env logs -f legacy-robot
+```
+
+Para parar tudo com o robô ligado, o profile também entra na descida — o `make down`
+já inclui o `--profile robot`:
+
+```bash
+COMPOSE_PROFILES=robot make down
+# ou, sem o make:
+docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot down
+```
+
+O `down` sem o profile pode deixar o `legacy-robot` no ar e falhar ao remover as
+redes `robot-internal` e `robot-egress` ("network has active endpoints").
+
+Sem o profile, o backend sobe com `LEGACY_ROBOT_TOKEN` vazio, não monta as rotas
+`/internal` e avisa na subida ("internal legacy routes are disabled"); é o estado
+esperado enquanto o robô não for liberado. Com o profile ligado e alguma das quatro
+chaves faltando, só o robô sai com `invalidConfig` (código 2, sem citar valores) e
+reinicia com espera crescente até as chaves entrarem; o resto do stack continua no ar.
+
+O contêiner não publica porta: o backend o alcança pela rede interna `robot-internal`
+e ele usa a rede `robot-egress` só para chegar à tela da 4R. A senha do legado existe
+só no ambiente desse serviço; não vai para o backend, o banco, o repositório nem o log.
+
 ## Como rodar
 
-Tudo pela linha de comando, com as credenciais só no ambiente:
+Tudo pela linha de comando, com as credenciais só no ambiente (máquina de
+desenvolvimento):
 
 ```bash
 export LEGACY_BASE_URL='https://...'
@@ -71,7 +121,7 @@ fila nem dado; a fila é do XET.
 | `XET_INTERNAL_URL` | Raiz da API interna do XET (ex.: `http://backend:8080`) |
 | `LEGACY_ROBOT_TOKEN` | Token de serviço, o mesmo dos dois lados |
 | `LEGACY_BASE_URL`, `LEGACY_USER`, `LEGACY_PASSWORD` | Endereço e credenciais do legado |
-| `LEGACY_ROBOT_PORT` | Porta do `POST /wake` (padrão `8091`, própria para não conflitar com o backend do `make dev` em `:8090`) |
+| `LEGACY_ROBOT_PORT` | Porta do `POST /wake`. Fora do contêiner o padrão é `8091`, própria para não conflitar com o backend do `make dev` em `:8090`; na imagem, o `robot/Dockerfile` define `8090`, a mesma que o backend usa em `http://legacy-robot:8090` |
 | `LEGACY_HEADLESS` | `false` abre a janela do navegador, para depurar |
 
 O ciclo:

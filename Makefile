@@ -223,8 +223,12 @@ ci-ffmpeg:
 up:
 	docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build
 
+## O `--profile robot` entra sempre: sem ele, o `down` deixaria o contêiner do
+## robô rodando (ele foi criado com o profile ligado) e falharia ao remover as
+## redes `robot-internal` e `robot-egress` ("network has active endpoints").
+## Com o robô desligado o profile não muda nada.
 down:
-	docker compose -f deploy/compose.yml --env-file deploy/.env down
+	docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot down
 
 logs:
 	docker compose -f deploy/compose.yml --env-file deploy/.env logs -f
