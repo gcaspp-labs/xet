@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { ticketKey } from '@/lib/conversation'
 
 // Tela Configurações › Sistema legado (spec #410, lote fase 1), sobre a API da #419.
 // Os grupos do andamento somam todos os lançamentos: waitingRetry são os erros
@@ -84,13 +85,19 @@ export function useEnqueueLegacyLaunchBatch() {
   })
 }
 
-// Tentar de novo: o chamado volta para A lançar e o robô é acordado.
+// Tentar de novo: o chamado volta para A lançar e o robô é acordado. Na ficha
+// do atendimento (#421) a situação vem no detalhe do chamado, que também é
+// atualizado.
 export function useRetryLegacyLaunch() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (ticketId: number) =>
       api<void>(`/legacy-launch/${ticketId}/retry`, { method: 'POST' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+    onSuccess: (_data, ticketId) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+        queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
+      ]),
   })
 }
 

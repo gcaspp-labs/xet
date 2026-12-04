@@ -419,3 +419,52 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   await expect(alert).toHaveCount(0)
   await expect(bell).toHaveAccessibleName('Notificações')
 })
+
+test('a ficha mostra a situação do lançamento e o Tentar de novo do supervisor', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId, agent, supervisor } = await seedClosedTicket(baseURL!)
+
+  // O administrador põe o chamado no lote e o robô (o teste) o pega: sem o
+  // de-para, o lançamento vira erro de cadastro.
+  await signIn(page, admin.email, admin.password)
+  const batch = await page.request.post('/api/legacy-launch/batch', { data: { since: today() } })
+  expect(batch.ok()).toBeTruthy()
+  await drainRobotQueue()
+  await expect
+    .poll(
+      async () => (await statusOf(page)).errors.find((item) => item.ticketId === ticketId)?.reason,
+      { timeout: 15_000 },
+    )
+    .toBeTruthy()
+  const reason = (await statusOf(page)).errors.find((item) => item.ticketId === ticketId)!.reason
+
+  // O supervisor vê a faixa no topo de Detalhes, com o motivo e o Tentar de novo.
+  await clearSession(page)
+  await signIn(page, supervisor, userPassword)
+  await page.goto(`/atendimentos/${ticketId}`)
+  const banner = page.getByRole('status', { name: 'Lançamento no 4R' })
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+  await expect(banner).toContainText('Erro')
+  await expect(banner).toContainText(reason)
+  await banner.getByRole('button', { name: 'Tentar de novo' }).click()
+
+  // O item volta a A lançar na hora, sem recarregar a tela.
+  await expect(banner).toContainText('A lançar')
+  await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+
+  // O atendente não vê a situação.
+  await clearSession(page)
+  await signIn(page, agent, userPassword)
+  await page.goto(`/atendimentos/${ticketId}`)
+  await expect(page.getByRole('heading', { name: 'Atendimento' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Lançamento no 4R' })).toHaveCount(0)
+
+  // O atendente e o supervisor de outro setor recebem 403 no retry, mesmo pela API.
+  expect((await page.request.post(`/api/legacy-launch/${ticketId}/retry`)).status()).toBe(403)
+  const other = await seedSector(baseURL!)
+  await clearSession(page)
+  await signIn(page, other.supervisor, userPassword)
+  expect((await page.request.post(`/api/legacy-launch/${ticketId}/retry`)).status()).toBe(403)
+})
