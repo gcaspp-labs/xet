@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 export type LegacyConfig = {
   baseUrl: string
   user: string
@@ -12,13 +14,39 @@ export class ConfigError extends Error {
 }
 
 /**
- * Credenciais e endereço do legado vêm só do ambiente. A mensagem de erro
- * cita o nome das variáveis que faltam, nunca o valor de nenhuma delas.
+ * Lê a senha de um arquivo (Docker secret montado em `/run/secrets/...`).
+ * Remove só o fim de linha final, como um secret criado com `printf '%s\n'`;
+ * espaços no começo, no meio e no fim fazem parte da senha. O erro cita o
+ * caminho, nunca o conteúdo.
+ */
+function readPasswordFile(path: string): string {
+  let raw: string
+  try {
+    raw = readFileSync(path, 'utf8')
+  } catch {
+    throw new ConfigError(`LEGACY_PASSWORD_FILE não pôde ser lido: ${path}`)
+  }
+  const password = raw.replace(/\r?\n$/, '')
+  if (password.trim() === '') {
+    throw new ConfigError(`LEGACY_PASSWORD_FILE está vazio: ${path}`)
+  }
+  return password
+}
+
+/**
+ * Credenciais e endereço do legado vêm do ambiente; a senha também pode vir
+ * de um arquivo apontado por `LEGACY_PASSWORD_FILE` (Docker secret), que tem
+ * prioridade sobre `LEGACY_PASSWORD`. A mensagem de erro cita o nome das
+ * variáveis e o caminho do arquivo, nunca o valor de nenhuma delas.
  */
 export function loadLegacyConfig(env: NodeJS.ProcessEnv = process.env): LegacyConfig {
-  const missing = (['LEGACY_BASE_URL', 'LEGACY_USER', 'LEGACY_PASSWORD'] as const).filter(
+  const passwordFile = (env.LEGACY_PASSWORD_FILE ?? '').trim()
+  const missing = ['LEGACY_BASE_URL', 'LEGACY_USER'].filter(
     (name) => (env[name] ?? '').trim() === '',
   )
+  if (passwordFile === '' && (env.LEGACY_PASSWORD ?? '').trim() === '') {
+    missing.push('LEGACY_PASSWORD (ou LEGACY_PASSWORD_FILE)')
+  }
   if (missing.length > 0) {
     throw new ConfigError(`faltam variáveis de ambiente: ${missing.join(', ')}`)
   }
@@ -37,7 +65,7 @@ export function loadLegacyConfig(env: NodeJS.ProcessEnv = process.env): LegacyCo
   return {
     baseUrl,
     user: env.LEGACY_USER!.trim(),
-    password: env.LEGACY_PASSWORD!,
+    password: passwordFile === '' ? env.LEGACY_PASSWORD! : readPasswordFile(passwordFile),
   }
 }
 

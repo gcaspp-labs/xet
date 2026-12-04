@@ -180,8 +180,9 @@ robô fica nesta seção.
   tocar no 4R.
 - **Sessão:** um navegador e um contexto por processo, reaproveitados entre
   lançamentos, um por vez; login novo só quando o legado volta a pedir.
-- **Credenciais** só de `LEGACY_BASE_URL`, `LEGACY_USER` e `LEGACY_PASSWORD`, no
-  ambiente do robô.
+- **Credenciais** só de `LEGACY_BASE_URL`, `LEGACY_USER` e da senha: no contêiner,
+  do arquivo apontado por `LEGACY_PASSWORD_FILE` (Docker secret); fora dele, de
+  `LEGACY_PASSWORD`, no ambiente do robô.
 
 ### Contêiner
 
@@ -218,12 +219,22 @@ robô fica nesta seção.
   remover as redes `robot-internal` e `robot-egress` ("network has active
   endpoints").
 - **Variáveis:** no robô, `XET_INTERNAL_URL=http://backend:8080`,
-  `LEGACY_ROBOT_TOKEN` e as três do legado; a porta do `POST /wake` dentro do
-  contêiner é `8090`, padrão definido só no `ENV` do `robot/Dockerfile`. No
-  backend, `LEGACY_ROBOT_TOKEN` e `LEGACY_ROBOT_URL=http://legacy-robot:8090`. A senha do
-  legado existe **só** no ambiente do contêiner do robô: não vai para o backend,
-  para o banco, para o repositório nem para o log (o logger troca o valor por
-  `***`). `deploy/.env.example` lista as chaves sem valor.
+  `LEGACY_ROBOT_TOKEN` e, do legado, `LEGACY_BASE_URL`, `LEGACY_USER` e
+  `LEGACY_PASSWORD_FILE`; a porta do `POST /wake` dentro do contêiner é `8090`,
+  padrão definido só no `ENV` do `robot/Dockerfile`. No backend,
+  `LEGACY_ROBOT_TOKEN` e `LEGACY_ROBOT_URL=http://legacy-robot:8090`.
+- **Senha por Docker secret:** o Compose cria o secret `legacy_password` a partir
+  de `LEGACY_PASSWORD` do `.env` e o monta em `/run/secrets/legacy_password`, só no
+  `legacy-robot`; o serviço recebe apenas o caminho em `LEGACY_PASSWORD_FILE`. O
+  valor não entra no ambiente do contêiner, então não aparece no `docker inspect`,
+  e continua fora do backend, do banco, do repositório e do log (o logger troca o
+  valor por `***`). Com o profile `robot` ligado, `LEGACY_PASSWORD` precisa existir
+  no `.env` (vazia é aceita; ausente faz o Compose recusar a subida). Trocar a
+  senha exige recriar o contêiner (`up -d --force-recreate legacy-robot`), porque o
+  `up -d` sozinho não atualiza o conteúdo do secret. Se o Compose do servidor não
+  aceitar `environment:` como origem, o fallback é `file:` com a senha em
+  `/etc/xet/legacy_password` (modo 600, fora do repositório), como descrito em
+  `robot/README.md`. `deploy/.env.example` lista as chaves sem valor.
 - **Memória:** limite de **2 GiB** (`mem_limit` e `memswap_limit`) e **2 CPUs**.
   É a folga para o Chromium sem janela com uma página aberta, que o robô reaproveita
   entre lançamentos e usa um por vez. No contêiner desta entrega, o robô com o
