@@ -50,6 +50,18 @@ acompanhar só o robô:
 docker compose -f deploy/compose.yml --env-file deploy/.env logs -f legacy-robot
 ```
 
+Para parar tudo com o robô ligado, o profile também entra na descida — o `make down`
+já inclui o `--profile robot`:
+
+```bash
+COMPOSE_PROFILES=robot make down
+# ou, sem o make:
+docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot down
+```
+
+O `down` sem o profile pode deixar o `legacy-robot` no ar e falhar ao remover as
+redes `robot-internal` e `robot-egress` ("network has active endpoints").
+
 Sem o profile, o backend sobe com `LEGACY_ROBOT_TOKEN` vazio, não monta as rotas
 `/internal` e avisa na subida ("internal legacy routes are disabled"); é o estado
 esperado enquanto o robô não for liberado. Com o profile ligado e alguma das quatro
@@ -109,7 +121,7 @@ fila nem dado; a fila é do XET.
 | `XET_INTERNAL_URL` | Raiz da API interna do XET (ex.: `http://backend:8080`) |
 | `LEGACY_ROBOT_TOKEN` | Token de serviço, o mesmo dos dois lados |
 | `LEGACY_BASE_URL`, `LEGACY_USER`, `LEGACY_PASSWORD` | Endereço e credenciais do legado |
-| `LEGACY_ROBOT_PORT` | Porta do `POST /wake` (padrão `8091`, própria para não conflitar com o backend do `make dev` em `:8090`) |
+| `LEGACY_ROBOT_PORT` | Porta do `POST /wake`. Fora do contêiner o padrão é `8091`, própria para não conflitar com o backend do `make dev` em `:8090`; na imagem, o `robot/Dockerfile` define `8090`, a mesma que o backend usa em `http://legacy-robot:8090` |
 | `LEGACY_HEADLESS` | `false` abre a janela do navegador, para depurar |
 
 O ciclo:

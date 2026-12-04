@@ -97,7 +97,8 @@ services:
     environment:
       XET_INTERNAL_URL: http://backend:8080
       LEGACY_ROBOT_TOKEN: ${LEGACY_ROBOT_TOKEN:-}
-      LEGACY_ROBOT_PORT: "8090"
+      # A porta do POST /wake (8090) vem da imagem: o `ENV LEGACY_ROBOT_PORT`
+      # do robot/Dockerfile é o único lugar onde esse padrão é definido.
       LEGACY_BASE_URL: ${LEGACY_BASE_URL:-}
       LEGACY_USER: ${LEGACY_USER:-}
       LEGACY_PASSWORD: ${LEGACY_PASSWORD:-}

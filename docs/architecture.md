@@ -212,10 +212,15 @@ robô fica nesta seção.
   tentar sozinho quando ele voltar, sem reiniciar o contêiner.
 - **Parada:** `stop_grace_period: 20s`. Com o padrão de 10 s, o Docker mandaria
   SIGKILL no meio da devolução final do resultado (o robô tenta devolvê-lo uma
-  vez, com limite de 15 s, depois do SIGTERM).
+  vez, com limite de 15 s, depois do SIGTERM). O profile também entra na
+  descida: o `make down` já passa `--profile robot` (`COMPOSE_PROFILES=robot
+  make down`). Sem ele, o `down` pode deixar o `legacy-robot` no ar e falhar ao
+  remover as redes `robot-internal` e `robot-egress` ("network has active
+  endpoints").
 - **Variáveis:** no robô, `XET_INTERNAL_URL=http://backend:8080`,
-  `LEGACY_ROBOT_TOKEN`, `LEGACY_ROBOT_PORT=8090` e as três do legado; no backend,
-  `LEGACY_ROBOT_TOKEN` e `LEGACY_ROBOT_URL=http://legacy-robot:8090`. A senha do
+  `LEGACY_ROBOT_TOKEN` e as três do legado; a porta do `POST /wake` dentro do
+  contêiner é `8090`, padrão definido só no `ENV` do `robot/Dockerfile`. No
+  backend, `LEGACY_ROBOT_TOKEN` e `LEGACY_ROBOT_URL=http://legacy-robot:8090`. A senha do
   legado existe **só** no ambiente do contêiner do robô: não vai para o backend,
   para o banco, para o repositório nem para o log (o logger troca o valor por
   `***`). `deploy/.env.example` lista as chaves sem valor.
