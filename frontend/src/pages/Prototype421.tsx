@@ -1,8 +1,8 @@
 // PROTÓTIPO #421 — descartável, não vai para a main.
-// Plano: três versões da situação do lançamento no 4R na ficha do atendimento encerrado
-// (spec #410, histórias 5, 6 e 7), com Tentar de novo no erro. Só supervisor e
-// administrador veem; o atendente não. Telas:
-// /atendimentos/2026-000391?prototype=421&variante=A|B|C&situacao=lancado|a-lancar|erro|erro-usuario|sem-lancamento|cancelado&perfil=supervisor|administrador|atendente&pausa=0|1&tema=claro|escuro&captura=1
+// Situação do lançamento no 4R na ficha do atendimento encerrado (spec #410, histórias 5,
+// 6 e 7), com Tentar de novo no erro, na versão B aprovada: faixa no topo da aba Detalhes.
+// Só supervisor e administrador veem; o atendente não. Telas:
+// /atendimentos/2026-000391?prototype=421&situacao=lancado|a-lancar|erro|erro-usuario|sem-lancamento|cancelado&perfil=supervisor|administrador|atendente&pausa=0|1&tema=claro|escuro&captura=1
 // Dados fictícios (o repositório é público).
 import {
   Bell,
@@ -35,7 +35,6 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
-type Variante = 'A' | 'B' | 'C'
 type Tema = 'claro' | 'escuro'
 type Perfil = 'supervisor' | 'administrador' | 'atendente'
 type Situacao = 'lancado' | 'a-lancar' | 'erro' | 'erro-usuario' | 'sem-lancamento' | 'cancelado'
@@ -158,41 +157,6 @@ type PropsBloco = {
   aoTentar: () => void
 }
 
-// --- versão A: linha no quadro de dados ------------------------------------
-
-// A situação é mais um campo de Detalhes, logo depois de Encerrado em: pílula, número e data
-// na mesma linha; no erro, o motivo embaixo e o Tentar de novo como ação discreta.
-function LancamentoA({ lancamento, aviso, aoTentar }: PropsBloco) {
-  return (
-    <div id="lancamento-bloco" className="flex flex-col items-start gap-1.5">
-      <span className="flex flex-wrap items-baseline gap-2">
-        <PillLancamento lancamento={lancamento} />
-        <span
-          className={cn(
-            'caption break-words',
-            lancamento.status === 'erro' ? 'text-danger' : 'text-ink-soft',
-          )}
-        >
-          {detalheDoLancamento(lancamento)}
-        </span>
-      </span>
-      {lancamento.status === 'erro' && (
-        <>
-          <Button variant="outline" size="sm" onClick={aoTentar}>
-            <RotateCcw strokeWidth={1.7} aria-hidden />
-            Tentar de novo
-          </Button>
-          {aviso && (
-            <p role="alert" className="caption text-danger">
-              {aviso}
-            </p>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
 // --- versão B: faixa no topo da aba Detalhes -------------------------------
 
 // A situação vem antes dos dados: uma faixa no tom do estado (neutra, verde ou vermelha),
@@ -236,59 +200,6 @@ function LancamentoB({ lancamento, aviso, aoTentar }: PropsBloco) {
   )
 }
 
-// --- versão C: seção própria no fim dos detalhes --------------------------
-
-// Um bloco com título, separado dos campos do atendimento: a situação, o número, a data e o
-// motivo em linhas rotuladas, e o Tentar de novo ocupando a largura toda no erro.
-function LancamentoC({ lancamento, aviso, aoTentar }: PropsBloco) {
-  const linha = (rotulo: string, valor: ReactNode) => (
-    <div className="flex flex-col gap-0.5">
-      <dt className="label text-ink-soft">{rotulo}</dt>
-      <dd className="break-words">{valor}</dd>
-    </div>
-  )
-  return (
-    <section id="lancamento-bloco" aria-labelledby="lancamento-titulo" className="mt-1">
-      <h3 id="lancamento-titulo" className="overline text-ink-soft no-underline!">
-        Lançamento no 4R
-      </h3>
-      <dl className="mt-1 flex flex-col gap-2.5 rounded-(--radius-7) border border-line-soft bg-card px-3 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <dt className="label text-ink-soft">Situação</dt>
-          <dd>
-            <PillLancamento lancamento={lancamento} />
-          </dd>
-        </div>
-        {lancamento.status === 'lancado' && (
-          <>
-            {linha('Número', <span className="mono-num">{lancamento.numero}</span>)}
-            {linha('Lançado em', <span className="mono-num">{lancamento.em}</span>)}
-          </>
-        )}
-        {lancamento.status === 'erro' && (
-          <>
-            {linha('Motivo', <span className="text-danger">{lancamento.motivo}</span>)}
-            <div className="flex flex-col gap-1.5">
-              <Button variant="outline" size="sm" onClick={aoTentar}>
-                <RotateCcw strokeWidth={1.7} aria-hidden />
-                Tentar de novo
-              </Button>
-              {aviso && (
-                <p role="alert" className="caption text-danger">
-                  {aviso}
-                </p>
-              )}
-            </div>
-          </>
-        )}
-        {lancamento.status === 'a_lancar' && (
-          <p className="caption text-ink-soft">Aguardando o lançamento.</p>
-        )}
-      </dl>
-    </section>
-  )
-}
-
 // --- ficha do atendimento --------------------------------------------------
 
 function campo(rotulo: string, valor: ReactNode) {
@@ -301,14 +212,12 @@ function campo(rotulo: string, valor: ReactNode) {
 }
 
 function Detalhes({
-  variante,
   situacao,
   lancamento,
   aviso,
   aoTentar,
   perfil,
 }: {
-  variante: Variante
   situacao: Situacao
   lancamento: Lancamento | null
   aviso: string | null
@@ -321,7 +230,7 @@ function Detalhes({
   const bloco = podeVer && lancamento ? { lancamento, aviso, aoTentar } : null
   return (
     <div className="flex flex-col gap-3">
-      {variante === 'B' && bloco && <LancamentoB {...bloco} />}
+      {bloco && <LancamentoB {...bloco} />}
       <dl className="flex flex-col gap-3">
         {campo('Protocolo', <span className="mono-num">{protocolo}</span>)}
         {campo('Situação', <Badge tone="success">{cancelado ? 'Cancelado' : 'Concluído'}</Badge>)}
@@ -345,14 +254,6 @@ function Detalhes({
           cancelado ? 'Cancelado em' : 'Encerrado em',
           <span className="mono-num">03/12/2026 11:02</span>,
         )}
-        {variante === 'A' && bloco && (
-          <div>
-            <dt className="label text-ink-soft">Lançamento no 4R</dt>
-            <dd>
-              <LancamentoA {...bloco} />
-            </dd>
-          </div>
-        )}
         {!cancelado && (
           <>
             {campo('Assunto', 'Erro ao emitir boleto no portal')}
@@ -373,7 +274,6 @@ function Detalhes({
             {campo('Fim', <span className="mono-num">03/12/2026 11:02</span>)}
           </>
         )}
-        {variante === 'C' && bloco && <LancamentoC {...bloco} />}
       </dl>
     </div>
   )
@@ -406,14 +306,12 @@ function Historico() {
 }
 
 function Ficha({
-  variante,
   situacao,
   lancamento,
   perfil,
   aviso,
   aoTentar,
 }: {
-  variante: Variante
   situacao: Situacao
   lancamento: Lancamento | null
   perfil: Perfil
@@ -432,7 +330,6 @@ function Ficha({
         </TabsList>
         <TabsContent value="details" className="min-h-0 overflow-y-auto">
           <Detalhes
-            variante={variante}
             situacao={situacao}
             lancamento={lancamento}
             perfil={perfil}
@@ -593,14 +490,7 @@ function Shell({ tema, perfil, children }: { tema: Tema; perfil: Perfil; childre
 
 // --- página ----------------------------------------------------------------
 
-const variantes: { id: Variante; titulo: string }[] = [
-  { id: 'A', titulo: 'A · linha nos detalhes' },
-  { id: 'B', titulo: 'B · faixa no topo' },
-  { id: 'C', titulo: 'C · seção no fim' },
-]
-
 const params = new URLSearchParams(window.location.search)
-const varianteInicial = (params.get('variante') ?? 'B') as Variante
 const situacaoInicial = (params.get('situacao') ?? 'erro') as Situacao
 const perfilInicial = (params.get('perfil') ?? 'supervisor') as Perfil
 const temaInicial = (params.get('tema') ?? 'claro') as Tema
@@ -608,7 +498,6 @@ const pausaInicial = params.get('pausa') === '1'
 const captura = params.get('captura') === '1'
 
 export default function Prototype421() {
-  const [variante, setVariante] = useState<Variante>(varianteInicial)
   const [situacao, setSituacao] = useState<Situacao>(situacaoInicial)
   const [perfil, setPerfil] = useState<Perfil>(perfilInicial)
   const [tema, setTema] = useState<Tema>(temaInicial)
@@ -620,31 +509,15 @@ export default function Prototype421() {
     document.documentElement.dataset.theme = tema === 'escuro' ? 'dark' : 'light'
   }, [tema])
 
-  // Mantém a tela na mesma versão depois de recarregar e permite compartilhar o link.
+  // Mantém a situação, o perfil e o tema depois de recarregar e permite compartilhar o link.
   useEffect(() => {
     const url = new URL(window.location.href)
-    url.searchParams.set('variante', variante)
     url.searchParams.set('situacao', situacao)
     url.searchParams.set('perfil', perfil)
     url.searchParams.set('tema', tema)
     url.searchParams.set('pausa', pausado ? '1' : '0')
     window.history.replaceState(null, '', url)
-  }, [variante, situacao, perfil, tema, pausado])
-
-  // Setas trocam de versão, como no resto dos protótipos (fora dos campos).
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const alvo = event.target as HTMLElement
-      if (alvo.closest('input, textarea, select, [contenteditable]')) return
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-      event.preventDefault()
-      const atual = variantes.findIndex((item) => item.id === variante)
-      const passo = event.key === 'ArrowRight' ? 1 : -1
-      setVariante(variantes[(atual + passo + variantes.length) % variantes.length].id)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [variante])
+  }, [situacao, perfil, tema, pausado])
 
   function trocarSituacao(nova: Situacao) {
     setSituacao(nova)
@@ -683,7 +556,6 @@ export default function Prototype421() {
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-4 px-4 py-4 md:px-[30px] md:py-[30px] lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)]">
         <Conversa cancelado={cancelado} />
         <Ficha
-          variante={variante}
           situacao={situacao}
           lancamento={lancamento}
           perfil={perfil}
@@ -695,21 +567,6 @@ export default function Prototype421() {
       {!captura && (
         <div className="fixed bottom-3 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-line bg-card p-2 text-xs shadow-lg">
           <strong>Protótipo #421</strong>
-          <label className="flex items-center gap-1">
-            Versão
-            <select
-              aria-label="Versão"
-              className="rounded-(--radius-7) border border-line bg-card px-1.5 py-1"
-              value={variante}
-              onChange={(event) => setVariante(event.target.value as Variante)}
-            >
-              {variantes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.titulo}
-                </option>
-              ))}
-            </select>
-          </label>
           <label className="flex items-center gap-1">
             Situação
             <select
