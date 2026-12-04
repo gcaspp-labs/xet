@@ -68,6 +68,15 @@ export type FakeLegacyOptions = {
    */
   emptyClientLookup?: boolean
   /**
+   * A grade da "Pesquisa de Clientes" já aparece com a paginação e o campo
+   * escondido, mas sem linhas; os clientes só chegam depois deste tempo. Imita
+   * a tela que desenha a barra de páginas antes do resultado, caso diferente do
+   * `gridDelayMs` (que atrasa a grade inteira, inclusive a paginação). Com o
+   * atraso abaixo de `SEARCH_SETTLE_MS`, as linhas chegam antes de a grade
+   * vazia parecer estável. Usa-se no lugar de `gridDelayMs`.
+   */
+  clientRowsDelayMs?: number
+  /**
    * O estado do botão "Próximo" não pode ser lido (a tela falha ao responder o
    * `classList`): imita a tela que não deixa o robô provar que não há próxima
    * página. Não pode virar "Cliente não encontrado".
@@ -110,6 +119,7 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     ignoreSearch: options.ignoreSearch ?? false,
     gridDelayMs: options.gridDelayMs ?? 0,
     emptyClientLookup: options.emptyClientLookup ?? false,
+    clientRowsDelayMs: options.clientRowsDelayMs ?? 0,
     unreadableNextButton: options.unreadableNextButton ?? false,
     clientLookupServedAt: undefined as number | undefined,
   }
@@ -152,6 +162,7 @@ type State = {
   ignoreSearch: boolean
   gridDelayMs: number
   emptyClientLookup: boolean
+  clientRowsDelayMs: number
   unreadableNextButton: boolean
   clientLookupServedAt: number | undefined
 }
@@ -216,12 +227,12 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
       send(
         response,
         200,
-        clientLookupPage(
-          Number(url.searchParams.get('pagina') ?? '1'),
-          state.gridDelayMs,
-          state.emptyClientLookup,
-          state.unreadableNextButton,
-        ),
+        clientLookupPage(Number(url.searchParams.get('pagina') ?? '1'), {
+          gridDelayMs: state.gridDelayMs,
+          emptyClientLookup: state.emptyClientLookup,
+          clientRowsDelayMs: state.clientRowsDelayMs,
+          unreadableNextButton: state.unreadableNextButton,
+        }),
       )
       return
     case '/novo':
@@ -389,37 +400,40 @@ function techniciansPage(state: State, search: string, status: string): string {
  * linha volta para o cadastro com o cliente e o setor escolhidos — é o que
  * recarrega a tela no legado real e refaz as listas de Usuário e Sistema.
  */
-function clientLookupPage(
-  pageNumber: number,
-  gridDelayMs: number,
-  empty = false,
-  unreadableNextButton = false,
-): string {
+type ClientLookupOptions = {
+  gridDelayMs: number
+  emptyClientLookup: boolean
+  clientRowsDelayMs: number
+  unreadableNextButton: boolean
+}
+
+function clientLookupPage(pageNumber: number, options: ClientLookupOptions): string {
+  const { gridDelayMs, emptyClientLookup: empty, clientRowsDelayMs, unreadableNextButton } = options
   const clients = empty ? [] : FAKE_CLIENTS
   const pages = Math.max(1, Math.ceil(clients.length / CLIENTS_PER_PAGE))
   const current = Math.min(Math.max(1, Number.isFinite(pageNumber) ? pageNumber : 1), pages)
   const shown = clients.slice((current - 1) * CLIENTS_PER_PAGE, current * CLIENTS_PER_PAGE)
-  const rows = shown
-    .map(
-      ({ code, name }, index) => `<tr>
+
+  // A grade real guarda as linhas (com a CHAVE, que fica escondida) neste campo.
+  const gridFor = (rowsShown: readonly { code: string; name: string }[]): string => {
+    const rows = rowsShown
+      .map(
+        ({ code, name }, index) => `<tr>
        <td>${escapeHtml(name)}</td>
        <td style="display:none">${escapeHtml(code)}</td>
        <td><input type="image" id="vSELECT_${String(index + 1).padStart(4, '0')}" alt="Escolher"
             src="${TRANSPARENT_GIF}"
             onclick="parent.location.href='/novo?cliente=${encodeURIComponent(code)}&setor=' + encodeURIComponent(parent.document.getElementById('ATENDIMENTOSETORID').value); return false"></td>
      </tr>`,
-    )
-    .join('')
-
-  // A grade real guarda as linhas (com a CHAVE, que fica escondida) neste campo.
-  const data = JSON.stringify(shown.map(({ code, name }) => [name, code, 'Municipio de Teste']))
-  const paging = (name: string, title: string, target: number, disabled: boolean): string => {
-    const classes = `PagingButtons${name}${disabled ? ' gx-grid-paging-disabled' : ''}`
-    const action = disabled ? '' : ` onclick="location.href='/prompt-cliente?pagina=${target}'"`
-    return `<span class="${classes}" title="${title}"${action}>&nbsp;&nbsp;</span>`
-  }
-
-  const gridContent = `<table>
+      )
+      .join('')
+    const data = JSON.stringify(rowsShown.map(({ code, name }) => [name, code, 'Municipio de Teste']))
+    const paging = (name: string, title: string, target: number, disabled: boolean): string => {
+      const classes = `PagingButtons${name}${disabled ? ' gx-grid-paging-disabled' : ''}`
+      const action = disabled ? '' : ` onclick="location.href='/prompt-cliente?pagina=${target}'"`
+      return `<span class="${classes}" title="${title}"${action}>&nbsp;&nbsp;</span>`
+    }
+    return `<table>
        <tr><th>RAZÃO SOCIAL</th><th style="display:none">CHAVE</th><th></th></tr>
        ${rows}
      </table>
@@ -430,17 +444,30 @@ function clientLookupPage(
        ${paging('Next', 'Próximo', current + 1, current === pages)}
        ${paging('Last', 'Último', pages, current === pages)}
      </div>`
-  // A GeneXus mostra a grade vazia enquanto busca e só depois desenha o
-  // resultado: as linhas ou a lista vazia de verdade. Enquanto o atraso corre,
-  // a grade ainda não existe — nem as linhas, nem a lista vazia, nem a
-  // paginação —, então vazio por um instante não é "lista vazia".
-  const grid =
-    gridDelayMs > 0
-      ? `<div id="grade"></div>
+  }
+
+  const grid = ((): string => {
+    // A tela que desenha a grade vazia (paginação e campo escondido) e só
+    // depois recebe os clientes: as linhas chegam antes de a grade vazia
+    // parecer estável, então o robô tem de esperar, não concluir "lista vazia".
+    if (clientRowsDelayMs > 0) {
+      return `<div id="grade">${gridFor([])}</div>
          <script>setTimeout(function () {
-           document.getElementById('grade').innerHTML = ${JSON.stringify(gridContent)}
+           document.getElementById('grade').innerHTML = ${JSON.stringify(gridFor(shown))}
+         }, ${clientRowsDelayMs})</script>`
+    }
+    // A GeneXus mostra a grade vazia enquanto busca e só depois desenha o
+    // resultado: as linhas ou a lista vazia de verdade. Enquanto o atraso corre,
+    // a grade ainda não existe — nem as linhas, nem a lista vazia, nem a
+    // paginação —, então vazio por um instante não é "lista vazia".
+    if (gridDelayMs > 0) {
+      return `<div id="grade"></div>
+         <script>setTimeout(function () {
+           document.getElementById('grade').innerHTML = ${JSON.stringify(gridFor(shown))}
          }, ${gridDelayMs})</script>`
-      : gridContent
+    }
+    return gridFor(shown)
+  })()
 
   const breakNext = unreadableNextButton
     ? `<script>(function () {

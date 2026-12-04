@@ -202,6 +202,30 @@ describe('FourRAdapter: erros e listas do legado', () => {
     }
   })
 
+  it('grade com paginação e sem linhas recebe os clientes antes de estabilizar, e lança', async () => {
+    // A tela pode desenhar a barra de páginas antes do resultado. Grade vazia
+    // com paginação, mas com os clientes chegando antes de SEARCH_SETTLE_MS,
+    // não é lista vazia: o robô tem de esperar as linhas e achar o cliente.
+    const site = await startFakeLegacySite({ clientRowsDelayMs: 1_500 })
+    const adapter = adapterFor(site, { clientGridTimeoutMs: 8_000 })
+    try {
+      const launched = await adapter.launch({ ...sampleData, clientCode: '111' })
+      assert.deepEqual(launched, { legacyNumber: '700001' })
+      assert.equal(site.launches[0]?.clientCode, '111')
+      const servedAt = site.clientLookupServedAt
+      assert.ok(servedAt !== undefined)
+      // Se tivesse lido a grade vazia com paginação, teria respondido antes de
+      // os clientes chegarem.
+      assert.ok(
+        Date.now() - servedAt >= 1_500,
+        `respondeu ${String(Date.now() - servedAt)} ms depois de servir a pesquisa, antes das linhas`,
+      )
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
   it('botão "Próximo" que não deixa conferir o estado vira tela desconhecida, nunca "Cliente não encontrado"', async () => {
     // Sem conseguir provar que não há próxima página, "Cliente não encontrado"
     // seria um erro falso: a tela é desconhecida.
