@@ -377,16 +377,10 @@ func TestLegacyLaunchRetry(t *testing.T) {
 
 	// Com a fila pausada por falhas seguidas, o Tentar de novo é recusado com o
 	// caminho para retomar.
-	pausedAt := time.Now()
-	reason := "Legado fora do ar."
-	settings, err := e.Q.GetLegacyLaunchSettings(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Q.UpdateLegacyLaunchSettings(t.Context(), db.UpdateLegacyLaunchSettingsParams{
-		AutomaticEnabled: settings.AutomaticEnabled, ConsecutiveFailures: settings.ConsecutiveFailures,
-		PausedAt: &pausedAt, PausedReason: &reason,
-	}); err != nil {
+	if _, err := e.Pool.Exec(t.Context(), `
+		update legacy_launch_settings
+		set paused_at = now(), paused_reason = 'Legado fora do ar.'
+		where id = 1`); err != nil {
 		t.Fatal(err)
 	}
 	_, reservation = e.robotNext(t)
@@ -406,7 +400,7 @@ func TestLegacyLaunchRetry(t *testing.T) {
 	// O andamento mostra a pausa e o motivo dela.
 	status := e.legacyLaunchStatus(c.adminToken)
 	paused, ok := status.Body["paused"].(map[string]any)
-	if !ok || paused["reason"] != reason || paused["at"] == nil {
+	if !ok || paused["reason"] != "Legado fora do ar." || paused["at"] == nil {
 		t.Fatalf("paused = %v", status.Body["paused"])
 	}
 }

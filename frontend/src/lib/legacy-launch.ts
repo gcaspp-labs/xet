@@ -35,6 +35,16 @@ export type LegacyLaunchStatus = {
 export type LegacyLaunchBatchCount = { since: string; count: number }
 export type LegacyLaunchBatchResult = { since: string; created: number }
 
+// A chave do lançamento automático e a pausa por falhas seguidas. A chave e a
+// pausa são separadas: mudar a chave não mexe na pausa, e só "Retomar
+// lançamentos" (resume) limpa a pausa e a contagem.
+export type LegacyLaunchSettings = {
+  automaticEnabled: boolean
+  paused: boolean
+  pausedReason: string | null
+  consecutiveFailures: number
+}
+
 const legacyLaunchKey = ['legacy-launch']
 
 // O andamento se atualiza sozinho enquanto a tela estiver aberta: uma pergunta a
@@ -81,5 +91,47 @@ export function useRetryLegacyLaunch() {
     mutationFn: (ticketId: number) =>
       api<void>(`/legacy-launch/${ticketId}/retry`, { method: 'POST' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+  })
+}
+
+const settingsKey = [...legacyLaunchKey, 'settings']
+
+// A chave do automático e a pausa. A tela mostra o estado real da chave mesmo
+// durante a pausa: as duas coisas são separadas.
+export function useLegacyLaunchSettings() {
+  return useQuery({
+    queryKey: settingsKey,
+    queryFn: () => api<LegacyLaunchSettings>('/legacy-launch-settings'),
+    retry: false,
+  })
+}
+
+// Liga e desliga a chave na hora; com resume, limpa a pausa e a contagem.
+export function useUpdateLegacyLaunchSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { automaticEnabled?: boolean; resume?: boolean }) =>
+      api<LegacyLaunchSettings>('/legacy-launch-settings', { method: 'PUT', body: input }),
+    // A chave muda na tela na hora; se o servidor recusar, volta ao estado anterior.
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: settingsKey })
+      const previous = queryClient.getQueryData<LegacyLaunchSettings>(settingsKey)
+      if (previous && input.automaticEnabled !== undefined) {
+        queryClient.setQueryData(settingsKey, {
+          ...previous,
+          automaticEnabled: input.automaticEnabled,
+        })
+      }
+      return { previous }
+    },
+    onError: (_error, _input, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(settingsKey, context.previous)
+      }
+    },
+    onSuccess: (settings) => {
+      queryClient.setQueryData(settingsKey, settings)
+      queryClient.invalidateQueries({ queryKey: statusKey })
+    },
   })
 }
