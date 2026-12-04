@@ -528,7 +528,7 @@ export async function seedClosedTicket(baseURL: string) {
     }),
   )
   await agentApi.dispose()
-  return { ticketId: ticket.id, agent, otherAgent, supervisor, sector, modules }
+  return { ticketId: ticket.id, agent, otherAgent, supervisor, sector, modules, organization }
 }
 
 // Um chamado da origem transferido para outro setor pela rota `sector-transfer`, sem formulário.

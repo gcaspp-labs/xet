@@ -1739,24 +1739,41 @@ function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) 
 
 // Situação do lançamento no legado 4R na ficha (spec #410, #421): faixa no topo de Detalhes, no
 // tom do estado, com ícone, pílula e o detalhe, na versão B aprovada. No erro, o motivo em
-// português e o Tentar de novo logo abaixo. A API só manda o bloco para supervisor e
-// administrador, então o atendente não vê nada.
+// português e o Tentar de novo logo abaixo. A API só manda o bloco para o supervisor e o
+// administrador que atuam no setor do chamado, então o atendente não vê nada.
+// Os três estados da faixa na versão B aprovada: cada um com o seu tom, a sua pílula e o seu
+// ícone. O status vem da API e é um destes três (spec #410, #421).
+const launchBand: Record<
+  LegacyLaunch['status'],
+  { label: string; tone: 'success' | 'danger' | 'neutral'; icon: LucideIcon; band: string }
+> = {
+  failed: {
+    label: 'Erro',
+    tone: 'danger',
+    icon: CircleAlert,
+    band: 'bg-danger-soft text-danger',
+  },
+  launched: {
+    label: 'Lançado',
+    tone: 'success',
+    icon: CircleCheck,
+    band: 'bg-success-soft text-success',
+  },
+  pending: {
+    label: 'A lançar',
+    tone: 'neutral',
+    icon: Clock,
+    band: 'bg-surface-2 text-foreground',
+  },
+}
+
 function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: LegacyLaunch }) {
   const retry = useRetryLegacyLaunch()
   const [notice, setNotice] = useState<string | null>(null)
   const failed = launch.status === 'failed'
   const launched = launch.status === 'launched'
-  const tone = failed
-    ? 'bg-danger-soft text-danger'
-    : launched
-      ? 'bg-success-soft text-success'
-      : 'bg-surface-2 text-foreground'
-  const status = failed
-    ? ({ label: 'Erro', tone: 'danger' } as const)
-    : launched
-      ? ({ label: 'Lançado', tone: 'success' } as const)
-      : ({ label: 'A lançar', tone: 'neutral' } as const)
-  const Icon = failed ? CircleAlert : launched ? CircleCheck : Clock
+  const band = launchBand[launch.status]
+  const Icon = band.icon
 
   function tryAgain() {
     setNotice(null)
@@ -1771,13 +1788,13 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
     <div
       role="status"
       aria-label="Lançamento no 4R"
-      className={cn('flex flex-col gap-2 rounded-(--radius-9) px-3 py-2.5', tone)}
+      className={cn('flex flex-col gap-2 rounded-(--radius-9) px-3 py-2.5', band.band)}
     >
       <div className="flex items-start gap-2">
         <Icon strokeWidth={1.7} className="mt-0.5 size-[15px] shrink-0" aria-hidden />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="body-strong flex flex-wrap items-center gap-2">
-            Lançamento no 4R <Badge tone={status.tone}>{status.label}</Badge>
+            Lançamento no 4R <Badge tone={band.tone}>{band.label}</Badge>
           </p>
           <p className="caption break-words">
             {launched ? (
