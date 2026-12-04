@@ -12,6 +12,7 @@ O estado técnico atual do xet e, onde o texto avisa, o desenho alvo da reestrut
 | Banco de dados | PostgreSQL | Dados do atendimento, auditoria e sessões do Whatsmeow |
 | Arquivos | Disco local (volume) | Anexos, áudios, imagens e vídeos |
 | Transcrição | Serviço Python (`transcriber`) com faster-whisper | Transcreve, sob demanda, os áudios recebidos do WhatsApp; só na rede interna do Compose, sem porta publicada ([ADR 0008](adr/0008-servico-de-transcricao-separado.md)) |
+| Robô do legado | Node.js + Playwright (Chromium), pasta `robot/` | Lança pela tela os atendimentos encerrados no Cadastro de Atendimentos da 4R; contêiner próprio (`legacy-robot`), sem porta publicada, numa rede interna compartilhada só com o backend |
 | Proxy | Caddy | Entrega da interface e repasse da API, em HTTP dentro do Compose |
 | Publicação | Cloudflare Tunnel e Access (`cloudflared`) | HTTPS, conexão só de saída, sem porta aberta no servidor, e controle de acesso antes do login ([ADR 0004](adr/0004-cloudflare-tunnel-access.md)) |
 | Implantação | Docker Compose | Mesmo arquivo para servidor local ou VPS |
@@ -157,9 +158,9 @@ O pacote `internal/features/helpdesk/messaging` define a interface e os tipos ne
 
 O lançamento no sistema legado da 4R é feito por um app à parte, em `robot/`, em
 TypeScript + Playwright, que usa a tela do legado como uma pessoa faria (spec
-[#410](https://github.com/gcaspp-labs/xet/issues/410)). A justificativa do app
-separado e do contêiner fica com o ticket do contêiner; aqui, a decisão do
-adaptador dentro do robô.
+[#410](https://github.com/gcaspp-labs/xet/issues/410)). O app roda num contêiner
+próprio (`legacy-robot`), como descrito abaixo; a decisão do adaptador dentro do
+robô fica nesta seção.
 
 - O legado fica atrás de um **contrato neutro** (`robot/src/legacy/adapter.ts`):
   `launch(data) → { legacyNumber }` e `find(protocol) → { legacyNumber } | null`.
@@ -179,8 +180,68 @@ adaptador dentro do robô.
   tocar no 4R.
 - **Sessão:** um navegador e um contexto por processo, reaproveitados entre
   lançamentos, um por vez; login novo só quando o legado volta a pedir.
-- **Credenciais** só de `LEGACY_BASE_URL`, `LEGACY_USER` e `LEGACY_PASSWORD`, no
-  ambiente do robô.
+- **Credenciais** só de `LEGACY_BASE_URL`, `LEGACY_USER` e da senha: no contêiner,
+  do arquivo apontado por `LEGACY_PASSWORD_FILE` (Docker secret); fora dele, de
+  `LEGACY_PASSWORD`, no ambiente do robô.
+
+### Contêiner
+
+- **Serviço `legacy-robot`** em `deploy/compose.yml`, construído por
+  `robot/Dockerfile` (Node 24 + Chromium do Playwright). O `npm ci` e o build
+  saem de uma imagem de compilação; a de execução leva só as dependências de
+  produção, o Chromium com as bibliotecas do sistema e o `dist/src` (os testes
+  compilados ficam na imagem de compilação). O processo começa em
+  `node dist/src/main.js`, o laço de trabalho do #413, e roda como usuário
+  comum (uid 1001), nunca root: o Chromium do Playwright sobe sem o sandbox
+  dele e só precisa de um `HOME` gravável.
+- **Profile `robot`:** o serviço só sobe com `--profile robot` (ou
+  `COMPOSE_PROFILES=robot`). Sem ele, o XET sobe sem o robô e sem as
+  credenciais dele. As variáveis usam `:-` e não `:?` porque o Compose
+  interpola o arquivo inteiro antes de aplicar o profile; com o profile ligado
+  e alguma chave faltando, só o robô sai com `invalidConfig` e reinicia com
+  espera crescente até as chaves entrarem; o resto do stack segue no ar.
+- **Por que um app separado:** o Chromium roda com as próprias bibliotecas e
+  limites e não divide processo com o backend. Se a tela do legado travar o
+  navegador, o backend e o WhatsApp continuam no ar; o contêiner reinicia
+  sozinho (`restart: unless-stopped`) e volta a perguntar ao XET.
+- **Rede:** o serviço não publica porta. Entra em duas redes do Compose:
+  `robot-internal` (`internal: true`, compartilhada só com o backend), por onde
+  fala a API interna do XET e recebe o `POST /wake`; e `robot-egress`, em que só
+  ele está, para alcançar a tela do legado na internet. Assim nenhum outro
+  serviço alcança o robô. O `depends_on` do backend é `service_started`: se o
+  backend estiver fora do ar, o robô sobe, falha ao perguntar, espera e volta a
+  tentar sozinho quando ele voltar, sem reiniciar o contêiner.
+- **Parada:** `stop_grace_period: 20s`. Com o padrão de 10 s, o Docker mandaria
+  SIGKILL no meio da devolução final do resultado (o robô tenta devolvê-lo uma
+  vez, com limite de 15 s, depois do SIGTERM). O profile também entra na
+  descida: o `make down` já passa `--profile robot` (`COMPOSE_PROFILES=robot
+  make down`). Sem ele, o `down` pode deixar o `legacy-robot` no ar e falhar ao
+  remover as redes `robot-internal` e `robot-egress` ("network has active
+  endpoints").
+- **Variáveis:** no robô, `XET_INTERNAL_URL=http://backend:8080`,
+  `LEGACY_ROBOT_TOKEN` e, do legado, `LEGACY_BASE_URL`, `LEGACY_USER` e
+  `LEGACY_PASSWORD_FILE`; a porta do `POST /wake` dentro do contêiner é `8090`,
+  padrão definido só no `ENV` do `robot/Dockerfile`. No backend,
+  `LEGACY_ROBOT_TOKEN` e `LEGACY_ROBOT_URL=http://legacy-robot:8090`.
+- **Senha por Docker secret:** o Compose cria o secret `legacy_password` a partir
+  de `LEGACY_PASSWORD` do `.env` e o monta em `/run/secrets/legacy_password`, só no
+  `legacy-robot`; o serviço recebe apenas o caminho em `LEGACY_PASSWORD_FILE`. O
+  valor não entra no ambiente do contêiner, então não aparece no `docker inspect`,
+  e continua fora do backend, do banco, do repositório e do log (o logger troca o
+  valor por `***`). Com o profile `robot` ligado, `LEGACY_PASSWORD` precisa existir
+  no `.env` (vazia é aceita; ausente faz o Compose recusar a subida). Trocar a
+  senha exige recriar o contêiner (`up -d --force-recreate legacy-robot`), porque o
+  `up -d` sozinho não atualiza o conteúdo do secret. Se o Compose do servidor não
+  aceitar `environment:` como origem, o fallback é `file:` com a senha em
+  `/etc/xet/legacy_password` (modo 600, fora do repositório), como descrito em
+  `robot/README.md`. `deploy/.env.example` lista as chaves sem valor.
+- **Memória:** limite de **2 GiB** (`mem_limit` e `memswap_limit`) e **2 CPUs**.
+  É a folga para o Chromium sem janela com uma página aberta, que o robô reaproveita
+  entre lançamentos e usa um por vez. No contêiner desta entrega, o robô com o
+  Chromium iniciado e ocioso ficou em cerca de 120 MiB; o pico é na navegação. A
+  conta final para o servidor (i5-10400, 15 GiB, dividido com backend, Postgres e
+  o `transcriber` de 2 GiB) é conferida com o @sysadmin antes do deploy, com o
+  número registrado no ticket [#436](https://github.com/gcaspp-labs/xet/issues/436).
 
 ### API interna XET ↔ robô
 

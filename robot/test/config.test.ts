@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { ConfigError, loadLegacyConfig, loadRobotConfig } from '../src/config.js'
+import { ConfigError, legacyPassword, loadLegacyConfig, loadRobotConfig } from '../src/config.js'
+
+/** Arquivo temporário com o conteúdo exato de um secret, sem toque do editor. */
+function secretFile(content: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'robot-config-'))
+  const path = join(dir, 'legacy_password')
+  writeFileSync(path, content, 'utf8')
+  return path
+}
 
 describe('loadLegacyConfig', () => {
   it('lê endereço, usuário e senha do ambiente', () => {
@@ -28,6 +39,80 @@ describe('loadLegacyConfig', () => {
         return true
       },
     )
+  })
+
+  it('sem senha nenhuma, cita LEGACY_PASSWORD e LEGACY_PASSWORD_FILE', () => {
+    assert.throws(
+      () =>
+        loadLegacyConfig({
+          LEGACY_BASE_URL: 'https://legado.exemplo',
+          LEGACY_USER: 'robo',
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof ConfigError)
+        assert.match(error.message, /LEGACY_PASSWORD/)
+        assert.match(error.message, /LEGACY_PASSWORD_FILE/)
+        return true
+      },
+    )
+  })
+
+  it('lê a senha do arquivo de LEGACY_PASSWORD_FILE', () => {
+    const config = loadLegacyConfig({
+      LEGACY_BASE_URL: 'https://legado.exemplo',
+      LEGACY_USER: 'robo',
+      LEGACY_PASSWORD_FILE: secretFile('do-arquivo\n'),
+    })
+
+    assert.equal(config.password, 'do-arquivo')
+  })
+
+  it('com as duas variáveis, o arquivo tem prioridade', () => {
+    const config = loadLegacyConfig({
+      LEGACY_BASE_URL: 'https://legado.exemplo',
+      LEGACY_USER: 'robo',
+      LEGACY_PASSWORD: 'do-ambiente',
+      LEGACY_PASSWORD_FILE: secretFile('do-arquivo\n'),
+    })
+
+    assert.equal(config.password, 'do-arquivo')
+  })
+
+  it('remove só o fim de linha final e preserva os espaços da senha', () => {
+    const config = loadLegacyConfig({
+      LEGACY_BASE_URL: 'https://legado.exemplo',
+      LEGACY_USER: 'robo',
+      LEGACY_PASSWORD_FILE: secretFile(' s3 nh4 \r\n'),
+    })
+
+    assert.equal(config.password, ' s3 nh4 ')
+  })
+
+  it('arquivo ausente, vazio ou ilegível vira ConfigError sem citar a senha', () => {
+    const env = {
+      LEGACY_BASE_URL: 'https://legado.exemplo',
+      LEGACY_USER: 'robo',
+      LEGACY_PASSWORD: 'do-ambiente',
+    }
+    const paths = [
+      join(mkdtempSync(join(tmpdir(), 'robot-config-')), 'nao-existe'),
+      secretFile(''),
+      secretFile('\n'),
+      // Um diretório: a leitura falha mesmo rodando como root.
+      mkdtempSync(join(tmpdir(), 'robot-config-dir-')),
+    ]
+
+    for (const path of paths) {
+      assert.throws(
+        () => loadLegacyConfig({ ...env, LEGACY_PASSWORD_FILE: path }),
+        (error: unknown) => {
+          assert.ok(error instanceof ConfigError)
+          assert.match(error.message, /LEGACY_PASSWORD_FILE/)
+          assert.ok(!error.message.includes('do-ambiente'))
+          return true
+        },
+      )
+    }
   })
 
   it('recusa endereço inválido ou que não é http', () => {
@@ -60,6 +145,34 @@ describe('loadLegacyConfig', () => {
           LEGACY_PASSWORD: 's3nh4',
         }),
       ConfigError,
+    )
+  })
+})
+
+describe('legacyPassword', () => {
+  it('lê do arquivo, com prioridade sobre a variável', () => {
+    assert.equal(
+      legacyPassword({
+        LEGACY_PASSWORD: 'do-ambiente',
+        LEGACY_PASSWORD_FILE: secretFile('do-arquivo\n'),
+      }),
+      'do-arquivo',
+    )
+  })
+
+  it('cai para LEGACY_PASSWORD sem arquivo, preservando os espaços', () => {
+    assert.equal(legacyPassword({ LEGACY_PASSWORD: ' s3 nh4 ' }), ' s3 nh4 ')
+  })
+
+  it('sem senha legível, devolve undefined sem lançar', () => {
+    const missing = join(mkdtempSync(join(tmpdir(), 'robot-config-')), 'nao-existe')
+
+    assert.equal(legacyPassword({}), undefined)
+    assert.equal(legacyPassword({ LEGACY_PASSWORD: '  ' }), undefined)
+    assert.equal(legacyPassword({ LEGACY_PASSWORD_FILE: missing }), undefined)
+    assert.equal(
+      legacyPassword({ LEGACY_PASSWORD: 'do-ambiente', LEGACY_PASSWORD_FILE: missing }),
+      undefined,
     )
   })
 })

@@ -117,13 +117,15 @@ Fora destes testes: certificado público real, sinal de internet instável e car
 
 8. Instalar Docker com o plugin Compose e clonar o repositório. Não é preciso abrir porta de entrada: o túnel só faz conexão de saída.
 9. Copiar `deploy/.env.example` para `deploy/.env`.
-10. Em `deploy/.env`, definir `POSTGRES_PASSWORD` só com letras e números e colar o token do passo 4 em `CLOUDFLARE_TUNNEL_TOKEN`. Manter `SITE_ADDRESS=:80` e `COOKIE_SECURE=true`.
-11. Subir com `make up` e acompanhar com `make logs`. Sem o token, o `make up` recusa subir. O túnel deve aparecer como ativo no painel da Cloudflare.
-12. Criar o administrador com `make create-admin NAME="Nome" EMAIL=email`.
-13. Fazer a "Verificação manual no servidor", em "Teste da implantação". Nela se confirma o que as páginas da Cloudflare não informam, como o suporte a WebSocket.
-14. Cadastrar a Contabilidade, o supervisor e os atendentes pela interface.
-15. Conectar o número em Conexão, lendo o QR code.
-16. Percorrer os critérios **Pendente** da matriz e atualizar a última coluna.
+10. Em `deploy/.env`, definir `POSTGRES_PASSWORD` só com letras e números e colar o token do passo 4 em `CLOUDFLARE_TUNNEL_TOKEN`. Manter `SITE_ADDRESS=:80` e `COOKIE_SECURE=true`. As quatro chaves do robô do legado (`LEGACY_ROBOT_TOKEN`, `LEGACY_BASE_URL`, `LEGACY_USER` e `LEGACY_PASSWORD`) só são necessárias quando o robô for ligado; deixe-as vazias enquanto ele não for liberado.
+11. Subir com `make up` e acompanhar com `make logs`. Sem o token do túnel, o `make up` recusa subir. O túnel deve aparecer como ativo no painel da Cloudflare.
+12. **Só quando o robô do legado for liberado:** preencher as quatro chaves do passo 10 (o `LEGACY_ROBOT_TOKEN` é o mesmo valor nos dois lados; o usuário é o do robô no 4R) e ligar o serviço pelo profile `robot`, com `COMPOSE_PROFILES=robot make up` ou
+    `docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot up -d --build`. Acompanhar com `docker compose -f deploy/compose.yml --env-file deploy/.env logs -f legacy-robot`. Sem o profile, o robô não sobe e o backend fica sem as rotas `/internal` (avisa na subida, "internal legacy routes are disabled"). Com o profile ligado e alguma chave faltando, só o robô sai com `invalidConfig`; o resto do stack continua no ar. A exceção é `LEGACY_PASSWORD` ausente do `.env` (a linha apagada, não vazia): o Compose então recusa a subida inteira com `environment variable "LEGACY_PASSWORD" required by secret ... is not set`. A senha chega ao robô como Docker secret montado em `/run/secrets/legacy_password`, não pelo ambiente: o `docker inspect` do contêiner não mostra o valor. Depois de trocar a senha no `.env`, recrie o robô (`... --profile robot up -d --force-recreate legacy-robot`), porque o `up -d` sozinho não troca o conteúdo do secret. Para parar com o robô ligado, o profile também entra na descida (`make down` já inclui o `--profile robot`): `COMPOSE_PROFILES=robot make down` ou `docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot down`. Sem ele, o `down` pode deixar o `legacy-robot` rodando e falhar ao remover as redes `robot-internal` e `robot-egress`.
+13. Criar o administrador com `make create-admin NAME="Nome" EMAIL=email`.
+14. Fazer a "Verificação manual no servidor", em "Teste da implantação". Nela se confirma o que as páginas da Cloudflare não informam, como o suporte a WebSocket.
+15. Cadastrar a Contabilidade, o supervisor e os atendentes pela interface.
+16. Conectar o número em Conexão, lendo o QR code.
+17. Percorrer os critérios **Pendente** da matriz e atualizar a última coluna.
 
 Backup continua sem definição: é a última etapa, junto com a decisão de hospedagem (`spec.md`, "Antes da expansão"). Antes de atender clientes reais, confirmar se o piloto pode rodar sem ele.
 
@@ -357,7 +359,9 @@ atendimentos, conferidos no legado e **cancelados lá** depois.
 
 - Use o usuário próprio do robô, guardado no Cofre, e as variáveis `LEGACY_BASE_URL`,
   `LEGACY_USER` e `LEGACY_PASSWORD` no ambiente de quem executa. Nenhuma delas é
-  registrada aqui.
+  registrada aqui. No servidor o robô roda no contêiner `legacy-robot`, ligado pelo
+  profile `robot` do Compose (passo 12 do "Roteiro de implantação"); os itens com
+  `npm run` abaixo são para a máquina de desenvolvimento, com as mesmas variáveis.
 - O mapa da tela e a caminhada automática (`npm run walk`, em `robot/`) foram feitos
   em 02/12/2026 com o usuário do robô: login, aviso, menu e "Inserir" funcionaram e a
   estrutura do Cadastro ficou em `robot/.map/` (fora do git). Ver

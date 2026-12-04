@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 export type LegacyConfig = {
   baseUrl: string
   user: string
@@ -12,18 +14,100 @@ export class ConfigError extends Error {
 }
 
 /**
- * Credenciais e endereço do legado vêm só do ambiente. A mensagem de erro
- * cita o nome das variáveis que faltam, nunca o valor de nenhuma delas.
+ * Lê a senha de um arquivo (Docker secret montado em `/run/secrets/...`).
+ * Remove só o fim de linha final, como um secret criado com `printf '%s\n'`;
+ * espaços no começo, no meio e no fim fazem parte da senha. O erro cita o
+ * caminho, nunca o conteúdo.
+ */
+function readPasswordFile(path: string): string {
+  let raw: string
+  try {
+    raw = readFileSync(path, 'utf8')
+  } catch {
+    throw new ConfigError(`LEGACY_PASSWORD_FILE não pôde ser lido: ${path}`)
+  }
+  const password = raw.replace(/\r?\n$/, '')
+  if (password.trim() === '') {
+    throw new ConfigError(`LEGACY_PASSWORD_FILE está vazio: ${path}`)
+  }
+  return password
+}
+
+type LegacyPasswordSource =
+  | { readonly kind: 'file'; readonly path: string }
+  | { readonly kind: 'env'; readonly value: string }
+
+/**
+ * Diz de onde a senha vem, sem ler o arquivo: `LEGACY_PASSWORD_FILE`, quando
+ * definido e não vazio, tem prioridade sobre `LEGACY_PASSWORD`. É o único
+ * lugar com essa regra; o carregamento e a redação do log usam esta função.
+ */
+function legacyPasswordSource(env: NodeJS.ProcessEnv): LegacyPasswordSource | undefined {
+  const path = (env.LEGACY_PASSWORD_FILE ?? '').trim()
+  if (path !== '') {
+    return { kind: 'file', path }
+  }
+  const value = env.LEGACY_PASSWORD
+  if (value === undefined || value.trim() === '') {
+    return undefined
+  }
+  return { kind: 'env', value }
+}
+
+/**
+ * Resolve a senha a partir da fonte já decidida por `legacyPasswordSource`.
+ * Para arquivo, pode lançar `ConfigError` (ausente, ilegível ou vazio),
+ * sempre citando o caminho, nunca o conteúdo.
+ */
+function resolveLegacyPassword(source: LegacyPasswordSource): string {
+  return source.kind === 'file' ? readPasswordFile(source.path) : source.value
+}
+
+/**
+ * Senha do legado para a lista de redação do log, resolvida pela mesma fonte
+ * que `loadLegacyConfig`. Não valida o resto da configuração; devolve
+ * `undefined` quando não há senha legível, porque aí quem falha é o
+ * carregamento da configuração, não o log.
+ */
+export function legacyPassword(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const source = legacyPasswordSource(env)
+  if (source === undefined) {
+    return undefined
+  }
+  try {
+    return resolveLegacyPassword(source)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Credenciais e endereço do legado vêm do ambiente; a senha também pode vir
+ * de um arquivo apontado por `LEGACY_PASSWORD_FILE` (Docker secret), que tem
+ * prioridade sobre `LEGACY_PASSWORD`. A mensagem de erro cita o nome das
+ * variáveis e o caminho do arquivo, nunca o valor de nenhuma delas.
  */
 export function loadLegacyConfig(env: NodeJS.ProcessEnv = process.env): LegacyConfig {
-  const missing = (['LEGACY_BASE_URL', 'LEGACY_USER', 'LEGACY_PASSWORD'] as const).filter(
-    (name) => (env[name] ?? '').trim() === '',
-  )
-  if (missing.length > 0) {
+  const baseUrl = (env.LEGACY_BASE_URL ?? '').trim()
+  const user = (env.LEGACY_USER ?? '').trim()
+  const passwordSource = legacyPasswordSource(env)
+
+  // A checagem também estreita `passwordSource`: depois dela, o TypeScript
+  // sabe que a fonte da senha existe, sem checagem inalcançável mais adiante.
+  if (baseUrl === '' || user === '' || passwordSource === undefined) {
+    const missing: string[] = []
+    if (baseUrl === '') {
+      missing.push('LEGACY_BASE_URL')
+    }
+    if (user === '') {
+      missing.push('LEGACY_USER')
+    }
+    if (passwordSource === undefined) {
+      missing.push('LEGACY_PASSWORD (ou LEGACY_PASSWORD_FILE)')
+    }
     throw new ConfigError(`faltam variáveis de ambiente: ${missing.join(', ')}`)
   }
 
-  const baseUrl = env.LEGACY_BASE_URL!.trim()
   let parsed: URL
   try {
     parsed = new URL(baseUrl)
@@ -36,8 +120,8 @@ export function loadLegacyConfig(env: NodeJS.ProcessEnv = process.env): LegacyCo
 
   return {
     baseUrl,
-    user: env.LEGACY_USER!.trim(),
-    password: env.LEGACY_PASSWORD!,
+    user,
+    password: resolveLegacyPassword(passwordSource),
   }
 }
 

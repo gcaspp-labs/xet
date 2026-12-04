@@ -49,15 +49,17 @@ services:
       TRUST_PROXY: "true"
       STORAGE_DIR: /data/media
       TRANSCRIBER_URL: http://transcriber:8000
-      # API interna com o robô do legado: sem o token, as rotas não sobem.
-      # O endereço do robô é preenchido quando o contêiner dele entrar no Compose.
+      # API interna com o robô do legado: sem o token, as rotas não sobem e o
+      # servidor avisa na subida. O robô é alcançado só pela rede interna do
+      # Compose, na porta do `POST /wake` dele.
       LEGACY_ROBOT_TOKEN: ${LEGACY_ROBOT_TOKEN:-}
-      LEGACY_ROBOT_URL: ${LEGACY_ROBOT_URL:-}
+      LEGACY_ROBOT_URL: http://legacy-robot:8090
     # O backend continua na rede comum (web, banco) e entra também na rede
-    # interna, que é a única do transcriber.
+    # interna, que é a única do transcriber, e na do robô.
     networks:
       - default
       - transcriber-internal
+      - robot-internal
     volumes:
       - media-data:/data/media
     depends_on:
@@ -65,6 +67,53 @@ services:
         condition: service_healthy
       transcriber:
         condition: service_healthy
+
+  # Robô do legado (spec #410): app separado com Chromium próprio, para uma
+  # trava no navegador não derrubar o backend nem o WhatsApp. A senha do
+  # legado chega SÓ a este serviço, como Docker secret montado em arquivo
+  # (`/run/secrets/legacy_password`); o backend e o banco não a conhecem. Sem
+  # porta publicada: o backend o alcança pela rede interna e ele usa a rede de
+  # saída só para chegar à tela da 4R.
+  #
+  # Fica no profile `robot`: sem `--profile robot` (ou COMPOSE_PROFILES=robot)
+  # o XET sobe sem o robô e sem precisar das credenciais dele. As chaves usam
+  # `:-` e não `:?` porque o Compose interpola o arquivo inteiro antes de
+  # aplicar o profile: um `:?` derrubaria o `make up` mesmo com o profile
+  # desligado. Com o profile ligado e alguma chave faltando, só o robô sai com
+  # `invalidConfig` (código 2, sem citar valores) e reinicia até as chaves
+  # entrarem; o resto do stack segue no ar.
+  legacy-robot:
+    profiles: [robot]
+    build:
+      context: ../robot
+    restart: unless-stopped
+    # Chromium sem janela, um lançamento por vez: o limite é folga para o pico
+    # do navegador. A conta final é conferida com o @sysadmin antes do deploy.
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+    # SIGTERM no meio de um lançamento: o robô tenta devolver o resultado ao
+    # XET (15 s de limite) antes de sair. O padrão do Docker o mataria em 10 s.
+    stop_grace_period: 20s
+    environment:
+      XET_INTERNAL_URL: http://backend:8080
+      LEGACY_ROBOT_TOKEN: ${LEGACY_ROBOT_TOKEN:-}
+      # A porta do POST /wake (8090) vem da imagem: o `ENV LEGACY_ROBOT_PORT`
+      # do robot/Dockerfile é o único lugar onde esse padrão é definido.
+      LEGACY_BASE_URL: ${LEGACY_BASE_URL:-}
+      LEGACY_USER: ${LEGACY_USER:-}
+      # Só o caminho. A senha em si vem do secret `legacy_password`, criado a
+      # partir de LEGACY_PASSWORD do `.env`; assim ela não aparece no
+      # `docker inspect` nem no ambiente do contêiner.
+      LEGACY_PASSWORD_FILE: /run/secrets/legacy_password
+    secrets:
+      - legacy_password
+    networks:
+      - robot-internal
+      - robot-egress
+    depends_on:
+      backend:
+        condition: service_started
 
   web:
     build:
@@ -94,7 +143,25 @@ volumes:
   caddy-data:
   caddy-config:
 
+# A senha do legado (4R) vai ao robô como arquivo, não como variável de
+# ambiente. O Compose lê LEGACY_PASSWORD do `.env` e a monta em
+# `/run/secrets/legacy_password` só no `legacy-robot`; por isso ela não aparece
+# no `docker inspect`. Com o profile `robot` ligado, a chave precisa existir no
+# `.env` (vazia é aceita; ausente faz o Compose recusar a subida). Ao trocar a
+# senha, recrie o robô para o secret novo valer:
+# `docker compose ... --profile robot up -d --force-recreate legacy-robot`.
+secrets:
+  legacy_password:
+    environment: LEGACY_PASSWORD
+
 networks:
   # Sem saída para fora: só o backend e o transcriber falam nela.
   transcriber-internal:
     internal: true
+  # Sem saída para fora: só o backend e o robô do legado se alcançam nela. O
+  # backend chama a API interna do robô e o robô chama a API interna do XET.
+  robot-internal:
+    internal: true
+  # Rede de saída do robô: só ele está nela, então nenhum outro serviço o
+  # alcança por aqui; serve para chegar à tela do legado na internet.
+  robot-egress:

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+
+# Saída local da ferramenta de mapa e dos pilotos: podem conter dado real do
+# legado e nunca entram na imagem.
+.map/
+.pilot/
