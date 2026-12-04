@@ -9,6 +9,7 @@ import {
   seedSector,
   signIn,
   test,
+  unique,
   userPassword,
 } from './fixtures'
 
@@ -559,7 +560,10 @@ test('a ficha mostra o número e a data do lançamento concluído', async ({ pag
   )
   const batch = await page.request.post('/api/legacy-launch/batch', { data: { since: today() } })
   expect(batch.ok()).toBeTruthy()
-  const legacyNumber = '9001'
+  // Número único por execução: o legado não repete número e o retry do teste
+  // cria outro chamado no mesmo banco, que receberia o mesmo 9001 e colidiria
+  // com o índice único de legacy_number (500 no robô).
+  const legacyNumber = unique().id
   await drainRobotQueue({ protocol: detail.protocol, legacyNumber })
   await expect
     .poll(
