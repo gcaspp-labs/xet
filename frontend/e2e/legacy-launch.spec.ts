@@ -12,6 +12,11 @@ import {
   userPassword,
 } from './fixtures'
 
+// Os testes deste arquivo compartilham a fila do robô e a pausa do lançamento no
+// mesmo banco: o lote pega os chamados encerrados de todos eles. Em série, um
+// drain não responde a reserva do outro e não derruba o teste que está lançando.
+test.describe.configure({ mode: 'serial' })
+
 // A API interna com o robô não passa pelo proxy do frontend: fala direto com o
 // backend da suíte, na mesma porta do playwright.config.ts.
 const backendURL = 'http://localhost:18080'
