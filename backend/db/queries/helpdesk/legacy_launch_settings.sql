@@ -23,3 +23,23 @@ update legacy_launch_settings
 set consecutive_failures = 0,
     updated_at = now()
 where id = 1;
+
+-- name: LockLegacyLaunchSettings :one
+-- A configuração travada até o fim da transação, para contar a falha seguida e
+-- decidir a pausa sem dois resultados do robô se atropelarem.
+select * from legacy_launch_settings
+where id = 1
+for update;
+
+-- name: RecordLegacyLaunchFailure :one
+-- Soma uma falha seguida e, quando for o caso, liga a pausa com o motivo em
+-- português. A pausa já ligada mantém o motivo e a data da primeira falha que a
+-- causou: só o Retomar lançamentos a limpa (#422). O erro que não conta (campo
+-- recusado e de-para) nem chama esta consulta.
+update legacy_launch_settings
+set consecutive_failures = consecutive_failures + 1,
+    paused_at = case when sqlc.arg('pause')::boolean then now() else paused_at end,
+    paused_reason = case when sqlc.arg('pause')::boolean then sqlc.narg('paused_reason') else paused_reason end,
+    updated_at = now()
+where id = 1
+returning *;

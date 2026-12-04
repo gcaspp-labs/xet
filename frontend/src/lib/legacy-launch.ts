@@ -96,14 +96,17 @@ export function useRetryLegacyLaunch() {
 
 const settingsKey = [...legacyLaunchKey, 'settings']
 
+// A mesma consulta da chave e da pausa é usada pela tela e pelo sino do
+// administrador (#422): o item de pausa precisa do mesmo estado, sem uma cópia.
+export const legacyLaunchSettingsQuery = {
+  queryKey: settingsKey,
+  queryFn: () => api<LegacyLaunchSettings>('/legacy-launch-settings'),
+}
+
 // A chave do automático e a pausa. A tela mostra o estado real da chave mesmo
 // durante a pausa: as duas coisas são separadas.
 export function useLegacyLaunchSettings() {
-  return useQuery({
-    queryKey: settingsKey,
-    queryFn: () => api<LegacyLaunchSettings>('/legacy-launch-settings'),
-    retry: false,
-  })
+  return useQuery({ ...legacyLaunchSettingsQuery, retry: false })
 }
 
 // Liga e desliga a chave na hora; com resume, limpa a pausa e a contagem.

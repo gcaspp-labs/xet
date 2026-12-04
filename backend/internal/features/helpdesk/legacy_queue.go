@@ -24,6 +24,16 @@ const (
 	legacyLaunchMaxAttempts = 5
 	// legacyLaunchWakeTimeout bounds the wake request.
 	legacyLaunchWakeTimeout = 2 * time.Second
+	// legacyLaunchPauseAfter is how many counted failures in a row pause the
+	// queue. Login refused and an unrecognized screen pause on the first.
+	legacyLaunchPauseAfter = 3
+)
+
+// The pause reasons stored with the queue, in the Portuguese of the screen.
+const (
+	legacyLaunchPauseUnavailable        = "O legado ficou fora do ar"
+	legacyLaunchPauseLoginRefused       = "O login no legado foi recusado"
+	legacyLaunchPauseScreenUnrecognized = "A tela do legado mudou"
 )
 
 // legacyLaunchRetryWaits is the growing wait before the 2nd, 3rd, 4th and 5th
@@ -69,11 +79,20 @@ func (s *Service) SetLegacyRobot(url, token string) {
 }
 
 // NextLegacyLaunch reserves the next launch for the robot, or returns nil when
-// there is nothing to do. A claim without an answer for LegacyLaunchStaleAfter
+// there is nothing to do. A paused queue delivers nothing, whatever the mode: a
+// batch already enqueued stays pending and is delivered after the Retomar
+// lançamentos (#422). A claim without an answer for LegacyLaunchStaleAfter
 // becomes an unknown result before the reservation. On a missing de-para, the
 // launch is marked failed with the Portuguese reason (rule of #416), nothing
 // goes to the robot, and the next launch is reserved instead.
 func (s *Service) NextLegacyLaunch(ctx context.Context) (*LegacyLaunchReservation, error) {
+	settings, err := s.q.GetLegacyLaunchSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get legacy launch settings: %w", err)
+	}
+	if settings.PausedAt != nil {
+		return nil, nil
+	}
 	if _, err := s.q.ReleaseStaleLegacyLaunchClaim(ctx, LegacyLaunchStaleAfter); err != nil {
 		return nil, fmt.Errorf("release stale legacy launch claim: %w", err)
 	}
@@ -157,7 +176,13 @@ func (s *Service) RecordLegacyLaunchResult(ctx context.Context, result LegacyLau
 		return &InvalidLegacyLaunchResultError{Reason: "Informe o motivo do erro."}
 	}
 	next := legacyLaunchNextAttempt(launch.Attempts, result.ErrorKind, time.Now())
-	if _, err := s.q.RecordLegacyLaunchFailed(ctx, db.RecordLegacyLaunchFailedParams{
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin legacy launch failure: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
+	if _, err := q.RecordLegacyLaunchFailed(ctx, db.RecordLegacyLaunchFailedParams{
 		ErrorKind:     db.NullLegacyLaunchError{LegacyLaunchError: result.ErrorKind, Valid: true},
 		ErrorReason:   &reason,
 		NextAttemptAt: next,
@@ -168,7 +193,85 @@ func (s *Service) RecordLegacyLaunchResult(ctx context.Context, result LegacyLau
 	} else if err != nil {
 		return fmt.Errorf("record legacy launch failed: %w", err)
 	}
+	// Count the followed failure and pause the queue when it asks attention,
+	// in the same transaction of the result (#422).
+	if err := recordLegacyLaunchFailure(ctx, q, result.ErrorKind); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit legacy launch failure: %w", err)
+	}
 	return nil
+}
+
+// recordLegacyLaunchFailure counts the followed failure and pauses the queue
+// when it asks attention. The error is already recorded on the launch by the
+// caller, in the same transaction; the settings row is locked so two results
+// never lose a failure. A launch that worked zeroes the count
+// (RecordLegacyLaunchResult).
+func recordLegacyLaunchFailure(ctx context.Context, q *db.Queries, kind db.LegacyLaunchError) error {
+	if !legacyLaunchCountedFailure(kind) {
+		return nil
+	}
+	settings, err := q.LockLegacyLaunchSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("lock legacy launch settings: %w", err)
+	}
+	failures := settings.ConsecutiveFailures + 1
+	// A queue already paused keeps the reason and the date of the first failure
+	// that paused it: only the Retomar lançamentos clears the pause.
+	pause := settings.PausedAt == nil && legacyLaunchPauses(kind, failures)
+	var reason *string
+	if pause {
+		text := legacyLaunchPauseReason(kind)
+		reason = &text
+	}
+	if _, err := q.RecordLegacyLaunchFailure(ctx, db.RecordLegacyLaunchFailureParams{
+		Pause:        pause,
+		PausedReason: reason,
+	}); err != nil {
+		return fmt.Errorf("record legacy launch failure: %w", err)
+	}
+	return nil
+}
+
+// legacyLaunchCountedFailure says whether the failure counts as a followed
+// failure. A field refused is a single ticket's cadastro problem and the
+// missing mapping never reaches the robot: neither counts nor pauses the queue.
+func legacyLaunchCountedFailure(kind db.LegacyLaunchError) bool {
+	switch kind {
+	case db.LegacyLaunchErrorUnavailable, db.LegacyLaunchErrorLoginRefused,
+		db.LegacyLaunchErrorScreenUnrecognized, db.LegacyLaunchErrorUnknownResult:
+		return true
+	default:
+		return false
+	}
+}
+
+// legacyLaunchPauses says whether this failure pauses the queue. Login refused
+// and an unrecognized screen pause on the first, because trying again does not
+// fix them; the legacy unavailable pauses after three failures in a row.
+func legacyLaunchPauses(kind db.LegacyLaunchError, failures int32) bool {
+	switch kind {
+	case db.LegacyLaunchErrorLoginRefused, db.LegacyLaunchErrorScreenUnrecognized:
+		return true
+	case db.LegacyLaunchErrorUnavailable:
+		return failures >= legacyLaunchPauseAfter
+	default:
+		return false
+	}
+}
+
+// legacyLaunchPauseReason is the reason stored and shown to the administrator.
+func legacyLaunchPauseReason(kind db.LegacyLaunchError) string {
+	switch kind {
+	case db.LegacyLaunchErrorLoginRefused:
+		return legacyLaunchPauseLoginRefused
+	case db.LegacyLaunchErrorScreenUnrecognized:
+		return legacyLaunchPauseScreenUnrecognized
+	default:
+		return legacyLaunchPauseUnavailable
+	}
 }
 
 // WakeLegacyRobot tells the robot that there is new work, with the service

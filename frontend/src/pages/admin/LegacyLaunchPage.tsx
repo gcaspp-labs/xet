@@ -36,6 +36,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { formatDate, formatTime } from '@/lib/format'
 import {
   type LegacyLaunchError,
   type LegacyLaunchSettings,
@@ -538,6 +539,46 @@ function AlertaRede({ onRetry }: { onRetry: () => void }) {
   )
 }
 
+// Alerta de pausa (#422): o robô parou de lançar por falhas seguidas, e a fila
+// fica parada até o administrador retomar. Nada foi perdido: o que faltava
+// continua A lançar.
+function AlertaPausa({
+  paused,
+  resuming,
+  onResume,
+}: {
+  paused: LegacyLaunchStatus['paused'] | undefined
+  resuming: boolean
+  onResume: () => void
+}) {
+  if (!paused) {
+    return null
+  }
+  return (
+    <Alert variant="warning" className="px-4 py-3">
+      <TriangleAlert strokeWidth={1.7} aria-hidden />
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <AlertTitle className="body-strong">Lançamento pausado</AlertTitle>
+          <AlertDescription>
+            {paused.reason} em {formatDate(paused.at)} às {formatTime(paused.at)}. Nada foi perdido:
+            o que faltava continua A lançar.
+          </AlertDescription>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          disabled={resuming}
+          onClick={onResume}
+        >
+          Retomar lançamentos
+        </Button>
+      </div>
+    </Alert>
+  )
+}
+
 export default function LegacyLaunchPage() {
   const [since, setSince] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -587,11 +628,26 @@ export default function LegacyLaunchPage() {
     )
   }
 
+  const resumeLaunch = () => {
+    updateSettings.mutate(
+      { resume: true },
+      {
+        onSuccess: () => toast.success('Lançamentos retomados'),
+        onError: (error) => toast.error(error.message),
+      },
+    )
+  }
+
   return (
     <>
       <Topbar breadcrumb="Configurações" title="Sistema legado" />
       <PageContent>
         {status.isError && <AlertaRede onRetry={() => void status.refetch()} />}
+        <AlertaPausa
+          paused={status.data?.paused}
+          resuming={updateSettings.isPending}
+          onResume={resumeLaunch}
+        />
         <CartaoAutomatico
           settings={settings.data}
           loading={settings.isPending}

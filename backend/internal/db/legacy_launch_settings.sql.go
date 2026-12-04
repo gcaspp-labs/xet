@@ -28,6 +28,61 @@ func (q *Queries) GetLegacyLaunchSettings(ctx context.Context) (LegacyLaunchSett
 	return i, err
 }
 
+const lockLegacyLaunchSettings = `-- name: LockLegacyLaunchSettings :one
+select id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at from legacy_launch_settings
+where id = 1
+for update
+`
+
+// A configuração travada até o fim da transação, para contar a falha seguida e
+// decidir a pausa sem dois resultados do robô se atropelarem.
+func (q *Queries) LockLegacyLaunchSettings(ctx context.Context) (LegacyLaunchSetting, error) {
+	row := q.db.QueryRow(ctx, lockLegacyLaunchSettings)
+	var i LegacyLaunchSetting
+	err := row.Scan(
+		&i.ID,
+		&i.AutomaticEnabled,
+		&i.ConsecutiveFailures,
+		&i.PausedAt,
+		&i.PausedReason,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const recordLegacyLaunchFailure = `-- name: RecordLegacyLaunchFailure :one
+update legacy_launch_settings
+set consecutive_failures = consecutive_failures + 1,
+    paused_at = case when $1::boolean then now() else paused_at end,
+    paused_reason = case when $1::boolean then $2 else paused_reason end,
+    updated_at = now()
+where id = 1
+returning id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at
+`
+
+type RecordLegacyLaunchFailureParams struct {
+	Pause        bool
+	PausedReason *string
+}
+
+// Soma uma falha seguida e, quando for o caso, liga a pausa com o motivo em
+// português. A pausa já ligada mantém o motivo e a data da primeira falha que a
+// causou: só o Retomar lançamentos a limpa (#422). O erro que não conta (campo
+// recusado e de-para) nem chama esta consulta.
+func (q *Queries) RecordLegacyLaunchFailure(ctx context.Context, arg RecordLegacyLaunchFailureParams) (LegacyLaunchSetting, error) {
+	row := q.db.QueryRow(ctx, recordLegacyLaunchFailure, arg.Pause, arg.PausedReason)
+	var i LegacyLaunchSetting
+	err := row.Scan(
+		&i.ID,
+		&i.AutomaticEnabled,
+		&i.ConsecutiveFailures,
+		&i.PausedAt,
+		&i.PausedReason,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const resetLegacyLaunchConsecutiveFailures = `-- name: ResetLegacyLaunchConsecutiveFailures :exec
 update legacy_launch_settings
 set consecutive_failures = 0,

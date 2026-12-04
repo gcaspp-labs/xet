@@ -79,8 +79,23 @@ Reserva **um** lançamento com trava no banco (`for update skip locked`), então
 Recebe `{claimId, outcome: "launched", legacyNumber}` ou `{claimId, outcome: "failed", errorKind, errorReason}`. Só aceita o resultado da reserva correspondente e ainda aberta: repetido, vencido ou de outro pedido responde `409` e não muda nada. `mapping_missing` não é um erro do robô e é recusado.
 
 - **Lançado:** grava `launched` com o número e a data, limpa erro e reserva e zera as falhas seguidas.
-- **Erro passageiro** (`unavailable`, `unknown_result`): espera crescente de **1, 5, 15 e 60 minutos** antes da 2ª, 3ª, 4ª e 5ª tentativa. Na 5ª, não há próxima: espera o **Tentar de novo**.
-- **Erro fixo** (`login_refused`, `screen_unrecognized`, `field_refused`): fica `failed` com o tipo e o motivo, sem tentativa automática, e espera o **Tentar de novo**.
+- **Erro passageiro** (`unavailable`, `unknown_result`): espera crescente de **1, 5, 15 e 60 minutos** antes da 2ª, 3ª, 4ª e 5ª tentativa. Na 5ª, não há próxima: espera o **Tentar de novo**. O `unavailable` conta para a pausa por falhas seguidas; o `unknown_result` conta, mas não pausa sozinho.
+- **Erro fixo** (`login_refused`, `screen_unrecognized`, `field_refused`): fica `failed` com o tipo e o motivo, sem tentativa automática, e espera o **Tentar de novo**. O `login_refused` e o `screen_unrecognized` pausam a fila já na primeira falha; o `field_refused` não conta.
+
+## Pausa por falhas seguidas
+
+O XET conta as falhas seguidas do robô em `legacy_launch_settings.consecutive_failures`, na mesma transação do resultado do lançamento ([#422](https://github.com/gcaspp-labs/xet/issues/422)):
+
+- **Contam:** `unavailable`, `login_refused`, `screen_unrecognized` e `unknown_result`.
+- **Não contam:** `field_refused` e o de-para (`mapping_missing`), que são problema de um chamado ou do cadastro e não dizem que o legado está quebrado.
+- **`login_refused` e `screen_unrecognized`** pausam já na primeira falha, porque tentar de novo não resolve.
+- **`unavailable`** pausa quando a contagem chega a três falhas seguidas.
+- **`unknown_result`** conta, mas não pausa sozinho.
+- Um resultado **`launched`** zera a contagem, sem tirar uma pausa que já exista.
+
+Enquanto a fila está pausada, `POST /internal/legacy/next` responde `204` e não entrega nada ao robô, em qualquer modo: o lote já enfileirado continua **A lançar** e nada se perde. Os resultados de reservas que já estavam com o robô continuam aceitos. A pausa guarda o motivo em português (`O legado ficou fora do ar`, `O login no legado foi recusado` ou `A tela do legado mudou`) e a data da primeira falha que a causou. Só o **Retomar lançamentos** (`resume: true`) limpa a pausa e a contagem, sem mexer na chave do automático.
+
+Uma reserva que vence sem resposta do robô vira `unknown_result` direto no banco (`ReleaseStaleLegacyLaunchClaim`) e **não** conta para a pausa: não é uma falha reportada pelo robô. Com a fila pausada, o `next` responde `204` antes de soltar a reserva vencida, então ela fica presa até o **Retomar lançamentos**: nada se perde, só espera.
 
 ### Acordar — `POST <LEGACY_ROBOT_URL>/wake`
 
@@ -100,7 +115,9 @@ A API da tela Configurações › Sistema legado ([#420](https://github.com/gcas
 
 ## Tela do lote
 
-Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o administrador; supervisor e atendente voltam ao início. A ordem das seções é a do trabalho: o alerta de pausa, quando houver, o lançamento automático, o lote, o andamento e os erros. O alerta de pausa entra na [#422](https://github.com/gcaspp-labs/xet/issues/422).
+Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o administrador; supervisor e atendente voltam ao início. A ordem das seções é a do trabalho: o alerta de pausa, quando houver, o lançamento automático, o lote, o andamento e os erros.
+
+- **Alerta de pausa:** no topo da tela, quando a fila está pausada, com o motivo em português, a data e a hora, o aviso de que nada se perdeu (o que faltava continua **A lançar**) e **Retomar lançamentos**, que limpa a pausa e a contagem e devolve o trabalho ao robô. O alerta sai quando a fila volta.
 
 - **Lançamento automático:** a chave mostra o estado real, **Ligado** ou **Desligado**, e salva assim que muda, sem deploy. Durante a pausa ela continua mostrando o estado real e funcionando: a pausa e a chave são separadas, e só **Retomar lançamentos** tira a pausa. O cartão avisa que os chamados encerrados antes de ligar entram pelo lote.
 
@@ -111,7 +128,7 @@ Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o adm
 
 ## Fora do escopo / limites conhecidos
 
-- A pausa por falhas seguidas e o aviso dela na tela são a [#422](https://github.com/gcaspp-labs/xet/issues/422). A situação do lançamento na ficha do atendimento também é ticket seguinte.
+- A situação do lançamento na ficha do atendimento é o ticket seguinte.
 - O robô em si e o contêiner dele são outro ticket: aqui fica só a API que ele consome.
 
 ## Relacionado
@@ -127,3 +144,4 @@ Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o adm
 - 2026-12-03: a tela Configurações › Sistema legado, do ticket [#420](https://github.com/gcaspp-labs/xet/issues/420): o lote, o andamento que se atualiza sozinho e os erros com o Tentar de novo. Na revisão, **Concluído** passou a exigir também nenhuma nova tentativa pendente, e a legenda "Xª de 5" passou a contar só os lançamentos que ainda voltam sozinhos (`waitingRetryAttempt` na API).
 - 2026-12-03: o lançamento automático do ticket [#418](https://github.com/gcaspp-labs/xet/issues/418): a chave em Configurações › Sistema legado (`GET`/`PUT /api/legacy-launch-settings`, com `resume`) e o enfileiramento no encerramento, no registro por telefone e na mesclagem, na mesma transação e sem esperar o legado; o robô é acordado depois do commit.
 - 2026-12-03: na revisão, a mesclagem de um atendimento com o lançamento já reservado pelo robô passou a ser recusada com `409`, e a conferência da reserva e o apagamento do lançamento ficaram na mesma transação; ticket [#418](https://github.com/gcaspp-labs/xet/issues/418).
+- 2026-12-04: a pausa por falhas seguidas e o aviso aos administradores do ticket [#422](https://github.com/gcaspp-labs/xet/issues/422): a contagem, as regras de parada, a reserva devolvendo nada enquanto a fila está pausada e o **Retomar lançamentos** limpando a pausa e a contagem. O item fixo no sino está em [notifications.md](notifications.md), regra 19.

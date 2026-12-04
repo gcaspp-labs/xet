@@ -340,10 +340,10 @@ func TestLegacyLaunchRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// O robô reserva e devolve um erro fixo.
+	// O robô reserva e devolve um erro fixo que não pausa a fila.
 	_, reservation := e.robotNext(t)
 	if e.robotResult(t, map[string]any{
-		"claimId": reservation["claimId"], "outcome": "failed", "errorKind": "login_refused", "errorReason": "Senha expirada.",
+		"claimId": reservation["claimId"], "outcome": "failed", "errorKind": "field_refused", "errorReason": "Campo recusado.",
 	}) != http.StatusNoContent {
 		t.Fatal("the robot could not report the error")
 	}
@@ -376,18 +376,15 @@ func TestLegacyLaunchRetry(t *testing.T) {
 	}
 
 	// Com a fila pausada por falhas seguidas, o Tentar de novo é recusado com o
-	// caminho para retomar.
+	// caminho para retomar. A reserva não entrega nada enquanto a pausa durar.
 	if _, err := e.Pool.Exec(t.Context(), `
 		update legacy_launch_settings
 		set paused_at = now(), paused_reason = 'Legado fora do ar.'
 		where id = 1`); err != nil {
 		t.Fatal(err)
 	}
-	_, reservation = e.robotNext(t)
-	if e.robotResult(t, map[string]any{
-		"claimId": reservation["claimId"], "outcome": "failed", "errorKind": "login_refused", "errorReason": "Senha expirada.",
-	}) != http.StatusNoContent {
-		t.Fatal("the robot could not report the second error")
+	if status, _ := e.robotNext(t); status != http.StatusNoContent {
+		t.Fatalf("next while paused: status %d, want 204", status)
 	}
 	resp := e.retryLegacyLaunch(c.ticket.ID, c.adminToken)
 	if resp.Status != http.StatusConflict {
