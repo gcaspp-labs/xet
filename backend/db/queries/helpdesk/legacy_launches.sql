@@ -127,6 +127,14 @@ where ticket_id = @ticket_id
 select * from legacy_launches
 where ticket_id = @ticket_id;
 
+-- name: GetLegacyLaunchForUpdate :one
+-- O lançamento do chamado, travado até o fim da transação. A mesclagem usa
+-- para conferir, sem janela, se o robô já o reservou (claimed_at) antes de
+-- apagá-lo: a reserva em curso recusa a mesclagem.
+select * from legacy_launches
+where ticket_id = @ticket_id
+for update;
+
 -- name: DeleteUnlaunchedLegacyLaunch :execrows
 -- O chamado que é mesclado num pendente deixa de ser lançável: o lançamento
 -- que ainda não chegou ao legado sai da fila. O já lançado fica registrado,

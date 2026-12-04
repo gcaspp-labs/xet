@@ -110,6 +110,15 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		// (chave do automático ligada quando foi encerrado), o lançamento que
 		// ainda não chegou ao legado sai dela. O já lançado fica registrado,
 		// porque o legado o recebeu; A, que recebe a mesclagem, é quem entra.
+		// A linha é travada até o fim da transação: a conferência da reserva e o
+		// apagamento não podem ter uma janela em que o robô reserve B.
+		queued, lookupErr := q.GetLegacyLaunchForUpdate(ctx, b.ID)
+		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return fmt.Errorf("lock legacy launch of the merged ticket: %w", lookupErr)
+		}
+		if lookupErr == nil && queued.ClaimedAt != nil {
+			return ErrLegacyLaunchInProgress
+		}
 		if _, err := q.DeleteUnlaunchedLegacyLaunch(ctx, b.ID); err != nil {
 			return fmt.Errorf("delete unlaunched legacy launch of the merged ticket: %w", err)
 		}

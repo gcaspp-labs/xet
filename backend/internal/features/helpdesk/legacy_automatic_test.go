@@ -273,3 +273,106 @@ func TestCloseEnqueuesWithAutomaticKey(t *testing.T) {
 		c.e.TicketService.Wait()
 	})
 }
+
+// messageCount reads how many messages the ticket holds, to prove the merge
+// moved none of them when it was refused.
+func (e *testEnv) messageCount(ticketID int64) int {
+	e.T.Helper()
+	var total int
+	if err := e.Pool.QueryRow(e.T.Context(), "select count(*) from messages where ticket_id = $1", ticketID).Scan(&total); err != nil {
+		e.T.Fatal(err)
+	}
+	return total
+}
+
+// ticketStatus reads the ticket status, to prove the refused merge left both
+// tickets as they were.
+func (e *testEnv) ticketStatus(ticketID int64) string {
+	e.T.Helper()
+	var status string
+	if err := e.Pool.QueryRow(e.T.Context(), "select status::text from tickets where id = $1", ticketID).Scan(&status); err != nil {
+		e.T.Fatal(err)
+	}
+	return status
+}
+
+// TestMergeClosedIntoPendingRefusesLegacyLaunchInProgress proves the merge of B
+// into A is refused while the robot has B's launch reserved: it may already be
+// reaching the legacy system, and the legacy would receive both tickets. The
+// check and the removal share the merge transaction, so nothing is deleted and
+// B stays as it was; a launch still waiting in the queue is deleted as before.
+func TestMergeClosedIntoPendingRefusesLegacyLaunchInProgress(t *testing.T) {
+	t.Parallel()
+
+	const busy = "Este chamado está sendo lançado no sistema legado agora. Tente mesclar de novo em alguns minutos."
+
+	// configureMappingsOfB sets every de-para the reservation reads, so the
+	// robot reserves B for real instead of failing it with mapping_missing.
+	configureMappingsOfB := func(c conversation, module, org int64) {
+		c.e.T.Helper()
+		c.e.setLegacyOrganization(org, "CLI-B")
+		c.e.setLegacySector(c.sector.ID, "SOCIAL")
+		c.e.setLegacyUser(c.ana.ID, "ANA")
+		system := "SIS-B"
+		c.e.setModuleLegacy(module, c.sector.ID, &system, nil)
+	}
+
+	t.Run("reserved launch refuses the merge and deletes nothing", func(t *testing.T) {
+		t.Parallel()
+		c := newConversation(t)
+		c.e.setAutomaticLaunch(t, c.adminToken, true)
+		a, b, module, org := c.pendingAndClosed()
+		configureMappingsOfB(c, module, org)
+
+		// O robô pega B de verdade: o lançamento fica reservado.
+		if status, body := c.e.robotNext(t); status != http.StatusOK {
+			t.Fatalf("reserve the launch: status %d, body %v", status, body)
+		}
+		if launch, ok := c.e.legacyLaunch(b.ID); !ok || launch.ClaimedAt == nil {
+			t.Fatalf("launch of the merged source = %+v, want reserved", launch)
+		}
+		before := c.e.messageCount(b.ID)
+
+		resp := c.e.mergeIntoPending(b.ID, c.anaToken, a.ID)
+		if resp.Status != http.StatusConflict || resp.Body["error"] != busy {
+			t.Fatalf("merge with the launch reserved: status %d, body %v", resp.Status, resp.Body)
+		}
+
+		// Nada foi apagado nem mesclado: B continua encerrado, A pendente, o
+		// lançamento segue reservado e as mensagens de B não passaram para A.
+		if n := c.e.legacyLaunchCount(b.ID); n != 1 {
+			t.Fatalf("launches of the merged source = %d, want the reserved one kept", n)
+		}
+		if launch, ok := c.e.legacyLaunch(b.ID); !ok || launch.ClaimedAt == nil {
+			t.Fatalf("launch after the refused merge = %+v, want still reserved", launch)
+		}
+		if got := c.e.messageCount(b.ID); got != before {
+			t.Fatalf("messages of the merged source = %d, want %d", got, before)
+		}
+		if got := c.e.ticketStatus(b.ID); got != "closed" {
+			t.Fatalf("status of the merged source = %s, want closed", got)
+		}
+		if got := c.e.ticketStatus(a.ID); got != "pending" {
+			t.Fatalf("status of the receiver = %s, want pending", got)
+		}
+	})
+
+	t.Run("pending launch merges and is deleted as before", func(t *testing.T) {
+		t.Parallel()
+		c := newConversation(t)
+		c.e.setAutomaticLaunch(t, c.adminToken, true)
+		a, b, _, _ := c.pendingAndClosed()
+		if n := c.e.legacyLaunchCount(b.ID); n != 1 {
+			t.Fatalf("launches of the merged source before the merge = %d, want 1", n)
+		}
+		if resp := c.e.mergeIntoPending(b.ID, c.anaToken, a.ID); resp.Status != http.StatusOK {
+			t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
+		}
+		if n := c.e.legacyLaunchCount(b.ID); n != 0 {
+			t.Fatalf("launches of the merged source = %d, want none", n)
+		}
+		if launch, ok := c.e.legacyLaunch(a.ID); !ok || launch.Status != db.LegacyLaunchStatusPending {
+			t.Fatalf("launch of the receiver = %+v, want pending", launch)
+		}
+	})
+}

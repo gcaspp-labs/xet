@@ -281,6 +281,34 @@ func (q *Queries) GetLegacyLaunchByClaimID(ctx context.Context, claimID pgtype.U
 	return i, err
 }
 
+const getLegacyLaunchForUpdate = `-- name: GetLegacyLaunchForUpdate :one
+select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at from legacy_launches
+where ticket_id = $1
+for update
+`
+
+// O lançamento do chamado, travado até o fim da transação. A mesclagem usa
+// para conferir, sem janela, se o robô já o reservou (claimed_at) antes de
+// apagá-lo: a reserva em curso recusa a mesclagem.
+func (q *Queries) GetLegacyLaunchForUpdate(ctx context.Context, ticketID int64) (LegacyLaunch, error) {
+	row := q.db.QueryRow(ctx, getLegacyLaunchForUpdate, ticketID)
+	var i LegacyLaunch
+	err := row.Scan(
+		&i.TicketID,
+		&i.Status,
+		&i.LegacyNumber,
+		&i.LaunchedAt,
+		&i.ErrorKind,
+		&i.ErrorReason,
+		&i.Attempts,
+		&i.ClaimedAt,
+		&i.ClaimID,
+		&i.NextAttemptAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getLegacyLaunchTicket = `-- name: GetLegacyLaunchTicket :one
 select t.id, t.protocol, t.ended_at, t.subject, t.resolution,
        c.name as contact_name,
