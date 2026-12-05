@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype652 from '@/pages/Prototype652'
 
 // Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
@@ -43,6 +44,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #652: vários lançamentos no encerramento, no telefone e na ficha.
+  if (new URLSearchParams(window.location.search).get('prototype') === '652') {
+    return <Prototype652 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

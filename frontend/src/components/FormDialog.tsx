@@ -46,6 +46,7 @@ export function FormDialog({
   extra,
   back,
   locked = false,
+  wide = false,
   question,
 }: {
   open: boolean
@@ -66,6 +67,9 @@ export function FormDialog({
   // Etapa anterior na mesma janela, no rodapé antes de Cancelar (design.md, Assunto do formulário).
   back?: { label: string; onClick: () => void }
   locked?: boolean
+  // Formulários longos, com grupos repetidos (vários lançamentos no 4R): janela mais larga no
+  // desktop, mantendo 92vw no celular.
+  wide?: boolean
   question?: FormQuestion | null
 }) {
   // Id próprio: duas janelas abertas (uma sobre a outra) não enviam o formulário errado.
@@ -92,6 +96,7 @@ export function FormDialog({
       }}
     >
       <DialogContent
+        style={wide ? { width: 'min(640px, 92vw)' } : undefined}
         showCloseButton={!locked}
         // O navegador limpa o campo de busca com Esc, e o texto digitado precisa continuar.
         onKeyDown={(event) => locked && event.key === 'Escape' && event.preventDefault()}
