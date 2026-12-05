@@ -82,6 +82,13 @@ export type FakeLegacyOptions = {
    * página. Não pode virar "Cliente não encontrado".
    */
   unreadableNextButton?: boolean
+  /**
+   * A busca da lista responde atualizando a grade no mesmo documento, sem
+   * recarregar a página: imita a GeneXus que devolve a consulta por baixo. O
+   * robô não pode depender só de o documento trocar para saber que a lista
+   * respondeu.
+   */
+  asyncSearch?: boolean
 }
 
 const ROBOT_USER = 'robo'
@@ -128,6 +135,7 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     emptyClientLookup: options.emptyClientLookup ?? false,
     clientRowsDelayMs: options.clientRowsDelayMs ?? 0,
     unreadableNextButton: options.unreadableNextButton ?? false,
+    asyncSearch: options.asyncSearch ?? false,
     clientLookupServedAt: undefined as number | undefined,
   }
 
@@ -173,6 +181,7 @@ type State = {
   emptyClientLookup: boolean
   clientRowsDelayMs: number
   unreadableNextButton: boolean
+  asyncSearch: boolean
   clientLookupServedAt: number | undefined
 }
 
@@ -410,6 +419,28 @@ function techniciansPage(state: State, search: string, status: string): string {
          }, ${state.gridDelayMs})</script>`
       : body
 
+  // A GeneXus pode responder a busca no mesmo documento. O robô não pode
+  // depender só da troca da página para saber que a lista respondeu.
+  const asyncSearchScript = state.asyncSearch
+    ? `<script>(function () {
+         var form = document.querySelector('form')
+         form.addEventListener('submit', function (event) {
+           event.preventDefault()
+           var params = new URLSearchParams(new FormData(form))
+           fetch(form.action + '?' + params.toString())
+             .then(function (response) { return response.text() })
+             .then(function (html) {
+               var parsed = new DOMParser().parseFromString(html, 'text/html')
+               var source = parsed.getElementById('lista-grade')
+               var target = document.getElementById('lista-grade')
+               if (source !== null && target !== null) {
+                 target.innerHTML = source.innerHTML
+               }
+             })
+         })
+       })()</script>`
+    : ''
+
   return page(
     'Atendimentos Cadastrados',
     `<h1>Atendimentos Cadastrados</h1>
@@ -424,7 +455,8 @@ function techniciansPage(state: State, search: string, status: string): string {
      </form>
      <input type="image" id="INSERT" title="Inserir" alt="Inserir" src="${TRANSPARENT_GIF}"
             onclick="location.href='/novo';return false">
-     ${grid}`,
+     <div id="lista-grade">${grid}</div>
+     ${asyncSearchScript}`,
   )
 }
 

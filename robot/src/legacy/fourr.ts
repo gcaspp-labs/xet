@@ -21,7 +21,8 @@ import type { Logger } from '../log.js'
  * faz o próprio login; se o `launch()` do mesmo chamado vier em seguida, usa a
  * sessão que o `find()` abriu e a descarta no fim. Um `find()` novo descarta o
  * que sobrou do chamado anterior antes de abrir o seu, e um `launch()` sem
- * `find()` antes abre e fecha a própria sessão. Assim nenhum estado do legado
+ * `find()` antes abre e fecha a própria sessão. A sessão guarda de qual
+ * protocolo é e se recusa a servir outro; assim nenhum estado do legado
  * (filtro, tela aberta, login) atravessa chamados.
  */
 
@@ -156,6 +157,11 @@ type LegacySession = {
   browser: Browser
   context: BrowserContext
   page: Page
+  /**
+   * Protocolo do chamado dono da sessão. O `launch` do mesmo chamado pode
+   * reaproveitar a sessão que o `find` abriu; qualquer outro protocolo não.
+   */
+  protocol: string
 }
 
 export class FourRAdapter implements LegacyAdapter {
@@ -171,8 +177,15 @@ export class FourRAdapter implements LegacyAdapter {
   async launch(data: LaunchData): Promise<LaunchResult> {
     let phase: 'setup' | 'fill' | 'confirm' = 'setup'
     // O `launch` do mesmo chamado usa a sessão que o `find` deixou; sozinho,
-    // abre a própria.
-    const session = this.session ?? (await this.openSession())
+    // abre a própria. Sessão de outro protocolo nunca é reaproveitada.
+    if (this.session !== undefined && this.session.protocol !== data.protocol) {
+      this.logger.info('session for another protocol discarded', {
+        protocol: data.protocol,
+        sessionProtocol: this.session.protocol,
+      })
+      await this.discardSession()
+    }
+    const session = this.session ?? (await this.openSession(data.protocol))
     try {
       const { page } = session
       await enterLegacy(page, this.entryConfig(), this.logger)
@@ -197,7 +210,7 @@ export class FourRAdapter implements LegacyAdapter {
     // Sobra de um chamado anterior (um `find` que achou o lançamento, por
     // exemplo) não pode ser reaproveitada: fecha antes de abrir a nova.
     await this.discardSession()
-    const session = await this.openSession()
+    const session = await this.openSession(protocol)
     try {
       const { page } = session
       await enterLegacy(page, this.entryConfig(), this.logger)
@@ -224,6 +237,14 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   /**
+   * Há sessão aberta? Serve ao teste e ao diagnóstico: um chamado por vez, e
+   * nada pode ficar aberto depois que ele termina (com ou sem erro).
+   */
+  isSessionOpen(): boolean {
+    return this.session !== undefined
+  }
+
+  /**
    * Deixa todo erro do Playwright num erro neutro. O erro original vai como
    * `cause`, mas nunca com credencial: a senha não é digitada em mensagem nem
    * em URL.
@@ -243,7 +264,7 @@ export class FourRAdapter implements LegacyAdapter {
     return new LegacyError('screenUnknown', { cause: error })
   }
 
-  private async openSession(): Promise<LegacySession> {
+  private async openSession(protocol: string): Promise<LegacySession> {
     const browser = await chromium.launch({ headless: this.options.headless ?? true })
     try {
       const context = await browser.newContext({
@@ -254,7 +275,7 @@ export class FourRAdapter implements LegacyAdapter {
       context.setDefaultTimeout(ACTION_TIMEOUT_MS)
       context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS)
       const page = await context.newPage()
-      const session = { browser, context, page }
+      const session = { browser, context, page, protocol }
       this.session = session
       return session
     } catch (error) {
@@ -578,10 +599,15 @@ export class FourRAdapter implements LegacyAdapter {
     // aplicar o protocolo deste chamado.
     await this.clearSearchFilter(page, filter)
     const before = await this.dataRows(page)
-    await filter.fill(needle)
-    await filter.press('Enter')
-    // A busca da GeneXus recarrega a página; se houver, espera o documento novo.
-    await page.waitForLoadState('load').catch(() => undefined)
+    await this.submitFilter(
+      page,
+      async () => {
+        await filter.fill(needle)
+        await filter.press('Enter')
+      },
+      SELECTORS.find.filter,
+      needle,
+    )
 
     const outcome = await this.waitForSearch(page, needle, before)
     if (outcome === 'timeout') {
@@ -713,42 +739,107 @@ export class FourRAdapter implements LegacyAdapter {
     if (current === clearValue) {
       return
     }
-    await status.selectOption({ index: 0 })
-    const cleared = await waitUntil(async () => {
-      const value = await page.locator(selector).first().inputValue().catch(() => undefined)
-      return value === clearValue
-    }, ACTION_TIMEOUT_MS)
-    if (!cleared) {
-      throw new LegacyError('screenUnknown', {
-        cause: new Error('o filtro de status da lista não limpou'),
-      })
-    }
-    await page.waitForLoadState('load').catch(() => undefined)
+    await this.submitFilter(
+      page,
+      async () => {
+        await status.selectOption({ index: 0 })
+      },
+      SELECTORS.find.status,
+      clearValue,
+    )
   }
 
   /**
    * Limpa o filtro de texto (SOLICITAÇÃO) quando ele veio preenchido da busca
    * anterior: o 4R guarda o último filtro e a lista abre filtrada mesmo sem o
    * parâmetro no endereço. Confirma que o campo ficou vazio e a lista
-   * recarregou antes de o chamador digitar o protocolo.
+   * respondeu antes de o chamador digitar o protocolo.
    */
   private async clearSearchFilter(page: Page, filter: Locator): Promise<void> {
     const current = await filter.inputValue().catch(() => '')
     if (current.trim() === '') {
       return
     }
-    await filter.fill('')
-    await filter.press('Enter')
-    // A consulta da GeneXus recarrega a página; a leitura do campo é na nova.
-    await page.waitForLoadState('load').catch(() => undefined)
-    const cleared = await waitUntil(async () => {
-      const value = await page.locator(SELECTORS.find.filter.id ?? '').first().inputValue().catch(() => undefined)
-      return value === ''
-    }, ACTION_TIMEOUT_MS)
-    if (!cleared) {
+    await this.submitFilter(
+      page,
+      async () => {
+        await filter.fill('')
+        await filter.press('Enter')
+      },
+      SELECTORS.find.filter,
+      '',
+    )
+  }
+
+  /**
+   * Dispara uma submissão do filtro e espera a lista responder de fato.
+   *
+   * `waitForLoadState('load')` depois da ação não serve: o documento atual já
+   * está carregado, então ele volta na hora, antes de a submissão sair e a
+   * grade nova chegar. Aqui a navegação é registrada **antes** da ação. Se a
+   * GeneXus responder sem trocar o documento (AJAX/postback na mesma página),
+   * a lista conta como respondida quando o campo fica com o valor pedido e a
+   * grade para de mudar por uma janela curta. Sem navegação e sem essa
+   * resposta, é tela desconhecida — nunca "não encontrado".
+   */
+  private async submitFilter(
+    page: Page,
+    action: () => Promise<void>,
+    field: FieldSelector,
+    value: string,
+  ): Promise<void> {
+    const navigation = page
+      .waitForNavigation({ waitUntil: 'load', timeout: ACTION_TIMEOUT_MS })
+      .then(() => 'reload' as const)
+      .catch(() => undefined)
+    await action()
+    const responded = await Promise.race([
+      navigation,
+      waitUntil(async () => {
+        if ((await this.filterValue(page, field)) !== value) {
+          return false
+        }
+        return this.gridSettled(page, SEARCH_SETTLE_MS)
+      }, ACTION_TIMEOUT_MS).then((settled) => (settled ? ('updated' as const) : undefined)),
+    ])
+    if (responded === undefined) {
       throw new LegacyError('screenUnknown', {
-        cause: new Error('o filtro de solicitação da lista não limpou'),
+        cause: new Error('a lista não respondeu ao filtro'),
       })
+    }
+    // Documento novo ou não, o campo tem de ficar com o valor pedido: sem isso
+    // o chamador digitaria o protocolo numa lista que não aplicou o filtro.
+    const confirmed = await waitUntil(
+      async () => (await this.filterValue(page, field)) === value,
+      ACTION_TIMEOUT_MS,
+    )
+    if (!confirmed) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('o campo do filtro não ficou com o valor pedido'),
+      })
+    }
+  }
+
+  /** Valor atual do campo de filtro, em qualquer documento; `undefined` sem ele. */
+  private async filterValue(page: Page, field: FieldSelector): Promise<string | undefined> {
+    try {
+      const control = await this.control(page, field)
+      return await control.inputValue()
+    } catch {
+      return undefined
+    }
+  }
+
+  /** A grade da lista ficou igual por `windowMs`? */
+  private async gridSettled(page: Page, windowMs: number): Promise<boolean> {
+    let before: string
+    try {
+      before = JSON.stringify(await this.dataRows(page))
+      await page.waitForTimeout(windowMs)
+      const after = JSON.stringify(await this.dataRows(page))
+      return before === after
+    } catch {
+      return false
     }
   }
 

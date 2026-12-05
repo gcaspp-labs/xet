@@ -167,6 +167,12 @@ a lançar duas vezes. As linhas de dado são só as da grade
 (`#GridContainerTbl tr[id^="GridContainerRow_"]`); tabela de layout, cabeçalho e
 paginação ficam de fora.
 
+A submissão do filtro (Status ou Solicitação) só conta como respondida quando o
+documento troca **ou**, se a GeneXus responder no mesmo documento, quando o campo
+fica com o valor pedido e a grade para de mudar por 2,5 s. Não basta esperar o
+`load` depois da ação: o documento atual já está carregado e o robô leria a grade
+velha. Sem nenhuma das duas respostas, o resultado é `screenUnknown`.
+
 | Item | Valor |
 | --- | --- |
 | Tela de consulta | Atendimentos Cadastrados, a mesma do "Inserir" |
@@ -184,10 +190,13 @@ sessão é **de um chamado só**. Cada `find()` abre um navegador, um contexto e
 login próprios; o `launch()` do mesmo chamado usa a sessão que o `find()` abriu
 (é nela que o `confirm` lê a lista) e a descarta no fim. Se um chamado começar por
 `find()` com uma sessão sobrando do anterior, o robô fecha a que sobrou antes de
-abrir a nova; um `launch()` sem `find()` antes abre e fecha a própria sessão. O
-`close()` encerra o que estiver aberto no desligamento. Nenhum estado do legado —
-filtro, tela aberta, login — atravessa chamados. Um chamado por vez, sem
-paralelismo.
+abrir a nova; um `launch()` sem `find()` antes abre e fecha a própria sessão. A
+sessão guarda de qual protocolo é e recusa servir o `launch` de outro: nesse caso
+a sessão anterior é fechada e uma nova é aberta. O `close()` encerra o que
+estiver aberto no desligamento, e o laço do robô fecha a sessão ao fim de cada
+chamado — inclusive quando o `find` acha o lançamento e não há `launch` para
+descartá-la. Nenhum estado do legado — filtro, tela aberta, login — atravessa
+chamados. Um chamado por vez, sem paralelismo.
 
 O motivo é o filtro guardado pelo 4R: na sessão reaproveitada, a segunda procura
 abria a lista já filtrada pela busca anterior, a grade não mudava e o robô

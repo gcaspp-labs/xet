@@ -99,6 +99,15 @@ async function processClaim(claim: Claim, deps: ClaimDeps): Promise<void> {
     }
   } catch (error) {
     report = failedReport(claimId, data.protocol, error, deps.logger)
+  } finally {
+    // O navegador do chamado não fica aberto depois que ele termina: o `find`
+    // que acha o lançamento não tem um `launch` para descartar a sessão dele.
+    // Falha ao fechar não derruba a devolução do resultado.
+    try {
+      await deps.adapter.close?.()
+    } catch (error) {
+      deps.logger.error('legacy session close failed', { claimId, error })
+    }
   }
 
   await deliverReport(report, data.protocol, deps)
