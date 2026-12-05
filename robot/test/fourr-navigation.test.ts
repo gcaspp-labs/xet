@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { FourRAdapter } from '../src/legacy/fourr.js'
 import { LegacyError } from '../src/legacy/adapter.js'
+import { createLogger } from '../src/log.js'
 import { isSessionOpen } from './helpers/adapter-session.js'
 import { startFakeLegacySite } from './helpers/fake-legacy-site.js'
 import { sampleData } from './helpers/sample-data.js'
@@ -551,6 +552,130 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
       assert.deepEqual(await adapter.launch(other), { legacyNumber: '700001' })
       assert.equal(site.loginCount, 2)
       assert.equal(isSessionOpen(adapter), false)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+})
+
+/**
+ * O log do #658: toda linha de erro leva a hora e o passo da tela em que o
+ * robô estava, com o motivo original, e o erro de de-para leva os nomes que a
+ * lista oferecia.
+ */
+describe('FourRAdapter: passo, hora e nomes da lista no log', () => {
+  const recorder = () => {
+    const lines: string[] = []
+    return { lines, logger: createLogger({ write: (line) => lines.push(line) }) }
+  }
+
+  const errorLines = (lines: readonly string[]): Record<string, unknown>[] =>
+    lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((line) => line.level === 'error')
+
+  it('loga o passo do login quando o legado recusa a senha', async () => {
+    const site = await startFakeLegacySite()
+    const { lines, logger } = recorder()
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'senha-errada' },
+      logger,
+      { headless: true, loginTimeoutMs: 500 },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.find(sampleData.protocol),
+        (error: unknown) => error instanceof LegacyError && error.code === 'loginRefused',
+      )
+      const errors = errorLines(lines)
+      assert.ok(errors.length > 0)
+      // Toda linha de erro tem hora e passo; o da entrada é o login.
+      assert.ok(errors.every((line) => typeof line.time === 'string' && line.time !== ''))
+      assert.ok(errors.every((line) => typeof line.step === 'string' && line.step !== ''))
+      assert.ok(errors.some((line) => line.step === 'login' && line.code === 'loginRefused'))
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('loga o passo do preenchimento e os nomes que a lista oferecia (usuário fora do de-para)', async () => {
+    const site = await startFakeLegacySite()
+    const { lines, logger } = recorder()
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+      logger,
+      { headless: true, optionTimeoutMs: 300 },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, user: 'Atendente Inexistente' }),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'fieldRefused' &&
+          error.fieldMessage === 'Usuário não encontrado na lista do legado',
+      )
+      const error = errorLines(lines).find((line) => line.event === 'legacy error')
+      assert.ok(error !== undefined)
+      assert.equal(error.step, 'usuario')
+      assert.equal(error.field, 'Usuário')
+      assert.equal(error.value, 'Atendente Inexistente')
+      assert.deepEqual(error.options, ['SELECIONE', 'Atendente de Teste', 'Atendente Dois'])
+      assert.equal(site.launches.length, 0)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('loga o passo da busca e o motivo original quando a lista não responde', async () => {
+    const site = await startFakeLegacySite({ ignoreSearch: true })
+    const { lines, logger } = recorder()
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+      logger,
+      { headless: true, findTimeoutMs: 1_200 },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.find(sampleData.protocol),
+        (error: unknown) => error instanceof LegacyError && error.code === 'screenUnknown',
+      )
+      const error = errorLines(lines).find((line) => line.event === 'legacy error')
+      assert.ok(error !== undefined)
+      assert.equal(error.step, 'busca')
+      const cause = error.cause as { message?: string } | undefined
+      assert.match(String(cause?.message), /busca do protocolo/)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('mantém o motivo no log quando o LegacyError pronto não tem cause', async () => {
+    // "Cliente não encontrado" é um `fieldRefused` criado sem `cause`: a
+    // mensagem do próprio erro é o único lugar com o motivo.
+    const site = await startFakeLegacySite()
+    const { lines, logger } = recorder()
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+      logger,
+      { headless: true },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, clientCode: '999' }),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'fieldRefused' &&
+          error.fieldMessage === 'Cliente não encontrado na lista do legado',
+      )
+      const error = errorLines(lines).find((line) => line.event === 'legacy error')
+      assert.ok(error !== undefined)
+      assert.equal(error.step, 'cliente')
+      assert.equal(error.cause, undefined)
+      assert.match(String(error.message), /Cliente não encontrado na lista do legado/)
     } finally {
       await adapter.close()
       await site.close()

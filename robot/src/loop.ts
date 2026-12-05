@@ -27,6 +27,13 @@ import type { WakeGate } from './wake.js'
 export const POLL_INTERVAL_MS = 60_000
 export const REPORT_RETRY_MS = 5_000
 
+/**
+ * O passo de reserva quando a falha não é de uma tela (o XET fora do ar, a
+ * devolução do resultado) ou o adaptador não sabe dizer onde parou. Toda linha
+ * de erro do robô leva `step` preenchido.
+ */
+const UNKNOWN_STEP = 'desconhecido'
+
 type Client = Pick<XetClient, 'next' | 'report'>
 
 export type RobotLoopOptions = {
@@ -61,9 +68,9 @@ export async function runRobotLoop(options: RobotLoopOptions): Promise<void> {
       if (error instanceof XetContractError) {
         // O endereço e o token funcionaram; a reserva é que veio fora do
         // contrato do #417. Espera como no XET fora do ar, mas o log é outro.
-        logger.error('xet contract invalid', { error })
+        logger.error('xet contract invalid', { step: 'xet', error })
       } else {
-        logger.error('xet unavailable', { error })
+        logger.error('xet unavailable', { step: 'xet', error })
       }
       await wake.wait(xetRetryMs, signal)
       continue
@@ -98,7 +105,7 @@ async function processClaim(claim: Claim, deps: ClaimDeps): Promise<void> {
       report = { claimId, outcome: 'launched', legacyNumber: launched.legacyNumber }
     }
   } catch (error) {
-    report = failedReport(claimId, data.protocol, error, deps.logger)
+    report = failedReport(claimId, data.protocol, error, deps.logger, deps.adapter.currentStep?.())
   } finally {
     // O navegador do chamado não fica aberto depois que ele termina: o `find`
     // que acha o lançamento não tem um `launch` para descartar a sessão dele.
@@ -106,7 +113,11 @@ async function processClaim(claim: Claim, deps: ClaimDeps): Promise<void> {
     try {
       await deps.adapter.close?.()
     } catch (error) {
-      deps.logger.error('legacy session close failed', { claimId, error })
+      deps.logger.error('legacy session close failed', {
+        claimId,
+        step: deps.adapter.currentStep?.() ?? UNKNOWN_STEP,
+        error,
+      })
     }
   }
 
@@ -141,7 +152,9 @@ function failedReport(
   protocol: string,
   error: unknown,
   logger: Logger,
+  currentStep: string | undefined,
 ): LaunchReport {
+  const step = currentStep ?? UNKNOWN_STEP
   if (isLegacyError(error)) {
     const failure = LEGACY_FAILURES[error.code]
     const message = error.fieldMessage?.trim()
@@ -149,11 +162,18 @@ function failedReport(
       error.code === 'fieldRefused' && message !== undefined && message !== ''
         ? message
         : failure.reason
-    logger.error('legacy failed', { claimId, protocol, errorKind: failure.kind })
+    logger.error('legacy failed', {
+      claimId,
+      protocol,
+      step,
+      errorKind: failure.kind,
+      // A linha precisa se explicar sozinha: o motivo também vai para o XET.
+      errorReason: reason,
+    })
     return { claimId, outcome: 'failed', errorKind: failure.kind, errorReason: reason }
   }
 
-  logger.error('launch failed unexpectedly', { claimId, protocol, error })
+  logger.error('launch failed unexpectedly', { claimId, protocol, step, error })
   return {
     claimId,
     outcome: 'failed',
@@ -190,7 +210,12 @@ async function deliverReport(
         await deliverBeforeShutdown(report, protocol, deps)
         return
       }
-      deps.logger.error('result delivery failed', { claimId: report.claimId, protocol, error })
+      deps.logger.error('result delivery failed', {
+        claimId: report.claimId,
+        protocol,
+        step: 'entrega',
+        error,
+      })
       await sleep(deps.reportRetryMs, deps.signal)
     }
   }
@@ -218,6 +243,7 @@ async function deliverBeforeShutdown(
     deps.logger.error('result delivery abandoned', {
       claimId: report.claimId,
       protocol,
+      step: 'entrega',
       error,
     })
     return
@@ -240,6 +266,7 @@ function logResultRejected(
   deps.logger.error('result rejected', {
     claimId: report.claimId,
     protocol,
+    step: 'entrega',
     status: error.status,
     ...(reason === undefined ? {} : { reason }),
   })

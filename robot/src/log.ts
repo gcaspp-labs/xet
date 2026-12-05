@@ -12,8 +12,9 @@ export type LoggerOptions = {
 }
 
 /**
- * Log em JSON, uma linha por evento, no stderr. A senha do legado é trocada
- * por `***` em qualquer lugar da linha, inclusive dentro de mensagens de erro.
+ * Log em JSON, uma linha por evento, no stderr. Toda linha leva `time` em ISO
+ * 8601 (UTC, com o `Z`). A senha do legado é trocada por `***` em qualquer
+ * lugar da linha, inclusive dentro de mensagens de erro.
  */
 export function createLogger(options: LoggerOptions = {}): Logger {
   const secrets = (options.secrets ?? []).filter((secret) => secret !== '')
@@ -23,7 +24,12 @@ export function createLogger(options: LoggerOptions = {}): Logger {
     secrets.reduce((current, secret) => current.split(secret).join('***'), text)
 
   const emit = (level: 'info' | 'error', event: string, fields: LogFields | undefined): void => {
-    const line = JSON.stringify({ level, event, ...toSafeFields(fields ?? {}) })
+    const line = JSON.stringify({
+      time: new Date().toISOString(),
+      level,
+      event,
+      ...toSafeFields(fields ?? {}),
+    })
     write(redact(line))
   }
 

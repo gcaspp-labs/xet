@@ -43,6 +43,11 @@ export interface LegacyAdapter {
   find(protocol: string): Promise<FindResult>
   /** Fecha os recursos abertos (o navegador, na implementação real). */
   close?(): Promise<void>
+  /**
+   * O passo da tela em que o robô está agora. O laço usa no log de erro para
+   * que toda linha de falha traga `step`, mesmo quando o erro não o carrega.
+   */
+  currentStep?(): string
 }
 
 /** Os erros neutros do contrato. */
@@ -65,11 +70,17 @@ export type LegacyErrorOptions = {
   /** A mensagem que o legado mostrou, só no `fieldRefused`. */
   fieldMessage?: string
   cause?: unknown
+  /**
+   * Quem chama o legado pode anexar ao erro o que ajuda a diagnosticar sem
+   * abrir a tela (ex.: as opções que a lista oferecia). Vai para o log de erro.
+   */
+  details?: Record<string, unknown>
 }
 
 export class LegacyError extends Error {
   readonly code: LegacyErrorCode
   readonly fieldMessage: string | undefined
+  readonly details: Record<string, unknown> | undefined
 
   constructor(code: LegacyErrorCode, options: LegacyErrorOptions = {}) {
     const detail = options.fieldMessage === undefined ? '' : `: ${options.fieldMessage}`
@@ -77,6 +88,7 @@ export class LegacyError extends Error {
     this.name = 'LegacyError'
     this.code = code
     this.fieldMessage = options.fieldMessage
+    this.details = options.details
   }
 }
 

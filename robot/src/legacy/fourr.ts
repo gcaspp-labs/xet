@@ -4,7 +4,7 @@ import type { Browser, BrowserContext, Frame, Locator, Page } from 'playwright'
 import type { FindResult, LaunchData, LaunchResult, LegacyAdapter } from './adapter.js'
 import { LegacyError } from './adapter.js'
 import { enterLegacy, openRegistration, openTechniciansList } from './navigation.js'
-import type { NavigationConfig } from './navigation.js'
+import type { NavigationConfig, NavigationStep } from './navigation.js'
 import { delay, escapeRegExp, firstExisting, waitUntil } from './locators.js'
 import type { Logger } from '../log.js'
 
@@ -165,9 +165,20 @@ type LegacySession = {
   protocol: string
 }
 
+/** Os passos do preenchimento e da busca; o mais específico que o robô sabe. */
+type FillStep = 'busca' | 'cliente' | 'setor' | 'usuario' | 'sistema' | 'textos' | 'confirmar'
+
+type Step = NavigationStep | FillStep
+
 export class FourRAdapter implements LegacyAdapter {
   /** A sessão aberta do chamado atual; `undefined` quando não há nenhuma. */
   private session: LegacySession | undefined
+  /**
+   * Em que passo da tela o robô está. A navegação avisa quando entra no login,
+   * no aviso e no menu; o preenchimento e a busca marcam cada etapa. O erro
+   * leva o passo para o log, mesmo quando já é um `LegacyError` pronto.
+   */
+  private step: Step = 'login'
 
   constructor(
     private readonly config: FourRConfig,
@@ -177,6 +188,7 @@ export class FourRAdapter implements LegacyAdapter {
 
   async launch(data: LaunchData): Promise<LaunchResult> {
     let phase: 'setup' | 'fill' | 'confirm' = 'setup'
+    this.step = 'login'
     // O `launch` do mesmo chamado usa a sessão que o `find` deixou; sozinho,
     // abre a própria. Sessão de outro protocolo nunca é reaproveitada.
     if (this.session !== undefined && this.session.protocol !== data.protocol) {
@@ -186,12 +198,12 @@ export class FourRAdapter implements LegacyAdapter {
       })
       await this.discardSession()
     }
-    const session = this.session ?? (await this.openSession(data.protocol))
+    const session = this.session ?? (await this.openSessionNeutral(data.protocol, 'setup'))
     try {
       const { page } = session
-      await enterLegacy(page, this.entryConfig(), this.logger)
-      await openTechniciansList(page)
-      await openRegistration(page)
+      await enterLegacy(page, this.entryConfig(), this.logger, this.reportNavigationStep)
+      await openTechniciansList(page, this.reportNavigationStep)
+      await openRegistration(page, this.reportNavigationStep)
       phase = 'fill'
       await this.fillRegistration(page, data)
       phase = 'confirm'
@@ -208,14 +220,15 @@ export class FourRAdapter implements LegacyAdapter {
 
   async find(protocol: string): Promise<FindResult> {
     let phase: 'setup' | 'fill' = 'setup'
+    this.step = 'login'
     // Sobra de um chamado anterior (um `find` que achou o lançamento, por
     // exemplo) não pode ser reaproveitada: fecha antes de abrir a nova.
     await this.discardSession()
-    const session = await this.openSession(protocol)
+    const session = await this.openSessionNeutral(protocol, phase)
     try {
       const { page } = session
-      await enterLegacy(page, this.entryConfig(), this.logger)
-      await openTechniciansList(page)
+      await enterLegacy(page, this.entryConfig(), this.logger, this.reportNavigationStep)
+      await openTechniciansList(page, this.reportNavigationStep)
       phase = 'fill'
       const legacyNumber = await this.findInList(page, protocol)
       this.logger.info('find finished', { protocol, found: legacyNumber !== null })
@@ -238,16 +251,29 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   /**
+   * O passo da tela em que o robô está. O laço usa no log de erro: a linha
+   * `legacy failed` também precisa do passo, e o erro sozinho não o carrega.
+   */
+  currentStep(): string {
+    return this.step
+  }
+
+  /** A navegação avisa o passo; o log de erro usa o último que falhou. */
+  private readonly reportNavigationStep = (step: NavigationStep): void => {
+    this.step = step
+  }
+
+  /**
    * Deixa todo erro do Playwright num erro neutro. O erro original vai como
    * `cause`, mas nunca com credencial: a senha não é digitada em mensagem nem
-   * em URL.
+   * em URL. Toda linha de erro leva o passo da tela em que o robô estava e o
+   * motivo original, inclusive quando o erro já é um `LegacyError` pronto.
    */
   private neutralError(error: unknown, phase: 'setup' | 'fill' | 'confirm', protocol: string): LegacyError {
+    this.logFailure(error, phase, protocol)
     if (error instanceof LegacyError) {
-      this.logger.error('legacy error', { protocol, code: error.code })
       return error
     }
-    this.logger.error('legacy failure', { protocol, phase, error })
     if (isUnavailable(error)) {
       return new LegacyError('unavailable', { cause: error })
     }
@@ -255,6 +281,33 @@ export class FourRAdapter implements LegacyAdapter {
       return new LegacyError('resultUnknown', { cause: error })
     }
     return new LegacyError('screenUnknown', { cause: error })
+  }
+
+  /**
+   * Registra o erro com a hora, o passo e o motivo, sem trocar o tipo dele.
+   * `openSessionNeutral` usa só o registro: o robô nem chegou ao legado, então
+   * o erro original segue para o laço e vira `unknown_result`.
+   */
+  private logFailure(error: unknown, phase: 'setup' | 'fill' | 'confirm', protocol: string): void {
+    if (error instanceof LegacyError) {
+      this.logger.error('legacy error', {
+        protocol,
+        step: this.step,
+        code: error.code,
+        // O erro pronto nem sempre tem `cause` (ex.: cliente fora da lista):
+        // a mensagem do próprio erro é o único lugar com o motivo.
+        message: error.message,
+        ...(error.details ?? {}),
+        ...(error.cause === undefined ? {} : { cause: describeCause(error.cause) }),
+      })
+      return
+    }
+    this.logger.error('legacy failure', {
+      protocol,
+      step: this.step,
+      phase,
+      error: describeCause(error),
+    })
   }
 
   private async openSession(protocol: string): Promise<LegacySession> {
@@ -278,6 +331,25 @@ export class FourRAdapter implements LegacyAdapter {
     }
   }
 
+  /**
+   * Abre a sessão do chamado. A falha ao abrir também é um erro do robô e sai
+   * no log com a hora, o passo e o motivo, mas o erro original é preservado:
+   * o robô nem chegou ao legado, então isso é `unknown_result` (a próxima
+   * tentativa procura antes de lançar), não uma tela desconhecida — que
+   * pausaria a fila.
+   */
+  private async openSessionNeutral(
+    protocol: string,
+    phase: 'setup' | 'fill',
+  ): Promise<LegacySession> {
+    try {
+      return await this.openSession(protocol)
+    } catch (error) {
+      this.logFailure(error, phase, protocol)
+      throw error
+    }
+  }
+
   /** Fecha a sessão aberta, se houver; fechar nunca derruba o chamado. */
   private async discardSession(): Promise<void> {
     const session = this.session
@@ -296,11 +368,16 @@ export class FourRAdapter implements LegacyAdapter {
    * fim, o Confirmar.
    */
   private async fillRegistration(page: Page, data: LaunchData): Promise<void> {
+    this.step = 'setor'
     await this.setChoice(page, SELECTORS.fields.sector, data.sector)
+    this.step = 'cliente'
     await this.setClientCode(page, data.clientCode)
     const optionTimeout = this.options.optionTimeoutMs ?? ACTION_TIMEOUT_MS
+    this.step = 'usuario'
     await this.setChoice(page, SELECTORS.fields.user, data.user, optionTimeout)
+    this.step = 'sistema'
     await this.setChoice(page, SELECTORS.fields.system, data.system, optionTimeout)
+    this.step = 'textos'
     await this.setChoice(page, SELECTORS.fields.status, CONCLUDED_STATUS)
     await this.fillFinishedAt(page, data)
     await this.setText(page, SELECTORS.fields.contactName, data.contactName)
@@ -533,6 +610,7 @@ export class FourRAdapter implements LegacyAdapter {
    * Atendimentos Cadastrados. O número é o da linha com a linha do protocolo.
    */
   private async confirm(page: Page, protocol: string): Promise<string> {
+    this.step = 'confirmar'
     const button = page.locator(SELECTORS.registration.confirm).first()
     if ((await button.count()) === 0) {
       throw new LegacyError('screenUnknown', { cause: new Error('botão de confirmar não encontrado') })
@@ -584,6 +662,7 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   private async findInList(page: Page, protocol: string): Promise<string | null> {
+    this.step = 'busca'
     const needle = `${PROTOCOL_LINE_PREFIX} ${protocol}`
     await this.clearStatusFilter(page)
     const filter = await this.control(page, SELECTORS.find.filter)
@@ -603,58 +682,56 @@ export class FourRAdapter implements LegacyAdapter {
     )
 
     const outcome = await this.waitForSearch(page, needle, before)
-    if (outcome === 'timeout') {
+    if (outcome.kind === 'timeout') {
       // Não deu para saber se a lista respondeu: melhor erro do que um `null`
       // falso, que levaria a um lançamento repetido.
       throw new LegacyError('screenUnknown', {
         cause: new Error('a busca do protocolo não terminou na lista'),
       })
     }
-    if (outcome === 'absent') {
+    if (outcome.kind === 'absent') {
       return null
     }
-
-    // Casa o protocolo até o fim (o próximo caractere não é dígito): um
-    // protocolo maior que começa igual não pode ser confundido com este.
-    const marked = page.getByText(new RegExp(`${escapeRegExp(needle)}(?![0-9])`)).first()
-    if ((await marked.count()) === 0) {
-      throw new LegacyError('screenUnknown', {
-        cause: new Error('a linha do protocolo sumiu da lista depois da busca'),
-      })
-    }
-    const row = marked.locator('xpath=ancestor::tr[1]')
-    if ((await row.count()) === 0) {
-      throw new LegacyError('screenUnknown', { cause: new Error('lançamento fora de uma linha da lista') })
-    }
-    return this.numberInRow(page, row)
+    return outcome.legacyNumber
   }
 
   /**
    * Espera a busca terminar. Só diz "absent" quando o filtro foi aplicado, a
    * grade ficou parada e a linha do protocolo não está nela; tempo esgotado é
-   * `timeout`, nunca "nunca foi lançado".
+   * `timeout`, nunca "nunca foi lançado". A linha e o número saem da mesma
+   * leitura (`gridSnapshot`): a grade é trocada inteira, e ler em dois passos
+   * pode pegar a linha do documento antigo, já fora da tela, sem o número.
    */
   private async waitForSearch(
     page: Page,
     needle: string,
     before: readonly string[],
-  ): Promise<'found' | 'absent' | 'timeout'> {
+  ): Promise<SearchOutcome> {
     const deadline = Date.now() + (this.options.findTimeoutMs ?? FIND_TIMEOUT_MS)
     let last: string[] | undefined
     let stableSince: number | undefined
 
     while (Date.now() < deadline) {
-      let rows: string[] | undefined
+      let snapshot: GridSnapshot | undefined
       try {
-        rows = await this.dataRows(page)
+        snapshot = await this.gridSnapshot(page, needle)
       } catch {
         // A consulta pode recarregar a página; espera o documento novo.
-        rows = undefined
+        snapshot = undefined
       }
 
-      if (rows !== undefined) {
-        if (rows.some((row) => rowHasNeedle(row, needle))) {
-          return 'found'
+      if (snapshot !== undefined) {
+        const rows = snapshot.rows
+        if (snapshot.number !== undefined) {
+          return { kind: 'found', legacyNumber: snapshot.number }
+        }
+        if (snapshot.sawRow) {
+          // A linha e o número vêm da mesma leitura: se a linha está na grade
+          // e o número não, a tela não é a esperada (não é troca de grade no
+          // meio, que a leitura seguinte resolve sozinha).
+          throw new LegacyError('screenUnknown', {
+            cause: new Error('linha encontrada sem o número do legado'),
+          })
         }
         const filterValue = await page
           .locator(SELECTORS.find.filter.id ?? '')
@@ -677,7 +754,7 @@ export class FourRAdapter implements LegacyAdapter {
             // depois trazer a linha.
             const confirmed = await this.confirmAbsent(page, needle, rows)
             if (confirmed) {
-              return 'absent'
+              return { kind: 'absent' }
             }
             stableSince = undefined
           }
@@ -690,7 +767,7 @@ export class FourRAdapter implements LegacyAdapter {
       await page.waitForTimeout(150)
     }
 
-    return 'timeout'
+    return { kind: 'timeout' }
   }
 
   /**
@@ -888,12 +965,46 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   /**
-   * Número do legado na coluna "NUMERO" da linha: a célula visível que está na
-   * mesma posição horizontal do cabeçalho. A grade da GeneXus esconde as
-   * colunas de código entre as visíveis, então a posição é o que identifica.
+   * Estado da grade numa leitura só: o texto das linhas e, quando o protocolo
+   * está numa delas, o número do legado daquela mesma linha.
+   *
+   * A GeneXus troca a grade inteira (o `innerHTML` do container). Procurar a
+   * linha num passo e ler o número no passo seguinte podia pegar a linha do
+   * documento antigo depois de a grade nova entrar: ela ficava fora da tela,
+   * sem posição para casar com o cabeçalho, e a busca virava "linha encontrada
+   * sem o número". Aqui a linha e o cabeçalho saem do mesmo documento, e a
+   * próxima leitura (que o laço repete) já vê a grade nova inteira.
    */
-  private async numberInRow(page: Page, row: Locator): Promise<string> {
-    const number = await row.evaluate((tr) => {
+  private async gridSnapshot(page: Page, needle: string): Promise<GridSnapshot> {
+    return page.evaluate((needle: string): GridSnapshot => {
+      const gridRows = Array.from(
+        document.querySelectorAll<HTMLElement>('#GridContainerTbl tr[id^="GridContainerRow_"]'),
+      )
+      const rows = gridRows.map((row) => row.innerText)
+      // Casa o protocolo até o fim (o próximo caractere não é dígito), como o
+      // `rowHasNeedle` fora da página: um protocolo maior que começa igual não
+      // pode ser confundido com este.
+      const hasNeedle = (text: string): boolean => {
+        let from = 0
+        for (;;) {
+          const at = text.indexOf(needle, from)
+          if (at === -1) {
+            return false
+          }
+          if (!/[0-9]/.test(text.charAt(at + needle.length))) {
+            return true
+          }
+          from = at + 1
+        }
+      }
+      const index = rows.findIndex(hasNeedle)
+      if (index === -1) {
+        return { rows, sawRow: false }
+      }
+      const row = gridRows[index]
+      if (row === undefined) {
+        return { rows, sawRow: true }
+      }
       const visible = (element: Element): boolean => {
         const rect = element.getBoundingClientRect()
         return rect.width > 0 && rect.height > 0
@@ -911,11 +1022,11 @@ export class FourRAdapter implements LegacyAdapter {
       // Sem o cabeçalho não há como dizer qual célula é o número: as outras
       // colunas também são numéricas (a O.S., por exemplo).
       if (columnX === undefined) {
-        return undefined
+        return { rows, sawRow: true }
       }
       let best: string | undefined
       let bestDistance = 40
-      for (const cell of Array.from(tr.children)) {
+      for (const cell of Array.from(row.children)) {
         if (!visible(cell)) {
           continue
         }
@@ -929,12 +1040,8 @@ export class FourRAdapter implements LegacyAdapter {
           bestDistance = distance
         }
       }
-      return best
-    })
-    if (number === undefined) {
-      throw new LegacyError('screenUnknown', { cause: new Error('linha encontrada sem o número do legado') })
-    }
-    return number
+      return best === undefined ? { rows, sawRow: true } : { rows, sawRow: true, number: best }
+    }, needle)
   }
 
   private async setText(page: Page, field: FieldSelector, value: string): Promise<void> {
@@ -959,7 +1066,13 @@ export class FourRAdapter implements LegacyAdapter {
     await control.fill(value)
     const option = page.getByRole('option', { name: value, exact: true }).first()
     if ((await option.count()) === 0) {
-      throw this.missingOptionError(field, value)
+      // Os nomes que a lista oferecia naquele momento ajudam a corrigir o
+      // de-para sem abrir a tela. Nenhum deles é senha.
+      const offered = await page
+        .getByRole('option')
+        .allInnerTexts()
+        .catch(() => [] as string[])
+      throw this.missingOptionError(field, value, offered)
     }
     await option.click()
   }
@@ -984,18 +1097,29 @@ export class FourRAdapter implements LegacyAdapter {
         return match
       }
       if (Date.now() >= deadline) {
-        throw this.missingOptionError(field, value)
+        throw this.missingOptionError(field, value, options)
       }
       await page.waitForTimeout(200)
     }
   }
 
-  private missingOptionError(field: FieldSelector, value: string): LegacyError {
+  /**
+   * Erro de de-para: leva, para o log, o campo, o valor procurado e os nomes
+   * que a lista oferecia quando o robô desistiu. A mensagem ao XET continua a
+   * mesma (`fieldMessage`).
+   */
+  private missingOptionError(
+    field: FieldSelector,
+    value: string,
+    options: readonly string[] = [],
+  ): LegacyError {
+    const details = { field: field.labels[0] ?? '', value, options }
     if (field.missing !== undefined) {
-      return new LegacyError('fieldRefused', { fieldMessage: field.missing })
+      return new LegacyError('fieldRefused', { fieldMessage: field.missing, details })
     }
     return new LegacyError('screenUnknown', {
       cause: new Error(`opção "${value}" não está na lista do campo "${field.labels[0] ?? ''}"`),
+      details,
     })
   }
 
@@ -1051,6 +1175,23 @@ function rowHasNeedle(row: string, needle: string): boolean {
   return new RegExp(`${escapeRegExp(needle)}(?![0-9])`).test(row)
 }
 
+/**
+ * Uma leitura da grade da lista: o texto de cada linha de dado e, quando o
+ * protocolo aparece numa linha (`sawRow`), o número do legado dela. `number`
+ * fica vazio se a linha existe mas o número não pôde ser lido naquela leitura.
+ */
+type GridSnapshot = {
+  rows: string[]
+  sawRow: boolean
+  number?: string
+}
+
+/** Como terminou a espera da busca do protocolo na lista. */
+type SearchOutcome =
+  | { kind: 'found'; legacyNumber: string }
+  | { kind: 'absent' }
+  | { kind: 'timeout' }
+
 /** Linhas que apareceram depois de uma ação (a tela já pode ter "erro" antes). */
 function freshLines(text: string, before: string): string {
   return text
@@ -1068,6 +1209,22 @@ function findFieldError(text: string): string | undefined {
     }
   }
   return undefined
+}
+
+/**
+ * O motivo do erro em algo que o `JSON.stringify` não descarta: `Error` vira
+ * `{ name, message }` (as propriedades do erro não são enumeráveis) e o
+ * `cause` encadeado é mantido, para o log dizer o que falhou de verdade.
+ */
+function describeCause(value: unknown, depth = 0): unknown {
+  if (value instanceof Error) {
+    const info: Record<string, unknown> = { name: value.name, message: value.message }
+    if (value.cause !== undefined && depth < 3) {
+      info.cause = describeCause(value.cause, depth + 1)
+    }
+    return info
+  }
+  return value
 }
 
 function isUnavailable(error: unknown): boolean {
