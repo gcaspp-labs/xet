@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Frame, Locator, Page } from 'playwright'
 import type { FindResult, LaunchData, LaunchResult, LegacyAdapter } from './adapter.js'
 import { LegacyError } from './adapter.js'
 import { enterLegacy, openRegistration, openTechniciansList } from './navigation.js'
 import type { NavigationConfig } from './navigation.js'
-import { escapeRegExp, firstExisting, waitUntil } from './locators.js'
+import { delay, escapeRegExp, firstExisting, waitUntil } from './locators.js'
 import type { Logger } from '../log.js'
 
 /**
@@ -15,9 +16,15 @@ import type { Logger } from '../log.js'
  * Técnicos e o "+") está em `navigation.ts`, porque a ferramenta de mapa
  * percorre o mesmo caminho. Aqui ficam só os campos do cadastro, a confirmação
  * e a leitura do resultado; o mapa em `docs/research/legacy-4r-screen.md`
- * registra o que já foi conferido na tela real. A sessão do robô é
- * reaproveitada entre lançamentos: um navegador e um contexto por adaptador, e
- * novo login só quando o legado volta a pedir.
+ * registra o que já foi conferido na tela real.
+ *
+ * A sessão é de um chamado só: cada `find()` abre um contexto de navegador e
+ * faz o próprio login; se o `launch()` do mesmo chamado vier em seguida, usa a
+ * sessão que o `find()` abriu e a descarta no fim. Um `find()` novo descarta o
+ * que sobrou do chamado anterior antes de abrir o seu, e um `launch()` sem
+ * `find()` antes abre e fecha a própria sessão. A sessão guarda de qual
+ * protocolo é e se recusa a servir outro; assim nenhum estado do legado
+ * (filtro, tela aberta, login) atravessa chamados.
  */
 
 type FieldSelector = {
@@ -146,10 +153,21 @@ export type FourROptions = {
   clientGridTimeoutMs?: number
 }
 
+/** Navegador, contexto e página de um chamado; não é compartilhada entre eles. */
+type LegacySession = {
+  browser: Browser
+  context: BrowserContext
+  page: Page
+  /**
+   * Protocolo do chamado dono da sessão. O `launch` do mesmo chamado pode
+   * reaproveitar a sessão que o `find` abriu; qualquer outro protocolo não.
+   */
+  protocol: string
+}
+
 export class FourRAdapter implements LegacyAdapter {
-  private browser: Browser | undefined
-  private context: BrowserContext | undefined
-  private page: Page | undefined
+  /** A sessão aberta do chamado atual; `undefined` quando não há nenhuma. */
+  private session: LegacySession | undefined
 
   constructor(
     private readonly config: FourRConfig,
@@ -159,8 +177,18 @@ export class FourRAdapter implements LegacyAdapter {
 
   async launch(data: LaunchData): Promise<LaunchResult> {
     let phase: 'setup' | 'fill' | 'confirm' = 'setup'
-    const page = await this.openPage()
+    // O `launch` do mesmo chamado usa a sessão que o `find` deixou; sozinho,
+    // abre a própria. Sessão de outro protocolo nunca é reaproveitada.
+    if (this.session !== undefined && this.session.protocol !== data.protocol) {
+      this.logger.info('session for another protocol discarded', {
+        protocol: data.protocol,
+        sessionProtocol: this.session.protocol,
+      })
+      await this.discardSession()
+    }
+    const session = this.session ?? (await this.openSession(data.protocol))
     try {
+      const { page } = session
       await enterLegacy(page, this.entryConfig(), this.logger)
       await openTechniciansList(page)
       await openRegistration(page)
@@ -172,13 +200,20 @@ export class FourRAdapter implements LegacyAdapter {
       return { legacyNumber }
     } catch (error) {
       throw this.neutralError(error, phase, data.protocol)
+    } finally {
+      // A sessão morre com o chamado: nada dela passa para o próximo.
+      await this.discardSession()
     }
   }
 
   async find(protocol: string): Promise<FindResult> {
     let phase: 'setup' | 'fill' = 'setup'
-    const page = await this.openPage()
+    // Sobra de um chamado anterior (um `find` que achou o lançamento, por
+    // exemplo) não pode ser reaproveitada: fecha antes de abrir a nova.
+    await this.discardSession()
+    const session = await this.openSession(protocol)
     try {
+      const { page } = session
       await enterLegacy(page, this.entryConfig(), this.logger)
       await openTechniciansList(page)
       phase = 'fill'
@@ -186,6 +221,8 @@ export class FourRAdapter implements LegacyAdapter {
       this.logger.info('find finished', { protocol, found: legacyNumber !== null })
       return legacyNumber === null ? null : { legacyNumber }
     } catch (error) {
+      // Sessão que falhou não é entregue ao `launch`: o próximo passo abre outra.
+      await this.discardSession()
       throw this.neutralError(error, phase, protocol)
     }
   }
@@ -197,11 +234,7 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   async close(): Promise<void> {
-    await this.context?.close()
-    await this.browser?.close()
-    this.context = undefined
-    this.browser = undefined
-    this.page = undefined
+    await this.discardSession()
   }
 
   /**
@@ -224,19 +257,36 @@ export class FourRAdapter implements LegacyAdapter {
     return new LegacyError('screenUnknown', { cause: error })
   }
 
-  private async openPage(): Promise<Page> {
-    if (this.page === undefined) {
-      this.browser = await chromium.launch({ headless: this.options.headless ?? true })
-      this.context = await this.browser.newContext({
+  private async openSession(protocol: string): Promise<LegacySession> {
+    const browser = await chromium.launch({ headless: this.options.headless ?? true })
+    try {
+      const context = await browser.newContext({
         locale: 'pt-BR',
         timezoneId: 'America/Sao_Paulo',
         viewport: { width: 1440, height: 900 },
       })
-      this.context.setDefaultTimeout(ACTION_TIMEOUT_MS)
-      this.context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS)
-      this.page = await this.context.newPage()
+      context.setDefaultTimeout(ACTION_TIMEOUT_MS)
+      context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS)
+      const page = await context.newPage()
+      const session = { browser, context, page, protocol }
+      this.session = session
+      return session
+    } catch (error) {
+      // Sessão que nem chegou a abrir não fica pendurada.
+      await browser.close().catch(() => undefined)
+      throw error
     }
-    return this.page
+  }
+
+  /** Fecha a sessão aberta, se houver; fechar nunca derruba o chamado. */
+  private async discardSession(): Promise<void> {
+    const session = this.session
+    this.session = undefined
+    if (session === undefined) {
+      return
+    }
+    await session.context.close().catch(() => undefined)
+    await session.browser.close().catch(() => undefined)
   }
 
   /**
@@ -537,11 +587,20 @@ export class FourRAdapter implements LegacyAdapter {
     const needle = `${PROTOCOL_LINE_PREFIX} ${protocol}`
     await this.clearStatusFilter(page)
     const filter = await this.control(page, SELECTORS.find.filter)
+    // O 4R guarda o filtro da busca anterior: digitar por cima do valor antigo
+    // repetiria a busca velha. Limpa e espera a lista recarregar antes de
+    // aplicar o protocolo deste chamado.
+    await this.clearSearchFilter(page, filter)
     const before = await this.dataRows(page)
-    await filter.fill(needle)
-    await filter.press('Enter')
-    // A busca da GeneXus recarrega a página; se houver, espera o documento novo.
-    await page.waitForLoadState('load').catch(() => undefined)
+    await this.submitFilter(
+      page,
+      async () => {
+        await filter.fill(needle)
+        await filter.press('Enter')
+      },
+      SELECTORS.find.filter,
+      needle,
+    )
 
     const outcome = await this.waitForSearch(page, needle, before)
     if (outcome === 'timeout') {
@@ -673,34 +732,159 @@ export class FourRAdapter implements LegacyAdapter {
     if (current === clearValue) {
       return
     }
-    await status.selectOption({ index: 0 })
-    const cleared = await waitUntil(async () => {
-      const value = await page.locator(selector).first().inputValue().catch(() => undefined)
-      return value === clearValue
-    }, ACTION_TIMEOUT_MS)
-    if (!cleared) {
-      throw new LegacyError('screenUnknown', {
-        cause: new Error('o filtro de status da lista não limpou'),
-      })
-    }
-    await page.waitForLoadState('load').catch(() => undefined)
+    await this.submitFilter(
+      page,
+      async () => {
+        await status.selectOption({ index: 0 })
+      },
+      SELECTORS.find.status,
+      clearValue,
+    )
   }
 
-  /** Texto das linhas de dados da lista (a grade da GeneXus tem linhas próprias). */
+  /**
+   * Limpa o filtro de texto (SOLICITAÇÃO) quando ele veio preenchido da busca
+   * anterior: o 4R guarda o último filtro e a lista abre filtrada mesmo sem o
+   * parâmetro no endereço. Confirma que o campo ficou vazio e a lista
+   * respondeu antes de o chamador digitar o protocolo.
+   */
+  private async clearSearchFilter(page: Page, filter: Locator): Promise<void> {
+    const current = await filter.inputValue().catch(() => '')
+    if (current.trim() === '') {
+      return
+    }
+    await this.submitFilter(
+      page,
+      async () => {
+        await filter.fill('')
+        await filter.press('Enter')
+      },
+      SELECTORS.find.filter,
+      '',
+    )
+  }
+
+  /**
+   * Dispara uma submissão do filtro e espera a lista responder de fato.
+   *
+   * `waitForLoadState('load')` depois da ação não serve: o documento atual já
+   * está carregado, então ele volta na hora, antes de a submissão sair e a
+   * grade nova chegar. Aqui a troca de documento é registrada **antes** da
+   * ação, por uma marca posta no documento atual: um documento novo não tem a
+   * marca, e a mesma página continua com ela. O `framenavigated` sozinho não
+   * serve para isso: ele também dispara em navegação no mesmo documento (hash
+   * ou `pushState`), que não recarrega a grade. Se a GeneXus responder sem
+   * trocar o documento (AJAX/postback na mesma página), a lista conta como
+   * respondida quando o campo fica com o valor pedido e a grade para de mudar
+   * por uma janela curta. Sem troca de documento e sem essa resposta, é tela
+   * desconhecida — nunca "não encontrado".
+   *
+   * Os dois lados da corrida compartilham um `AbortController`: quem vence
+   * aborta o outro, que não fica consultando a página até o
+   * `ACTION_TIMEOUT_MS`.
+   */
+  private async submitFilter(
+    page: Page,
+    action: () => Promise<void>,
+    field: FieldSelector,
+    value: string,
+  ): Promise<void> {
+    const controller = new AbortController()
+    const signal = controller.signal
+    try {
+      // A marca é do documento, não da sessão: recarregar a página a apaga;
+      // mudar só o endereço no mesmo documento a mantém.
+      const documentToken = randomUUID()
+      await page.evaluate((token: string) => {
+        ;(window as unknown as { __xetRobotDocument?: string }).__xetRobotDocument = token
+      }, documentToken)
+      const navigation = page
+        .waitForFunction(
+          (token: string) =>
+            (window as unknown as { __xetRobotDocument?: string }).__xetRobotDocument !== token,
+          documentToken,
+          { polling: 100, timeout: ACTION_TIMEOUT_MS, signal },
+        )
+        // Só conta a troca depois do `load`, como antes.
+        .then(() => page.waitForLoadState('load', { timeout: ACTION_TIMEOUT_MS, signal }))
+        .then(() => 'reload' as const)
+        .catch(() => undefined)
+      await action()
+      const responded = await Promise.race([
+        navigation,
+        waitUntil(
+          async () => {
+            if ((await this.filterValue(page, field)) !== value) {
+              return false
+            }
+            return this.gridSettled(page, SEARCH_SETTLE_MS, signal)
+          },
+          ACTION_TIMEOUT_MS,
+          signal,
+        ).then((settled) => (settled ? ('updated' as const) : undefined)),
+      ])
+      if (responded === undefined) {
+        throw new LegacyError('screenUnknown', {
+          cause: new Error('a lista não respondeu ao filtro'),
+        })
+      }
+    } finally {
+      controller.abort()
+    }
+    // Documento novo ou não, o campo tem de ficar com o valor pedido: sem isso
+    // o chamador digitaria o protocolo numa lista que não aplicou o filtro.
+    const confirmed = await waitUntil(
+      async () => (await this.filterValue(page, field)) === value,
+      ACTION_TIMEOUT_MS,
+    )
+    if (!confirmed) {
+      throw new LegacyError('screenUnknown', {
+        cause: new Error('o campo do filtro não ficou com o valor pedido'),
+      })
+    }
+  }
+
+  /** Valor atual do campo de filtro, em qualquer documento; `undefined` sem ele. */
+  private async filterValue(page: Page, field: FieldSelector): Promise<string | undefined> {
+    try {
+      const control = await this.control(page, field)
+      return await control.inputValue()
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * A grade da lista ficou igual por `windowMs`? Com um `signal`, a janela é
+   * interrompida no abort (quem já respondeu não espera o outro lado).
+   */
+  private async gridSettled(page: Page, windowMs: number, signal?: AbortSignal): Promise<boolean> {
+    let before: string
+    try {
+      before = JSON.stringify(await this.dataRows(page))
+      await delay(windowMs, signal)
+      if (signal?.aborted === true) {
+        return false
+      }
+      const after = JSON.stringify(await this.dataRows(page))
+      return before === after
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Texto das linhas de dados da lista. Só conta a grade da GeneXus
+   * (`#GridContainerTbl tr[id^="GridContainerRow_"]`); tabela de layout,
+   * cabeçalho e paginação ficam de fora. Sem a grade não há linha de dado.
+   */
   private async dataRows(page: Page): Promise<string[]> {
-    return page.evaluate(() => {
-      const gridRows = document.querySelectorAll('#GridContainerTbl tr[id^="GridContainerRow_"]')
-      if (gridRows.length > 0) {
-        return Array.from(gridRows).map((row) => (row as HTMLElement).innerText)
-      }
-      const rows: string[] = []
-      for (const row of document.querySelectorAll('tr')) {
-        if (row.querySelectorAll('td').length >= 2) {
-          rows.push((row as HTMLElement).innerText)
-        }
-      }
-      return rows
-    })
+    return page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>('#GridContainerTbl tr[id^="GridContainerRow_"]'),
+        (row) => row.innerText,
+      ),
+    )
   }
 
   /**

@@ -128,6 +128,21 @@ describe('laço do robô com XET falso', () => {
         outcome: 'launched',
         legacyNumber: '4321',
       })
+      // O navegador não fica aberto enquanto o resultado é devolvido nem até o
+      // próximo chamado: a sessão do chamado morre no fim dele.
+      assert.equal(fake.closeCount, 1)
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('fecha a sessão do chamado também quando o lançamento termina', async () => {
+    const fake = new FakeLegacyAdapter()
+    const robot = await startRobot({ claims: [claim('c1', 'XET-2026-000400')], adapter: fake })
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado do lançamento')
+      assert.equal(robot.xet.results[0]?.outcome, 'launched')
+      assert.equal(fake.closeCount, 1)
     } finally {
       await robot.stop()
     }
