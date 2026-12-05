@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { chromium } from 'playwright'
 import { LegacyError, type LegacyAdapter } from '../src/legacy/adapter.js'
 import { FakeLegacyAdapter } from '../src/legacy/fake.js'
 import { FourRAdapter } from '../src/legacy/fourr.js'
@@ -524,6 +525,50 @@ describe('laço do robô com XET falso', () => {
     } finally {
       await robot.stop()
       await site.close()
+    }
+  })
+
+  it('falha ao abrir o navegador vira unknown_result, não tela desconhecida', async () => {
+    // O robô nem chegou ao legado: o erro original tem de seguir para o laço
+    // (unknown_result, a próxima tentativa procura antes de lançar) e não ser
+    // trocado por screen_unrecognized, que pausaria a fila.
+    const originalLaunch = chromium.launch
+    chromium.launch = (async () => {
+      throw new Error('navegador não abriu')
+    }) as typeof chromium.launch
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000659')],
+      adapterFor: (logger) =>
+        new FourRAdapter(
+          { baseUrl: 'http://localhost:1', user: 'robo', password: 'segredo-de-teste' },
+          logger,
+          { headless: true },
+        ),
+    })
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado da falha ao abrir')
+
+      assert.equal(robot.xet.results[0]?.outcome, 'failed')
+      assert.equal(robot.xet.results[0]?.errorKind, 'unknown_result')
+
+      const errors = robot.logs
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.level === 'error')
+      const openFailure = errors.find((line) => line.event === 'legacy failure')
+      assert.ok(openFailure !== undefined, 'a linha "legacy failure"')
+      assert.equal(openFailure.step, 'login')
+      assert.deepEqual(openFailure.error, {
+        name: 'Error',
+        message: 'navegador não abriu',
+      })
+      // Erro que não é do legado: o laço registra como falha inesperada e
+      // devolve unknown_result, sem pausar a fila.
+      const failed = errors.find((line) => line.event === 'launch failed unexpectedly')
+      assert.ok(failed !== undefined)
+      assert.equal(failed.step, 'login')
+    } finally {
+      chromium.launch = originalLaunch
+      await robot.stop()
     }
   })
 })

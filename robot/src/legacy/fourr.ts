@@ -270,6 +270,25 @@ export class FourRAdapter implements LegacyAdapter {
    * motivo original, inclusive quando o erro já é um `LegacyError` pronto.
    */
   private neutralError(error: unknown, phase: 'setup' | 'fill' | 'confirm', protocol: string): LegacyError {
+    this.logFailure(error, phase, protocol)
+    if (error instanceof LegacyError) {
+      return error
+    }
+    if (isUnavailable(error)) {
+      return new LegacyError('unavailable', { cause: error })
+    }
+    if (phase === 'confirm') {
+      return new LegacyError('resultUnknown', { cause: error })
+    }
+    return new LegacyError('screenUnknown', { cause: error })
+  }
+
+  /**
+   * Registra o erro com a hora, o passo e o motivo, sem trocar o tipo dele.
+   * `openSessionNeutral` usa só o registro: o robô nem chegou ao legado, então
+   * o erro original segue para o laço e vira `unknown_result`.
+   */
+  private logFailure(error: unknown, phase: 'setup' | 'fill' | 'confirm', protocol: string): void {
     if (error instanceof LegacyError) {
       this.logger.error('legacy error', {
         protocol,
@@ -281,7 +300,7 @@ export class FourRAdapter implements LegacyAdapter {
         ...(error.details ?? {}),
         ...(error.cause === undefined ? {} : { cause: describeCause(error.cause) }),
       })
-      return error
+      return
     }
     this.logger.error('legacy failure', {
       protocol,
@@ -289,13 +308,6 @@ export class FourRAdapter implements LegacyAdapter {
       phase,
       error: describeCause(error),
     })
-    if (isUnavailable(error)) {
-      return new LegacyError('unavailable', { cause: error })
-    }
-    if (phase === 'confirm') {
-      return new LegacyError('resultUnknown', { cause: error })
-    }
-    return new LegacyError('screenUnknown', { cause: error })
   }
 
   private async openSession(protocol: string): Promise<LegacySession> {
@@ -320,8 +332,11 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   /**
-   * Abre a sessão do chamado. A falha ao abrir também é um erro do robô: passa
-   * por `neutralError` para sair no log com a hora, o passo e o motivo.
+   * Abre a sessão do chamado. A falha ao abrir também é um erro do robô e sai
+   * no log com a hora, o passo e o motivo, mas o erro original é preservado:
+   * o robô nem chegou ao legado, então isso é `unknown_result` (a próxima
+   * tentativa procura antes de lançar), não uma tela desconhecida — que
+   * pausaria a fila.
    */
   private async openSessionNeutral(
     protocol: string,
@@ -330,7 +345,8 @@ export class FourRAdapter implements LegacyAdapter {
     try {
       return await this.openSession(protocol)
     } catch (error) {
-      throw this.neutralError(error, phase, protocol)
+      this.logFailure(error, phase, protocol)
+      throw error
     }
   }
 
