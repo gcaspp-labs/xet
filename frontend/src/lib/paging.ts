@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 
 // Resposta comum das listas paginadas no servidor: os itens da página, o total que o
@@ -36,22 +37,28 @@ export function positiveId(raw: string | null) {
 export function useQueryState() {
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
-  const update = (next: Record<string, string | null>, replace = false) => {
-    setParams(
-      () => {
-        const copy = new URLSearchParams(window.location.search)
-        for (const [key, value] of Object.entries(next)) {
-          if (value === null) {
-            copy.delete(key)
-          } else {
-            copy.set(key, value)
+  // A identidade de `update` só muda quando o endereço ou o estado da navegação
+  // mudam: quem o põe nas dependências de um efeito não vê o efeito rodar a cada
+  // redesenho (a correção da página, por exemplo: #655).
+  const update = useCallback(
+    (next: Record<string, string | null>, replace = false) => {
+      setParams(
+        () => {
+          const copy = new URLSearchParams(window.location.search)
+          for (const [key, value] of Object.entries(next)) {
+            if (value === null) {
+              copy.delete(key)
+            } else {
+              copy.set(key, value)
+            }
           }
-        }
-        return copy
-      },
-      { replace, state },
-    )
-  }
+          return copy
+        },
+        { replace, state },
+      )
+    },
+    [setParams, state],
+  )
   return { params, update }
 }
 
