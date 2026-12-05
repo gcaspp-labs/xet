@@ -197,6 +197,9 @@ BACKEND_ENV=(
   # controles em /api/test/transcriber; sem esta variável, o botão Transcrever não aparece.
   TRANSCRIBER_URL="http://127.0.0.1:$BACKEND_PORT/api/test/transcriber"
   STORAGE_DIR="$RUN_DIR/data/media"
+  # Token fixo da API interna com o robô, o mesmo de internal/testapi e do
+  # playwright.config.ts: as jornadas fazem o papel do robô.
+  LEGACY_ROBOT_TOKEN="xet-e2e-robot-token"
 )
 printf '%s\n' "$ADMIN_PASSWORD" | env "${BACKEND_ENV[@]}" "$BUILD_DIR/server" create-admin \
   -name "Administrador da verificação" -email "$ADMIN_EMAIL" >"$LOG_DIR/create-admin.log" 2>&1

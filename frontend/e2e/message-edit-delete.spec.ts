@@ -248,7 +248,8 @@ test('edição de anexo muda só a legenda e mantém o arquivo e o apelido', asy
 
   await expect(file).toContainText('Balancete de novembro')
   await expect(file).toContainText('Editada')
-  await expect(file.getByRole('link', { name: /balancete\.pdf/ })).toBeVisible()
+  await expect(file.getByRole('link', { name: 'Visualizar balancete.pdf' })).toBeVisible()
+  await expect(file.getByRole('link', { name: 'Baixar balancete.pdf' })).toBeVisible()
   await expect(file.locator('strong')).toHaveText(/agent \d+:/)
   const [after] = await agentMessages(page, ticketId)
   expect(after.id).toBe(before.id)

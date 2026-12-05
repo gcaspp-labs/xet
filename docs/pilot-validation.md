@@ -117,13 +117,15 @@ Fora destes testes: certificado público real, sinal de internet instável e car
 
 8. Instalar Docker com o plugin Compose e clonar o repositório. Não é preciso abrir porta de entrada: o túnel só faz conexão de saída.
 9. Copiar `deploy/.env.example` para `deploy/.env`.
-10. Em `deploy/.env`, definir `POSTGRES_PASSWORD` só com letras e números e colar o token do passo 4 em `CLOUDFLARE_TUNNEL_TOKEN`. Manter `SITE_ADDRESS=:80` e `COOKIE_SECURE=true`.
-11. Subir com `make up` e acompanhar com `make logs`. Sem o token, o `make up` recusa subir. O túnel deve aparecer como ativo no painel da Cloudflare.
-12. Criar o administrador com `make create-admin NAME="Nome" EMAIL=email`.
-13. Fazer a "Verificação manual no servidor", em "Teste da implantação". Nela se confirma o que as páginas da Cloudflare não informam, como o suporte a WebSocket.
-14. Cadastrar a Contabilidade, o supervisor e os atendentes pela interface.
-15. Conectar o número em Conexão, lendo o QR code.
-16. Percorrer os critérios **Pendente** da matriz e atualizar a última coluna.
+10. Em `deploy/.env`, definir `POSTGRES_PASSWORD` só com letras e números e colar o token do passo 4 em `CLOUDFLARE_TUNNEL_TOKEN`. Manter `SITE_ADDRESS=:80` e `COOKIE_SECURE=true`. As quatro chaves do robô do legado (`LEGACY_ROBOT_TOKEN`, `LEGACY_BASE_URL`, `LEGACY_USER` e `LEGACY_PASSWORD`) só são necessárias quando o robô for ligado; deixe-as vazias enquanto ele não for liberado.
+11. Subir com `make up` e acompanhar com `make logs`. Sem o token do túnel, o `make up` recusa subir. O túnel deve aparecer como ativo no painel da Cloudflare.
+12. **Só quando o robô do legado for liberado:** preencher as quatro chaves do passo 10 (o `LEGACY_ROBOT_TOKEN` é o mesmo valor nos dois lados; o usuário é o do robô no 4R) e ligar o serviço pelo profile `robot`, com `COMPOSE_PROFILES=robot make up` ou
+    `docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot up -d --build`. Acompanhar com `docker compose -f deploy/compose.yml --env-file deploy/.env logs -f legacy-robot`. Sem o profile, o robô não sobe e o backend fica sem as rotas `/internal` (avisa na subida, "internal legacy routes are disabled"). Com o profile ligado e alguma chave faltando, só o robô sai com `invalidConfig`; o resto do stack continua no ar. A exceção é `LEGACY_PASSWORD` ausente do `.env` (a linha apagada, não vazia): o Compose então recusa a subida inteira com `environment variable "LEGACY_PASSWORD" required by secret ... is not set`. A senha chega ao robô como Docker secret montado em `/run/secrets/legacy_password`, não pelo ambiente: o `docker inspect` do contêiner não mostra o valor. Depois de trocar a senha no `.env`, recrie o robô (`... --profile robot up -d --force-recreate legacy-robot`), porque o `up -d` sozinho não troca o conteúdo do secret. Para parar com o robô ligado, o profile também entra na descida (`make down` já inclui o `--profile robot`): `COMPOSE_PROFILES=robot make down` ou `docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot down`. Sem ele, o `down` pode deixar o `legacy-robot` rodando e falhar ao remover as redes `robot-internal` e `robot-egress`.
+13. Criar o administrador com `make create-admin NAME="Nome" EMAIL=email`.
+14. Fazer a "Verificação manual no servidor", em "Teste da implantação". Nela se confirma o que as páginas da Cloudflare não informam, como o suporte a WebSocket.
+15. Cadastrar a Contabilidade, o supervisor e os atendentes pela interface.
+16. Conectar o número em Conexão, lendo o QR code.
+17. Percorrer os critérios **Pendente** da matriz e atualizar a última coluna.
 
 Backup continua sem definição: é a última etapa, junto com a decisão de hospedagem (`spec.md`, "Antes da expansão"). Antes de atender clientes reais, confirmar se o piloto pode rodar sem ele.
 
@@ -344,3 +346,90 @@ Acompanha a spec [#510](https://github.com/gcaspp-labs/xet/issues/510) (tickets 
 | I10 | Assumir e encerrar os chamados até a fila esvaziar e não sobrar não lida | O número some do ícone, nunca aparece "0" | Pendente |
 | I11 | Fechar a janela do app | O ícone fica limpo, sem número | Pendente |
 | I12 | Entrar como administrador, com um número desconectado | O ícone mostra só o número desconectado, sem contador de chamados | Pendente |
+
+## Roteiro manual: robô de lançamento no legado 4R
+
+Acompanha a spec [#410](https://github.com/gcaspp-labs/xet/issues/410) e a tarefa
+[#411](https://github.com/gcaspp-labs/xet/issues/411). O robô mexe na **base real**
+do legado e não existe ambiente de teste da 4R, por isso este roteiro é **manual**:
+não entra no CI nem no `npm test`, e só o Laboratório o executa. São poucos
+atendimentos, conferidos no legado e **cancelados lá** depois.
+
+**Antes de começar**
+
+- Use o usuário próprio do robô, guardado no Cofre, e as variáveis `LEGACY_BASE_URL`,
+  `LEGACY_USER` e `LEGACY_PASSWORD` no ambiente de quem executa. Nenhuma delas é
+  registrada aqui. No servidor o robô roda no contêiner `legacy-robot`, ligado pelo
+  profile `robot` do Compose (passo 12 do "Roteiro de implantação"); os itens com
+  `npm run` abaixo são para a máquina de desenvolvimento, com as mesmas variáveis.
+- O mapa da tela e a caminhada automática (`npm run walk`, em `robot/`) foram feitos
+  em 02/12/2026 com o usuário do robô: login, aviso, menu e "Inserir" funcionaram e a
+  estrutura do Cadastro ficou em `robot/.map/` (fora do git). Ver
+  [`research/legacy-4r-screen.md`](research/legacy-4r-screen.md).
+- Monte `robot/.pilot/launch-1.json` (e os demais) com valores que o legado aceita:
+  contato, cliente, setor, usuário e sistema reais, e a Solicitação começando com
+  **TESTE** e terminando na linha `Protocolo XET: <protocolo do teste>`. O arquivo
+  fica fora do git; nada dele é copiado para cá.
+- Registre em cada linha a **data**, a **versão** (commit do XET em teste) e o
+  **resultado** (OK, Falhou, com uma frase do que apareceu). Nomes de atendente,
+  códigos de cliente, o endereço e o número do legado **não** entram neste arquivo:
+  para o número, registre só que ele foi devolvido e confere com o legado.
+
+### Achados do mapa que mudam o combinado
+
+| Item | O que a tela real mostrou | Situação |
+| --- | --- | --- |
+| Concluído (data e hora) | O campo vem `disabled` mesmo com Status = Concluído; não há como preencher pela tela (clique, duplo clique e `change` do Status não habilitam) | **Decidido em 02/12/2026**: o próprio 4R preenche o campo ao confirmar. O robô não preenche e registra no log; o Fim do chamado do XET não chega nessa coluna |
+| Confirmação | Botão `Confirmar` sem id no rodapé. Ele **não** devolve o número num aviso: o legado grava, preenche o "Concluído" sozinho e volta para a lista de Atendimentos Cadastrados | Implementado: o robô espera a lista e lê o número na linha do protocolo |
+| Filtro da lista | A lista abre filtrada por **Status = PENDENTE**, então um lançamento concluído não aparece nela | Implementado: o `find`/confirmação limpa o filtro antes de procurar |
+| Listas de Usuário e Sistema | **Mudam com o Setor** — mas só depois de a tela recarregar. A recarga acontece ao escolher o Cliente pela lupa; trocar só o Setor não recarrega | Implementado: o robô escolhe Setor → Cliente pela lupa → Usuário → Sistema |
+| Inserir | Não é o "+" e sim `input#INSERT` com `title="Inserir"` | Implementado |
+| Cliente | O campo recebe a **CHAVE** do cliente, que só aparece na lupa (`PROMPT`); a lupa abre `promptcliente.aspx` com RAZÃO SOCIAL / MUNICIPIO / CHAVE / EMPRESA, filtrada pela Empresa | Mapa atualizado; o piloto usa a CHAVE de um cliente escolhido pelo Laboratório |
+| Procura por protocolo | O filtro **SOLICITAÇÃO** da lista, disparado com Enter, busca por trecho | Implementado e conferido com protocolo inexistente (`null`) |
+
+### Conferência das listas da tela
+
+Conferência refeita em 02/12/2026 com a **cascata** ligada: escolhendo o Setor e
+depois o Cliente pela lupa (o que recarrega a tela), as listas de **Usuário** e
+**Sistema** passam a ser as do setor escolhido. Só as quantidades ficam aqui.
+
+| Lista | XET (ativos) | Tela do legado | Resultado por nome |
+| --- | --- | --- | --- |
+| Usuário | 14 atendentes em 5 setores + 2 admins | Cascata por setor: de 8 a 34 nomes por setor | **13 dos 14 casam** por nome no setor (o legado põe o sufixo da empresa em alguns nomes). Falta 1: o atendente de Contabilidade que não existe na lista do legado. Os 2 admins têm correspondente |
+| Setor | 5 | 15 itens | 4 têm o nome igual; Social/GED é um setor no XET e dois itens separados no legado, escolhidos pelo módulo do chamado (decisão do Laboratório) |
+| Sistema | 37 módulos | Cascata por setor: de 1 a 25 itens por setor | Nenhum nome de módulo do XET coincide: o valor vem do campo **"Sistema no legado"** de cada módulo (#414/#416), conferido contra a lista do setor |
+
+O robô escolhe pelo de-para do banco (`users.legacy_user`, `sectors.legacy_sector`,
+`organizations.legacy_code`). Atendente sem correspondente na lista do legado é o
+**Erro "Usuário não encontrado no legado"** (o Laboratório cadastra no 4R e preenche
+o de-para); módulo sem "Sistema no legado" é o **Erro "Módulo não configurado"** —
+nos dois casos o chamado não é lançado e pode ser reenviado depois.
+
+| # | O que fazer | O que esperar | Data, versão e resultado |
+| --- | --- | --- | --- |
+| U1 | Conferir a lista **Usuário** de cada setor com os atendentes ativos do XET | Todos os atendentes ativos com conta no legado; anote só a quantidade | **13 de 14 em 02/12/2026**; falta 1 atendente de Contabilidade (de-para `legacy_user`) |
+| U2 | Selecionar pelo texto da opção o atendente de um lançamento de teste | O campo aceita a escolha sem digitar senha de atendente em lugar nenhum | **OK em 02/12/2026** no L1 (nome com o sufixo da empresa escolhido pelo nome do XET) |
+| S1 | Conferir a lista **Sistema** de cada setor com os módulos ativos do XET | Há um item para cada módulo ativo; anote só a quantidade conferida | **Pendente do de-para** módulo → sistema (#414/#416); as opções existem por setor |
+| S2 | Selecionar pelo texto da opção o sistema de um lançamento de teste | O campo aceita a escolha e o valor do de-para casa com a opção | **OK em 02/12/2026** no L1 (sistema do setor escolhido) |
+
+Faltando alguém em **Usuário** ou algum **Sistema**, o chamado para com o erro
+combinado, sem lançar, e o Laboratório completa o cadastro/de-para antes do reenvio.
+
+### Lançamentos reais
+
+| # | O que fazer | O que esperar | Data, versão e resultado |
+| --- | --- | --- | --- |
+| R1 | `npm run find -- --protocol <protocolo nunca lançado>` | Devolve `{"legacyNumber":null}`, sem erro e sem gravar | **OK em 02/12/2026** (protocolo fictício) |
+| L1 | `npm run launch -- --data .pilot/launch-1.json` | O atendimento aparece no legado com Status Concluído, Contato, Cliente, Setor, Usuário, Sistema, Solicitação e Solução preenchidos; Concluído (data e hora) preenchido pelo próprio legado; Data pelo legado e Classificação, Menu, Complexidade, Prioridade e Instrução técnica em branco | **OK em 02/12/2026**: gravado com todos os campos, e o "Concluído" veio do legado. O primeiro `launch` devolveu `resultUnknown` porque o número era lido num aviso que não existe; corrigido para ler na lista. Os dois atendimentos de teste (o primeiro e uma repetição para diagnóstico) estão na fila de cancelamento |
+| L2 | Repetir L1 com outro módulo/sistema | Segundo atendimento lançado e conferido; nenhum lançamento duplicado | Pendente: depende do de-para módulo → sistema (#414/#416) |
+| L3 | Cancelar no legado cada atendimento de teste | Nenhum atendimento de teste fica lançado | **Pendente**: os dois atendimentos de teste do L1 esperam o cancelamento pelo Laboratório |
+
+O número do legado não é registrado aqui: para ele, este roteiro anota só que foi
+devolvido. Os nomes das listas, códigos de cliente e o endereço também ficam fora.
+
+Os erros `screenUnknown`, `fieldRefused` (com a mensagem do legado) e `resultUnknown`
+não têm como ser provocados com segurança na base real. Eles são provados pelos
+testes automatizados com o adaptador falso (`npm test`, em `robot/`), inclusive
+login recusado e legado fora do ar. A navegação e a paginação da lupa do Cliente
+também rodam contra uma tela falsa local, sem tocar no 4R.
+

@@ -77,7 +77,7 @@ define run-e2e
 	cd ../frontend && DATABASE_URL="$(E2E_DATABASE_URL)" $(1)
 endef
 
-.PHONY: frontend-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-transcriber test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
+.PHONY: frontend-deps robot-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-transcriber test-robot test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
 
 ## Desenvolvimento: banco em :5440, backend em :8090 e frontend em :5173 (com proxy para o backend).
 ## Portas fora das padrão (5432/5433/8080/8081) para conviver com outros projetos rodando na mesma máquina.
@@ -127,6 +127,14 @@ frontend/node_modules/.package-lock.json: frontend/package.json frontend/package
 	cd frontend && npm ci
 	@touch $@
 
+# Sincroniza as dependências do robô com o robot/package-lock.json (npm ci) sempre que o
+# package.json ou o lockfile forem mais novos que o node_modules.
+robot-deps: robot/node_modules/.package-lock.json
+
+robot/node_modules/.package-lock.json: robot/package.json robot/package-lock.json
+	cd robot && npm ci
+	@touch $@
+
 # Escuta em todas as interfaces para permitir testar pelo celular via Tailscale.
 dev-frontend: frontend-deps
 	cd frontend && npm run dev -- --host
@@ -159,6 +167,12 @@ test-backend:
 test-transcriber:
 	docker build --target test -t xet-transcriber-test transcriber/
 	docker run --rm xet-transcriber-test python -m unittest discover -s tests -t .
+
+## Testes do robô do legado (robot/): compila em modo strict e roda a suíte com o adaptador
+## falso e a tela falsa local no Chromium do Playwright, sem tocar no legado. O Chromium é
+## requisito da máquina (veja robot/README.md); o job do CI o instala.
+test-robot: robot-deps
+	cd robot && npm test
 
 # Os testes ponta a ponta usam um banco próprio, criado do zero e removido ao final.
 # O backend é compilado antes para que o Playwright não espere a compilação ao subir o servidor.
@@ -209,8 +223,12 @@ ci-ffmpeg:
 up:
 	docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build
 
+## O `--profile robot` entra sempre: sem ele, o `down` deixaria o contêiner do
+## robô rodando (ele foi criado com o profile ligado) e falharia ao remover as
+## redes `robot-internal` e `robot-egress` ("network has active endpoints").
+## Com o robô desligado o profile não muda nada.
 down:
-	docker compose -f deploy/compose.yml --env-file deploy/.env down
+	docker compose -f deploy/compose.yml --env-file deploy/.env --profile robot down
 
 logs:
 	docker compose -f deploy/compose.yml --env-file deploy/.env logs -f

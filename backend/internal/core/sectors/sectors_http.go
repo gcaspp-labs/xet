@@ -32,6 +32,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAdmin))
 		r.Post("/sectors", h.createSector)
 		r.Put("/sectors/{sectorID}", h.updateSector)
+		// O de-para do módulo é só do administrador: o supervisor salva o módulo
+		// (nome e situação) sem tocar nestes dois campos.
+		r.Put("/sectors/{sectorID}/modules/{moduleID}/legacy-system", h.setModuleLegacySystem)
+		r.Put("/sectors/{sectorID}/modules/{moduleID}/legacy-sector", h.setModuleLegacySector)
 	})
 
 	// Módulos: supervisor do próprio setor e administrador.
@@ -55,6 +59,7 @@ type sectorResponse struct {
 	ConnectionStatus db.ConnectionStatus `json:"connectionStatus"`
 	LastConnectedAt  *time.Time          `json:"lastConnectedAt"`
 	Active           bool                `json:"active"`
+	LegacySector     *string             `json:"legacySector"`
 }
 
 func toSectorResponse(s db.Sector) sectorResponse {
@@ -67,18 +72,24 @@ func toSectorResponse(s db.Sector) sectorResponse {
 		ConnectionStatus: s.ConnectionStatus,
 		LastConnectedAt:  s.LastConnectedAt,
 		Active:           s.Active,
+		LegacySector:     s.LegacySector,
 	}
 }
 
 type moduleResponse struct {
-	ID       int64  `json:"id"`
-	SectorID int64  `json:"sectorId"`
-	Name     string `json:"name"`
-	Active   bool   `json:"active"`
+	ID           int64   `json:"id"`
+	SectorID     int64   `json:"sectorId"`
+	Name         string  `json:"name"`
+	Active       bool    `json:"active"`
+	LegacySystem *string `json:"legacySystem"`
+	LegacySector *string `json:"legacySector"`
 }
 
 func toModuleResponse(m db.Module) moduleResponse {
-	return moduleResponse{ID: m.ID, SectorID: m.SectorID, Name: m.Name, Active: m.Active}
+	return moduleResponse{
+		ID: m.ID, SectorID: m.SectorID, Name: m.Name, Active: m.Active,
+		LegacySystem: m.LegacySystem, LegacySector: m.LegacySector,
+	}
 }
 
 // listSectors returns the sectors the user can see: all for admins, only
@@ -112,8 +123,9 @@ func (h *Handler) listSectors(w http.ResponseWriter, r *http.Request) {
 }
 
 type sectorRequest struct {
-	Name  string `json:"name" validate:"required"`
-	Email string `json:"email"`
+	Name         string `json:"name" validate:"required"`
+	Email        string `json:"email"`
+	LegacySector string `json:"legacySector"`
 }
 
 func (h *Handler) createSector(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +156,58 @@ func (h *Handler) updateSector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, toSectorResponse(sec))
+}
+
+type legacyModuleRequest struct {
+	LegacySystem string `json:"legacySystem"`
+}
+
+func (h *Handler) setModuleLegacySystem(w http.ResponseWriter, r *http.Request) {
+	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
+	if !ok {
+		return
+	}
+	moduleID, ok := httpx.URLID(w, r, "moduleID", "Módulo não encontrado.")
+	if !ok {
+		return
+	}
+	var req legacyModuleRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	m, err := h.service.SetModuleLegacySystem(r.Context(), auth.CurrentUser(r.Context()).ID,
+		sectorID, moduleID, req.LegacySystem)
+	if err != nil {
+		WriteError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toModuleResponse(m))
+}
+
+type legacyModuleSectorRequest struct {
+	LegacySector string `json:"legacySector"`
+}
+
+func (h *Handler) setModuleLegacySector(w http.ResponseWriter, r *http.Request) {
+	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
+	if !ok {
+		return
+	}
+	moduleID, ok := httpx.URLID(w, r, "moduleID", "Módulo não encontrado.")
+	if !ok {
+		return
+	}
+	var req legacyModuleSectorRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	m, err := h.service.SetModuleLegacySector(r.Context(), auth.CurrentUser(r.Context()).ID,
+		sectorID, moduleID, req.LegacySector)
+	if err != nil {
+		WriteError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toModuleResponse(m))
 }
 
 func (h *Handler) listModules(w http.ResponseWriter, r *http.Request) {
@@ -244,6 +308,12 @@ func WriteError(logger *slog.Logger, w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusConflict, "Já existe um módulo com este nome no setor.")
 	case errors.Is(err, ErrModuleNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Módulo não encontrado.")
+	case errors.Is(err, ErrInvalidLegacy):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "O Setor no legado não pode ficar em branco.")
+	case errors.Is(err, ErrInvalidSystem):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "O Sistema no legado não pode ficar em branco.")
+	case errors.Is(err, ErrInvalidModuleSector):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "O Setor no legado do módulo não pode ficar em branco.")
 	default:
 		httpx.InternalError(logger, w, r, err)
 	}

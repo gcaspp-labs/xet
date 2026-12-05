@@ -38,6 +38,13 @@ type Service struct {
 	// changeTimeout bounds an edit or deletion handed to the provider.
 	changeTimeout time.Duration
 
+	// legacyRobotURL is the address of the robot; empty leaves the wake off.
+	// The token is the same one that authenticates the internal API, and
+	// wakeClient calls the robot.
+	legacyRobotURL   string
+	legacyRobotToken string
+	wakeClient       *http.Client
+
 	// transcriberURL is the transcription service; empty turns the feature
 	// off, and transcriberHTTP calls it. They are set before the queue starts.
 	transcriberURL  string
@@ -52,7 +59,7 @@ type Service struct {
 }
 
 func NewService(pool *pgxpool.Pool, files storage.Storage, hub *realtime.Hub) *Service {
-	s := &Service{pool: pool, q: db.New(pool), storage: files, hub: hub, changeTimeout: sendTimeout, transcriberHTTP: &http.Client{}, transcriptionWake: make(chan struct{}, 1)}
+	s := &Service{pool: pool, q: db.New(pool), storage: files, hub: hub, changeTimeout: sendTimeout, transcriberHTTP: &http.Client{}, wakeClient: &http.Client{}, transcriptionWake: make(chan struct{}, 1)}
 	s.transcriptionTimeout.Store(int64(transcriptionTimeout))
 	s.transcriptionBusyWait.Store(int64(transcriptionBusyWait))
 	return s

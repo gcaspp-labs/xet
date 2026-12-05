@@ -1,10 +1,11 @@
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { type Sector, useSectors } from '@/lib/admin'
 import { type Unread, alertNewMessage, alertQueueEntry, readStamp } from '@/lib/alerts'
 import type { User } from '@/lib/auth'
+import { legacyLaunchSettingsQuery } from '@/lib/legacy-launch'
 import { type TicketSummary, ticketsQuery } from '@/lib/tickets'
 
 export type QueuedTicket = TicketSummary & { sectorId: number }
@@ -101,6 +102,20 @@ export function useNotifications(user: User) {
   }, [watched, results])
 
   const down = useMemo(() => (canConnect ? sectors.filter(isDown) : []), [sectors, canConnect])
+
+  // A pausa do lançamento no legado (#422) é o outro item fixo do sino, só do
+  // administrador. A tela do sistema legado também usa esta consulta; enquanto
+  // a pausa existe, o robô não recebe trabalho.
+  const legacySettings = useQuery({
+    ...legacyLaunchSettingsQuery,
+    enabled: isAdmin,
+    retry: false,
+    // A pausa nasce no servidor, pelo resultado do robô: o sino a descobre
+    // sozinho, sem recarregar a página.
+    refetchInterval: 30_000,
+  })
+  const paused = isAdmin && legacySettings.data?.paused === true
+  const pausedReason = paused ? (legacySettings.data?.pausedReason ?? null) : null
 
   // Não lidas dos meus chamados: somadas ao contador do sino no título da aba (spec #310). O sino
   // em si continua só com fila e número desconectado.
@@ -228,5 +243,12 @@ export function useNotifications(user: User) {
     }
   }, [queryClient, user.id])
 
-  return { queue, down, count: queue.length + down.length, unread }
+  return {
+    queue,
+    down,
+    paused,
+    pausedReason,
+    count: queue.length + down.length + (paused ? 1 : 0),
+    unread,
+  }
 }

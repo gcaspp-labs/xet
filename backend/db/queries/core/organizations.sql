@@ -1,6 +1,6 @@
 -- name: CreateOrganization :one
-insert into organizations (name, cnpj, municipality_id)
-values (@name, @cnpj, @municipality_id)
+insert into organizations (name, cnpj, municipality_id, legacy_code)
+values (@name, @cnpj, @municipality_id, @legacy_code)
 returning *;
 
 -- name: GetOrganizationForUpdate :one
@@ -10,7 +10,8 @@ for update;
 
 -- name: UpdateOrganization :one
 update organizations
-set name = @name, cnpj = @cnpj, municipality_id = @municipality_id
+set name = @name, cnpj = @cnpj, municipality_id = @municipality_id,
+    legacy_code = @legacy_code
 where id = @id
 returning *;
 

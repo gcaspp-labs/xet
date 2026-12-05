@@ -32,9 +32,11 @@ export async function signIn(page: Page, email: string, password: string) {
   await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
 }
 
-// Troca de usuário: sai da página antes de limpar os cookies. Uma requisição ainda em andamento
-// renovaria o cookie ao responder, e a tela de login redirecionaria o usuário anterior ao painel.
+// Troca de usuário: encerra a sessão no servidor e limpa o cookie. Sair da página antes de limpar
+// evita que uma requisição ainda em andamento regrave o cookie ao responder; encerrar a sessão
+// antes garante que, mesmo se ele voltar, o token já não abre o painel e a tela de login aparece.
 export async function clearSession(page: Page) {
+  await page.request.post('/api/auth/logout')
   await page.goto('about:blank')
   await page.context().clearCookies()
 }
@@ -528,7 +530,7 @@ export async function seedClosedTicket(baseURL: string) {
     }),
   )
   await agentApi.dispose()
-  return { ticketId: ticket.id, agent, otherAgent, supervisor, sector, modules }
+  return { ticketId: ticket.id, agent, otherAgent, supervisor, sector, modules, organization }
 }
 
 // Um chamado da origem transferido para outro setor pela rota `sector-transfer`, sem formulário.

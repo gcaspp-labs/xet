@@ -46,6 +46,9 @@ type Options struct {
 	// TestRoutes, when set, is mounted at /api/test. Only the fake messaging
 	// provider sets it, for the end-to-end tests.
 	TestRoutes http.Handler
+	// LegacyRobotToken authenticates the internal API with the legacy robot.
+	// Empty leaves the routes unmounted, so they answer 404.
+	LegacyRobotToken string
 }
 
 func NewRouter(logger *slog.Logger, s Services, opts Options) http.Handler {
@@ -55,6 +58,14 @@ func NewRouter(logger *slog.Logger, s Services, opts Options) http.Handler {
 	r.Use(middleware.Recoverer)
 
 	r.Get("/health", health)
+
+	// The internal API with the legacy robot is outside the user session and
+	// outside /api: only the robot reaches it, through the internal network.
+	// Without the token it is not mounted, so it answers 404.
+	if opts.LegacyRobotToken != "" {
+		internal := helpdeskhttp.NewInternalHandler(logger, s.Helpdesk, opts.LegacyRobotToken)
+		r.Route("/internal/legacy", internal.Routes)
+	}
 
 	authHandler := auth.NewHandler(logger, s.Auth, opts.SecureCookie, opts.TrustProxy)
 	r.Route("/api", func(r chi.Router) {

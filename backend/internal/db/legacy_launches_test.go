@@ -482,6 +482,52 @@ func TestReleaseStaleLegacyLaunchClaim(t *testing.T) {
 	}
 }
 
+// Na 5ª tentativa, a reserva vencida não deixa próxima tentativa: o
+// lançamento não volta sozinho e espera o Tentar de novo.
+func TestReleaseStaleFifthLegacyLaunchClaimHasNoNextAttempt(t *testing.T) {
+	t.Parallel()
+	pool, q, b := newLaunchBase(t)
+	ctx := t.Context()
+	contact := newContact(t, pool, b, "Maria", "5511999990000")
+	ticket := newClosedTicket(t, pool, b, "2026-000023", contact, "resolved", time.Now(), nil, "whatsapp")
+	if _, err := q.EnqueueLegacyLaunch(ctx, ticket); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := q.ClaimLegacyLaunch(ctx, db.LegacyLaunchClaimStaleAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.Attempts != 1 {
+		t.Fatalf("attempts = %d, want 1", claimed.Attempts)
+	}
+	// A reserva em curso é a da 5ª tentativa e venceu sem resposta do robô.
+	if _, err := pool.Exec(ctx, `
+		update legacy_launches
+		set attempts = 5, claimed_at = now() - interval '11 minutes'
+		where ticket_id = $1`, ticket); err != nil {
+		t.Fatal(err)
+	}
+	released, err := q.ReleaseStaleLegacyLaunchClaim(ctx, db.LegacyLaunchClaimStaleAfter)
+	if err != nil || released != 1 {
+		t.Fatalf("release of the fifth claim = %d, %v", released, err)
+	}
+	got, err := q.GetLegacyLaunch(ctx, ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != db.LegacyLaunchStatusFailed || !got.ErrorKind.Valid ||
+		got.ErrorKind.LegacyLaunchError != db.LegacyLaunchErrorUnknownResult ||
+		got.Attempts != 5 {
+		t.Fatalf("fifth stale claim = %+v", got)
+	}
+	if got.NextAttemptAt != nil {
+		t.Fatalf("next attempt = %v, want none", got.NextAttemptAt)
+	}
+	if _, err := q.ClaimLegacyLaunch(ctx, db.LegacyLaunchClaimStaleAfter); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("claim after the fifth stale claim = %v, want ErrNoRows", err)
+	}
+}
+
 // O sucesso grava o número e a data e limpa erro e reserva.
 func TestLegacyLaunchRecordLaunched(t *testing.T) {
 	t.Parallel()
@@ -641,7 +687,7 @@ func TestListLaunchableTicketsSince(t *testing.T) {
 
 func TestLegacyLaunchSettings(t *testing.T) {
 	t.Parallel()
-	_, q, _ := newLaunchBase(t)
+	pool, q, _ := newLaunchBase(t)
 	ctx := t.Context()
 
 	settings, err := q.GetLegacyLaunchSettings(ctx)
@@ -653,26 +699,41 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("default settings = %+v", settings)
 	}
 
-	pausedAt := time.Now()
-	updated, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{
-		AutomaticEnabled:    true,
-		ConsecutiveFailures: 3,
-		PausedAt:            &pausedAt,
-		PausedReason:        ptr("Login recusado."),
+	// Só a chave, sem resume: liga sem mexer na pausa.
+	on, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{
+		AutomaticEnabled: ptr(true),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !updated.AutomaticEnabled || updated.ConsecutiveFailures != 3 || updated.PausedAt == nil ||
-		updated.PausedReason == nil || *updated.PausedReason != "Login recusado." {
-		t.Fatalf("updated settings = %+v", updated)
+	if !on.AutomaticEnabled || on.ConsecutiveFailures != 0 || on.PausedAt != nil {
+		t.Fatalf("settings after turning on = %+v", on)
 	}
 
-	reset, err := q.ResetLegacyLaunchPause(ctx)
+	// A pausa gravada pela #422 fica; mudar a chave não a limpa.
+	if _, err := pool.Exec(ctx, `
+		update legacy_launch_settings
+		set paused_at = now(), paused_reason = 'Login recusado.', consecutive_failures = 3
+		where id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	off, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{
+		AutomaticEnabled: ptr(false),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reset.AutomaticEnabled || reset.ConsecutiveFailures != 0 || reset.PausedAt != nil || reset.PausedReason != nil {
-		t.Fatalf("reset settings = %+v", reset)
+	if off.AutomaticEnabled || off.ConsecutiveFailures != 3 || off.PausedAt == nil ||
+		off.PausedReason == nil || *off.PausedReason != "Login recusado." {
+		t.Fatalf("settings after turning off while paused = %+v", off)
+	}
+
+	// Só o resume limpa a pausa e a contagem, sem mexer na chave.
+	resumed, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{Resume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.AutomaticEnabled || resumed.ConsecutiveFailures != 0 || resumed.PausedAt != nil || resumed.PausedReason != nil {
+		t.Fatalf("settings after resume = %+v", resumed)
 	}
 }

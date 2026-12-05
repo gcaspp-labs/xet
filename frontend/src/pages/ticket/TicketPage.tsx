@@ -8,7 +8,10 @@ import {
   CircleCheck,
   CirclePause,
   CirclePlay,
+  Clock,
   Contact,
+  Download,
+  Eye,
   FileText,
   History,
   Loader2,
@@ -68,7 +71,7 @@ import { PhoneCopy } from '@/components/PhoneCopy'
 import { Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   DropdownMenu,
@@ -84,6 +87,7 @@ import {
   type AssignmentLog,
   type Correction,
   type CorrectionChange,
+  type LegacyLaunch,
   type Message,
   type MessageStatus,
   type MessageTranscription,
@@ -120,7 +124,8 @@ import {
   organizationLabel,
   ticketStatusLabel,
 } from '@/lib/format'
-import { isNotFound } from '@/lib/api'
+import { ApiError, isNotFound } from '@/lib/api'
+import { useRetryLegacyLaunch } from '@/lib/legacy-launch'
 import { canCorrect, canResumePending, conducts } from '@/lib/permissions'
 import { clearDraft, readDraft, saveDraft } from '@/lib/message-draft'
 import { type Recording, useVoiceRecorder } from '@/lib/recorder'
@@ -154,9 +159,24 @@ const fileLabels: Record<string, string> = {
   document: 'Documento',
 }
 
+// Os tipos que o navegador mostra na própria aba: a mesma lista do isPlayable de
+// backend/internal/features/helpdesk/http/media_http.go (PDF, imagem que não seja SVG, vídeo e
+// áudio). Mexeu em uma, mexa na outra.
+function opensInBrowser(mimeType: string) {
+  if (mimeType.startsWith('image/svg')) {
+    return false
+  }
+  return (
+    mimeType.startsWith('image/') ||
+    mimeType.startsWith('video/') ||
+    mimeType.startsWith('audio/') ||
+    mimeType === 'application/pdf'
+  )
+}
+
 // Imagens e vídeos com pré-visualização e áudios com player na própria
-// conversa (a imagem abre ampliada por cima dela); os demais arquivos abrem ou
-// são baixados pelo link.
+// conversa (a imagem abre ampliada por cima dela); os demais arquivos viram
+// um cartão com "Visualizar" e "Baixar" (regra 9 da conversa).
 function MessageMedia({ message }: { message: Message }) {
   if (!message.media) {
     return null
@@ -190,27 +210,66 @@ function MessageMedia({ message }: { message: Message }) {
         />
       )
   }
+  const fileName = message.media.fileName ?? fileLabels[message.type] ?? 'Arquivo'
+  // Só o nome trunca: o ponto e a extensão ficam sempre à vista, como o tamanho.
+  const dot = fileName.lastIndexOf('.')
+  const baseName = dot > 0 ? fileName.slice(0, dot) : fileName
+  const extension = dot > 0 ? fileName.slice(dot) : ''
+  const playable = opensInBrowser(message.media.mimeType)
+  // O cartão recorta o que sai da borda: o anel de foco do teclado é desenhado por dentro da
+  // célula (outline-offset negativo).
+  const action = cn(
+    buttonVariants({ variant: 'ghost', size: 'sm' }),
+    'flex-1 rounded-none py-2 text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]',
+  )
   return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noopener"
-      className="flex items-center gap-2 rounded-(--radius-7) border border-line-soft bg-card px-2.5 py-2 text-foreground hover:border-primary"
+    <div
+      data-slot="document-card"
+      className="flex flex-col overflow-hidden rounded-(--radius-7) border border-line-soft bg-card text-foreground"
     >
-      <FileText strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">
-        {message.media.fileName ?? fileLabels[message.type] ?? 'Arquivo'}
-      </span>
-      <span className="mono-num caption text-ink-faint">
-        {formatFileSize(message.media.sizeBytes)}
-      </span>
-    </a>
+      <div className="flex items-center gap-2 px-2.5 py-2">
+        <FileText strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+        <span className="flex min-w-0 flex-1" title={fileName}>
+          <span className="min-w-0 truncate">{baseName}</span>
+          <span className="shrink-0">{extension}</span>
+        </span>
+        <span className="mono-num caption shrink-0 text-ink-faint">
+          {formatFileSize(message.media.sizeBytes)}
+        </span>
+      </div>
+      {/* As ações são os dois links; clicar no nome ou no ícone de cima não abre nem baixa nada. */}
+      <div className="flex items-stretch border-t border-line-soft">
+        {playable && (
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener"
+            aria-label={`Visualizar ${fileName}`}
+            title={fileName}
+            className={action}
+          >
+            <Eye strokeWidth={1.7} aria-hidden />
+            Visualizar
+          </a>
+        )}
+        <a
+          href={`${src}?download=1`}
+          download={fileName}
+          aria-label={`Baixar ${fileName}`}
+          title={fileName}
+          className={cn(action, playable && 'border-l border-line-soft')}
+        >
+          <Download strokeWidth={1.7} aria-hidden />
+          Baixar
+        </a>
+      </div>
+    </div>
   )
 }
 
-// O bloco da transcrição do áudio recebido, abaixo do player: o botão para transcrever, o estado
-// em andamento, o texto, a falha com "Tentar de novo" e o áudio longo demais (#569, #573). O texto
-// é selecionável e copiável como qualquer texto do balão.
+// O bloco da transcrição do áudio recebido, abaixo do player: o botão para transcrever, a espera
+// na fila e o andamento, o texto, a falha com "Tentar de novo" e o áudio longo demais (#569, #573,
+// #622). O texto é selecionável e copiável como qualquer texto do balão.
 function TranscriptionBlock({
   transcription,
   pending,
@@ -254,8 +313,22 @@ function TranscriptionBlock({
           aria-live="polite"
           className="caption flex items-center gap-2 text-ink-soft"
         >
-          <Loader2 strokeWidth={1.7} className="size-[15px] shrink-0 animate-spin" aria-hidden />
-          Transcrevendo…
+          {transcription.status === 'pending' ? (
+            <>
+              {/* Esperando a vez: o serviço transcreve um áudio por vez, então o relógio fica parado. */}
+              <Clock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+              Na fila
+            </>
+          ) : (
+            <>
+              <Loader2
+                strokeWidth={1.7}
+                className="size-[15px] shrink-0 animate-spin"
+                aria-hidden
+              />
+              Transcrevendo…
+            </>
+          )}
         </p>
       )}
       {transcription.status === 'done' && (
@@ -486,8 +559,13 @@ function MessageBubble({
   // O balão do áudio recebido com player usa a largura do cartão da prévia (21,5 rem), para o
   // texto da transcrição ter linha de leitura; o áudio enviado continua na largura do player
   // (18 rem) e o aviso da mensagem apagada fica na largura do próprio texto.
+  // O cartão do documento também usa 21,5 rem no desktop e, no celular, 92% da lista: o nome
+  // precisa de mais espaço que um texto (78%).
+  const documentCard = !hidden && message.type === 'document' && message.media !== null
   const wide =
-    preview !== null || (!hidden && message.type === 'audio' && message.media !== null && !outbound)
+    preview !== null ||
+    documentCard ||
+    (!hidden && message.type === 'audio' && message.media !== null && !outbound)
 
   return (
     <li
@@ -497,6 +575,7 @@ function MessageBubble({
         // A largura máxima da mensagem (78% da conversa) fica só em --msg-max: a linha do balão,
         // abaixo, desfaz a mesma fração para chegar à largura da lista.
         'group/msg flex max-w-[calc(var(--msg-max)*100%)] flex-col gap-1 [--msg-max:0.78]',
+        documentCard && '[--msg-max:0.92] md:[--msg-max:0.78]',
         outbound ? 'items-end self-end' : 'items-start self-start',
       )}
     >
@@ -1658,6 +1737,98 @@ function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) 
   )
 }
 
+// Situação do lançamento no legado 4R na ficha (spec #410, #421): faixa no topo de Detalhes, no
+// tom do estado, com ícone, pílula e o detalhe, na versão B aprovada. No erro, o motivo em
+// português e o Tentar de novo logo abaixo. A API só manda o bloco para o supervisor do
+// setor do chamado e para o administrador, então o atendente não vê nada.
+// Os três estados da faixa na versão B aprovada: cada um com o seu tom, a sua pílula e o seu
+// ícone. O status vem da API e é um destes três (spec #410, #421).
+const launchBand: Record<
+  LegacyLaunch['status'],
+  { label: string; tone: 'success' | 'danger' | 'neutral'; icon: LucideIcon; band: string }
+> = {
+  failed: {
+    label: 'Erro',
+    tone: 'danger',
+    icon: CircleAlert,
+    band: 'bg-danger-soft text-danger',
+  },
+  launched: {
+    label: 'Lançado',
+    tone: 'success',
+    icon: CircleCheck,
+    band: 'bg-success-soft text-success',
+  },
+  pending: {
+    label: 'A lançar',
+    tone: 'neutral',
+    icon: Clock,
+    band: 'bg-surface-2 text-foreground',
+  },
+}
+
+function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: LegacyLaunch }) {
+  const retry = useRetryLegacyLaunch()
+  const [notice, setNotice] = useState<string | null>(null)
+  const failed = launch.status === 'failed'
+  const launched = launch.status === 'launched'
+  const band = launchBand[launch.status]
+  const Icon = band.icon
+
+  function tryAgain() {
+    setNotice(null)
+    retry.mutate(ticketId, {
+      // Com a fila pausada, a API recusa com 409 e o caminho para retomar.
+      onError: (error) =>
+        setNotice(error instanceof ApiError ? error.message : 'Erro inesperado. Tente novamente.'),
+    })
+  }
+
+  return (
+    <div
+      role="status"
+      aria-label="Lançamento no 4R"
+      className={cn('flex flex-col gap-2 rounded-(--radius-9) px-3 py-2.5', band.band)}
+    >
+      <div className="flex items-start gap-2">
+        <Icon strokeWidth={1.7} className="mt-0.5 size-[15px] shrink-0" aria-hidden />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="body-strong flex flex-wrap items-center gap-2">
+            Lançamento no 4R <Badge tone={band.tone}>{band.label}</Badge>
+          </p>
+          <p className="caption break-words">
+            {launched ? (
+              <>
+                nº <span className="mono-num">{launch.legacyNumber}</span> em{' '}
+                <span className="mono-num">
+                  {launch.launchedAt ? formatDateTime(launch.launchedAt) : '—'}
+                </span>
+              </>
+            ) : failed ? (
+              (launch.errorReason ?? 'O lançamento falhou. Tente de novo.')
+            ) : (
+              'Aguardando o lançamento.'
+            )}
+          </p>
+        </div>
+      </div>
+      {failed && (
+        <div className="flex flex-col items-start gap-1.5 pl-[23px]">
+          <Button variant="outline" size="sm" onClick={tryAgain} disabled={retry.isPending}>
+            <RotateCcw strokeWidth={1.7} aria-hidden />
+            Tentar de novo
+          </Button>
+          {notice && (
+            <p role="alert" className="caption">
+              {notice}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function DetailsTab({ ticket }: { ticket: TicketDetail }) {
   const status = ticketStatusLabel(ticket.status, ticket.closureType)
   const cancelled = ticket.closureType === 'cancelled'
@@ -1674,58 +1845,63 @@ function DetailsTab({ ticket }: { ticket: TicketDetail }) {
     </div>
   )
   return (
-    <dl className="flex flex-col gap-3">
-      {(ticket.previous || ticket.next) && <TransferChain ticket={ticket} />}
-      {row('Protocolo', <span className="mono-num">{ticket.protocol}</span>)}
-      {row('Situação', <Badge tone={status.tone}>{status.label}</Badge>)}
-      {row('Canal', ticket.channel === 'phone' ? <PhoneTag /> : 'WhatsApp')}
-      {row('Setor', ticket.sector.name)}
-      {row(
-        'Contato',
-        <>
-          {ticket.contact.name}
-          <PhoneCopy phone={ticket.contact.phone} />
-        </>,
+    <div className="flex flex-col gap-3">
+      {ticket.legacyLaunch && (
+        <LegacyLaunchBanner ticketId={ticket.id} launch={ticket.legacyLaunch} />
       )}
-      {row(
-        'Órgão',
-        ticket.organization
-          ? organizationLabel(ticket.organization.name, ticket.organization.municipality.name)
-          : 'Não cadastrado',
-      )}
-      {row('Responsável', ticket.assignee?.name ?? 'Sem responsável')}
-      {row('Chegada', <span className="mono-num">{formatDateTime(ticket.arrivedAt)}</span>)}
-      {ticket.assignedAt &&
-        row('Assumido em', <span className="mono-num">{formatDateTime(ticket.assignedAt)}</span>)}
-      {ticket.closedAt &&
-        row(
-          cancelled ? 'Cancelado em' : merged ? 'Mesclado em' : 'Encerrado em',
-          <span className="mono-num">{formatDateTime(ticket.closedAt)}</span>,
+      <dl className="flex flex-col gap-3">
+        {(ticket.previous || ticket.next) && <TransferChain ticket={ticket} />}
+        {row('Protocolo', <span className="mono-num">{ticket.protocol}</span>)}
+        {row('Situação', <Badge tone={status.tone}>{status.label}</Badge>)}
+        {row('Canal', ticket.channel === 'phone' ? <PhoneTag /> : 'WhatsApp')}
+        {row('Setor', ticket.sector.name)}
+        {row(
+          'Contato',
+          <>
+            {ticket.contact.name}
+            <PhoneCopy phone={ticket.contact.phone} />
+          </>,
         )}
-      {closed && (
-        <>
-          {row('Assunto', ticket.subject)}
-          {row(
-            'Resolução',
-            <span className="whitespace-pre-wrap break-words">{ticket.resolution}</span>,
+        {row(
+          'Órgão',
+          ticket.organization
+            ? organizationLabel(ticket.organization.name, ticket.organization.municipality.name)
+            : 'Não cadastrado',
+        )}
+        {row('Responsável', ticket.assignee?.name ?? 'Sem responsável')}
+        {row('Chegada', <span className="mono-num">{formatDateTime(ticket.arrivedAt)}</span>)}
+        {ticket.assignedAt &&
+          row('Assumido em', <span className="mono-num">{formatDateTime(ticket.assignedAt)}</span>)}
+        {ticket.closedAt &&
+          row(
+            cancelled ? 'Cancelado em' : merged ? 'Mesclado em' : 'Encerrado em',
+            <span className="mono-num">{formatDateTime(ticket.closedAt)}</span>,
           )}
-          {row(
-            'Módulos',
-            <span className="flex flex-wrap gap-1">
-              {modules.map((module) => (
-                <Badge key={module.id} variant="tag">
-                  {module.name}
-                </Badge>
-              ))}
-            </span>,
-          )}
-          {row('Início', <span className="mono-num">{formatDateTime(ticket.startedAt)}</span>)}
-          {ticket.endedAt &&
-            row('Fim', <span className="mono-num">{formatDateTime(ticket.endedAt)}</span>)}
-        </>
-      )}
-      {corrections && <CorrectionHistory corrections={corrections} />}
-    </dl>
+        {closed && (
+          <>
+            {row('Assunto', ticket.subject)}
+            {row(
+              'Resolução',
+              <span className="whitespace-pre-wrap break-words">{ticket.resolution}</span>,
+            )}
+            {row(
+              'Módulos',
+              <span className="flex flex-wrap gap-1">
+                {modules.map((module) => (
+                  <Badge key={module.id} variant="tag">
+                    {module.name}
+                  </Badge>
+                ))}
+              </span>,
+            )}
+            {row('Início', <span className="mono-num">{formatDateTime(ticket.startedAt)}</span>)}
+            {ticket.endedAt &&
+              row('Fim', <span className="mono-num">{formatDateTime(ticket.endedAt)}</span>)}
+          </>
+        )}
+        {corrections && <CorrectionHistory corrections={corrections} />}
+      </dl>
+    </div>
   )
 }
 

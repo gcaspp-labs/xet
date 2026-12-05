@@ -25,6 +25,11 @@ type Config struct {
 	// TranscriberURL is the base URL of the transcription service; empty
 	// means the transcription of audio is disabled (docs/architecture.md).
 	TranscriberURL string
+	// LegacyRobotToken authenticates the internal API between the XET and the
+	// legacy robot; empty leaves the routes unmounted.
+	LegacyRobotToken string
+	// LegacyRobotURL is the address of the robot, for the wake notice.
+	LegacyRobotURL string
 }
 
 func Load() (Config, error) {
@@ -35,6 +40,8 @@ func Load() (Config, error) {
 		StorageDir:        getEnv("STORAGE_DIR", "data/media"),
 		CNPJAPIURL:        getEnv("CNPJ_API_URL", "https://brasilapi.com.br/api/cnpj/v1"),
 		TranscriberURL:    os.Getenv("TRANSCRIBER_URL"),
+		LegacyRobotToken:  os.Getenv("LEGACY_ROBOT_TOKEN"),
+		LegacyRobotURL:    os.Getenv("LEGACY_ROBOT_URL"),
 	}
 
 	if cfg.DatabaseURL == "" {

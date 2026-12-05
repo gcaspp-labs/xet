@@ -8,6 +8,10 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
+// msgSectorForbidden is the refusal of a ticket or route of another sector,
+// shared by the conversation routes and the Tentar de novo of the launch.
+const msgSectorForbidden = "Você não tem acesso a este setor."
+
 type ticketContactResponse struct {
 	ID         int64   `json:"id"`
 	Name       string  `json:"name"`
@@ -40,7 +44,7 @@ func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error)
 	case errors.Is(err, helpdesk.ErrPhotoNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Foto não encontrada.")
 	case errors.Is(err, helpdesk.ErrForbidden):
-		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
 	case errors.Is(err, helpdesk.ErrNotAssignee):
 		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado pode responder. Assuma o chamado ou peça a transferência.")
 	case errors.Is(err, helpdesk.ErrClosed):

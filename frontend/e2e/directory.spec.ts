@@ -1168,3 +1168,49 @@ test('o seletor do cadastro recomeça na página 1 mesmo com o filtro já na seg
   await expect(page.getByRole('option')).toHaveCount(20)
   await expect(page.getByText(/Mostrando 20 de \d+ órgãos/)).toBeVisible()
 })
+
+test('supervisor grava, troca e limpa o Código no legado do órgão', async ({ page, baseURL }) => {
+  const { supervisor } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Prefeitura ${id}`
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/orgaos')
+
+  await page.getByRole('button', { name: 'Novo órgão' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Novo órgão' })
+  await expect(
+    drawer.getByText('Opcional. Código do órgão no legado; o robô preenche o campo Cliente.'),
+  ).toBeVisible()
+  await drawer.getByLabel('Nome').fill(name)
+  await chooseMunicipality(page, drawer, 'Itu', 'Itu')
+  // O campo vem no fim, depois do município.
+  await drawer.getByLabel('Código no legado').fill('  1024  ')
+  await drawer.getByRole('button', { name: 'Cadastrar órgão' }).click()
+  await expect(drawer).toBeHidden()
+
+  const search = page.getByLabel('Buscar órgãos')
+  await search.fill(id)
+  const row = page.getByRole('row', { name: new RegExp(name) })
+  await expect(row).toContainText('No legado: 1024')
+
+  // Trocar o valor atualiza a linha; só espaço é recusado.
+  await page.getByRole('button', { name: `Editar ${name}` }).click()
+  const edit = page.getByRole('dialog', { name: 'Editar órgão' })
+  await expect(edit.getByLabel('Código no legado')).toHaveValue('1024')
+  await edit.getByLabel('Código no legado').fill('   ')
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit.getByRole('alert')).toHaveText('O Código no legado não pode ficar em branco.')
+  await edit.getByLabel('Código no legado').fill('2048')
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row).toContainText('No legado: 2048')
+
+  // Limpar tira a linha "No legado" sem deixar "—".
+  await page.getByRole('button', { name: `Editar ${name}` }).click()
+  await expect(edit.getByLabel('Código no legado')).toHaveValue('2048')
+  await edit.getByLabel('Código no legado').fill('')
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row).not.toContainText('No legado')
+})

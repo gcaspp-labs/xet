@@ -1,0 +1,157 @@
+# Lançamento no legado
+
+As regras de quais atendimentos entram na fila do sistema legado (o "Cadastro de Atendimentos" da 4R) e de quais dados o robô recebe. O robô em si e a tela ficam nos tickets seguintes da spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
+
+## Situação do lançamento
+
+Cada atendimento tem no máximo um lançamento, na tabela `legacy_launches`, ligado ao chamado:
+
+| Situação   | Significado                                                        |
+| ---------- | ------------------------------------------------------------------ |
+| `pending`  | A lançar: está na fila, sem erro.                                  |
+| `launched` | Lançado, com o número que o legado devolveu e a data.              |
+| `failed`   | Erro, com o tipo e o motivo em português e o número de tentativas. |
+
+Um chamado nunca tem dois lançamentos. Quando a linha já existe, enfileirar de novo não muda nada, e um lançamento `launched` não volta para a fila.
+
+## Quais atendimentos são lançáveis
+
+- **Lançável:** chamado encerrado normalmente (`status = 'closed'` e `closure_type = 'resolved'`), inclusive o registro por telefone, que já nasce encerrado.
+- **Não lançável:** cancelado, transferido para outro setor (a etapa de origem) e mesclado (o atendimento que foi mesclado num pendente).
+- O chamado que **recebeu** uma mesclagem (spec [#332](https://github.com/gcaspp-labs/xet/issues/332)) é lançado uma vez só, com os dados finais.
+- **Mesclagem com reserva em curso:** se o robô já reservou o lançamento do atendimento que seria mesclado, a mesclagem é recusada com `409` e o aviso "Este chamado está sendo lançado no sistema legado agora. Tente mesclar de novo em alguns minutos.", e nada muda — o chamado, o lançamento e as mensagens ficam como estavam. A conferência da reserva e o apagamento do lançamento rodam na mesma transação da mesclagem, então o robô não consegue reservar no meio. Sem reserva, o lançamento que ainda não chegou ao legado sai da fila como antes.
+- Corrigir um atendimento **antes** do lançamento vale: o robô lê os dados na hora de lançar. Corrigir **depois** de lançado não muda o legado, não cria lançamento novo e não volta o `launched` para a fila.
+
+## Enfileirar
+
+`Enqueue` grava o lançamento como `pending` quando o chamado é lançável. Ele roda dentro da transação de quem chama, para o encerramento, o registro por telefone e a mesclagem gravarem o lançamento junto com o chamado, e não duplica: a chave é o chamado (`on conflict (ticket_id) do nothing`).
+
+O enfileiramento automático ([#418](https://github.com/gcaspp-labs/xet/issues/418)) só acontece com a **chave do lançamento automático ligada**. Aí, o encerramento normal, o registro por telefone e o chamado que recebeu a mesclagem gravam a linha **A lançar** na mesma transação do chamado, e o XET acorda o robô só **depois do commit**. Nada disso chama o legado nem o robô dentro da transação: o encerramento continua rápido e não depende de nenhum dos dois. Se o acordar falhar, o robô pega o trabalho na pergunta dele a cada minuto. Com a chave desligada, nada entra sozinho: os chamados encerrados antes de ligar só entram pelo lote.
+
+## Dados enviados ao robô
+
+O `Prepare` monta o lançamento neutro do contrato do robô ([#411](https://github.com/gcaspp-labs/xet/issues/411)) e confere o de-para antes de entregar:
+
+| Campo       | Origem no XET                                                                                                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Protocolo   | Protocolo do chamado.                                                                                                                                                |
+| Concluído   | Fim do chamado (`ended_at`).                                                                                                                                         |
+| Contato     | Nome do contato do chamado.                                                                                                                                          |
+| Cliente     | `organizations.legacy_code` do órgão do chamado.                                                                                                                     |
+| Setor       | `modules.legacy_sector` do módulo escolhido, quando preenchido; senão, `sectors.legacy_sector` do setor do chamado.                                                  |
+| Usuário     | `users.legacy_user` de quem encerrou (`closed_by_id`).                                                                                                               |
+| Sistema     | `modules.legacy_system` do módulo escolhido.                                                                                                                         |
+| Solicitação | Assunto, linha em branco, a primeira mensagem recebida do contato, a linha `Protocolo XET: <protocolo>` e, com mais de um módulo, a linha `Outros módulos: <nomes>`. |
+| Solução     | Resolução do formulário de encerramento.                                                                                                                             |
+
+O **módulo escolhido** é o primeiro em ordem alfabética do nome entre os módulos do chamado (`ticket_modules`), sem diferenciar maiúsculas e desempatando pelo id, ativo ou não. É **um lançamento só**: nunca um lançamento por módulo. Com mais de um módulo, os demais entram, na mesma ordem alfabética e separados por vírgula, na linha `Outros módulos` da Solicitação.
+
+O **Setor do módulo tem prioridade** sobre o do setor do chamado. É o que separa Social de GED, que no legado são dois setores.
+
+A **Solicitação** não leva mensagem enviada pelo setor. No registro por telefone, que não tem conversa, ficam só o assunto, a linha em branco e o protocolo (e a linha dos outros módulos, quando houver). A primeira mensagem recebida também não entra quando é só mídia, sem texto ou com legenda em branco: nesse caso a Solicitação fica igual à do telefone. A linha do protocolo permite a operação _procurar_ do robô e a conferência à mão.
+
+## De-para faltando
+
+O de-para faltando **nunca chega ao robô**. O `Prepare` devolve o erro de domínio `MappingMissing`, o lançamento fica `failed` com `mapping_missing` e o motivo, sem tentativa automática e sem acionar a pausa por falhas seguidas. Depois de corrigir o cadastro, **Tentar de novo** reenvia.
+
+Os motivos são exatamente:
+
+- `Usuário não encontrado no legado: atendente <nome>`
+- `Módulo não configurado: <módulo> sem Sistema no legado`
+- `Setor não configurado: <módulo> e <setor> sem Setor no legado` (o módulo escolhido e o setor do chamado, pelo nome)
+- `Órgão sem Código no legado: <órgão>`
+- `Chamado sem módulo.` — só quando o chamado não tem módulo nenhum.
+
+## API interna com o robô
+
+O XET é o dono da fila: o robô não guarda nada. As duas rotas ficam em `/internal/legacy/`, fora de `/api` e da sessão de usuário, e só aceitam `Authorization: Bearer <LEGACY_ROBOT_TOKEN>`, comparado em tempo constante. Sem o token configurado, elas **não são montadas** (respondem `404`) e o servidor registra um aviso na subida. O Caddy nunca repassa `/internal`: só o robô alcança essas rotas, pela rede interna do Compose.
+
+### Reservar o próximo — `POST /internal/legacy/next`
+
+Reserva **um** lançamento com trava no banco (`for update skip locked`), então dois pedidos simultâneos nunca recebem o mesmo. Responde `200` com `claimId` e os dados neutros abaixo, ou `204` quando não há nada a fazer.
+
+- **Elegível:** `pending`, ou `failed` passageiro (`unavailable`, `unknown_result`) com a próxima tentativa vencida e menos de 5 tentativas. `failed` por de-para, login recusado, tela não reconhecida ou campo recusado espera o **Tentar de novo**.
+- **Reserva vencida:** antes de reservar, uma reserva sem resposta do robô há mais de 10 minutos vira `failed` com `unknown_result` e volta a ser elegível. A próxima tentativa procura o protocolo no legado antes de lançar. Na 5ª tentativa não há próxima: a reserva vencida também fica sem data de próxima tentativa e espera o **Tentar de novo**.
+- **De-para faltando:** o lançamento vira `failed` com `mapping_missing` e o motivo em português (regra acima), não é entregue, e a reserva seguinte é tentada na mesma chamada.
+
+### Devolver o resultado — `POST /internal/legacy/results`
+
+Recebe `{claimId, outcome: "launched", legacyNumber}` ou `{claimId, outcome: "failed", errorKind, errorReason}`. Só aceita o resultado da reserva correspondente e ainda aberta: repetido, vencido ou de outro pedido responde `409` e não muda nada. `mapping_missing` não é um erro do robô e é recusado.
+
+- **Lançado:** grava `launched` com o número e a data, limpa erro e reserva e zera as falhas seguidas.
+- **Erro passageiro** (`unavailable`, `unknown_result`): espera crescente de **1, 5, 15 e 60 minutos** antes da 2ª, 3ª, 4ª e 5ª tentativa. Na 5ª, não há próxima: espera o **Tentar de novo**. O `unavailable` conta para a pausa por falhas seguidas; o `unknown_result` conta, mas não pausa sozinho.
+- **Erro fixo** (`login_refused`, `screen_unrecognized`, `field_refused`): fica `failed` com o tipo e o motivo, sem tentativa automática, e espera o **Tentar de novo**. O `login_refused` e o `screen_unrecognized` pausam a fila já na primeira falha; o `field_refused` não conta.
+
+## Pausa por falhas seguidas
+
+O XET conta as falhas seguidas do robô em `legacy_launch_settings.consecutive_failures`, na mesma transação do resultado do lançamento ([#422](https://github.com/gcaspp-labs/xet/issues/422)):
+
+- **Contam:** `unavailable`, `login_refused`, `screen_unrecognized` e `unknown_result`.
+- **Não contam:** `field_refused` e o de-para (`mapping_missing`), que são problema de um chamado ou do cadastro e não dizem que o legado está quebrado.
+- **`login_refused` e `screen_unrecognized`** pausam já na primeira falha, porque tentar de novo não resolve.
+- **`unavailable`** pausa quando a contagem chega a três falhas seguidas.
+- **`unknown_result`** conta, mas não pausa sozinho.
+- Um resultado **`launched`** zera a contagem, sem tirar uma pausa que já exista.
+
+Enquanto a fila está pausada, `POST /internal/legacy/next` responde `204` e não entrega nada ao robô, em qualquer modo: o lote já enfileirado continua **A lançar** e nada se perde. Os resultados de reservas que já estavam com o robô continuam aceitos. A pausa guarda o motivo em português (`O legado ficou fora do ar`, `O login no legado foi recusado` ou `A tela do legado mudou`) e a data da primeira falha que a causou. Só o **Retomar lançamentos** (`resume: true`) limpa a pausa e a contagem, sem mexer na chave do automático.
+
+Uma reserva que vence sem resposta do robô vira `unknown_result` direto no banco (`ReleaseStaleLegacyLaunchClaim`) e **não** conta para a pausa: não é uma falha reportada pelo robô. Com a fila pausada, o `next` responde `204` antes de soltar a reserva vencida, então ela fica presa até o **Retomar lançamentos**: nada se perde, só espera.
+
+### Acordar — `POST <LEGACY_ROBOT_URL>/wake`
+
+Quando há trabalho novo, o XET avisa o robô com o mesmo token e limite de 2 segundos. Se o aviso falhar, o fluxo segue: o robô pergunta sozinho a cada minuto.
+
+## Lote pelo administrador
+
+A API da tela Configurações › Sistema legado ([#420](https://github.com/gcaspp-labs/xet/issues/420)), só para o administrador: supervisor e atendente recebem `403` em todas as rotas. O vocabulário é o da tela: **Lançado**, **Erro** e **A lançar**.
+
+- **`GET /api/legacy-launch-settings`** — o estado do lançamento automático: `automaticEnabled` (a chave), `paused`, `pausedReason` (o motivo, ou `null`) e `consecutiveFailures` (as falhas seguidas). A chave e a pausa são separadas: durante a pausa a chave mostra o estado real.
+- **`PUT /api/legacy-launch-settings`** com `{automaticEnabled, resume}` — liga ou desliga a chave e salva na hora, sem deploy. Sem `automaticEnabled`, a chave fica como está. Com `resume: true` (o **Retomar lançamentos** da [#422](https://github.com/gcaspp-labs/xet/issues/422)), limpa a pausa e a contagem de falhas seguidas sem mexer na chave. Qualquer outra mudança não mexe na pausa. Responde o estado novo, no formato do `GET`.
+
+- **`GET /api/legacy-launch/batch?since=AAAA-MM-DD`** — quantos chamados o lote pegaria: encerrados e resolvidos com `closed_at` a partir do começo do dia escolhido, no horário de Brasília, e sem linha em `legacy_launches`. O corte é o `closed_at`, não o `ended_at`: editar o fim do atendimento não tira nem põe o chamado no lote. É a contagem que a tela mostra antes de confirmar. Responde `{since, count}`.
+- **`POST /api/legacy-launch/batch`** com `{since}` — na mesma transação, cria um lançamento **A lançar** para cada um desses chamados e, depois do commit, acorda o robô. A chave do chamado em `legacy_launches` faz repetir a mesma data não duplicar nada, e um chamado que já tem lançamento não entra em outro lote. Responde `{since, created}`. Robô fora do ar não impede o lote: o acordar falha em silêncio e o robô pega o trabalho na pergunta dele.
+- **`GET /api/legacy-launch/status`** — o andamento em quatro grupos que somam todos os lançamentos: `launched` (Lançado), `failed` (Erro que espera alguém corrigir e clicar em Tentar de novo), `pending` (A lançar) e `waitingRetry` (erro passageiro, `unavailable` ou `unknown_result`, que ainda volta sozinho porque está abaixo do limite de tentativas). Traz também `waitingRetryAttempt`, a maior tentativa entre os que ainda voltam sozinhos (0 quando nenhum espera nova tentativa; quem já gastou a 5ª não conta), que alimenta a legenda "Xª de `maxAttempts`"; `errors`, a lista de **todos** os lançamentos com erro (`ticketId`, `protocol`, `contact`, `organization` do contato, `reason` em português, `kind`, `attempts` e `maxAttempts`), e `paused` (`reason` e `at`, ou `null`): os que esperam nova tentativa aparecem na lista e contam em `waitingRetry`, não em `failed`. O `kind` é o tipo do erro: `mapping_missing` é o erro de de-para, que nunca chega ao robô, e a tela mostra "—" nas tentativas; `unavailable` e `unknown_result` mostram "Xª de `maxAttempts`" enquanto voltam sozinhos.
+- **`POST /api/legacy-launch/{ticketId}/retry`** — o **Tentar de novo**: volta o lançamento a **A lançar**, zera tentativas e a próxima espera e acorda o robô. É do **supervisor do setor do chamado** e do **administrador**; o atendente e o supervisor de outro setor recebem `403`. Responde `404` quando o chamado não tem lançamento. Recusa com `409` o lançamento que existe e não está com erro ou está sendo tentado agora. Com a fila pausada, recusa com `409` e a mensagem "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado." As outras rotas de `/legacy-launch` (lote, contagem, andamento e configurações) continuam só do administrador.
+
+## Tela do lote
+
+Em **Configurações › Sistema legado** (rota `/admin/legado`), só para o administrador; supervisor e atendente voltam ao início. A ordem das seções é a do trabalho: o alerta de pausa, quando houver, o lançamento automático, o lote, o andamento e os erros.
+
+- **Alerta de pausa:** no topo da tela, quando a fila está pausada, com o motivo em português, a data e a hora, o aviso de que nada se perdeu (o que faltava continua **A lançar**) e **Retomar lançamentos**, que limpa a pausa e a contagem e devolve o trabalho ao robô. O alerta sai quando a fila volta.
+
+- **Lançamento automático:** a chave mostra o estado real, **Ligado** ou **Desligado**, e salva assim que muda, sem deploy. Durante a pausa ela continua mostrando o estado real e funcionando: a pausa e a chave são separadas, e só **Retomar lançamentos** tira a pausa. O cartão avisa que os chamados encerrados antes de ligar entram pelo lote.
+
+- **Lançar em lote:** a data **Encerrados desde** abre vazia, e a contagem da API aparece ao lado assim que a data é escolhida ("N chamados encerrados desde DD/MM/AAAA ainda não lançados"). **Subir lote** fica desabilitado sem data ou com contagem zero, e a confirmação repete a contagem e a data, avisando que os já lançados não entram de novo.
+- **Andamento:** **Lançado**, **Erro** e **A lançar** somam todos os lançamentos, com a barra empilhada e o total do lote; atualiza sozinho a cada 5 segundos e termina com a pílula **Concluído** só quando não sobra nada **A lançar** nem **aguardando nova tentativa automática** (um erro passageiro ainda vai voltar sozinho). **Erro** soma os que esperam o **Tentar de novo** e os passageiros, que aparecem à parte como "N aguardando nova tentativa automática (Xª de 5)", com a maior tentativa só entre os que ainda voltam.
+- **Lançamentos com erro:** protocolo, contato com o órgão, motivo em português, tentativas e **Tentar de novo**. O erro de de-para mostra "—" nas tentativas (nunca chegou ao robô); os passageiros mostram a tentativa atual. No celular a tabela vira cartões.
+- **Estados:** carregando com esqueletos, nada lançado ainda, concluído sem erros e erro de rede (aviso com **Tentar de novo** e os últimos números marcados como desatualizados).
+
+## Situação na ficha do atendimento
+
+Na ficha de um atendimento encerrado ([#421](https://github.com/gcaspp-labs/xet/issues/421)), **o supervisor do setor do chamado e o administrador** veem a situação do lançamento no 4R no topo da aba Detalhes, numa faixa no tom do estado:
+
+- **A lançar** (neutra): "Aguardando o lançamento.", sem botão.
+- **Lançado** (verde): "nº <número> em <data>", com o número e a data do legado.
+- **Erro** (vermelha): o motivo em português e o **Tentar de novo** logo abaixo. Com a fila pausada, a recusa do `retry` aparece como aviso e o caminho para retomar é Configurações › Sistema legado.
+
+Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente não vê nada**: a API do detalhe só devolve o bloco `legacyLaunch` (`status`, `legacyNumber`, `launchedAt` e `errorReason`, ou nulo) ao supervisor do setor do chamado e ao administrador, a mesma permissão do Tentar de novo. Quem só vê o chamado pela cadeia de transferências não recebe o bloco, para a ficha não oferecer um botão que a API recusaria com `403`. O Tentar de novo chama a rota do `retry` e a ficha volta para **A lançar** sem recarregar.
+
+## Fora do escopo / limites conhecidos
+
+- O robô em si e o contêiner dele são outro ticket: aqui fica só a API que ele consome.
+
+## Relacionado
+
+- Dados: `legacy_launches`, `ticket_modules`, `tickets`, `contacts`, `organizations`, `sectors`, `users`, `modules`.
+- Regras do encerramento: [closing.md](closing.md). Cancelamento: [cancellation.md](cancellation.md). Transferência: [transfers.md](transfers.md). Pendente e mesclagem: [queue.md](queue.md).
+
+## Histórico
+
+- 2026-12-02: criado com as regras de lançáveis e de-para do ticket [#416](https://github.com/gcaspp-labs/xet/issues/416), pela spec [#410](https://github.com/gcaspp-labs/xet/issues/410).
+- 2026-12-03: a API interna com o robô (reservar, devolver resultado e acordar), as reservas vencidas e as novas tentativas do ticket [#417](https://github.com/gcaspp-labs/xet/issues/417).
+- 2026-12-03: a API do lote, do andamento e do Tentar de novo, do ticket [#419](https://github.com/gcaspp-labs/xet/issues/419). Na revisão, a rota do lote virou `/batch`, a lista de erros passou a trazer o órgão, o `kind` e o limite de tentativas para a tela do [#420](https://github.com/gcaspp-labs/xet/issues/420), e o retry de um chamado sem lançamento passou a responder `404`.
+- 2026-12-03: a tela Configurações › Sistema legado, do ticket [#420](https://github.com/gcaspp-labs/xet/issues/420): o lote, o andamento que se atualiza sozinho e os erros com o Tentar de novo. Na revisão, **Concluído** passou a exigir também nenhuma nova tentativa pendente, e a legenda "Xª de 5" passou a contar só os lançamentos que ainda voltam sozinhos (`waitingRetryAttempt` na API).
+- 2026-12-03: o lançamento automático do ticket [#418](https://github.com/gcaspp-labs/xet/issues/418): a chave em Configurações › Sistema legado (`GET`/`PUT /api/legacy-launch-settings`, com `resume`) e o enfileiramento no encerramento, no registro por telefone e na mesclagem, na mesma transação e sem esperar o legado; o robô é acordado depois do commit.
+- 2026-12-03: na revisão, a mesclagem de um atendimento com o lançamento já reservado pelo robô passou a ser recusada com `409`, e a conferência da reserva e o apagamento do lançamento ficaram na mesma transação; ticket [#418](https://github.com/gcaspp-labs/xet/issues/418).
+- 2026-12-04: a pausa por falhas seguidas e o aviso aos administradores do ticket [#422](https://github.com/gcaspp-labs/xet/issues/422): a contagem, as regras de parada, a reserva devolvendo nada enquanto a fila está pausada e o **Retomar lançamentos** limpando a pausa e a contagem. O item fixo no sino está em [notifications.md](notifications.md), regra 19.
+- 2026-12-04: a situação do lançamento na ficha do atendimento, do ticket [#421](https://github.com/gcaspp-labs/xet/issues/421): a faixa no topo de Detalhes para supervisor e administrador, o `legacyLaunch` na API do detalhe e o **Tentar de novo** aberto ao supervisor do setor do chamado. Na revisão, o bloco passou a exigir a mesma permissão do `retry` (atuar no setor do chamado), então quem só vê o chamado pela cadeia de transferências não recebe a faixa nem o botão.

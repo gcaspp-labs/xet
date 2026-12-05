@@ -1,0 +1,465 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { LegacyError, type LegacyAdapter } from '../src/legacy/adapter.js'
+import { FakeLegacyAdapter } from '../src/legacy/fake.js'
+import { createLogger } from '../src/log.js'
+import { runRobotLoop } from '../src/loop.js'
+import { createWakeGate } from '../src/wake.js'
+import { XetClient } from '../src/xet/client.js'
+import { FakeXetServer, type FakeClaim } from './helpers/fake-xet.js'
+import { sampleData } from './helpers/sample-data.js'
+import { sleep, waitFor } from './helpers/wait.js'
+
+function claim(claimId: string, protocol: string): FakeClaim {
+  return { claimId, data: { ...sampleData, protocol } }
+}
+
+type Robot = {
+  xet: FakeXetServer
+  adapter: LegacyAdapter
+  logs: string[]
+  gate: ReturnType<typeof createWakeGate>
+  controller: AbortController
+  loop: Promise<void>
+  stop(): Promise<void>
+}
+
+async function startRobot(
+  options: {
+    claims?: FakeClaim[]
+    adapter?: LegacyAdapter
+    reportFailures?: number
+    reportNetworkFailures?: number
+    reportRetryMs?: number
+    pollIntervalMs?: number
+    xetRetryMs?: number
+    malformedNext?: number
+    reportStatus?: number
+    holdFirstReport?: boolean
+    secrets?: string[]
+  } = {},
+): Promise<Robot> {
+  const xet = new FakeXetServer({
+    claims: options.claims ?? [],
+    ...(options.reportFailures === undefined ? {} : { reportFailures: options.reportFailures }),
+    ...(options.reportNetworkFailures === undefined
+      ? {}
+      : { reportNetworkFailures: options.reportNetworkFailures }),
+    ...(options.malformedNext === undefined ? {} : { malformedNext: options.malformedNext }),
+    ...(options.reportStatus === undefined ? {} : { reportStatus: options.reportStatus }),
+    ...(options.holdFirstReport === undefined ? {} : { holdFirstReport: options.holdFirstReport }),
+  })
+  await xet.start()
+
+  const logs: string[] = []
+  const logger = createLogger({
+    secrets: options.secrets ?? [],
+    write: (line) => logs.push(line),
+  })
+  const adapter = options.adapter ?? new FakeLegacyAdapter()
+  const gate = createWakeGate()
+  const controller = new AbortController()
+  const loop = runRobotLoop({
+    client: new XetClient({ baseUrl: xet.url, token: 'test-token' }),
+    adapter,
+    logger,
+    wake: gate,
+    signal: controller.signal,
+    pollIntervalMs: options.pollIntervalMs ?? 20,
+    reportRetryMs: options.reportRetryMs ?? 5,
+    xetRetryMs: options.xetRetryMs ?? 5,
+  })
+
+  return {
+    xet,
+    adapter,
+    logs,
+    gate,
+    controller,
+    loop,
+    async stop() {
+      controller.abort()
+      await loop
+      await xet.close()
+    },
+  }
+}
+
+describe('laço do robô com XET falso', () => {
+  it('reserva, procura, lança e devolve até "nada a fazer"', async () => {
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000101'), claim('c2', 'XET-2026-000102')],
+    })
+    const fake = robot.adapter as FakeLegacyAdapter
+    try {
+      await waitFor(() => robot.xet.results.length === 2, 'os dois resultados')
+      await waitFor(() => robot.xet.nextCalls >= 3, 'pergunta de novo até receber 204')
+
+      assert.deepEqual(
+        fake.calls.map((call) => call.kind),
+        ['find', 'launch', 'find', 'launch'],
+      )
+      assert.deepEqual(robot.xet.results, [
+        { claimId: 'c1', outcome: 'launched', legacyNumber: '1000' },
+        { claimId: 'c2', outcome: 'launched', legacyNumber: '1001' },
+      ])
+      assert.equal(fake.launches.length, 2)
+      assert.equal(fake.launches[0]?.protocol, 'XET-2026-000101')
+      assert.ok(robot.xet.authHeaders.every((header) => header === 'Bearer test-token'))
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('protocolo já lançado devolve launched e não preenche o formulário', async () => {
+    const fake = new FakeLegacyAdapter()
+    fake.seedLaunched('XET-2026-000200', '4321')
+    const robot = await startRobot({ claims: [claim('c9', 'XET-2026-000200')], adapter: fake })
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado da procura')
+
+      assert.deepEqual(
+        fake.calls.map((call) => call.kind),
+        ['find'],
+      )
+      assert.equal(fake.launches.length, 0)
+      assert.deepEqual(robot.xet.results[0], {
+        claimId: 'c9',
+        outcome: 'launched',
+        legacyNumber: '4321',
+      })
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  const errors = [
+    { code: 'unavailable', kind: 'unavailable', reason: 'Legado indisponível.' },
+    {
+      code: 'resultUnknown',
+      kind: 'unknown_result',
+      reason: 'Resultado desconhecido: o legado caiu depois de confirmar.',
+    },
+    { code: 'loginRefused', kind: 'login_refused', reason: 'Login recusado pelo legado.' },
+    {
+      code: 'screenUnknown',
+      kind: 'screen_unrecognized',
+      reason: 'Tela não reconhecida no legado.',
+    },
+    { code: 'fieldRefused', kind: 'field_refused', reason: 'Campo obrigatório' },
+  ] as const
+
+  for (const { code, kind, reason } of errors) {
+    it(`erro ${code} vira failed com o código e o motivo`, async () => {
+      const fake = new FakeLegacyAdapter()
+      fake.failNext(
+        new LegacyError(code, code === 'fieldRefused' ? { fieldMessage: 'Campo obrigatório' } : {}),
+      )
+      const robot = await startRobot({ claims: [claim('c1', 'XET-2026-000300')], adapter: fake })
+      try {
+        await waitFor(() => robot.xet.results.length === 1, `o resultado de ${code}`)
+        const result = robot.xet.results[0]!
+        assert.equal(result.claimId, 'c1')
+        assert.equal(result.outcome, 'failed')
+        assert.equal(result.errorKind, kind)
+        assert.equal(result.errorReason, reason)
+      } finally {
+        await robot.stop()
+      }
+    })
+  }
+
+  it('um lançamento por vez: o segundo só começa depois do primeiro', async () => {
+    const inner = new FakeLegacyAdapter()
+    let active = 0
+    let maxActive = 0
+    const events: string[] = []
+    const track = async <T>(label: string, action: () => Promise<T>): Promise<T> => {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      events.push(`start ${label}`)
+      await sleep(15)
+      try {
+        return await action()
+      } finally {
+        events.push(`end ${label}`)
+        active -= 1
+      }
+    }
+    const adapter: LegacyAdapter = {
+      find: (protocol) => track(`find ${protocol}`, () => inner.find(protocol)),
+      launch: (data) => track(`launch ${data.protocol}`, () => inner.launch(data)),
+    }
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000401'), claim('c2', 'XET-2026-000402')],
+      adapter,
+    })
+    try {
+      await waitFor(() => robot.xet.results.length === 2, 'os dois resultados')
+
+      assert.equal(maxActive, 1)
+      const first = events.indexOf('end launch XET-2026-000401')
+      const second = events.indexOf('start launch XET-2026-000402')
+      assert.ok(first !== -1 && second !== -1)
+      assert.ok(first < second)
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('falha ao devolver o resultado insiste sem lançar de novo', async () => {
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000500')],
+      reportFailures: 2,
+      reportRetryMs: 5,
+    })
+    const fake = robot.adapter as FakeLegacyAdapter
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado aceito depois das falhas')
+
+      assert.equal(robot.xet.reportCalls, 3)
+      assert.equal(fake.launches.length, 1)
+      assert.deepEqual(robot.xet.results[0], {
+        claimId: 'c1',
+        outcome: 'launched',
+        legacyNumber: '1000',
+      })
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('falha de rede ao devolver o resultado insiste sem lançar de novo', async () => {
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000550')],
+      reportNetworkFailures: 2,
+      reportRetryMs: 5,
+    })
+    const fake = robot.adapter as FakeLegacyAdapter
+    try {
+      await waitFor(
+        () => robot.xet.results.length === 1,
+        'o resultado aceito depois das quedas de rede',
+      )
+
+      assert.equal(robot.xet.reportCalls, 3)
+      assert.equal(fake.launches.length, 1)
+      assert.deepEqual(robot.xet.results[0], {
+        claimId: 'c1',
+        outcome: 'launched',
+        legacyNumber: '1000',
+      })
+      const output = robot.logs.join('\n')
+      assert.ok(output.includes('result delivery failed'))
+      assert.ok(!output.includes('result rejected'))
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  const rejections = [
+    { status: 400, reason: undefined },
+    { status: 401, reason: 'config' },
+    { status: 403, reason: 'config' },
+    { status: 409, reason: 'reservation' },
+    { status: 429, reason: undefined },
+  ] as const
+
+  for (const { status, reason } of rejections) {
+    it(`devolução recusada com ${status} desiste sem nova tentativa e o laço segue`, async () => {
+      const robot = await startRobot({
+        claims: [claim('c1', 'XET-2026-000950')],
+        reportStatus: status,
+        reportRetryMs: 5,
+      })
+      try {
+        // A próxima pergunta ao XET prova que o laço não morreu nem ficou
+        // preso no intervalo de nova tentativa da devolução.
+        await waitFor(() => robot.xet.nextCalls >= 2, 'a pergunta depois da recusa')
+        // Bem mais que o `reportRetryMs`: uma nova tentativa já teria saído.
+        await sleep(50)
+
+        assert.equal(robot.xet.reportCalls, 1)
+        assert.deepEqual(robot.xet.results, [])
+        const rejected = robot.logs
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .find((entry) => entry.event === 'result rejected')
+        assert.ok(rejected !== undefined, 'a linha "result rejected"')
+        assert.equal(rejected.claimId, 'c1')
+        assert.equal(rejected.protocol, 'XET-2026-000950')
+        assert.equal(rejected.status, status)
+        assert.equal(rejected.reason, reason)
+        assert.ok(!robot.logs.join('\n').includes('result delivery failed'))
+      } finally {
+        await robot.stop()
+      }
+    })
+  }
+
+  it('sem trabalho espera; wake pergunta na hora', async () => {
+    const robot = await startRobot({ claims: [], pollIntervalMs: 60_000 })
+    try {
+      await waitFor(() => robot.xet.nextCalls === 1, 'a primeira pergunta')
+      await sleep(50)
+      assert.equal(robot.xet.nextCalls, 1, 'não pergunta antes do minuto')
+
+      robot.gate.trigger()
+      await waitFor(() => robot.xet.nextCalls === 2, 'a pergunta depois do wake')
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('a senha do legado não aparece em log nem no resultado', async () => {
+    const password = 'senha-super-secreta-do-legado'
+    const adapter: LegacyAdapter = {
+      find: async () => null,
+      launch: async () => {
+        throw new Error(`falhou com ${password}`)
+      },
+    }
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000600')],
+      adapter,
+      secrets: [password],
+    })
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado do erro inesperado')
+
+      const output = robot.logs.join('\n')
+      assert.ok(!output.includes(password))
+      assert.ok(output.includes('***'))
+      assert.equal(robot.xet.results[0]?.claimId, 'c1')
+      assert.equal(robot.xet.results[0]?.outcome, 'failed')
+      assert.equal(robot.xet.results[0]?.errorKind, 'unknown_result')
+      assert.ok(String(robot.xet.results[0]?.errorReason).length > 0)
+      assert.ok(!JSON.stringify(robot.xet.results).includes(password))
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('reserva fora do contrato loga "contrato inválido" e segue', async () => {
+    const robot = await startRobot({
+      malformedNext: 1,
+      claims: [claim('c1', 'XET-2026-000700')],
+    })
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado depois da reserva malformada')
+
+      const output = robot.logs.join('\n')
+      assert.ok(output.includes('xet contract invalid'))
+      assert.ok(!output.includes('xet unavailable'))
+      assert.deepEqual(robot.xet.results[0], {
+        claimId: 'c1',
+        outcome: 'launched',
+        legacyNumber: '1000',
+      })
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('encerramento durante o lançamento devolve o resultado numa tentativa sem o signal', async () => {
+    let release!: () => void
+    let startLaunch!: () => void
+    const launchStarted = new Promise<void>((resolve) => {
+      startLaunch = resolve
+    })
+    const adapter: LegacyAdapter = {
+      find: async () => null,
+      launch: async () => {
+        startLaunch()
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return { legacyNumber: '7777' }
+      },
+    }
+    const robot = await startRobot({ claims: [claim('c1', 'XET-2026-000800')], adapter })
+    try {
+      await launchStarted
+      robot.controller.abort()
+      release()
+
+      // Espera o laço terminar: assim a conferência do log não corre com a
+      // escrita do robô depois que o XET falso registra a devolução.
+      await robot.loop
+      assert.deepEqual(robot.xet.results, [
+        {
+          claimId: 'c1',
+          outcome: 'launched',
+          legacyNumber: '7777',
+        },
+      ])
+      assert.equal(robot.xet.reportCalls, 1)
+      assert.ok(robot.logs.join('\n').includes('result delivered'))
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('encerramento: se a tentativa única falhar, abandona sem insistir', async () => {
+    let release!: () => void
+    let startLaunch!: () => void
+    const launchStarted = new Promise<void>((resolve) => {
+      startLaunch = resolve
+    })
+    const adapter: LegacyAdapter = {
+      find: async () => null,
+      launch: async () => {
+        startLaunch()
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return { legacyNumber: '7777' }
+      },
+    }
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-000900')],
+      adapter,
+      reportStatus: 503,
+    })
+    try {
+      await launchStarted
+      robot.controller.abort()
+      release()
+
+      // O laço termina depois da tentativa única; conferir `reportCalls` aqui
+      // prova que não houve repetição.
+      await robot.loop
+
+      const output = robot.logs.join('\n')
+      assert.ok(output.includes('result delivery abandoned'))
+      assert.ok(!output.includes('result delivery failed'))
+      assert.equal(robot.xet.reportCalls, 1)
+      assert.equal(robot.xet.results.length, 0)
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  it('abort durante a devolução normal cai na tentativa única de encerramento', async () => {
+    const robot = await startRobot({
+      claims: [claim('c1', 'XET-2026-001000')],
+      holdFirstReport: true,
+    })
+    try {
+      await waitFor(() => robot.xet.reportCalls === 1, 'a primeira devolução em voo')
+      robot.controller.abort()
+      // Libera só depois que o XET falso viu a conexão cair: a devolução
+      // segurada não pode ser gravada depois que o cliente desistiu.
+      await robot.xet.releaseAfterAbort()
+
+      await robot.loop
+
+      assert.equal(robot.xet.reportCalls, 2)
+      assert.deepEqual(robot.xet.results, [
+        { claimId: 'c1', outcome: 'launched', legacyNumber: '1000' },
+      ])
+      assert.ok(robot.logs.join('\n').includes('result delivered'))
+    } finally {
+      await robot.stop()
+    }
+  })
+})

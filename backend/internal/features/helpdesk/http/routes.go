@@ -41,6 +41,20 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/qr.png", h.connectionQR)
 	})
 
+	// Lançamento no legado: o lote, o andamento e o Tentar de novo. Só o
+	// administrador escolhe a data inicial e acompanha o lote; o Tentar de novo
+	// é também do supervisor do setor do chamado, que o serviço confere (#421).
+	r.Route("/legacy-launch", func(r chi.Router) {
+		r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/batch", h.legacyLaunchBatchPreview)
+		r.With(auth.RequireRole(db.UserRoleAdmin)).Post("/batch", h.enqueueLegacyLaunchBatch)
+		r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/status", h.legacyLaunchStatus)
+		r.With(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin)).Post("/{ticketID}/retry", h.retryLegacyLaunch)
+	})
+	// A chave do lançamento automático e o Retomar lançamentos: só o
+	// administrador, como o resto da tela do legado.
+	r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/legacy-launch-settings", h.getLegacyLaunchSettings)
+	r.With(auth.RequireRole(db.UserRoleAdmin)).Put("/legacy-launch-settings", h.updateLegacyLaunchSettings)
+
 	// Assuntos e soluções: supervisor do próprio setor e administrador. O atendente lê as listas pelo formulário de encerramento.
 	r.Route("/sectors/{sectorID}/subjects", func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin), auth.RequireSector("sectorID"))

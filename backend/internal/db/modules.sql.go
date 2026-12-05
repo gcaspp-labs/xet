@@ -12,7 +12,7 @@ import (
 const createModule = `-- name: CreateModule :one
 insert into modules (sector_id, name)
 values ($1, $2)
-returning id, sector_id, name, active, created_at, updated_at
+returning id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector
 `
 
 type CreateModuleParams struct {
@@ -30,12 +30,14 @@ func (q *Queries) CreateModule(ctx context.Context, arg CreateModuleParams) (Mod
 		&i.Active,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LegacySystem,
+		&i.LegacySector,
 	)
 	return i, err
 }
 
 const getModuleForUpdate = `-- name: GetModuleForUpdate :one
-select id, sector_id, name, active, created_at, updated_at from modules
+select id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector from modules
 where id = $1 and sector_id = $2
 for update
 `
@@ -55,12 +57,14 @@ func (q *Queries) GetModuleForUpdate(ctx context.Context, arg GetModuleForUpdate
 		&i.Active,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LegacySystem,
+		&i.LegacySector,
 	)
 	return i, err
 }
 
 const getModulesForShare = `-- name: GetModulesForShare :many
-select id, sector_id, name, active, created_at, updated_at from modules
+select id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector from modules
 where id = any($1::bigint[])
 for share
 `
@@ -82,6 +86,8 @@ func (q *Queries) GetModulesForShare(ctx context.Context, ids []int64) ([]Module
 			&i.Active,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LegacySystem,
+			&i.LegacySector,
 		); err != nil {
 			return nil, err
 		}
@@ -94,7 +100,7 @@ func (q *Queries) GetModulesForShare(ctx context.Context, ids []int64) ([]Module
 }
 
 const listActiveModules = `-- name: ListActiveModules :many
-select id, sector_id, name, active, created_at, updated_at from modules
+select id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector from modules
 where sector_id = $1 and active
 order by lower(name), id
 `
@@ -115,6 +121,8 @@ func (q *Queries) ListActiveModules(ctx context.Context, sectorID int64) ([]Modu
 			&i.Active,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LegacySystem,
+			&i.LegacySector,
 		); err != nil {
 			return nil, err
 		}
@@ -191,7 +199,7 @@ func (q *Queries) ListModuleNames(ctx context.Context, ids []int64) ([]ListModul
 }
 
 const listModules = `-- name: ListModules :many
-select id, sector_id, name, active, created_at, updated_at from modules
+select id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector from modules
 where sector_id = $1
 order by active desc, lower(name)
 `
@@ -212,6 +220,8 @@ func (q *Queries) ListModules(ctx context.Context, sectorID int64) ([]Module, er
 			&i.Active,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LegacySystem,
+			&i.LegacySector,
 		); err != nil {
 			return nil, err
 		}
@@ -223,11 +233,116 @@ func (q *Queries) ListModules(ctx context.Context, sectorID int64) ([]Module, er
 	return items, nil
 }
 
+const listTicketModulesForLegacy = `-- name: ListTicketModulesForLegacy :many
+select m.id, m.name, m.legacy_system, m.legacy_sector
+from ticket_modules tm
+join modules m on m.id = tm.module_id
+where tm.ticket_id = $1
+order by lower(m.name), m.id
+`
+
+type ListTicketModulesForLegacyRow struct {
+	ID           int64
+	Name         string
+	LegacySystem *string
+	LegacySector *string
+}
+
+// Os módulos do chamado com o de-para do legado, para o lançamento escolher o
+// primeiro em ordem alfabética do nome (sem diferenciar maiúsculas, o id
+// desempata, ativo ou não). A ordem é a mesma de ListTicketModules.
+func (q *Queries) ListTicketModulesForLegacy(ctx context.Context, ticketID int64) ([]ListTicketModulesForLegacyRow, error) {
+	rows, err := q.db.Query(ctx, listTicketModulesForLegacy, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTicketModulesForLegacyRow
+	for rows.Next() {
+		var i ListTicketModulesForLegacyRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.LegacySystem,
+			&i.LegacySector,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setModuleLegacySector = `-- name: SetModuleLegacySector :one
+update modules
+set legacy_sector = $1
+where id = $2 and sector_id = $3
+returning id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector
+`
+
+type SetModuleLegacySectorParams struct {
+	LegacySector *string
+	ID           int64
+	SectorID     int64
+}
+
+// The mapping to the legacy sector, written apart from the supervisor's edit
+// (UpdateModule) so saving the module keeps it; it wins over the ticket's sector.
+func (q *Queries) SetModuleLegacySector(ctx context.Context, arg SetModuleLegacySectorParams) (Module, error) {
+	row := q.db.QueryRow(ctx, setModuleLegacySector, arg.LegacySector, arg.ID, arg.SectorID)
+	var i Module
+	err := row.Scan(
+		&i.ID,
+		&i.SectorID,
+		&i.Name,
+		&i.Active,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LegacySystem,
+		&i.LegacySector,
+	)
+	return i, err
+}
+
+const setModuleLegacySystem = `-- name: SetModuleLegacySystem :one
+update modules
+set legacy_system = $1
+where id = $2 and sector_id = $3
+returning id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector
+`
+
+type SetModuleLegacySystemParams struct {
+	LegacySystem *string
+	ID           int64
+	SectorID     int64
+}
+
+// The mapping to the legacy system, written apart from the supervisor's edit
+// (UpdateModule) so saving the module keeps it.
+func (q *Queries) SetModuleLegacySystem(ctx context.Context, arg SetModuleLegacySystemParams) (Module, error) {
+	row := q.db.QueryRow(ctx, setModuleLegacySystem, arg.LegacySystem, arg.ID, arg.SectorID)
+	var i Module
+	err := row.Scan(
+		&i.ID,
+		&i.SectorID,
+		&i.Name,
+		&i.Active,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LegacySystem,
+		&i.LegacySector,
+	)
+	return i, err
+}
+
 const updateModule = `-- name: UpdateModule :one
 update modules
 set name = $1, active = $2
 where id = $3
-returning id, sector_id, name, active, created_at, updated_at
+returning id, sector_id, name, active, created_at, updated_at, legacy_system, legacy_sector
 `
 
 type UpdateModuleParams struct {
@@ -246,6 +361,8 @@ func (q *Queries) UpdateModule(ctx context.Context, arg UpdateModuleParams) (Mod
 		&i.Active,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LegacySystem,
+		&i.LegacySector,
 	)
 	return i, err
 }

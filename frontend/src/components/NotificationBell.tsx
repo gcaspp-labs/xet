@@ -1,4 +1,4 @@
-import { Bell, BellOff, CircleAlert, QrCode, UserCheck } from 'lucide-react'
+import { Bell, BellOff, CircleAlert, QrCode, TriangleAlert, UserCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -30,9 +30,11 @@ function clearBadge() {
 
 // Sino do cabeçalho (spec.md › Notificações): números desconectados no topo, depois os
 // chamados na fila. O contador soma os dois; fica em alerta enquanto houver número caído.
+// Para o administrador, a pausa do lançamento no legado (#422) é um item fixo como o do
+// número desconectado.
 export function NotificationBell({ user }: { user: User }) {
   const [open, setOpen] = useState(false)
-  const { queue, down, count, unread } = useNotifications(user)
+  const { queue, down, paused, pausedReason, count, unread } = useNotifications(user)
   const assign = useAssignTicket()
   const { reset } = assign
   const label =
@@ -91,11 +93,11 @@ export function NotificationBell({ user }: { user: User }) {
         {count > 0 && (
           <span
             data-testid="notification-count"
-            data-alert={down.length > 0}
+            data-alert={down.length > 0 || paused}
             aria-hidden
             className={cn(
               'mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium',
-              down.length > 0
+              down.length > 0 || paused
                 ? 'bg-warning-soft text-warning-ink ring-1 ring-warning'
                 : 'bg-primary text-primary-foreground',
             )}
@@ -125,6 +127,28 @@ export function NotificationBell({ user }: { user: User }) {
           </Empty>
         ) : (
           <ul className="flex flex-col divide-y divide-line-soft overflow-y-auto">
+            {paused && (
+              <li key="legacy-pause">
+                <Link
+                  to="/admin/legado"
+                  onClick={() => setOpen(false)}
+                  className="flex items-start gap-2.5 bg-warning-soft px-4 py-2.5 text-warning-ink transition-colors hover:opacity-90"
+                >
+                  <TriangleAlert
+                    strokeWidth={1.7}
+                    className="mt-0.5 size-[15px] shrink-0"
+                    aria-hidden
+                  />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="body-strong">Lançamento no legado pausado</span>
+                    <span className="caption">
+                      {pausedReason ?? 'O robô parou de lançar. Abra para ver o motivo e retomar.'}
+                    </span>
+                    <span className="caption">Retome em Configurações › Sistema legado.</span>
+                  </span>
+                </Link>
+              </li>
+            )}
             {down.map((sector) => (
               <li key={`down-${sector.id}`}>
                 <Link

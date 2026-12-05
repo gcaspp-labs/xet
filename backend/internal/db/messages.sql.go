@@ -409,6 +409,23 @@ func (q *Queries) FindTicketMessageID(ctx context.Context, arg FindTicketMessage
 	return id, err
 }
 
+const getFirstInboundMessageBody = `-- name: GetFirstInboundMessageBody :one
+select body from messages
+where ticket_id = $1 and direction = 'inbound'
+order by sent_at, id
+limit 1
+`
+
+// A primeira mensagem recebida do contato no chamado, pela ordem em que foi
+// enviada. O registro por telefone, sem conversa, não devolve linha. Mensagem
+// enviada pelo setor nunca entra.
+func (q *Queries) GetFirstInboundMessageBody(ctx context.Context, ticketID int64) (*string, error) {
+	row := q.db.QueryRow(ctx, getFirstInboundMessageBody, ticketID)
+	var body *string
+	err := row.Scan(&body)
+	return body, err
+}
+
 const getMediaFile = `-- name: GetMediaFile :one
 select id, storage_key, mime_type, size_bytes, file_name, sha256, duration_seconds, created_at from media_files
 where id = $1

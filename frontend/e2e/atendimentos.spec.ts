@@ -1074,6 +1074,99 @@ test('a imagem do chamado encerrado também abre ampliada em /atendimentos/:id',
   await expect(viewer).toBeHidden()
 })
 
+test('o documento do chamado encerrado tem Visualizar e Baixar, e o .docx só Baixar', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id, phone } = unique()
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: `Rita ${id}`, phone, organization: 0, sector: sector.id }],
+  )
+  const admins = await adminApi(baseURL!)
+  ok(await admins.post(`/api/sectors/${sector.id}/connection`))
+  ok(await admins.post(`/api/test/messaging/sectors/${sector.id}/pair`))
+  const sectorModule = await json<{ id: number }>(
+    await admins.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+  const pdfName = 'contrato-assinado-2026.pdf'
+  const docxName = 'termo-de-referencia-017-2026.docx'
+  ok(
+    await admins.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+      data: {
+        externalMessageId: `E2E-${unique().id}`,
+        phone,
+        contactName: `Rita ${id}`,
+        type: 'document',
+        body: 'Segue o contrato',
+        // O PDF abre no navegador e ganha as duas ações; o .docx, que não abre, só "Baixar".
+        media: {
+          data: Buffer.from('%PDF-1.7 contrato').toString('base64'),
+          mimeType: 'application/pdf',
+          fileName: pdfName,
+        },
+      },
+    }),
+  )
+  ok(
+    await admins.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+      data: {
+        externalMessageId: `E2E-${unique().id}`,
+        phone,
+        contactName: `Rita ${id}`,
+        type: 'document',
+        media: {
+          data: Buffer.from('PK\x03\x04 termo').toString('base64'),
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          fileName: docxName,
+        },
+      },
+    }),
+  )
+  await admins.dispose()
+  const agents = await agentApi(baseURL!, agent)
+  const ticket = await queued(agents, sector.id, `Rita ${id}`)
+  ok(await agents.post(`/api/tickets/${ticket.id}/assign`))
+  ok(
+    await agents.post(`/api/tickets/${ticket.id}/close`, {
+      data: {
+        subject: 'Contrato',
+        resolution: 'Resolvido.',
+        moduleIds: [sectorModule.id],
+        organizationId: organization.id,
+      },
+    }),
+  )
+  await agents.dispose()
+
+  await login(page, agent, userPassword)
+  await expect(page).not.toHaveURL(/\/login$/)
+  await page.goto(`/atendimentos/${ticket.id}`)
+  await expect(page.getByRole('status', { name: 'Só leitura' })).toBeVisible()
+  const received = page.getByRole('listitem', { name: 'Mensagem recebida' })
+  await expect(received).toHaveCount(2)
+
+  const pdf = received.nth(0)
+  await expect(pdf).toContainText('Segue o contrato')
+  const preview = pdf.getByRole('link', { name: `Visualizar ${pdfName}` })
+  await expect(preview).toHaveAttribute('href', /^\/api\/media\/\d+$/)
+  await expect(preview).toHaveAttribute('target', '_blank')
+  await expect(preview).toHaveAttribute('rel', 'noopener')
+  const download = pdf.getByRole('link', { name: `Baixar ${pdfName}` })
+  await expect(download).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(download).toHaveAttribute('download', pdfName)
+  await expect(pdf.getByRole('link')).toHaveCount(2)
+
+  const docx = received.nth(1)
+  await expect(docx.getByRole('link')).toHaveCount(1)
+  await expect(docx.getByRole('link', { name: /Visualizar/ })).toHaveCount(0)
+  const docxDownload = docx.getByRole('link', { name: `Baixar ${docxName}` })
+  await expect(docxDownload).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(docxDownload).toHaveAttribute('download', docxName)
+})
+
 test('etapa transferida sem formulário aparece com Transferido e o destino, sem assunto e módulos', async ({
   page,
   baseURL,

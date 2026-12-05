@@ -31,6 +31,7 @@ var (
 	ErrOneModulePerSector    = errors.New("one module per sector")
 	ErrCNPJNotFound          = errors.New("cnpj not found by the lookup")
 	ErrCNPJLookupUnavailable = errors.New("cnpj lookup unavailable")
+	ErrInvalidLegacy         = errors.New("legacy value is blank")
 )
 
 type Service struct {

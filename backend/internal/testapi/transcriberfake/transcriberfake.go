@@ -105,10 +105,27 @@ func (f *Fake) Hold() {
 func (f *Fake) Release() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.releaseLocked()
+}
+
+// releaseLocked lets the transcriptions waiting for the hold go. The caller
+// holds f.mu.
+func (f *Fake) releaseLocked() {
 	if f.gate != nil {
 		close(f.gate)
 		f.gate = nil
 	}
+}
+
+// ReleaseAndHold releases the transcriptions waiting for the hold and holds the
+// next one to arrive, in one step. The end-to-end queue processes one audio at
+// a time, so the next audio waits until Release: a test sees it go from pending
+// to processing without depending on the time the queue waits between tries.
+func (f *Fake) ReleaseAndHold() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releaseLocked()
+	f.gate = make(chan struct{})
 }
 
 // FailNext makes the next transcription fail.
@@ -187,6 +204,10 @@ func (f *Fake) Handler() http.Handler {
 	})
 	r.Post("/release", func(w http.ResponseWriter, _ *http.Request) {
 		f.Release()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	r.Post("/release-and-hold", func(w http.ResponseWriter, _ *http.Request) {
+		f.ReleaseAndHold()
 		w.WriteHeader(http.StatusNoContent)
 	})
 	r.Post("/fail", func(w http.ResponseWriter, _ *http.Request) {

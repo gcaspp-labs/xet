@@ -9,6 +9,7 @@ import {
   CircleAlert,
   ClipboardCheck,
   Contrast,
+  Database,
   KeyRound,
   Landmark,
   LayoutDashboard,
@@ -243,6 +244,17 @@ function SettingsMenu({ role }: { role: Role }) {
             >
               <Users strokeWidth={1.7} aria-hidden />
               Usuários
+            </DropdownMenuItem>
+          )}
+          {role === 'admin' && (
+            <DropdownMenuItem
+              onClick={() => {
+                setOpenMobile(false)
+                navigate('/admin/legado')
+              }}
+            >
+              <Database strokeWidth={1.7} aria-hidden />
+              Sistema legado
             </DropdownMenuItem>
           )}
           {/* A barra lateral fica aberta no celular: fechá-la desmontaria a janela. */}
