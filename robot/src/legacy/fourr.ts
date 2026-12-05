@@ -682,58 +682,56 @@ export class FourRAdapter implements LegacyAdapter {
     )
 
     const outcome = await this.waitForSearch(page, needle, before)
-    if (outcome === 'timeout') {
+    if (outcome.kind === 'timeout') {
       // Não deu para saber se a lista respondeu: melhor erro do que um `null`
       // falso, que levaria a um lançamento repetido.
       throw new LegacyError('screenUnknown', {
         cause: new Error('a busca do protocolo não terminou na lista'),
       })
     }
-    if (outcome === 'absent') {
+    if (outcome.kind === 'absent') {
       return null
     }
-
-    // Casa o protocolo até o fim (o próximo caractere não é dígito): um
-    // protocolo maior que começa igual não pode ser confundido com este.
-    const marked = page.getByText(new RegExp(`${escapeRegExp(needle)}(?![0-9])`)).first()
-    if ((await marked.count()) === 0) {
-      throw new LegacyError('screenUnknown', {
-        cause: new Error('a linha do protocolo sumiu da lista depois da busca'),
-      })
-    }
-    const row = marked.locator('xpath=ancestor::tr[1]')
-    if ((await row.count()) === 0) {
-      throw new LegacyError('screenUnknown', { cause: new Error('lançamento fora de uma linha da lista') })
-    }
-    return this.numberInRow(page, row)
+    return outcome.legacyNumber
   }
 
   /**
    * Espera a busca terminar. Só diz "absent" quando o filtro foi aplicado, a
    * grade ficou parada e a linha do protocolo não está nela; tempo esgotado é
-   * `timeout`, nunca "nunca foi lançado".
+   * `timeout`, nunca "nunca foi lançado". A linha e o número saem da mesma
+   * leitura (`gridSnapshot`): a grade é trocada inteira, e ler em dois passos
+   * pode pegar a linha do documento antigo, já fora da tela, sem o número.
    */
   private async waitForSearch(
     page: Page,
     needle: string,
     before: readonly string[],
-  ): Promise<'found' | 'absent' | 'timeout'> {
+  ): Promise<SearchOutcome> {
     const deadline = Date.now() + (this.options.findTimeoutMs ?? FIND_TIMEOUT_MS)
     let last: string[] | undefined
     let stableSince: number | undefined
 
     while (Date.now() < deadline) {
-      let rows: string[] | undefined
+      let snapshot: GridSnapshot | undefined
       try {
-        rows = await this.dataRows(page)
+        snapshot = await this.gridSnapshot(page, needle)
       } catch {
         // A consulta pode recarregar a página; espera o documento novo.
-        rows = undefined
+        snapshot = undefined
       }
 
-      if (rows !== undefined) {
-        if (rows.some((row) => rowHasNeedle(row, needle))) {
-          return 'found'
+      if (snapshot !== undefined) {
+        const rows = snapshot.rows
+        if (snapshot.number !== undefined) {
+          return { kind: 'found', legacyNumber: snapshot.number }
+        }
+        if (snapshot.sawRow) {
+          // A linha e o número vêm da mesma leitura: se a linha está na grade
+          // e o número não, a tela não é a esperada (não é troca de grade no
+          // meio, que a leitura seguinte resolve sozinha).
+          throw new LegacyError('screenUnknown', {
+            cause: new Error('linha encontrada sem o número do legado'),
+          })
         }
         const filterValue = await page
           .locator(SELECTORS.find.filter.id ?? '')
@@ -756,7 +754,7 @@ export class FourRAdapter implements LegacyAdapter {
             // depois trazer a linha.
             const confirmed = await this.confirmAbsent(page, needle, rows)
             if (confirmed) {
-              return 'absent'
+              return { kind: 'absent' }
             }
             stableSince = undefined
           }
@@ -769,7 +767,7 @@ export class FourRAdapter implements LegacyAdapter {
       await page.waitForTimeout(150)
     }
 
-    return 'timeout'
+    return { kind: 'timeout' }
   }
 
   /**
@@ -967,12 +965,46 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   /**
-   * Número do legado na coluna "NUMERO" da linha: a célula visível que está na
-   * mesma posição horizontal do cabeçalho. A grade da GeneXus esconde as
-   * colunas de código entre as visíveis, então a posição é o que identifica.
+   * Estado da grade numa leitura só: o texto das linhas e, quando o protocolo
+   * está numa delas, o número do legado daquela mesma linha.
+   *
+   * A GeneXus troca a grade inteira (o `innerHTML` do container). Procurar a
+   * linha num passo e ler o número no passo seguinte podia pegar a linha do
+   * documento antigo depois de a grade nova entrar: ela ficava fora da tela,
+   * sem posição para casar com o cabeçalho, e a busca virava "linha encontrada
+   * sem o número". Aqui a linha e o cabeçalho saem do mesmo documento, e a
+   * próxima leitura (que o laço repete) já vê a grade nova inteira.
    */
-  private async numberInRow(page: Page, row: Locator): Promise<string> {
-    const number = await row.evaluate((tr) => {
+  private async gridSnapshot(page: Page, needle: string): Promise<GridSnapshot> {
+    return page.evaluate((needle: string): GridSnapshot => {
+      const gridRows = Array.from(
+        document.querySelectorAll<HTMLElement>('#GridContainerTbl tr[id^="GridContainerRow_"]'),
+      )
+      const rows = gridRows.map((row) => row.innerText)
+      // Casa o protocolo até o fim (o próximo caractere não é dígito), como o
+      // `rowHasNeedle` fora da página: um protocolo maior que começa igual não
+      // pode ser confundido com este.
+      const hasNeedle = (text: string): boolean => {
+        let from = 0
+        for (;;) {
+          const at = text.indexOf(needle, from)
+          if (at === -1) {
+            return false
+          }
+          if (!/[0-9]/.test(text.charAt(at + needle.length))) {
+            return true
+          }
+          from = at + 1
+        }
+      }
+      const index = rows.findIndex(hasNeedle)
+      if (index === -1) {
+        return { rows, sawRow: false }
+      }
+      const row = gridRows[index]
+      if (row === undefined) {
+        return { rows, sawRow: true }
+      }
       const visible = (element: Element): boolean => {
         const rect = element.getBoundingClientRect()
         return rect.width > 0 && rect.height > 0
@@ -990,11 +1022,11 @@ export class FourRAdapter implements LegacyAdapter {
       // Sem o cabeçalho não há como dizer qual célula é o número: as outras
       // colunas também são numéricas (a O.S., por exemplo).
       if (columnX === undefined) {
-        return undefined
+        return { rows, sawRow: true }
       }
       let best: string | undefined
       let bestDistance = 40
-      for (const cell of Array.from(tr.children)) {
+      for (const cell of Array.from(row.children)) {
         if (!visible(cell)) {
           continue
         }
@@ -1008,12 +1040,8 @@ export class FourRAdapter implements LegacyAdapter {
           bestDistance = distance
         }
       }
-      return best
-    })
-    if (number === undefined) {
-      throw new LegacyError('screenUnknown', { cause: new Error('linha encontrada sem o número do legado') })
-    }
-    return number
+      return best === undefined ? { rows, sawRow: true } : { rows, sawRow: true, number: best }
+    }, needle)
   }
 
   private async setText(page: Page, field: FieldSelector, value: string): Promise<void> {
@@ -1146,6 +1174,23 @@ async function visibleText(page: Page): Promise<string> {
 function rowHasNeedle(row: string, needle: string): boolean {
   return new RegExp(`${escapeRegExp(needle)}(?![0-9])`).test(row)
 }
+
+/**
+ * Uma leitura da grade da lista: o texto de cada linha de dado e, quando o
+ * protocolo aparece numa linha (`sawRow`), o número do legado dela. `number`
+ * fica vazio se a linha existe mas o número não pôde ser lido naquela leitura.
+ */
+type GridSnapshot = {
+  rows: string[]
+  sawRow: boolean
+  number?: string
+}
+
+/** Como terminou a espera da busca do protocolo na lista. */
+type SearchOutcome =
+  | { kind: 'found'; legacyNumber: string }
+  | { kind: 'absent' }
+  | { kind: 'timeout' }
 
 /** Linhas que apareceram depois de uma ação (a tela já pode ter "erro" antes). */
 function freshLines(text: string, before: string): string {
