@@ -232,6 +232,95 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   expect((await statusOf(page)).pending).toBeGreaterThan(0)
 })
 
+test('a lista de erros pagina de 10 em 10 e recua quando a última página esvazia', async ({
+  page,
+}) => {
+  // O status vem inteiro e a paginação é só da tela: a rota é interceptada para
+  // montar 11 erros, mais do que um banco real teria num teste só.
+  type ErrorItem = {
+    ticketId: number
+    protocol: string
+    contact: string
+    organization: string
+    reason: string
+    kind: string
+    attempts: number
+    maxAttempts: number
+  }
+  const errorOf = (n: number): ErrorItem => ({
+    ticketId: n,
+    protocol: `2026120300${String(n).padStart(3, '0')}`,
+    contact: `Contato ${n}`,
+    organization: 'Prefeitura de Campinas',
+    reason: 'Legado fora do ar.',
+    kind: 'unavailable',
+    attempts: 2,
+    maxAttempts: 5,
+  })
+  let errors = Array.from({ length: 11 }, (_, index) => errorOf(index + 1))
+  let statusCalls = 0
+  const status = () => ({
+    launched: 0,
+    failed: errors.length,
+    pending: 0,
+    waitingRetry: 0,
+    waitingRetryAttempt: 0,
+    errors,
+    paused: null,
+  })
+  await page.route('**/api/legacy-launch/status', (route) => {
+    statusCalls++
+    return route.fulfill({ json: status() })
+  })
+  await page.route('**/api/legacy-launch/*/retry', async (route) => {
+    const ticketId = Number(new URL(route.request().url()).pathname.split('/').at(-2))
+    errors = errors.filter((item) => item.ticketId !== ticketId)
+    await route.fulfill({ status: 204 })
+  })
+  const row = (n: number) => page.getByRole('row', { name: new RegExp(`Contato ${n}\\b`) })
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/legado')
+
+  // 11 erros: a página 1 mostra 10 e o rodapé informa o total.
+  await expect(row(1)).toBeVisible()
+  await expect(row(10)).toBeVisible()
+  await expect(row(11)).toHaveCount(0)
+  await expect(page.getByText('Página 1 de 2 · 11 lançamentos')).toBeVisible()
+
+  // A página 2 mostra o resto e fica no endereço.
+  await page.getByRole('button', { name: 'Página 2' }).click()
+  await expect(row(11)).toBeVisible()
+  await expect(row(1)).toHaveCount(0)
+  await expect(page.getByText('Página 2 de 2 · 11 lançamentos')).toBeVisible()
+  await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
+
+  // A atualização de 5 s não troca a página escolhida.
+  const callsOnPage2 = statusCalls
+  await expect.poll(() => statusCalls, { timeout: 10_000 }).toBeGreaterThan(callsOnPage2)
+  await expect(row(11)).toBeVisible()
+  await expect(page.getByText('Página 2 de 2 · 11 lançamentos')).toBeVisible()
+
+  // No celular os cartões paginam com o mesmo rodapé e os mesmos 10 por página.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await expect(page.getByText('Contato 11', { exact: true })).toBeVisible()
+  await expect(page.getByText('Página 2 de 2 · 11 lançamentos')).toBeVisible()
+  await page.getByRole('button', { name: 'Página 1' }).click()
+  await expect(page.getByText('Contato 10', { exact: true })).toBeVisible()
+  await expect(page.getByText('Contato 11', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Página 2' }).click()
+  await expect(page.getByText('Contato 11', { exact: true })).toBeVisible()
+
+  // O Tentar de novo do único item da página 2 esvazia a última página: a tela
+  // volta para a página 1 com os 10 restantes, sem rodapé de paginação.
+  await page.getByRole('button', { name: 'Tentar de novo o protocolo 2026120300011' }).click()
+  await expect(page.getByText('Contato 11', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Contato 10', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Página \d+ de \d+/)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/[?&]pagina=/)
+})
+
 test('a chave do automático salva na hora e funciona durante a pausa', async ({ page }) => {
   // A chave e a pausa são separadas: durante a pausa ela mostra o estado real e
   // continua funcionando. A rota é interceptada para não ligar o automático no

@@ -7,9 +7,10 @@ import {
   Upload,
   WifiOff,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { FormDialog } from '@/components/FormDialog'
+import { Pagination } from '@/components/Pagination'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -37,6 +38,7 @@ import {
 } from '@/components/ui/table'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { formatDate, formatTime } from '@/lib/format'
+import { useQueryState } from '@/lib/paging'
 import {
   type LegacyLaunchError,
   type LegacyLaunchSettings,
@@ -61,6 +63,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 // Ordinal das tentativas: 1ª, 2ª…
 const ordinal = (n: number) => `${n}ª`
+
+// A lista de lançamentos com erro pagina no navegador, de 10 em 10 (exceção à
+// regra 7 de interface.md, decidida na #655). A página fica no endereço, como as
+// listas do Painel (regra 9).
+const pageSize = 10
+const pageParam = 'pagina'
 
 function Metrica({
   rotulo,
@@ -406,6 +414,21 @@ function CartaoErros({
   onRetry: (ticketId: number) => void
 }) {
   const isMobile = useIsMobile()
+  const { params, update } = useQueryState()
+  const asked = Math.max(1, Math.trunc(Number(params.get(pageParam))) || 1)
+  const totalPages = Math.max(1, Math.ceil(errors.length / pageSize))
+  // Página além da última mostra a última; fora isso, a página escolhida se
+  // mantém quando o status é atualizado a cada 5 s. Quando um Tentar de novo
+  // esvazia a última página, o endereço é corrigido para a anterior, sem nova
+  // entrada no histórico (regra 9 de interface.md). A espera de carregar não
+  // corrige nada: a lista ainda não chegou.
+  const current = Math.min(asked, totalPages)
+  const shown = errors.slice((current - 1) * pageSize, current * pageSize)
+  useEffect(() => {
+    if (!loading && asked > totalPages) {
+      update({ [pageParam]: totalPages === 1 ? null : String(totalPages) }, true)
+    }
+  }, [loading, asked, totalPages, update])
   const tentarLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
   return (
     <Card>
@@ -433,7 +456,7 @@ function CartaoErros({
       ) : (
         <>
           {isMobile ? (
-            errors.map((item) => (
+            shown.map((item) => (
               <div
                 key={item.ticketId}
                 className="flex flex-col gap-2 border-b border-line-soft px-4 py-3 last:border-0"
@@ -480,7 +503,7 @@ function CartaoErros({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {errors.map((item) => (
+                {shown.map((item) => (
                   <TableRow key={item.ticketId}>
                     <TableCell className="mono-num align-top whitespace-nowrap">
                       {item.protocol}
@@ -514,6 +537,13 @@ function CartaoErros({
               </TableBody>
             </Table>
           )}
+          <Pagination
+            page={current}
+            pageSize={pageSize}
+            total={errors.length}
+            noun={['lançamento', 'lançamentos']}
+            onPage={(page) => update({ [pageParam]: page === 1 ? null : String(page) })}
+          />
         </>
       )}
     </Card>
