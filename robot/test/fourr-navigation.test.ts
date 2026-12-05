@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { FourRAdapter } from '../src/legacy/fourr.js'
 import { LegacyError } from '../src/legacy/adapter.js'
+import { isSessionOpen } from './helpers/adapter-session.js'
 import { startFakeLegacySite } from './helpers/fake-legacy-site.js'
 import { sampleData } from './helpers/sample-data.js'
 
@@ -47,8 +48,9 @@ describe('FourRAdapter contra a tela falsa', () => {
       assert.deepEqual(await adapter.find(sampleData.protocol), { legacyNumber: '700001' })
       assert.equal(await adapter.find('XET-2026-999999'), null)
 
-      // A sessão do contexto foi reaproveitada: só houve um login.
-      assert.equal(site.loginCount, 1)
+      // Cada chamado tem a própria sessão: lançar e procurar duas vezes deu
+      // três logins. Nenhum estado (filtro, tela) passa de um para o outro.
+      assert.equal(site.loginCount, 3)
     } finally {
       await adapter.close()
       await site.close()
@@ -351,6 +353,166 @@ describe('FourRAdapter: erros e listas do legado', () => {
       )
     } finally {
       await adapter.close()
+    }
+  })
+})
+
+/**
+ * A sessão por chamado e a busca que não herda o filtro guardado pelo 4R. O
+ * bug: a segunda procura no mesmo navegador achava a lista já filtrada e vazia,
+ * não mudava e terminava em tela desconhecida.
+ */
+describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
+  const adapterFor = (site: { baseUrl: string }, options: Record<string, unknown> = {}) =>
+    new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+      silentLogger,
+      { headless: true, ...options },
+    )
+
+  it('procura um protocolo não lançado e lança o mesmo chamado na mesma sessão, com o filtro já preenchido', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site)
+    try {
+      // A procura deixa "Protocolo XET: <protocolo>" no filtro SOLICITAÇÃO.
+      assert.equal(await adapter.find(sampleData.protocol), null)
+      // O lançamento do mesmo chamado usa essa sessão; o retorno para a lista
+      // abre filtrado, e o robô precisa limpar o campo antes de procurar.
+      assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
+      assert.equal(site.launches.length, 1)
+      // Uma sessão para o chamado inteiro: um login na procura, nenhum no lançamento.
+      assert.equal(site.loginCount, 1)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('limpa o filtro da busca anterior antes de procurar de novo', async () => {
+    // A lista volta com o filtro que a procura deixou; o lançamento do mesmo
+    // chamado precisa limpar o campo antes de procurar de novo.
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site)
+    try {
+      assert.equal(await adapter.find(sampleData.protocol), null)
+      assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
+      assert.equal(site.loginCount, 1)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('não herda filtro, tela nem sessão de um chamado para o próximo', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site)
+    try {
+      assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
+      // Esta procura deixa o filtro preenchido na sessão dela, que é descartada.
+      assert.deepEqual(await adapter.find(sampleData.protocol), { legacyNumber: '700001' })
+      // Um protocolo desconhecido tem de ser "não encontrado", não tela
+      // desconhecida por causa do filtro deixado para trás.
+      assert.equal(await adapter.find('XET-2026-999999'), null)
+      assert.deepEqual(await adapter.find(sampleData.protocol), { legacyNumber: '700001' })
+      // Lançar e procurar três vezes: quatro logins, um por chamado.
+      assert.equal(site.loginCount, 4)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('ignora tabela de layout fora da grade: lista vazia é "não encontrado", nunca tela desconhecida', async () => {
+    // A tela falsa tem uma tabela de duas colunas fora de #GridContainerTbl,
+    // como a lista real tem. Ela não pode contar como linha de dado: a grade
+    // vazia com o filtro aplicado é "nunca foi lançado".
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site, { findTimeoutMs: 6_000 })
+    try {
+      assert.equal(await adapter.find('XET-2026-999999'), null)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('reconhece a busca respondida sem recarregar a página inteira', async () => {
+    // A GeneXus pode devolver a consulta atualizando a grade no mesmo
+    // documento. O robô não pode depender só de o documento trocar para saber
+    // que a lista respondeu.
+    const site = await startFakeLegacySite({ asyncSearch: true })
+    const adapter = adapterFor(site, { findTimeoutMs: 10_000 })
+    try {
+      assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
+      assert.deepEqual(await adapter.find(sampleData.protocol), { legacyNumber: '700001' })
+      assert.equal(await adapter.find('XET-2026-999999'), null)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('erro na procura fecha a sessão antes de devolver o erro', async () => {
+    const site = await startFakeLegacySite({ ignoreSearch: true })
+    const adapter = adapterFor(site, { findTimeoutMs: 1_200 })
+    try {
+      await assert.rejects(
+        () => adapter.find('XET-2026-999999'),
+        (error: unknown) => error instanceof LegacyError && error.code === 'screenUnknown',
+      )
+      assert.equal(isSessionOpen(adapter), false)
+      // A procura seguinte abre sessão nova: a que falhou não é reaproveitada.
+      await assert.rejects(
+        () => adapter.find('XET-2026-999999'),
+        (error: unknown) => error instanceof LegacyError && error.code === 'screenUnknown',
+      )
+      assert.equal(site.loginCount, 2)
+      assert.equal(isSessionOpen(adapter), false)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('close encerra a sessão que a procura deixou aberta', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site)
+    try {
+      assert.equal(await adapter.find('XET-2026-999999'), null)
+      // A procura que não achou deixa a sessão para o lançamento do mesmo
+      // chamado; se ele não vier, o `close` a encerra.
+      assert.equal(isSessionOpen(adapter), true)
+      await adapter.close()
+      assert.equal(isSessionOpen(adapter), false)
+      // Fechar de novo não quebra nada.
+      await adapter.close()
+      assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
+      assert.equal(site.loginCount, 2)
+      assert.equal(isSessionOpen(adapter), false)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('não usa a sessão de um protocolo no lançamento de outro', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site)
+    const other = {
+      ...sampleData,
+      protocol: 'XET-2026-000999',
+      request: 'Assunto de teste\nPrimeira mensagem\nProtocolo XET: XET-2026-000999',
+    }
+    try {
+      assert.equal(await adapter.find(sampleData.protocol), null)
+      assert.equal(isSessionOpen(adapter), true)
+      // A sessão aberta é do chamado anterior: o lançamento abre a dele.
+      assert.deepEqual(await adapter.launch(other), { legacyNumber: '700001' })
+      assert.equal(site.loginCount, 2)
+      assert.equal(isSessionOpen(adapter), false)
+    } finally {
+      await adapter.close()
+      await site.close()
     }
   })
 })

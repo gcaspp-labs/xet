@@ -82,6 +82,13 @@ export type FakeLegacyOptions = {
    * página. Não pode virar "Cliente não encontrado".
    */
   unreadableNextButton?: boolean
+  /**
+   * A busca da lista responde atualizando a grade no mesmo documento, sem
+   * recarregar a página: imita a GeneXus que devolve a consulta por baixo. O
+   * robô não pode depender só de o documento trocar para saber que a lista
+   * respondeu.
+   */
+  asyncSearch?: boolean
 }
 
 const ROBOT_USER = 'robo'
@@ -112,7 +119,14 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     launches: [] as FakeLaunch[],
     loginCount: 0,
     noticesShown: 0,
-    loggedIn: false,
+    sessions: new Set<string>(),
+    nextSessionId: 0,
+    /**
+     * Último filtro de busca de cada sessão. O 4R guarda o filtro e a lista
+     * abre filtrada mesmo sem o parâmetro no endereço; cada login tem o seu,
+     * e uma sessão nova começa limpa.
+     */
+    filters: new Map<string, string>(),
     noticeShownOnce: false,
     finishedAtReadonly: options.finishedAtReadonly ?? false,
     menuDelayMs: options.menuDelayMs ?? 0,
@@ -121,6 +135,7 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     emptyClientLookup: options.emptyClientLookup ?? false,
     clientRowsDelayMs: options.clientRowsDelayMs ?? 0,
     unreadableNextButton: options.unreadableNextButton ?? false,
+    asyncSearch: options.asyncSearch ?? false,
     clientLookupServedAt: undefined as number | undefined,
   }
 
@@ -155,7 +170,9 @@ type State = {
   launches: FakeLaunch[]
   loginCount: number
   noticesShown: number
-  loggedIn: boolean
+  sessions: Set<string>
+  nextSessionId: number
+  filters: Map<string, string>
   noticeShownOnce: boolean
   finishedAtReadonly: boolean
   menuDelayMs: number
@@ -164,20 +181,22 @@ type State = {
   emptyClientLookup: boolean
   clientRowsDelayMs: number
   unreadableNextButton: boolean
+  asyncSearch: boolean
   clientLookupServedAt: number | undefined
 }
 
 async function handle(state: State, request: IncomingMessage, response: ServerResponse): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1')
   const method = request.method ?? 'GET'
-  state.loggedIn = hasSession(request)
+  const session = sessionOf(state, request)
 
   if (method === 'POST' && url.pathname === '/entrar') {
     const body = await readBody(request)
     if (body.get('usuario') === ROBOT_USER && body.get('senha') === ROBOT_PASSWORD) {
+      const sessionId = String((state.nextSessionId += 1))
+      state.sessions.add(sessionId)
       state.loginCount += 1
-      state.loggedIn = true
-      response.writeHead(303, { Location: '/', 'Set-Cookie': 'sessao=ok; Path=/' })
+      response.writeHead(303, { Location: '/', 'Set-Cookie': `sessao=${sessionId}; Path=/` })
       response.end()
       return
     }
@@ -185,7 +204,7 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
     return
   }
 
-  if (!state.loggedIn) {
+  if (session === undefined) {
     send(response, 200, loginPage())
     return
   }
@@ -215,13 +234,13 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
     case '/':
       send(response, 200, menuPage(state))
       return
-    case '/tecnicos':
-      send(
-        response,
-        200,
-        techniciansPage(state, url.searchParams.get('busca') ?? '', url.searchParams.get('status') ?? 'P'),
-      )
+    case '/tecnicos': {
+      // O 4R guarda o último filtro da sessão: sem o parâmetro no endereço
+      // (como no retorno do cadastro para a lista), a lista abre filtrada.
+      const search = resolveSearch(state, session, url)
+      send(response, 200, techniciansPage(state, search, url.searchParams.get('status') ?? 'P'))
       return
+    }
     case '/prompt-cliente':
       state.clientLookupServedAt = Date.now()
       send(
@@ -250,8 +269,28 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
   }
 }
 
-function hasSession(request: IncomingMessage): boolean {
-  return (request.headers.cookie ?? '').split(';').some((part) => part.trim() === 'sessao=ok')
+/** A sessão do cookie, quando ele aponta para um login válido. */
+function sessionOf(state: State, request: IncomingMessage): string | undefined {
+  for (const part of (request.headers.cookie ?? '').split(';')) {
+    const [name, value] = part.trim().split('=')
+    if (name === 'sessao' && value !== undefined && state.sessions.has(value)) {
+      return value
+    }
+  }
+  return undefined
+}
+
+/**
+ * Filtro de busca da lista nesta sessão: o parâmetro do endereço vale e fica
+ * guardado; sem ele, a lista abre com o último filtro da sessão, como o 4R.
+ */
+function resolveSearch(state: State, session: string, url: URL): string {
+  const fromAddress = url.searchParams.get('busca')
+  if (fromAddress !== null) {
+    state.filters.set(session, fromAddress)
+    return fromAddress
+  }
+  return state.filters.get(session) ?? ''
 }
 
 async function readBody(request: IncomingMessage): Promise<URLSearchParams> {
@@ -380,9 +419,34 @@ function techniciansPage(state: State, search: string, status: string): string {
          }, ${state.gridDelayMs})</script>`
       : body
 
+  // A GeneXus pode responder a busca no mesmo documento. O robô não pode
+  // depender só da troca da página para saber que a lista respondeu.
+  const asyncSearchScript = state.asyncSearch
+    ? `<script>(function () {
+         var form = document.querySelector('form')
+         form.addEventListener('submit', function (event) {
+           event.preventDefault()
+           var params = new URLSearchParams(new FormData(form))
+           fetch(form.action + '?' + params.toString())
+             .then(function (response) { return response.text() })
+             .then(function (html) {
+               var parsed = new DOMParser().parseFromString(html, 'text/html')
+               var source = parsed.getElementById('lista-grade')
+               var target = document.getElementById('lista-grade')
+               if (source !== null && target !== null) {
+                 target.innerHTML = source.innerHTML
+               }
+             })
+         })
+       })()</script>`
+    : ''
+
   return page(
     'Atendimentos Cadastrados',
     `<h1>Atendimentos Cadastrados</h1>
+     <table id="layout">
+       <tr><td>Layout da tela</td><td>Fora da grade</td></tr>
+     </table>
      <form method="get" action="/tecnicos">
        <label for="vATENDIMENTOSTATUS">STATUS</label>
        <select id="vATENDIMENTOSTATUS" name="status" onchange="this.form.submit()">${statusOptions}</select>
@@ -391,7 +455,8 @@ function techniciansPage(state: State, search: string, status: string): string {
      </form>
      <input type="image" id="INSERT" title="Inserir" alt="Inserir" src="${TRANSPARENT_GIF}"
             onclick="location.href='/novo';return false">
-     ${grid}`,
+     <div id="lista-grade">${grid}</div>
+     ${asyncSearchScript}`,
   )
 }
 
