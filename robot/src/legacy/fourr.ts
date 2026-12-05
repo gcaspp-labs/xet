@@ -4,7 +4,7 @@ import type { FindResult, LaunchData, LaunchResult, LegacyAdapter } from './adap
 import { LegacyError } from './adapter.js'
 import { enterLegacy, openRegistration, openTechniciansList } from './navigation.js'
 import type { NavigationConfig } from './navigation.js'
-import { escapeRegExp, firstExisting, waitUntil } from './locators.js'
+import { delay, escapeRegExp, firstExisting, waitUntil } from './locators.js'
 import type { Logger } from '../log.js'
 
 /**
@@ -234,14 +234,6 @@ export class FourRAdapter implements LegacyAdapter {
 
   async close(): Promise<void> {
     await this.discardSession()
-  }
-
-  /**
-   * Há sessão aberta? Serve ao teste e ao diagnóstico: um chamado por vez, e
-   * nada pode ficar aberto depois que ele termina (com ou sem erro).
-   */
-  isSessionOpen(): boolean {
-    return this.session !== undefined
   }
 
   /**
@@ -776,11 +768,17 @@ export class FourRAdapter implements LegacyAdapter {
    *
    * `waitForLoadState('load')` depois da ação não serve: o documento atual já
    * está carregado, então ele volta na hora, antes de a submissão sair e a
-   * grade nova chegar. Aqui a navegação é registrada **antes** da ação. Se a
-   * GeneXus responder sem trocar o documento (AJAX/postback na mesma página),
-   * a lista conta como respondida quando o campo fica com o valor pedido e a
-   * grade para de mudar por uma janela curta. Sem navegação e sem essa
-   * resposta, é tela desconhecida — nunca "não encontrado".
+   * grade nova chegar. Aqui a navegação é registrada **antes** da ação, pelo
+   * `framenavigated` do quadro principal (o `waitForNavigation` está
+   * obsoleto no Playwright). Se a GeneXus responder sem trocar o documento
+   * (AJAX/postback na mesma página), a lista conta como respondida quando o
+   * campo fica com o valor pedido e a grade para de mudar por uma janela
+   * curta. Sem navegação e sem essa resposta, é tela desconhecida — nunca
+   * "não encontrado".
+   *
+   * Os dois lados da corrida compartilham um `AbortController`: quem vence
+   * aborta o outro, que não fica consultando a página até o
+   * `ACTION_TIMEOUT_MS`.
    */
   private async submitFilter(
     page: Page,
@@ -788,24 +786,40 @@ export class FourRAdapter implements LegacyAdapter {
     field: FieldSelector,
     value: string,
   ): Promise<void> {
-    const navigation = page
-      .waitForNavigation({ waitUntil: 'load', timeout: ACTION_TIMEOUT_MS })
-      .then(() => 'reload' as const)
-      .catch(() => undefined)
-    await action()
-    const responded = await Promise.race([
-      navigation,
-      waitUntil(async () => {
-        if ((await this.filterValue(page, field)) !== value) {
-          return false
-        }
-        return this.gridSettled(page, SEARCH_SETTLE_MS)
-      }, ACTION_TIMEOUT_MS).then((settled) => (settled ? ('updated' as const) : undefined)),
-    ])
-    if (responded === undefined) {
-      throw new LegacyError('screenUnknown', {
-        cause: new Error('a lista não respondeu ao filtro'),
-      })
+    const controller = new AbortController()
+    const signal = controller.signal
+    try {
+      const navigation = page
+        .waitForEvent('framenavigated', {
+          predicate: (frame) => frame === page.mainFrame(),
+          timeout: ACTION_TIMEOUT_MS,
+          signal,
+        })
+        // Mantém o comportamento antigo: só conta a navegação depois do `load`.
+        .then(() => page.waitForLoadState('load', { timeout: ACTION_TIMEOUT_MS, signal }))
+        .then(() => 'reload' as const)
+        .catch(() => undefined)
+      await action()
+      const responded = await Promise.race([
+        navigation,
+        waitUntil(
+          async () => {
+            if ((await this.filterValue(page, field)) !== value) {
+              return false
+            }
+            return this.gridSettled(page, SEARCH_SETTLE_MS, signal)
+          },
+          ACTION_TIMEOUT_MS,
+          signal,
+        ).then((settled) => (settled ? ('updated' as const) : undefined)),
+      ])
+      if (responded === undefined) {
+        throw new LegacyError('screenUnknown', {
+          cause: new Error('a lista não respondeu ao filtro'),
+        })
+      }
+    } finally {
+      controller.abort()
     }
     // Documento novo ou não, o campo tem de ficar com o valor pedido: sem isso
     // o chamador digitaria o protocolo numa lista que não aplicou o filtro.
@@ -830,12 +844,18 @@ export class FourRAdapter implements LegacyAdapter {
     }
   }
 
-  /** A grade da lista ficou igual por `windowMs`? */
-  private async gridSettled(page: Page, windowMs: number): Promise<boolean> {
+  /**
+   * A grade da lista ficou igual por `windowMs`? Com um `signal`, a janela é
+   * interrompida no abort (quem já respondeu não espera o outro lado).
+   */
+  private async gridSettled(page: Page, windowMs: number, signal?: AbortSignal): Promise<boolean> {
     let before: string
     try {
       before = JSON.stringify(await this.dataRows(page))
-      await page.waitForTimeout(windowMs)
+      await delay(windowMs, signal)
+      if (signal?.aborted === true) {
+        return false
+      }
       const after = JSON.stringify(await this.dataRows(page))
       return before === after
     } catch {

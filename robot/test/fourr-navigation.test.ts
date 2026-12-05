@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { FourRAdapter } from '../src/legacy/fourr.js'
 import { LegacyError } from '../src/legacy/adapter.js'
+import { isSessionOpen } from './helpers/adapter-session.js'
 import { startFakeLegacySite } from './helpers/fake-legacy-site.js'
 import { sampleData } from './helpers/sample-data.js'
 
@@ -459,14 +460,14 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
         () => adapter.find('XET-2026-999999'),
         (error: unknown) => error instanceof LegacyError && error.code === 'screenUnknown',
       )
-      assert.equal(adapter.isSessionOpen(), false)
+      assert.equal(isSessionOpen(adapter), false)
       // A procura seguinte abre sessão nova: a que falhou não é reaproveitada.
       await assert.rejects(
         () => adapter.find('XET-2026-999999'),
         (error: unknown) => error instanceof LegacyError && error.code === 'screenUnknown',
       )
       assert.equal(site.loginCount, 2)
-      assert.equal(adapter.isSessionOpen(), false)
+      assert.equal(isSessionOpen(adapter), false)
     } finally {
       await adapter.close()
       await site.close()
@@ -480,14 +481,14 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
       assert.equal(await adapter.find('XET-2026-999999'), null)
       // A procura que não achou deixa a sessão para o lançamento do mesmo
       // chamado; se ele não vier, o `close` a encerra.
-      assert.equal(adapter.isSessionOpen(), true)
+      assert.equal(isSessionOpen(adapter), true)
       await adapter.close()
-      assert.equal(adapter.isSessionOpen(), false)
+      assert.equal(isSessionOpen(adapter), false)
       // Fechar de novo não quebra nada.
       await adapter.close()
       assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
       assert.equal(site.loginCount, 2)
-      assert.equal(adapter.isSessionOpen(), false)
+      assert.equal(isSessionOpen(adapter), false)
     } finally {
       await adapter.close()
       await site.close()
@@ -504,11 +505,11 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
     }
     try {
       assert.equal(await adapter.find(sampleData.protocol), null)
-      assert.equal(adapter.isSessionOpen(), true)
+      assert.equal(isSessionOpen(adapter), true)
       // A sessão aberta é do chamado anterior: o lançamento abre a dele.
       assert.deepEqual(await adapter.launch(other), { legacyNumber: '700001' })
       assert.equal(site.loginCount, 2)
-      assert.equal(adapter.isSessionOpen(), false)
+      assert.equal(isSessionOpen(adapter), false)
     } finally {
       await adapter.close()
       await site.close()
