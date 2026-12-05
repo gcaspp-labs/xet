@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LegacyError, type LegacyAdapter } from '../src/legacy/adapter.js'
 import { FakeLegacyAdapter } from '../src/legacy/fake.js'
-import { createLogger } from '../src/log.js'
+import { FourRAdapter } from '../src/legacy/fourr.js'
+import { createLogger, type Logger } from '../src/log.js'
 import { runRobotLoop } from '../src/loop.js'
 import { createWakeGate } from '../src/wake.js'
 import { XetClient } from '../src/xet/client.js'
+import { startFakeLegacySite } from './helpers/fake-legacy-site.js'
 import { FakeXetServer, type FakeClaim } from './helpers/fake-xet.js'
 import { sampleData } from './helpers/sample-data.js'
 import { sleep, waitFor } from './helpers/wait.js'
@@ -28,6 +30,7 @@ async function startRobot(
   options: {
     claims?: FakeClaim[]
     adapter?: LegacyAdapter
+    adapterFor?: (logger: Logger) => LegacyAdapter
     reportFailures?: number
     reportNetworkFailures?: number
     reportRetryMs?: number
@@ -56,7 +59,7 @@ async function startRobot(
     secrets: options.secrets ?? [],
     write: (line) => logs.push(line),
   })
-  const adapter = options.adapter ?? new FakeLegacyAdapter()
+  const adapter = options.adapter ?? options.adapterFor?.(logger) ?? new FakeLegacyAdapter()
   const gate = createWakeGate()
   const controller = new AbortController()
   const loop = runRobotLoop({
@@ -475,6 +478,52 @@ describe('laço do robô com XET falso', () => {
       assert.ok(robot.logs.join('\n').includes('result delivered'))
     } finally {
       await robot.stop()
+    }
+  })
+
+  it('toda linha de erro do laço traz o passo, inclusive "legacy failed"', async () => {
+    // O fluxo completo com o adaptador real e a tela falsa: o cliente 999 não
+    // existe na lista, então a falha é do passo "cliente".
+    const site = await startFakeLegacySite()
+    const robot = await startRobot({
+      claims: [{ claimId: 'c1', data: { ...sampleData, protocol: 'XET-2026-000658', clientCode: '999' } }],
+      adapterFor: (logger) =>
+        new FourRAdapter(
+          { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+          logger,
+          { headless: true },
+        ),
+    })
+    try {
+      await waitFor(
+        () => robot.xet.results.length === 1,
+        'o resultado do cliente inexistente',
+        20_000,
+      )
+
+      const errors = robot.logs
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.level === 'error')
+      // Toda linha de erro do laço leva `step` preenchido.
+      assert.ok(errors.length > 0)
+      assert.ok(errors.every((line) => typeof line.step === 'string' && line.step !== ''))
+
+      const adapterError = errors.find((line) => line.event === 'legacy error')
+      assert.ok(adapterError !== undefined)
+      assert.equal(adapterError.step, 'cliente')
+      // O motivo do erro pronto (sem `cause`) também aparece na linha.
+      assert.match(
+        String(adapterError.message),
+        /Cliente não encontrado na lista do legado/,
+      )
+
+      const failed = errors.find((line) => line.event === 'legacy failed')
+      assert.ok(failed !== undefined)
+      assert.equal(failed.step, 'cliente')
+      assert.match(String(failed.errorReason), /Cliente não encontrado na lista do legado/)
+    } finally {
+      await robot.stop()
+      await site.close()
     }
   })
 })

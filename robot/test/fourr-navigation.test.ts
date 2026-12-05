@@ -652,4 +652,33 @@ describe('FourRAdapter: passo, hora e nomes da lista no log', () => {
       await site.close()
     }
   })
+
+  it('mantém o motivo no log quando o LegacyError pronto não tem cause', async () => {
+    // "Cliente não encontrado" é um `fieldRefused` criado sem `cause`: a
+    // mensagem do próprio erro é o único lugar com o motivo.
+    const site = await startFakeLegacySite()
+    const { lines, logger } = recorder()
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+      logger,
+      { headless: true },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, clientCode: '999' }),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'fieldRefused' &&
+          error.fieldMessage === 'Cliente não encontrado na lista do legado',
+      )
+      const error = errorLines(lines).find((line) => line.event === 'legacy error')
+      assert.ok(error !== undefined)
+      assert.equal(error.step, 'cliente')
+      assert.equal(error.cause, undefined)
+      assert.match(String(error.message), /Cliente não encontrado na lista do legado/)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
 })

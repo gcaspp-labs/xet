@@ -43,6 +43,11 @@ export interface LegacyAdapter {
   find(protocol: string): Promise<FindResult>
   /** Fecha os recursos abertos (o navegador, na implementação real). */
   close?(): Promise<void>
+  /**
+   * O passo da tela em que o robô está agora. O laço usa no log de erro para
+   * que toda linha de falha traga `step`, mesmo quando o erro não o carrega.
+   */
+  currentStep?(): string
 }
 
 /** Os erros neutros do contrato. */

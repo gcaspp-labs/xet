@@ -198,7 +198,7 @@ export class FourRAdapter implements LegacyAdapter {
       })
       await this.discardSession()
     }
-    const session = this.session ?? (await this.openSession(data.protocol))
+    const session = this.session ?? (await this.openSessionNeutral(data.protocol, 'setup'))
     try {
       const { page } = session
       await enterLegacy(page, this.entryConfig(), this.logger, this.reportNavigationStep)
@@ -224,7 +224,7 @@ export class FourRAdapter implements LegacyAdapter {
     // Sobra de um chamado anterior (um `find` que achou o lançamento, por
     // exemplo) não pode ser reaproveitada: fecha antes de abrir a nova.
     await this.discardSession()
-    const session = await this.openSession(protocol)
+    const session = await this.openSessionNeutral(protocol, phase)
     try {
       const { page } = session
       await enterLegacy(page, this.entryConfig(), this.logger, this.reportNavigationStep)
@@ -250,6 +250,14 @@ export class FourRAdapter implements LegacyAdapter {
     await this.discardSession()
   }
 
+  /**
+   * O passo da tela em que o robô está. O laço usa no log de erro: a linha
+   * `legacy failed` também precisa do passo, e o erro sozinho não o carrega.
+   */
+  currentStep(): string {
+    return this.step
+  }
+
   /** A navegação avisa o passo; o log de erro usa o último que falhou. */
   private readonly reportNavigationStep = (step: NavigationStep): void => {
     this.step = step
@@ -267,6 +275,9 @@ export class FourRAdapter implements LegacyAdapter {
         protocol,
         step: this.step,
         code: error.code,
+        // O erro pronto nem sempre tem `cause` (ex.: cliente fora da lista):
+        // a mensagem do próprio erro é o único lugar com o motivo.
+        message: error.message,
         ...(error.details ?? {}),
         ...(error.cause === undefined ? {} : { cause: describeCause(error.cause) }),
       })
@@ -305,6 +316,21 @@ export class FourRAdapter implements LegacyAdapter {
       // Sessão que nem chegou a abrir não fica pendurada.
       await browser.close().catch(() => undefined)
       throw error
+    }
+  }
+
+  /**
+   * Abre a sessão do chamado. A falha ao abrir também é um erro do robô: passa
+   * por `neutralError` para sair no log com a hora, o passo e o motivo.
+   */
+  private async openSessionNeutral(
+    protocol: string,
+    phase: 'setup' | 'fill',
+  ): Promise<LegacySession> {
+    try {
+      return await this.openSession(protocol)
+    } catch (error) {
+      throw this.neutralError(error, phase, protocol)
     }
   }
 
