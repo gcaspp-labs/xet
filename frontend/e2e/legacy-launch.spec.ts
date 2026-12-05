@@ -43,6 +43,30 @@ async function statusOf(page: Page) {
   return (await response.json()) as Status
 }
 
+// Um lançamento com erro como o status devolve, para as rotas interceptadas dos
+// testes de paginação, que precisam de mais itens do que o banco do teste teria.
+type FakeLaunchError = {
+  ticketId: number
+  protocol: string
+  contact: string
+  organization: string
+  reason: string
+  kind: string
+  attempts: number
+  maxAttempts: number
+}
+
+const fakeLaunchError = (n: number): FakeLaunchError => ({
+  ticketId: n,
+  protocol: `2026120300${String(n).padStart(3, '0')}`,
+  contact: `Contato ${n}`,
+  organization: 'Prefeitura de Campinas',
+  reason: 'Legado fora do ar.',
+  kind: 'unavailable',
+  attempts: 2,
+  maxAttempts: 5,
+})
+
 // Deixa o setor do teste conectado, como o celular do setor: o sino do
 // supervisor mostraria o número desconectado e a contagem deixaria de medir só
 // a pausa do lançamento.
@@ -237,27 +261,7 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
 }) => {
   // O status vem inteiro e a paginação é só da tela: a rota é interceptada para
   // montar 11 erros, mais do que um banco real teria num teste só.
-  type ErrorItem = {
-    ticketId: number
-    protocol: string
-    contact: string
-    organization: string
-    reason: string
-    kind: string
-    attempts: number
-    maxAttempts: number
-  }
-  const errorOf = (n: number): ErrorItem => ({
-    ticketId: n,
-    protocol: `2026120300${String(n).padStart(3, '0')}`,
-    contact: `Contato ${n}`,
-    organization: 'Prefeitura de Campinas',
-    reason: 'Legado fora do ar.',
-    kind: 'unavailable',
-    attempts: 2,
-    maxAttempts: 5,
-  })
-  let errors = Array.from({ length: 11 }, (_, index) => errorOf(index + 1))
+  let errors = Array.from({ length: 11 }, (_, index) => fakeLaunchError(index + 1))
   let statusCalls = 0
   const status = () => ({
     launched: 0,
@@ -319,6 +323,46 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
   await expect(page.getByText('Contato 10', { exact: true })).toBeVisible()
   await expect(page.getByText(/Página \d+ de \d+/)).toHaveCount(0)
   await expect(page).not.toHaveURL(/[?&]pagina=/)
+})
+
+test('a página pedida no endereço se mantém quando a primeira consulta falha', async ({ page }) => {
+  // Abrir direto o link em ?pagina=2 com a primeira consulta falhando não pode
+  // corrigir o endereço para a página 1 antes de qualquer dado chegar: a página
+  // pedida fica, e a consulta seguinte já mostra a página 2.
+  const errors = Array.from({ length: 11 }, (_, index) => fakeLaunchError(index + 1))
+  let statusCalls = 0
+  await page.route('**/api/legacy-launch/status', (route) => {
+    statusCalls++
+    if (statusCalls === 1) {
+      return route.fulfill({ status: 500, json: { error: 'Legado indisponível.' } })
+    }
+    return route.fulfill({
+      json: {
+        launched: 0,
+        failed: errors.length,
+        pending: 0,
+        waitingRetry: 0,
+        waitingRetryAttempt: 0,
+        errors,
+        paused: null,
+      },
+    })
+  })
+  const row = (n: number) => page.getByRole('row', { name: new RegExp(`Contato ${n}\\b`) })
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/legado?pagina=2')
+
+  // A falha aparece, e o endereço continua na página pedida.
+  await expect(page.getByText('A lista de erros não pôde ser atualizada.')).toBeVisible()
+  await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
+
+  // A consulta volta sozinha na atualização de 5 s: a página 2 é a que aparece,
+  // com o rodapé dela, sem o endereço pular para a 1.
+  await expect(row(11)).toBeVisible({ timeout: 10_000 })
+  await expect(row(1)).toHaveCount(0)
+  await expect(page.getByText('Página 2 de 2 · 11 lançamentos')).toBeVisible()
+  await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
 })
 
 test('a chave do automático salva na hora e funciona durante a pausa', async ({ page }) => {

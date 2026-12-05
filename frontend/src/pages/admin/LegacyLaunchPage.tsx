@@ -402,12 +402,14 @@ function Tentativas({ item }: { item: LegacyLaunchError }) {
 
 function CartaoErros({
   errors,
+  loaded,
   loading,
   outdated,
   retryingId,
   onRetry,
 }: {
   errors: LegacyLaunchError[]
+  loaded: boolean
   loading: boolean
   outdated: boolean
   retryingId: number | undefined
@@ -420,15 +422,16 @@ function CartaoErros({
   // Página além da última mostra a última; fora isso, a página escolhida se
   // mantém quando o status é atualizado a cada 5 s. Quando um Tentar de novo
   // esvazia a última página, o endereço é corrigido para a anterior, sem nova
-  // entrada no histórico (regra 9 de interface.md). A espera de carregar não
-  // corrige nada: a lista ainda não chegou.
+  // entrada no histórico (regra 9 de interface.md). A espera de carregar e a
+  // consulta que falhou antes do primeiro dado não corrigem nada: a lista ainda
+  // não chegou, e a página pedida no endereço fica como está.
   const current = Math.min(asked, totalPages)
   const shown = errors.slice((current - 1) * pageSize, current * pageSize)
   useEffect(() => {
-    if (!loading && asked > totalPages) {
+    if (loaded && !loading && asked > totalPages) {
       update({ [pageParam]: totalPages === 1 ? null : String(totalPages) }, true)
     }
-  }, [loading, asked, totalPages, update])
+  }, [loaded, loading, asked, totalPages, update])
   const tentarLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
   return (
     <Card>
@@ -709,6 +712,7 @@ export default function LegacyLaunchPage() {
         )}
         <CartaoErros
           errors={status.data?.errors ?? []}
+          loaded={status.data !== undefined}
           loading={status.isPending}
           outdated={status.isError}
           retryingId={retry.isPending ? retry.variables : undefined}
