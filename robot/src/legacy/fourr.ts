@@ -4,7 +4,7 @@ import type { Browser, BrowserContext, Frame, Locator, Page } from 'playwright'
 import type { FindResult, LaunchData, LaunchResult, LegacyAdapter } from './adapter.js'
 import { LegacyError } from './adapter.js'
 import { enterLegacy, openRegistration, openTechniciansList } from './navigation.js'
-import type { NavigationConfig } from './navigation.js'
+import type { NavigationConfig, NavigationStep } from './navigation.js'
 import { delay, escapeRegExp, firstExisting, waitUntil } from './locators.js'
 import type { Logger } from '../log.js'
 
@@ -165,9 +165,20 @@ type LegacySession = {
   protocol: string
 }
 
+/** Os passos do preenchimento e da busca; o mais específico que o robô sabe. */
+type FillStep = 'busca' | 'cliente' | 'setor' | 'usuario' | 'sistema' | 'textos' | 'confirmar'
+
+type Step = NavigationStep | FillStep
+
 export class FourRAdapter implements LegacyAdapter {
   /** A sessão aberta do chamado atual; `undefined` quando não há nenhuma. */
   private session: LegacySession | undefined
+  /**
+   * Em que passo da tela o robô está. A navegação avisa quando entra no login,
+   * no aviso e no menu; o preenchimento e a busca marcam cada etapa. O erro
+   * leva o passo para o log, mesmo quando já é um `LegacyError` pronto.
+   */
+  private step: Step = 'login'
 
   constructor(
     private readonly config: FourRConfig,
@@ -177,6 +188,7 @@ export class FourRAdapter implements LegacyAdapter {
 
   async launch(data: LaunchData): Promise<LaunchResult> {
     let phase: 'setup' | 'fill' | 'confirm' = 'setup'
+    this.step = 'login'
     // O `launch` do mesmo chamado usa a sessão que o `find` deixou; sozinho,
     // abre a própria. Sessão de outro protocolo nunca é reaproveitada.
     if (this.session !== undefined && this.session.protocol !== data.protocol) {
@@ -189,9 +201,9 @@ export class FourRAdapter implements LegacyAdapter {
     const session = this.session ?? (await this.openSession(data.protocol))
     try {
       const { page } = session
-      await enterLegacy(page, this.entryConfig(), this.logger)
-      await openTechniciansList(page)
-      await openRegistration(page)
+      await enterLegacy(page, this.entryConfig(), this.logger, this.reportNavigationStep)
+      await openTechniciansList(page, this.reportNavigationStep)
+      await openRegistration(page, this.reportNavigationStep)
       phase = 'fill'
       await this.fillRegistration(page, data)
       phase = 'confirm'
@@ -208,14 +220,15 @@ export class FourRAdapter implements LegacyAdapter {
 
   async find(protocol: string): Promise<FindResult> {
     let phase: 'setup' | 'fill' = 'setup'
+    this.step = 'login'
     // Sobra de um chamado anterior (um `find` que achou o lançamento, por
     // exemplo) não pode ser reaproveitada: fecha antes de abrir a nova.
     await this.discardSession()
     const session = await this.openSession(protocol)
     try {
       const { page } = session
-      await enterLegacy(page, this.entryConfig(), this.logger)
-      await openTechniciansList(page)
+      await enterLegacy(page, this.entryConfig(), this.logger, this.reportNavigationStep)
+      await openTechniciansList(page, this.reportNavigationStep)
       phase = 'fill'
       const legacyNumber = await this.findInList(page, protocol)
       this.logger.info('find finished', { protocol, found: legacyNumber !== null })
@@ -237,17 +250,34 @@ export class FourRAdapter implements LegacyAdapter {
     await this.discardSession()
   }
 
+  /** A navegação avisa o passo; o log de erro usa o último que falhou. */
+  private readonly reportNavigationStep = (step: NavigationStep): void => {
+    this.step = step
+  }
+
   /**
    * Deixa todo erro do Playwright num erro neutro. O erro original vai como
    * `cause`, mas nunca com credencial: a senha não é digitada em mensagem nem
-   * em URL.
+   * em URL. Toda linha de erro leva o passo da tela em que o robô estava e o
+   * motivo original, inclusive quando o erro já é um `LegacyError` pronto.
    */
   private neutralError(error: unknown, phase: 'setup' | 'fill' | 'confirm', protocol: string): LegacyError {
     if (error instanceof LegacyError) {
-      this.logger.error('legacy error', { protocol, code: error.code })
+      this.logger.error('legacy error', {
+        protocol,
+        step: this.step,
+        code: error.code,
+        ...(error.details ?? {}),
+        ...(error.cause === undefined ? {} : { cause: describeCause(error.cause) }),
+      })
       return error
     }
-    this.logger.error('legacy failure', { protocol, phase, error })
+    this.logger.error('legacy failure', {
+      protocol,
+      step: this.step,
+      phase,
+      error: describeCause(error),
+    })
     if (isUnavailable(error)) {
       return new LegacyError('unavailable', { cause: error })
     }
@@ -296,11 +326,16 @@ export class FourRAdapter implements LegacyAdapter {
    * fim, o Confirmar.
    */
   private async fillRegistration(page: Page, data: LaunchData): Promise<void> {
+    this.step = 'setor'
     await this.setChoice(page, SELECTORS.fields.sector, data.sector)
+    this.step = 'cliente'
     await this.setClientCode(page, data.clientCode)
     const optionTimeout = this.options.optionTimeoutMs ?? ACTION_TIMEOUT_MS
+    this.step = 'usuario'
     await this.setChoice(page, SELECTORS.fields.user, data.user, optionTimeout)
+    this.step = 'sistema'
     await this.setChoice(page, SELECTORS.fields.system, data.system, optionTimeout)
+    this.step = 'textos'
     await this.setChoice(page, SELECTORS.fields.status, CONCLUDED_STATUS)
     await this.fillFinishedAt(page, data)
     await this.setText(page, SELECTORS.fields.contactName, data.contactName)
@@ -533,6 +568,7 @@ export class FourRAdapter implements LegacyAdapter {
    * Atendimentos Cadastrados. O número é o da linha com a linha do protocolo.
    */
   private async confirm(page: Page, protocol: string): Promise<string> {
+    this.step = 'confirmar'
     const button = page.locator(SELECTORS.registration.confirm).first()
     if ((await button.count()) === 0) {
       throw new LegacyError('screenUnknown', { cause: new Error('botão de confirmar não encontrado') })
@@ -584,6 +620,7 @@ export class FourRAdapter implements LegacyAdapter {
   }
 
   private async findInList(page: Page, protocol: string): Promise<string | null> {
+    this.step = 'busca'
     const needle = `${PROTOCOL_LINE_PREFIX} ${protocol}`
     await this.clearStatusFilter(page)
     const filter = await this.control(page, SELECTORS.find.filter)
@@ -959,7 +996,13 @@ export class FourRAdapter implements LegacyAdapter {
     await control.fill(value)
     const option = page.getByRole('option', { name: value, exact: true }).first()
     if ((await option.count()) === 0) {
-      throw this.missingOptionError(field, value)
+      // Os nomes que a lista oferecia naquele momento ajudam a corrigir o
+      // de-para sem abrir a tela. Nenhum deles é senha.
+      const offered = await page
+        .getByRole('option')
+        .allInnerTexts()
+        .catch(() => [] as string[])
+      throw this.missingOptionError(field, value, offered)
     }
     await option.click()
   }
@@ -984,18 +1027,29 @@ export class FourRAdapter implements LegacyAdapter {
         return match
       }
       if (Date.now() >= deadline) {
-        throw this.missingOptionError(field, value)
+        throw this.missingOptionError(field, value, options)
       }
       await page.waitForTimeout(200)
     }
   }
 
-  private missingOptionError(field: FieldSelector, value: string): LegacyError {
+  /**
+   * Erro de de-para: leva, para o log, o campo, o valor procurado e os nomes
+   * que a lista oferecia quando o robô desistiu. A mensagem ao XET continua a
+   * mesma (`fieldMessage`).
+   */
+  private missingOptionError(
+    field: FieldSelector,
+    value: string,
+    options: readonly string[] = [],
+  ): LegacyError {
+    const details = { field: field.labels[0] ?? '', value, options }
     if (field.missing !== undefined) {
-      return new LegacyError('fieldRefused', { fieldMessage: field.missing })
+      return new LegacyError('fieldRefused', { fieldMessage: field.missing, details })
     }
     return new LegacyError('screenUnknown', {
       cause: new Error(`opção "${value}" não está na lista do campo "${field.labels[0] ?? ''}"`),
+      details,
     })
   }
 
@@ -1068,6 +1122,22 @@ function findFieldError(text: string): string | undefined {
     }
   }
   return undefined
+}
+
+/**
+ * O motivo do erro em algo que o `JSON.stringify` não descarta: `Error` vira
+ * `{ name, message }` (as propriedades do erro não são enumeráveis) e o
+ * `cause` encadeado é mantido, para o log dizer o que falhou de verdade.
+ */
+function describeCause(value: unknown, depth = 0): unknown {
+  if (value instanceof Error) {
+    const info: Record<string, unknown> = { name: value.name, message: value.message }
+    if (value.cause !== undefined && depth < 3) {
+      info.cause = describeCause(value.cause, depth + 1)
+    }
+    return info
+  }
+  return value
 }
 
 function isUnavailable(error: unknown): boolean {
