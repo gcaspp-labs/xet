@@ -169,9 +169,12 @@ paginação ficam de fora.
 
 A submissão do filtro (Status ou Solicitação) só conta como respondida quando o
 documento troca **ou**, se a GeneXus responder no mesmo documento, quando o campo
-fica com o valor pedido e a grade para de mudar por 2,5 s. Não basta esperar o
-`load` depois da ação: o documento atual já está carregado e o robô leria a grade
-velha. Sem nenhuma das duas respostas, o resultado é `screenUnknown`.
+fica com o valor pedido e a grade para de mudar por 2,5 s. Troca de documento é a
+página nova, não a navegação no mesmo documento: o robô marca o documento antes
+da ação e só conta quando a marca some, porque hash e `pushState` também disparam
+o evento de navegação sem recarregar a grade. Não basta esperar o `load` depois da
+ação: o documento atual já está carregado e o robô leria a grade velha. Sem
+nenhuma das duas respostas, o resultado é `screenUnknown`.
 
 | Item | Valor |
 | --- | --- |

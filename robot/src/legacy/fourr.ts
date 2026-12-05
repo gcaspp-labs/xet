@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
 import type { Browser, BrowserContext, Frame, Locator, Page } from 'playwright'
 import type { FindResult, LaunchData, LaunchResult, LegacyAdapter } from './adapter.js'
@@ -768,13 +769,15 @@ export class FourRAdapter implements LegacyAdapter {
    *
    * `waitForLoadState('load')` depois da ação não serve: o documento atual já
    * está carregado, então ele volta na hora, antes de a submissão sair e a
-   * grade nova chegar. Aqui a navegação é registrada **antes** da ação, pelo
-   * `framenavigated` do quadro principal (o `waitForNavigation` está
-   * obsoleto no Playwright). Se a GeneXus responder sem trocar o documento
-   * (AJAX/postback na mesma página), a lista conta como respondida quando o
-   * campo fica com o valor pedido e a grade para de mudar por uma janela
-   * curta. Sem navegação e sem essa resposta, é tela desconhecida — nunca
-   * "não encontrado".
+   * grade nova chegar. Aqui a troca de documento é registrada **antes** da
+   * ação, por uma marca posta no documento atual: um documento novo não tem a
+   * marca, e a mesma página continua com ela. O `framenavigated` sozinho não
+   * serve para isso: ele também dispara em navegação no mesmo documento (hash
+   * ou `pushState`), que não recarrega a grade. Se a GeneXus responder sem
+   * trocar o documento (AJAX/postback na mesma página), a lista conta como
+   * respondida quando o campo fica com o valor pedido e a grade para de mudar
+   * por uma janela curta. Sem troca de documento e sem essa resposta, é tela
+   * desconhecida — nunca "não encontrado".
    *
    * Os dois lados da corrida compartilham um `AbortController`: quem vence
    * aborta o outro, que não fica consultando a página até o
@@ -789,13 +792,20 @@ export class FourRAdapter implements LegacyAdapter {
     const controller = new AbortController()
     const signal = controller.signal
     try {
+      // A marca é do documento, não da sessão: recarregar a página a apaga;
+      // mudar só o endereço no mesmo documento a mantém.
+      const documentToken = randomUUID()
+      await page.evaluate((token: string) => {
+        ;(window as unknown as { __xetRobotDocument?: string }).__xetRobotDocument = token
+      }, documentToken)
       const navigation = page
-        .waitForEvent('framenavigated', {
-          predicate: (frame) => frame === page.mainFrame(),
-          timeout: ACTION_TIMEOUT_MS,
-          signal,
-        })
-        // Mantém o comportamento antigo: só conta a navegação depois do `load`.
+        .waitForFunction(
+          (token: string) =>
+            (window as unknown as { __xetRobotDocument?: string }).__xetRobotDocument !== token,
+          documentToken,
+          { polling: 100, timeout: ACTION_TIMEOUT_MS, signal },
+        )
+        // Só conta a troca depois do `load`, como antes.
         .then(() => page.waitForLoadState('load', { timeout: ACTION_TIMEOUT_MS, signal }))
         .then(() => 'reload' as const)
         .catch(() => undefined)

@@ -31,6 +31,8 @@ export type FakeLegacySite = {
   noticesShown: number
   /** Quando a última página da "Pesquisa de Clientes" foi servida (epoch ms). */
   clientLookupServedAt: number | undefined
+  /** Quantas buscas foram servidas pelo caminho de navegação no mesmo documento. */
+  liveSearchCount: number
   close(): Promise<void>
 }
 
@@ -89,6 +91,15 @@ export type FakeLegacyOptions = {
    * respondeu.
    */
   asyncSearch?: boolean
+  /**
+   * A busca muda o endereço no mesmo documento (`hash` ou `pushState`) e só
+   * depois atualiza a grade, com o atraso de `gridDelayMs`: imita a GeneXus
+   * que altera a URL sem recarregar. Essa navegação não pode contar como
+   * lista recarregada.
+   */
+  sameDocumentSearch?: 'hash' | 'pushState'
+  /** Lançamentos que a lista já tem quando o robô entra (sem passar pelo cadastro). */
+  seedLaunches?: readonly FakeLaunch[]
 }
 
 const ROBOT_USER = 'robo'
@@ -116,7 +127,7 @@ const TRANSPARENT_GIF =
 
 export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Promise<FakeLegacySite> {
   const state = {
-    launches: [] as FakeLaunch[],
+    launches: [...(options.seedLaunches ?? [])] as FakeLaunch[],
     loginCount: 0,
     noticesShown: 0,
     sessions: new Set<string>(),
@@ -136,6 +147,8 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     clientRowsDelayMs: options.clientRowsDelayMs ?? 0,
     unreadableNextButton: options.unreadableNextButton ?? false,
     asyncSearch: options.asyncSearch ?? false,
+    sameDocumentSearch: options.sameDocumentSearch,
+    liveSearchCount: 0,
     clientLookupServedAt: undefined as number | undefined,
   }
 
@@ -162,6 +175,9 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     get clientLookupServedAt() {
       return state.clientLookupServedAt
     },
+    get liveSearchCount() {
+      return state.liveSearchCount
+    },
     close: () => closeServer(server),
   }
 }
@@ -182,6 +198,8 @@ type State = {
   clientRowsDelayMs: number
   unreadableNextButton: boolean
   asyncSearch: boolean
+  sameDocumentSearch: 'hash' | 'pushState' | undefined
+  liveSearchCount: number
   clientLookupServedAt: number | undefined
 }
 
@@ -238,7 +256,17 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
       // O 4R guarda o último filtro da sessão: sem o parâmetro no endereço
       // (como no retorno do cadastro para a lista), a lista abre filtrada.
       const search = resolveSearch(state, session, url)
-      send(response, 200, techniciansPage(state, search, url.searchParams.get('status') ?? 'P'))
+      // A resposta pedida pela navegação no mesmo documento chega sem o atraso
+      // da grade: o atraso é aplicado pelo script da própria página.
+      const live = url.searchParams.get('ao_vivo') === '1'
+      if (live) {
+        state.liveSearchCount += 1
+      }
+      send(
+        response,
+        200,
+        techniciansPage(state, search, url.searchParams.get('status') ?? 'P', live),
+      )
       return
     }
     case '/prompt-cliente':
@@ -370,7 +398,7 @@ function menuPage(state: State): string {
   )
 }
 
-function techniciansPage(state: State, search: string, status: string): string {
+function techniciansPage(state: State, search: string, status: string, live = false): string {
   const rows = state.launches
     .map((launch, index) => ({ launch, number: String(FIRST_NUMBER + index) }))
     .filter(
@@ -412,7 +440,7 @@ function techniciansPage(state: State, search: string, status: string): string {
 
   // A recarga da GeneXus mostra a grade vazia e só depois as linhas.
   const grid =
-    state.gridDelayMs > 0 && rows.length > 0
+    !live && state.gridDelayMs > 0 && rows.length > 0
       ? `<div id="grade"></div>
          <script>setTimeout(function () {
            document.getElementById('grade').innerHTML = ${JSON.stringify(body)}
@@ -441,6 +469,37 @@ function techniciansPage(state: State, search: string, status: string): string {
        })()</script>`
     : ''
 
+  // A busca pode mudar só o endereço, no mesmo documento, e trazer a grade
+  // depois. Essa navegação não é recarga da lista: o robô tem de esperar a
+  // grade, não o evento de navegação.
+  const sameDocumentSearchScript =
+    state.sameDocumentSearch === undefined
+      ? ''
+      : `<script>(function () {
+         var form = document.querySelector('form')
+         form.addEventListener('submit', function (event) {
+           event.preventDefault()
+           var params = new URLSearchParams(new FormData(form))
+           if (${JSON.stringify(state.sameDocumentSearch)} === 'hash') {
+             location.hash = params.toString()
+           } else {
+             history.pushState({}, '', '?' + params.toString())
+           }
+           fetch(form.action + '?' + params.toString() + '&ao_vivo=1')
+             .then(function (response) { return response.text() })
+             .then(function (html) {
+               setTimeout(function () {
+                 var parsed = new DOMParser().parseFromString(html, 'text/html')
+                 var source = parsed.getElementById('lista-grade')
+                 var target = document.getElementById('lista-grade')
+                 if (source !== null && target !== null) {
+                   target.innerHTML = source.innerHTML
+                 }
+               }, ${state.gridDelayMs})
+             })
+         })
+       })()</script>`
+
   return page(
     'Atendimentos Cadastrados',
     `<h1>Atendimentos Cadastrados</h1>
@@ -456,7 +515,8 @@ function techniciansPage(state: State, search: string, status: string): string {
      <input type="image" id="INSERT" title="Inserir" alt="Inserir" src="${TRANSPARENT_GIF}"
             onclick="location.href='/novo';return false">
      <div id="lista-grade">${grid}</div>
-     ${asyncSearchScript}`,
+     ${asyncSearchScript}
+     ${sameDocumentSearchScript}`,
   )
 }
 

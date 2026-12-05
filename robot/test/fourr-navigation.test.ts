@@ -452,6 +452,47 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
     }
   })
 
+  it('navegação por hash ou pushState, sem grade nova, não conta como recarga da lista', async () => {
+    // A GeneXus muda só o endereço e traz a grade alguns segundos depois. Se a
+    // navegação no mesmo documento contasse como recarga, o robô acharia que a
+    // lista respondeu e concluiria "nunca foi lançado" antes de a linha chegar.
+    const seeded = [
+      {
+        status: 'A',
+        finishedAt: '02/12/2026 14:30',
+        contactName: sampleData.contactName,
+        clientCode: sampleData.clientCode,
+        sector: sampleData.sector,
+        user: sampleData.user,
+        system: sampleData.system,
+        request: sampleData.request,
+        solution: sampleData.solution,
+      },
+    ]
+    for (const mode of ['hash', 'pushState'] as const) {
+      const site = await startFakeLegacySite({
+        sameDocumentSearch: mode,
+        gridDelayMs: 4_500,
+        seedLaunches: seeded,
+      })
+      const adapter = adapterFor(site, { findTimeoutMs: 20_000 })
+      try {
+        assert.deepEqual(
+          await adapter.find(sampleData.protocol),
+          { legacyNumber: '700001' },
+          `navegação por ${mode}: a linha atrasada da busca não pode virar "não encontrado"`,
+        )
+        assert.ok(
+          site.liveSearchCount > 0,
+          `navegação por ${mode}: a busca não passou pelo mesmo documento`,
+        )
+      } finally {
+        await adapter.close()
+        await site.close()
+      }
+    }
+  })
+
   it('erro na procura fecha a sessão antes de devolver o erro', async () => {
     const site = await startFakeLegacySite({ ignoreSearch: true })
     const adapter = adapterFor(site, { findTimeoutMs: 1_200 })
