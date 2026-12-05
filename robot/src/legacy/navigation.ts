@@ -68,7 +68,7 @@ type Log = Pick<Logger, 'info'>
 
 /**
  * Entra pela página inicial do legado. O login só é feito quando a tela pede
- * a senha: a sessão do contexto continua valendo entre lançamentos.
+ * a senha: dentro da sessão do mesmo chamado ele continua valendo.
  */
 export async function enterLegacy(page: Page, config: NavigationConfig, log?: Log): Promise<void> {
   log?.info('legacy entry', {})
