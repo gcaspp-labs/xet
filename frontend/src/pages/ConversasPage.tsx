@@ -1003,8 +1003,8 @@ export default function ConversasPage() {
             sectorId: mergeTicket.sectorId,
           }}
           open
-          onOpenChange={(aberto) => {
-            if (!aberto) setMergeTicket(null)
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setMergeTicket(null)
           }}
         />
       )}

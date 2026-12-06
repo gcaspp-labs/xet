@@ -315,8 +315,8 @@ export function DashboardLists({
             sectorId: mergeTicket.sector.id,
           }}
           open
-          onOpenChange={(aberto) => {
-            if (!aberto) setMergeTicket(null)
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setMergeTicket(null)
           }}
         />
       )}

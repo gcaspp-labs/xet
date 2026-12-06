@@ -80,9 +80,9 @@ async function seedClosedThenQueued(baseURL: string) {
     }),
   )
   await receive('Deu certo, obrigado! Só preciso confirmar uma coisa.')
-  const novo = await queued()
+  const newTicket = await queued()
   await api.dispose()
-  return { sector, agent, supervisor, contact, phone, module, organization, closed, novo }
+  return { sector, agent, supervisor, contact, phone, module, organization, closed, newTicket }
 }
 
 type Seed = Awaited<ReturnType<typeof seedClosedThenQueued>>
@@ -172,7 +172,7 @@ test('a janela mostra a situação do lançamento e bloqueia o envio ao 4R', asy
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   let launch: MockLaunch = { status: 'pending' }
-  await page.route(`**/api/tickets/${seed.novo.id}/merge-targets`, (route) =>
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
     route.fulfill({ json: [targetJSON(seed, launch)] }),
   )
   await signIn(page, seed.agent, userPassword)
@@ -213,11 +213,11 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
   baseURL,
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
-  const alvo = targetJSON(seed)
-  const outro = { ...alvo, id: alvo.id + 1_000_000, protocol: '2026-999999' }
-  let destino = [alvo]
-  await page.route(`**/api/tickets/${seed.novo.id}/merge-targets`, (route) =>
-    route.fulfill({ json: destino }),
+  const target = targetJSON(seed)
+  const other = { ...target, id: target.id + 1_000_000, protocol: '2026-999999' }
+  let targetList = [target]
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
+    route.fulfill({ json: targetList }),
   )
   await signIn(page, seed.agent, userPassword)
   const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
@@ -229,7 +229,7 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
 
   // Outro atendimento do contato é encerrado com a janela aberta: a mensagem em tempo real
   // recarrega a lista, o aviso aparece e o cartão continua no destino que estava na tela.
-  destino = [outro, alvo]
+  targetList = [other, target]
   const api = await apiRequest.newContext({ baseURL })
   ok(
     await api.post(`/api/test/messaging/sectors/${seed.sector.id}/receive`, {
@@ -316,7 +316,7 @@ test('cancelar pela janela: sem motivo, o chamado é cancelado e some da fila', 
 
 test('a recusa do robô aparece na janela e nada muda', async ({ page, baseURL }) => {
   const seed = await seedClosedThenQueued(baseURL!)
-  await page.route(`**/api/tickets/${seed.novo.id}/merge-into-closed`, (route) =>
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-into-closed`, (route) =>
     route.fulfill({
       status: 409,
       json: {
@@ -355,7 +355,7 @@ test('se outra pessoa assumir o chamado, a mesclagem é recusada e nada muda', a
   ok(
     await api.post('/api/auth/login', { data: { email: seed.supervisor, password: userPassword } }),
   )
-  ok(await api.post(`/api/tickets/${seed.novo.id}/assign`))
+  ok(await api.post(`/api/tickets/${seed.newTicket.id}/assign`))
   await api.dispose()
 
   await sheet.getByRole('button', { name: 'Mesclar com este atendimento' }).click()
