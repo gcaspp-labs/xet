@@ -99,6 +99,9 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Post("/tickets/{ticketID}/resume", h.resumeTicket)
 	r.Post("/tickets/{ticketID}/resume-pending", h.resumePending)
 	r.Post("/tickets/{ticketID}/merge-into-pending", h.mergeIntoPending)
+	// Mesclagem de um chamado novo num atendimento já encerrado (#682, spec #681).
+	r.Get("/tickets/{ticketID}/merge-targets", h.listMergeTargets)
+	r.Post("/tickets/{ticketID}/merge-into-closed", h.mergeIntoClosed)
 	r.Get("/tickets/{ticketID}/assignments", h.listAssignments)
 	r.Get("/tickets/{ticketID}/closing-form", h.closingForm)
 	r.Post("/tickets/{ticketID}/close", h.closeTicket)

@@ -742,6 +742,51 @@ func (q *Queries) DeleteTicketModules(ctx context.Context, ticketID int64) error
 	return err
 }
 
+const endClosedTicketAtMerge = `-- name: EndClosedTicketAtMerge :one
+update tickets
+set ended_at = greatest(now(), started_at)
+where id = $1
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+`
+
+// O atendimento encerrado que recebe a mesclagem continua com tudo como estava;
+// só o fim passa ao instante da mesclagem (#682, spec #681).
+func (q *Queries) EndClosedTicketAtMerge(ctx context.Context, id int64) (Ticket, error) {
+	row := q.db.QueryRow(ctx, endClosedTicketAtMerge, id)
+	var i Ticket
+	err := row.Scan(
+		&i.ID,
+		&i.Protocol,
+		&i.SectorID,
+		&i.ContactID,
+		&i.OrganizationID,
+		&i.AssigneeID,
+		&i.Status,
+		&i.PreviousTicketID,
+		&i.CreatedByID,
+		&i.ArrivedAt,
+		&i.AssignedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.ClosedAt,
+		&i.ClosedByID,
+		&i.ClosureType,
+		&i.Subject,
+		&i.Resolution,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TransferReason,
+		&i.Channel,
+		&i.ClientRequestID,
+		&i.PendingReason,
+		&i.PendingByID,
+		&i.PendingAt,
+		&i.MergedIntoTicketID,
+		&i.AssigneeReadAt,
+	)
+	return i, err
+}
+
 const getOpenTicketForUpdate = `-- name: GetOpenTicketForUpdate :one
 select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at from tickets
 where sector_id = $1 and contact_id = $2 and status in ('queued', 'in_progress')
@@ -1500,6 +1545,81 @@ func (q *Queries) ListLaterTicketSectors(ctx context.Context, id int64) ([]int64
 	return items, nil
 }
 
+const listMergeTargets = `-- name: ListMergeTargets :many
+select
+    t.id, t.protocol, t.closed_at, t.subject,
+    u.name as assignee_name,
+    coalesce((select array_agg(md.name order by lower(md.name), md.id)
+        from ticket_modules tm join modules md on md.id = tm.module_id
+        where tm.ticket_id = t.id), '{}')::text[] as module_names,
+    l.status as launch_status, l.legacy_number, l.launched_at, l.error_reason,
+    (l.claimed_at is not null)::boolean as sending
+from tickets t
+left join users u on u.id = t.assignee_id
+left join legacy_launches l on l.ticket_id = t.id
+where t.contact_id = $1
+  and t.sector_id = $2
+  and t.status = 'closed'
+  and t.closure_type = 'resolved'
+  and t.channel = 'whatsapp'
+order by t.closed_at desc, t.id desc
+`
+
+type ListMergeTargetsParams struct {
+	ContactID int64
+	SectorID  int64
+}
+
+type ListMergeTargetsRow struct {
+	ID           int64
+	Protocol     string
+	ClosedAt     *time.Time
+	Subject      *string
+	AssigneeName *string
+	ModuleNames  []string
+	LaunchStatus NullLegacyLaunchStatus
+	LegacyNumber *string
+	LaunchedAt   *time.Time
+	ErrorReason  *string
+	Sending      bool
+}
+
+// Os atendimentos encerrados que podem receber a mesclagem de um chamado novo
+// (#682, spec #681): encerrados normalmente, do mesmo contato e setor, no canal
+// WhatsApp, do encerramento mais recente para o mais antigo. Cada um vem com a
+// situação do lançamento no legado, inclusive a reserva do robô.
+func (q *Queries) ListMergeTargets(ctx context.Context, arg ListMergeTargetsParams) ([]ListMergeTargetsRow, error) {
+	rows, err := q.db.Query(ctx, listMergeTargets, arg.ContactID, arg.SectorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMergeTargetsRow
+	for rows.Next() {
+		var i ListMergeTargetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Protocol,
+			&i.ClosedAt,
+			&i.Subject,
+			&i.AssigneeName,
+			&i.ModuleNames,
+			&i.LaunchStatus,
+			&i.LegacyNumber,
+			&i.LaunchedAt,
+			&i.ErrorReason,
+			&i.Sending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenTickets = `-- name: ListOpenTickets :many
 select
     t.id, t.protocol, t.status, t.arrived_at, t.assigned_at,
@@ -2029,6 +2149,63 @@ type MergeClosedTicketParams struct {
 // responsible stay as they are. The caller holds the locks of both tickets.
 func (q *Queries) MergeClosedTicket(ctx context.Context, arg MergeClosedTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, mergeClosedTicket, arg.MergedIntoTicketID, arg.ID)
+	var i Ticket
+	err := row.Scan(
+		&i.ID,
+		&i.Protocol,
+		&i.SectorID,
+		&i.ContactID,
+		&i.OrganizationID,
+		&i.AssigneeID,
+		&i.Status,
+		&i.PreviousTicketID,
+		&i.CreatedByID,
+		&i.ArrivedAt,
+		&i.AssignedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.ClosedAt,
+		&i.ClosedByID,
+		&i.ClosureType,
+		&i.Subject,
+		&i.Resolution,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TransferReason,
+		&i.Channel,
+		&i.ClientRequestID,
+		&i.PendingReason,
+		&i.PendingByID,
+		&i.PendingAt,
+		&i.MergedIntoTicketID,
+		&i.AssigneeReadAt,
+	)
+	return i, err
+}
+
+const mergeNewTicketIntoClosed = `-- name: MergeNewTicketIntoClosed :one
+update tickets
+set status = 'closed', closure_type = 'merged', merged_into_ticket_id = $1::bigint,
+    closed_at = now(), ended_at = greatest(now(), started_at),
+    closed_by_id = $2::bigint,
+    assignee_id = coalesce(assignee_id, $2::bigint),
+    subject = null, resolution = null
+where id = $3
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+`
+
+type MergeNewTicketIntoClosedParams struct {
+	MergedIntoTicketID int64
+	ClosedByID         int64
+	ID                 int64
+}
+
+// O chamado novo vira mesclado no atendimento já encerrado (#682, spec #681):
+// fica sem assunto, resolução nem módulos, encerra com quem mesclou como
+// responsável (o chamado fechado precisa de um) e o vínculo não se desfaz. O
+// início continua; o fim é o instante da mesclagem, como no cancelamento.
+func (q *Queries) MergeNewTicketIntoClosed(ctx context.Context, arg MergeNewTicketIntoClosedParams) (Ticket, error) {
+	row := q.db.QueryRow(ctx, mergeNewTicketIntoClosed, arg.MergedIntoTicketID, arg.ClosedByID, arg.ID)
 	var i Ticket
 	err := row.Scan(
 		&i.ID,

@@ -229,6 +229,7 @@ export type AssignmentLog = {
     | 'ticket_merged'
     | 'ticket_resumed_by_merge'
     | 'ticket_closed_by_merge'
+    | 'ticket_received_closed_merge'
     | 'ticket_closed'
     | 'ticket_transferred_sector'
     | 'ticket_cancelled'
