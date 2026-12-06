@@ -437,6 +437,12 @@ const assignmentActions: Record<
       return `${log.actor?.name ?? 'Sistema'} mesclou ${merged} neste chamado`
     },
   },
+  // No atendimento encerrado que recebeu a conversa de um chamado novo (#682, spec #681).
+  ticket_received_closed_merge: {
+    icon: Merge,
+    text: (log) =>
+      `${log.actor?.name ?? 'Sistema'} mesclou o chamado ${log.mergedProtocol ?? 'mesclado'} neste atendimento`,
+  },
   ticket_corrected: {
     icon: PencilLine,
     text: (log) => `${log.actor?.name ?? 'Sistema'} corrigiu o atendimento`,

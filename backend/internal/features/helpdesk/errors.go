@@ -110,6 +110,19 @@ var (
 	// already reserved: it may be reaching the legacy system now, and the merge
 	// would end up sending both tickets.
 	ErrLegacyLaunchInProgress = errors.New("ticket is being launched to the legacy system")
+	// ErrMergeNotQueued refuses merging from the queue a ticket that is no
+	// longer there: it was assumed, cancelled or merged meanwhile (#682).
+	ErrMergeNotQueued = errors.New("ticket is not in the queue to merge")
+	// ErrMergeNotInProgress refuses merging from the attendance a ticket that
+	// is not in progress: it is still in the queue or was closed meanwhile
+	// (#682).
+	ErrMergeNotInProgress = errors.New("ticket is not in progress to merge")
+	// ErrMergeTargetNotEligible refuses a merge destination that stopped being
+	// a resolved WhatsApp attendance of the same contact and sector (#682).
+	ErrMergeTargetNotEligible = errors.New("ticket cannot receive the merge")
+	// ErrMergeViaInvalid refuses a merge whose origin is neither the queue nor
+	// the attendance (#682).
+	ErrMergeViaInvalid = errors.New("unknown merge origin")
 )
 
 var (
