@@ -12,7 +12,7 @@ Nomes de tabelas, colunas e valores estão em inglês, como no código. Todas as
 | Conexão do número | `internal/features/helpdesk` | — (colunas do WhatsApp em Setor) | Ligar e desligar o número de WhatsApp de cada setor |
 | Acesso | `internal/core/auth`, `internal/core/users` | Usuário, Sessão, Tentativas de login | Login, papéis e permissões; cadastro de usuários e senhas |
 | Cadastro de clientes | `internal/core/directory` | Município, Órgão, Contato | Pessoas atendidas, os órgãos a que pertencem e os municípios desses órgãos |
-| Atendimento | `internal/features/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos e soluções do formulário; situação do lançamento no legado e configuração do automático |
+| Atendimento | `internal/features/helpdesk` | Chamado, Módulos do chamado, Lançamento de atendimento do chamado, Contador de protocolo, Assunto, Solução, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; lançamentos de atendimento do chamado; listas de assuntos e soluções do formulário; situação do lançamento no legado e configuração do automático |
 | Mensagens | `internal/features/helpdesk` | Mensagem, Arquivo, Transcrição | Histórico de mensagens, anexos e transcrições de áudio |
 | Mensageria | `internal/features/helpdesk/messaging` | — (sessões do Whatsmeow) | Interface de envio e recebimento e implementação com Whatsmeow |
 | Auditoria | `internal/core/audit` | Registro de auditoria | Histórico de alterações relevantes |
@@ -44,6 +44,8 @@ erDiagram
     users ||--o{ tickets : "quem marcou como pendente"
     tickets ||--o{ ticket_modules : ""
     modules ||--o{ ticket_modules : ""
+    tickets ||--o{ ticket_launch_items : "lançamentos do atendimento"
+    modules ||--o{ ticket_launch_items : "módulo do lançamento"
     tickets ||--o{ messages : contém
     users ||--o{ messages : "autor (envio pelo sistema)"
     media_files ||--o| messages : "anexo e miniatura da prévia"
@@ -250,8 +252,8 @@ Nota interna e "Falou com" saíram do modelo ([#173](https://github.com/gcaspp-l
 | `closed_at` | timestamptz | Momento real do encerramento; não editável |
 | `closed_by_id` | bigint → `users` | Quem encerrou ou cancelou |
 | `closure_type` | closure_type | Preenchido ao encerrar |
-| `subject` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores |
-| `resolution` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores |
+| `subject` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores. Guarda o assunto principal, do item da posição 1 de `ticket_launch_items`, enquanto as telas antigas não leem a coleção |
+| `resolution` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores. Guarda a resolução principal, do item da posição 1 de `ticket_launch_items`, enquanto as telas antigas não leem a coleção |
 | `transfer_reason` | text | Motivo da transferência entre setores, texto livre e opcional, na etapa de origem; vazio quando não informado (nunca em branco) |
 | `channel` | ticket_channel | Obrigatório; padrão `whatsapp`. Os chamados anteriores à coluna ficaram `whatsapp` |
 | `client_request_id` | uuid | Chave de idempotência do registro por telefone, gerada pela tela; único quando preenchido; vazio nos chamados do WhatsApp |
@@ -288,6 +290,38 @@ Não lidas (#313, spec #310). A quantidade é calculada na consulta da lista, se
 | `ticket_id` | bigint → `tickets` | Chave primária composta |
 | `module_id` | bigint → `modules` | Chave primária composta; o módulo deve ser do setor do chamado |
 
+### `ticket_launch_items` — Lançamento de atendimento do chamado
+
+A coleção persistida de lançamentos do chamado (spec [#667](https://github.com/gcaspp-labs/xet/issues/667), ticket [#668](https://github.com/gcaspp-labs/xet/issues/668)): cada item tem identidade própria e é a unidade que o robô envia ao legado. A existência do item não depende da chave do lançamento automático. `tickets.subject` e `tickets.resolution` continuam guardando o assunto e a resolução principais, do item da posição 1, enquanto as telas antigas não leem a coleção.
+
+| Coluna | Tipo | Regras |
+| --- | --- | --- |
+| `ticket_id` | bigint → `tickets` | Obrigatório |
+| `position` | integer | Posição dentro do chamado; `position >= 1` |
+| `module_id` | bigint → `modules` | Opcional; quando preenchido, precisa existir |
+| `subject` | text | Assunto do lançamento; vazio só em item histórico de chamado mesclado que perdeu o texto. Item novo exige preenchimento na aplicação |
+| `resolution` | text | Resolução do lançamento; vazia só em item histórico de chamado mesclado que perdeu o texto. Item novo exige preenchimento na aplicação |
+| `reference` | text | Referência única e estável do item, não em branco. O código nunca a atualiza entre tentativas, correções e mesclagens; o item antigo usa o protocolo do chamado, sem sufixo |
+| `created_at` | timestamptz | Padrão `now()` |
+
+Restrições:
+
+- `(ticket_id, position)` única (`ticket_launch_items_position_key`): uma posição por chamado.
+- `reference` única (`ticket_launch_items_reference_key`) e não em branco (`ticket_launch_items_reference_not_blank`).
+- `id` e `ticket_id` únicos juntos (`ticket_launch_items_id_ticket_key`): alvo da chave estrangeira composta que `legacy_launches` ganha no ticket seguinte, para ligar a linha ao item.
+- `ticket_id` ligado a chamado existente; `module_id`, a módulo existente quando preenchido.
+
+Índices: trigrama em `subject` e `resolution`, sobre `immutable_unaccent` como na migração `00047`, para a busca das telas; `(module_id)` para o filtro por módulo.
+
+Migração dos registros antigos (00049), sem divisão retroativa:
+
+- todo chamado encerrado normalmente (`status = 'closed'` e `closure_type = 'resolved'`, inclusive o registro por telefone) ganha o item da posição 1, mesmo que nunca tenha entrado na fila do legado;
+- todo chamado com linha em `legacy_launches` ganha o item correspondente, inclusive o lançamento já concluído de um chamado que depois foi mesclado. O mesmo chamado nos dois conjuntos continua com um item só;
+- cancelado, transferido e mesclado sem lançamento não ganham item;
+- o item antigo usa assunto e resolução do chamado, o primeiro módulo pela regra atual (nome em ordem alfabética, sem diferenciar maiúsculas, desempate pelo `id`, ativo ou não) e o protocolo do chamado como `reference`;
+- o chamado mesclado que perdeu assunto, resolução e módulos fica com esses campos vazios, sem inventar texto;
+- `legacy_launches` não perde nem ganha linha: contagem, estados, números, datas, tentativas, reservas, erros e `next_attempt_at` ficam iguais. O `down` remove só `ticket_launch_items`.
+
 ### `subjects` — Assunto da lista do módulo
 
 | Coluna | Tipo | Regras |
@@ -320,7 +354,7 @@ O protocolo é gerado na mesma transação que cria o chamado, com `insert ... o
 
 ### `legacy_launches` — Lançamento no legado
 
-A situação de cada atendimento no sistema legado (spec [#410](https://github.com/gcaspp-labs/xet/issues/410), ticket [#412](https://github.com/gcaspp-labs/xet/issues/412)). Um por chamado, ligado ao chamado; nunca é um campo em `tickets` e nunca é refeito.
+A situação de cada atendimento no sistema legado (spec [#410](https://github.com/gcaspp-labs/xet/issues/410), ticket [#412](https://github.com/gcaspp-labs/xet/issues/412)). Um por chamado, ligado ao chamado; nunca é um campo em `tickets` e nunca é refeito. Com vários lançamentos por chamado (spec [#667](https://github.com/gcaspp-labs/xet/issues/667)), a linha passa a se ligar a um item de `ticket_launch_items` no ticket seguinte ([#669](https://github.com/gcaspp-labs/xet/issues/669)); até lá, a chave continua sendo o chamado.
 
 | Coluna | Tipo | Regras |
 | --- | --- | --- |
