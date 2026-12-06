@@ -2,7 +2,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { closedTicketsKey } from '@/lib/closed-tickets'
 import { connectionKey } from '@/lib/connection'
-import { historyKey, ticketKey } from '@/lib/conversation'
+import { historyKey, mergeTargetsPrefix, ticketKey } from '@/lib/conversation'
 import { dashboardAssigneesKey, dashboardKey } from '@/lib/dashboard'
 import { contactsKey } from '@/lib/directory'
 import { resetAlertBaselines } from '@/lib/notifications'
@@ -31,6 +31,9 @@ function handle(queryClient: QueryClient, event: RealtimeEvent) {
       // Conversa e histórico abertos do chamado.
       void queryClient.invalidateQueries({ queryKey: ticketKey(event.ticketId) })
       void queryClient.invalidateQueries({ queryKey: historyKey })
+      // A janela de mesclar em encerrado aberta confere de novo o último encerrado; se outro foi
+      // encerrado nesse meio-tempo, ela avisa e mantém o destino mostrado (#683).
+      void queryClient.invalidateQueries({ queryKey: mergeTargetsPrefix })
       // O aviso também vem quando o nome ou o cadastro do contato muda.
       void queryClient.invalidateQueries({ queryKey: contactsKey })
       break

@@ -358,7 +358,7 @@ test.describe('seletor de setor do administrador', () => {
   }
 })
 
-test('o X da fila pede confirmação no item; Voltar e Esc não cancelam, e o Cancelar chamado cancela sem motivo', async ({
+test('o X da fila abre a janela; sem destino, só oferece cancelar, e o motivo é opcional', async ({
   page,
   baseURL,
 }) => {
@@ -376,23 +376,40 @@ test('o X da fila pede confirmação no item; Voltar e Esc não cancelam, e o Ca
   const assumirBox = (await assumir.boundingBox())!
   expect(xBox.x).toBeGreaterThanOrEqual(assumirBox.x + assumirBox.width)
 
-  // O clique não cancela: o próprio item troca as ações pela confirmação, com o Voltar em foco.
+  // O clique não cancela: abre a janela no centro, com o foco dentro dela, e sem encerrado
+  // elegível ela só oferece cancelar (#683).
   await x.click()
-  await expect(queue).toContainText(`Cancelar o chamado de ${ticket.name}? Ele não é reaberto.`)
-  await expect(queue.getByRole('button', { name: 'Voltar' })).toBeFocused()
-  await expect(page.getByRole('dialog', { name: 'Cancelar chamado' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await expect(x).toBeVisible()
-  await expect(queue).not.toContainText('Ele não é reaberto.')
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet).toContainText('Nenhum atendimento encerrado para mesclar')
+  await expect(sheet.getByRole('button', { name: 'Mesclar com este atendimento' })).toHaveCount(0)
+  const focusInDialog = await page.evaluate(
+    () => document.activeElement?.closest('[data-slot="dialog-content"]') !== null,
+  )
+  expect(focusInDialog).toBe(true)
 
-  // Voltar também desfaz, e o chamado continua na fila.
-  await x.click()
-  await queue.getByRole('button', { name: 'Voltar' }).click()
+  // Janela de ação: o Esc não fecha.
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeVisible()
+  await expect(page).toHaveURL(/\/chamados$/)
+
+  // Fechar volta à fila sem cancelar nada.
+  await sheet.getByRole('button', { name: 'Fechar', exact: true }).click()
+  await expect(sheet).toBeHidden()
   await expect(assumir).toBeVisible()
 
-  // "Cancelar chamado" cancela direto, sem janela e sem motivo, com o aviso, e o item sai da Fila.
+  // "Cancelar chamado" abre a confirmação de hoje, com o motivo opcional; o Voltar volta à janela.
   await x.click()
-  await queue.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: 'Cancelar chamado' })
+  await expect(confirm).toBeVisible()
+  await expect(confirm.getByLabel('Motivo (opcional)')).toBeFocused()
+  await confirm.getByRole('button', { name: 'Voltar', exact: true }).click()
+  await expect(sheet).toBeVisible()
+
+  // Sem motivo, o chamado é cancelado e some da Fila.
+  await sheet.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+  await confirm.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
   await expect(page.getByText('Chamado cancelado', { exact: true })).toBeVisible()
   await expect(queue.getByText(ticket.name)).toHaveCount(0)
 
@@ -408,10 +425,7 @@ test('o X da fila pede confirmação no item; Voltar e Esc não cancelam, e o Ca
   await expect(entry).not.toContainText('Motivo:')
 })
 
-test('com um chamado aberto, o Esc fecha só a confirmação do X da fila', async ({
-  page,
-  baseURL,
-}) => {
+test('com um chamado aberto, o Esc não fecha a janela do X da fila', async ({ page, baseURL }) => {
   const { sector, agent } = await seedSector(baseURL!)
   const mine = await seedTicket(baseURL!, sector.id, { email: agent })
   const queued = await seedTicket(baseURL!, sector.id)
@@ -421,11 +435,13 @@ test('com um chamado aberto, o Esc fecha só a confirmação do X da fila', asyn
 
   const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${queued.name}` }).click()
-  await expect(queue.getByRole('button', { name: 'Voltar' })).toBeFocused()
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+  await expect(sheet).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // A confirmação fecha e o chamado aberto continua aberto (regra 38 de queue.md).
-  await expect(queue.getByRole('button', { name: 'Voltar' })).toHaveCount(0)
+  // A janela continua aberta e o chamado aberto também (regra 38 de queue.md).
+  await expect(sheet).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/chamados/${mine.id}$`))
+  await sheet.getByRole('button', { name: 'Fechar', exact: true }).click()
   await expect(page.getByRole('heading', { name: mine.name })).toBeVisible()
 })
