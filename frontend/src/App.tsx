@@ -16,6 +16,7 @@ import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
 import Prototype652 from '@/pages/Prototype652'
+import Prototype653 from '@/pages/Prototype653'
 
 // Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
@@ -47,6 +48,10 @@ export default function App() {
   // PROTÓTIPO #652: vários lançamentos no encerramento, no telefone e na ficha.
   if (new URLSearchParams(window.location.search).get('prototype') === '652') {
     return <Prototype652 />
+  }
+  // PROTÓTIPO #653: mesclar um chamado novo em um atendimento já encerrado.
+  if (new URLSearchParams(window.location.search).get('prototype') === '653') {
+    return <Prototype653 />
   }
   return (
     <Routes>
