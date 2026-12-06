@@ -393,6 +393,19 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 	if !ok || int64(mergedInto["id"].(float64)) != target.ID || mergedInto["protocol"] != target.Protocol {
 		t.Fatalf("mergedInto of the new ticket = %v", detail["mergedInto"])
 	}
+	var listRow map[string]any
+	for _, row := range e.DoPageItems(fmt.Sprintf("/api/closed-tickets?sectorId=%d", c.sector.ID), c.anaToken) {
+		if int64(row["id"].(float64)) == next.ID {
+			listRow = row
+		}
+	}
+	if listRow == nil || listRow["closureType"] != "merged" {
+		t.Fatalf("merged ticket in Atendimentos = %v", listRow)
+	}
+	listed, ok := listRow["mergedInto"].(map[string]any)
+	if !ok || int64(listed["id"].(float64)) != target.ID || listed["protocol"] != target.Protocol {
+		t.Fatalf("mergedInto in Atendimentos = %v", listRow["mergedInto"])
+	}
 }
 
 // TestMergeNewTicketIntoClosedAfterAssuming covers the merge from the
