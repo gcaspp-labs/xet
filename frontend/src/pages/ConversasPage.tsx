@@ -7,6 +7,7 @@ import {
   CirclePause,
   CirclePlay,
   Inbox,
+  Merge,
   MoreHorizontal,
   Plus,
   MessagesSquare,
@@ -23,6 +24,7 @@ import { ContactAvatar } from '@/components/ContactAvatar'
 import { ContactHistoryTab } from '@/components/ContactHistoryTab'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
+import { MergeIntoClosedSheet } from '@/components/MergeIntoClosedSheet'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { PendingSheet } from '@/components/PendingSheet'
@@ -59,6 +61,7 @@ import { type Sector, useSectors } from '@/lib/admin'
 import { isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { ticketKey, useAssignTicket, useResumeTicket, useTicket } from '@/lib/conversation'
+import { useMergeTargets } from '@/lib/merge-closed'
 import {
   contactHeading,
   formatDateTime,
@@ -96,7 +99,15 @@ import type { TicketDetail } from '@/lib/conversation'
 import type { User } from '@/lib/auth'
 import type { HistoryReturnState } from '@/lib/history-return'
 
-type Action = 'cancel' | 'return' | 'pending' | 'transfer' | 'sector' | 'close' | 'resume-pending'
+type Action =
+  | 'cancel'
+  | 'return'
+  | 'pending'
+  | 'transfer'
+  | 'sector'
+  | 'close'
+  | 'resume-pending'
+  | 'merge-closed'
 
 // Ação principal visível (Assumir na fila, Encerrar em atendimento, Retomar no pendente) e o resto no
 // menu "Mais ações" (⋯), com Cancelar chamado no fim, depois de um divisor. Cada item aparece só para
@@ -120,6 +131,12 @@ function TicketActions({
   onResume: () => void
   resuming: boolean
 }) {
+  // O responsável pelo chamado em atendimento mescla num atendimento já encerrado do contato; a
+  // ação só aparece quando há destino elegível, e a mesma leitura alimenta a janela (#684, spec
+  // #681).
+  const canMergeIntoClosed = canClose(ticket, user)
+  const mergeTargets = useMergeTargets(ticket.id, canMergeIntoClosed)
+  const hasMergeTarget = canMergeIntoClosed && (mergeTargets.data?.length ?? 0) > 0
   // O pendente é só leitura: no topo só o Retomar, e só para quem é do setor (spec #332).
   if (ticket.status === 'pending') {
     if (!canResume(ticket, user)) return null
@@ -155,6 +172,12 @@ function TicketActions({
         <Button disabled={assigning} onClick={onAssign}>
           <UserCheck strokeWidth={1.7} aria-hidden />
           Assumir
+        </Button>
+      )}
+      {hasMergeTarget && (
+        <Button variant="outline" onClick={() => onAction('merge-closed')}>
+          <Merge strokeWidth={1.7} aria-hidden />
+          Mesclar em encerrado
         </Button>
       )}
       {canSubjects && (
@@ -709,6 +732,11 @@ export default function ConversasPage() {
             open={action === 'close'}
             onOpenChange={(open) => !open && setAction('')}
             successTo={returnTo}
+          />
+          <MergeIntoClosedSheet
+            ticket={ticket}
+            open={action === 'merge-closed'}
+            onOpenChange={(open) => !open && setAction('')}
           />
           <SectorTransferSheet
             ticket={ticket}
