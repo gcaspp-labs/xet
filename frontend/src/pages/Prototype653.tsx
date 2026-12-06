@@ -1,12 +1,14 @@
-// PROTÓTIPO #653 — descartável, não vai para a main.
-// Mesclar um chamado novo direto em um atendimento já encerrado:
-//   Tela 1: o × da fila abre a janela do último encerrado (3 variantes).
-//   Tela 2: depois de assumir, o responsável escolhe qualquer encerrado e decide quais
-//           resoluções editar (3 variantes), com a quantidade de lançamentos fixa.
+// PROTÓTIPO #653 (adaptado à spec #681) — descartável, não vai para a main.
+// Mesclar um chamado novo direto em um atendimento já encerrado, no modelo de hoje:
+// um atendimento tem UMA resolução e NO MÁXIMO UM lançamento no 4R (a spec #667 está fora).
+//   Tela 1: o × da fila abre a janela do último encerrado, com o chip da situação do lançamento.
+//   Tela 2: depois de assumir, o responsável escolhe entre os encerrados (chip em cada um) e
+//           responde se quer editar a resolução do destino; a edição é um campo só.
 //   Resultado: a conversa incorporada, o destino encerrado e nada enviado ao 4R.
-// Telas: /chamados?prototype=653&tela=fila|destino|resolucoes|resultado
-//   &variante=A|B|C&estado=ok|sem-destino|enviando|outro-encerrado|cancelar
-//   &etapa=editar|confirmar&tema=claro|escuro&captura=1
+// Telas: /chamados?prototype=653&tela=fila|destino|resolucao|resultado
+//   &estado=ok|sem-destino|enviando|outro-encerrado|cancelar
+//   &alvo=<protocolo>&lanc=a_lancar|lancado|erro|enviando|sem_lancamento
+//   &tema=claro|escuro&captura=1
 // Dados fictícios (o repositório é público).
 import {
   Ban,
@@ -17,8 +19,9 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
-  ClipboardCheck,
+  CircleSlash,
   Clock,
+  ClipboardCheck,
   Info,
   Landmark,
   LayoutDashboard,
@@ -39,7 +42,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -52,12 +54,10 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-type Tela = 'fila' | 'destino' | 'resolucoes' | 'resultado'
-type Variante = 'A' | 'B' | 'C'
+type Tela = 'fila' | 'destino' | 'resolucao' | 'resultado'
 type EstadoJanela = 'ok' | 'sem-destino' | 'enviando' | 'outro-encerrado' | 'cancelar'
-type EtapaResolucoes = 'editar' | 'confirmar'
 type Tema = 'claro' | 'escuro'
-type EstadoLanc = 'lancado' | 'a_lancar' | 'erro'
+type SituacaoLanc = 'lancado' | 'a_lancar' | 'erro' | 'enviando' | 'sem_lancamento'
 
 // --- dados fictícios -------------------------------------------------------
 
@@ -68,14 +68,21 @@ const setor = 'Suporte Sistemas'
 const atendente = 'Ana Paula Souza'
 const protocoloNovo = '2026-000402'
 
+type Lancamento = {
+  situacao: SituacaoLanc
+  numero?: string
+  em?: string
+  motivo?: string
+}
+
 type Encerrado = {
   protocolo: string
   encerradoEm: string
   assunto: string
   modulo: string
   responsavel: string
-  lancamentos: number
-  resumo: { lancado: number; a_lancar: number; erro: number }
+  resolucao: string
+  lancamento: Lancamento
   origem: 'WhatsApp'
 }
 
@@ -86,8 +93,8 @@ const encerrados: Encerrado[] = [
     assunto: 'Erro ao emitir boleto no portal',
     modulo: 'Protocolo',
     responsavel: 'Ana Paula Souza',
-    lancamentos: 3,
-    resumo: { lancado: 1, a_lancar: 1, erro: 1 },
+    resolucao: 'Portal normalizado. Orientada a emitir as guias de novo; confirmado que deu certo.',
+    lancamento: { situacao: 'a_lancar' },
     origem: 'WhatsApp',
   },
   {
@@ -96,69 +103,55 @@ const encerrados: Encerrado[] = [
     assunto: 'Segunda via de boleto não gerada',
     modulo: 'Financeiro',
     responsavel: 'Carlos Menezes',
-    lancamentos: 1,
-    resumo: { lancado: 1, a_lancar: 0, erro: 0 },
+    resolucao: 'Guia reemitida e enviada por e-mail ao contato.',
+    lancamento: { situacao: 'lancado', numero: '004821', em: '05/12/2026 18:06' },
     origem: 'WhatsApp',
   },
   {
     protocolo: '2026-000351',
     encerradoEm: '28/11/2026 16:05',
-    assunto: 'Acesso ao portal bloqueado',
-    modulo: 'Protocolo',
+    assunto: 'Isenção de IPTU não aplicada',
+    modulo: 'Tributos',
     responsavel: 'Ana Paula Souza',
-    lancamentos: 2,
-    resumo: { lancado: 2, a_lancar: 0, erro: 0 },
+    resolucao: 'Cadastro do imóvel ajustado; isenção passa a valer no próximo exercício.',
+    lancamento: {
+      situacao: 'erro',
+      motivo: 'Módulo não configurado: Tributos sem Sistema no legado.',
+    },
+    origem: 'WhatsApp',
+  },
+  {
+    protocolo: '2026-000344',
+    encerradoEm: '20/11/2026 11:20',
+    assunto: 'Acesso ao portal bloqueado',
+    modulo: 'Usuários',
+    responsavel: 'Carlos Menezes',
+    resolucao: 'Senha redefinida com o contato; acesso confirmado.',
+    lancamento: { situacao: 'sem_lancamento' },
     origem: 'WhatsApp',
   },
 ]
 
 const destino = encerrados[0]
 
-type Lancamento = {
-  id: number
-  modulo: string
-  assunto: string
-  resolucao: string
-  estado: EstadoLanc
-  numero?: string
-  em?: string
-  motivo?: string
+// Exemplos da situação do lançamento do destino, para ver cada aviso da edição.
+const situacaoExemplos: Record<SituacaoLanc, Lancamento> = {
+  a_lancar: { situacao: 'a_lancar' },
+  lancado: { situacao: 'lancado', numero: '004821', em: '05/12/2026 18:06' },
+  erro: { situacao: 'erro', motivo: 'O 4R não respondeu a tempo na última tentativa.' },
+  enviando: { situacao: 'enviando' },
+  sem_lancamento: { situacao: 'sem_lancamento' },
 }
 
-const lancamentosDestino: Lancamento[] = [
-  {
-    id: 1,
-    modulo: 'Protocolo',
-    assunto: 'Erro ao emitir boleto no portal',
-    resolucao: 'Portal normalizado. Orientada a emitir as guias de novo; confirmado que deu certo.',
-    estado: 'lancado',
-    numero: '004821',
-    em: '05/12/2026 18:06',
-  },
-  {
-    id: 2,
-    modulo: 'Financeiro',
-    assunto: 'Segunda via de boleto não gerada',
-    resolucao: 'Guia reemitida e enviada por e-mail ao contato.',
-    estado: 'a_lancar',
-  },
-  {
-    id: 3,
-    modulo: 'Tributos',
-    assunto: 'Isenção de IPTU não aplicada',
-    resolucao: 'Cadastro do imóvel ajustado; isenção passa a valer no próximo exercício.',
-    estado: 'erro',
-    motivo: 'Módulo não configurado: Tributos sem Sistema no legado.',
-  },
-]
-
-const estadoInfo: Record<
-  EstadoLanc,
-  { rotulo: string; tone: 'success' | 'danger' | 'neutral'; icone: typeof CircleCheck }
+const situacaoInfo: Record<
+  SituacaoLanc,
+  { rotulo: string; tone: 'success' | 'warning' | 'danger' | 'neutral'; icone: typeof CircleCheck }
 > = {
   lancado: { rotulo: 'Lançado', tone: 'success', icone: CircleCheck },
   a_lancar: { rotulo: 'A lançar', tone: 'neutral', icone: Clock },
   erro: { rotulo: 'Erro', tone: 'danger', icone: CircleAlert },
+  enviando: { rotulo: 'Enviando', tone: 'warning', icone: SendHorizontal },
+  sem_lancamento: { rotulo: 'Sem lançamento', tone: 'neutral', icone: CircleSlash },
 }
 
 const fila = [
@@ -249,8 +242,6 @@ const campo = (rotulo: string, valor: ReactNode) => (
     <dd>{valor}</dd>
   </div>
 )
-
-const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
 function Sidebar({ tema, atual }: { tema: Tema; atual: 'Chamados' | 'Atendimentos' }) {
   const item = (label: string, Icon: typeof MessagesSquare, ativo = false) => (
@@ -403,18 +394,28 @@ function Conversa({
   )
 }
 
-function ResumoLancamentos({ itens }: { itens: Lancamento[] }) {
-  const por = (estado: EstadoLanc) => itens.filter((item) => item.estado === estado).length
+// A situação do lançamento é uma só por atendimento (modelo de hoje, sem a #667).
+function ChipSituacao({ lancamento }: { lancamento: Lancamento }) {
+  const info = situacaoInfo[lancamento.situacao]
+  const Icone = info.icone
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {por('lancado') > 0 && <Badge tone="success">{por('lancado')} lançado</Badge>}
-      {por('a_lancar') > 0 && <Badge tone="neutral">{por('a_lancar')} a lançar</Badge>}
-      {por('erro') > 0 && <Badge tone="danger">{por('erro')} com erro</Badge>}
-    </div>
+    <Badge tone={info.tone}>
+      <Icone strokeWidth={1.7} className="size-3" aria-hidden />
+      {info.rotulo}
+      {lancamento.situacao === 'lancado' && lancamento.numero && (
+        <span className="mono-num">nº {lancamento.numero}</span>
+      )}
+    </Badge>
   )
 }
 
-function CartaoDestino({ compacto = false }: { compacto?: boolean }) {
+function CartaoDestino({
+  compacto = false,
+  lancamento = destino.lancamento,
+}: {
+  compacto?: boolean
+  lancamento?: Lancamento
+}) {
   return (
     <div className="flex items-start gap-2.5 rounded-(--radius-9) border border-line bg-card px-3 py-2.5">
       <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-strong">
@@ -432,32 +433,20 @@ function CartaoDestino({ compacto = false }: { compacto?: boolean }) {
         <p className="body break-words">{destino.assunto}</p>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="tag">{destino.modulo}</Badge>
-          {compacto ? (
-            <span className="caption text-ink-faint">
-              {plural(destino.lancamentos, 'lançamento no 4R', 'lançamentos no 4R')}
-            </span>
-          ) : (
-            <ResumoLancamentos itens={lancamentosDestino} />
-          )}
+          <ChipSituacao lancamento={lancamento} />
         </div>
       </div>
     </div>
   )
 }
 
-function ListaEfeitos({ curta = false }: { curta?: boolean }) {
-  const itens = curta
-    ? [
-        'A conversa deste chamado passa para o atendimento encerrado e não surge outro.',
-        'O destino continua encerrado; o fim passa para o momento da mesclagem.',
-        'Nada vai ao 4R e o cliente não recebe mensagem automática.',
-      ]
-    : [
-        `A conversa deste chamado passa para o ${destino.protocolo} e não surge outro atendimento.`,
-        'O atendimento continua encerrado. O fim passa para o momento da mesclagem; o início não muda.',
-        'Nada é enviado ao 4R: nem lançamento novo, nem reenvio dos já concluídos.',
-        'O cliente não recebe nenhuma mensagem automática.',
-      ]
+function ListaEfeitos() {
+  const itens = [
+    `A conversa deste chamado passa para o ${destino.protocolo} e não surge outro atendimento.`,
+    'O atendimento continua encerrado. O fim passa para o momento da mesclagem; o início não muda.',
+    'Nada é enviado ao 4R: nem lançamento novo, nem reenvio de lançamento já concluído.',
+    'O cliente não recebe nenhuma mensagem automática.',
+  ]
   return (
     <div className="flex flex-col gap-2 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
       <p className="body-strong">O que vai acontecer</p>
@@ -481,7 +470,7 @@ function ListaEfeitos({ curta = false }: { curta?: boolean }) {
   )
 }
 
-function AvisoEstado({ estado, variante }: { estado: EstadoJanela; variante: Variante }) {
+function AvisoEstado({ estado }: { estado: EstadoJanela }) {
   if (estado === 'sem-destino') {
     return (
       <div className="flex flex-col items-start gap-2 rounded-(--radius-9) border border-line bg-card px-4 py-4">
@@ -512,8 +501,7 @@ function AvisoEstado({ estado, variante }: { estado: EstadoJanela; variante: Var
         <Info strokeWidth={1.7} aria-hidden />
         <AlertDescription>
           Enquanto esta janela estava aberta, outro atendimento de {contato} foi encerrado
-          (2026-000399). O destino continua o {destino.protocolo}
-          {variante === 'C' ? '; feche e abra a janela para atualizar.' : '.'}
+          (2026-000399). O destino continua o {destino.protocolo}.
         </AlertDescription>
       </Alert>
     )
@@ -524,12 +512,10 @@ function AvisoEstado({ estado, variante }: { estado: EstadoJanela; variante: Var
 // --- janela do × (tela 1) --------------------------------------------------
 
 function JanelaX({
-  variante,
   estado,
   aoMudarEstado,
   aoFechar,
 }: {
-  variante: Variante
   estado: EstadoJanela
   aoMudarEstado: (estado: EstadoJanela) => void
   aoFechar: () => void
@@ -538,7 +524,7 @@ function JanelaX({
   const enviando = estado === 'enviando'
   const cancelando = estado === 'cancelar'
   const [motivo, setMotivo] = useState('')
-  const [detalhes, setDetalhes] = useState(false)
+  const lancamento = enviando ? situacaoExemplos.enviando : destino.lancamento
 
   if (cancelando) {
     return (
@@ -587,199 +573,6 @@ function JanelaX({
     )
   }
 
-  if (variante === 'B') {
-    return (
-      <Dialog
-        open
-        onOpenChange={(aberto) => {
-          if (!aberto) aoFechar()
-        }}
-      >
-        <DialogContent style={{ width: 'min(720px, 92vw)' }}>
-          <DialogHeader>
-            <DialogTitle>O que fazer com o chamado?</DialogTitle>
-            <DialogDescription>
-              {contato} voltou a falar depois do encerramento. Escolha entre mesclar no último
-              atendimento encerrado ou cancelar este chamado.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-3 px-5 py-[18px]">
-            <AvisoEstado estado={estado} variante={variante} />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <section
-                aria-label="Mesclar com o último encerrado"
-                className={cn(
-                  'flex flex-col gap-2.5 rounded-(--radius-12) border-2 border-primary bg-accent-soft/40 px-3 py-3',
-                  semDestino && 'border-line bg-surface-2',
-                )}
-              >
-                <p className="body-strong">Mesclar com o último encerrado</p>
-                {semDestino ? (
-                  <p className="caption text-ink-soft">
-                    Nenhum atendimento encerrado deste contato, neste setor e com a mesma origem.
-                  </p>
-                ) : (
-                  <>
-                    <CartaoDestino compacto />
-                    <ul className="flex flex-col gap-1">
-                      {[
-                        'A conversa passa para o encerrado; não surge outro atendimento.',
-                        'O destino continua encerrado; o fim muda para agora.',
-                        'Nada vai ao 4R e o cliente não recebe mensagem.',
-                      ].map((item) => (
-                        <li key={item} className="caption flex items-start gap-1.5 text-ink-soft">
-                          <Check
-                            strokeWidth={1.7}
-                            className="mt-0.5 size-[14px] shrink-0 text-success"
-                            aria-hidden
-                          />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                <Button
-                  className="mt-auto w-full"
-                  disabled={semDestino || enviando}
-                  onClick={aoFechar}
-                >
-                  <MessagesSquare strokeWidth={1.7} aria-hidden />
-                  Mesclar com este atendimento
-                </Button>
-              </section>
-              <section
-                aria-label="Cancelar chamado"
-                className="flex flex-col gap-2.5 rounded-(--radius-12) border border-line bg-card px-3 py-3"
-              >
-                <p className="body-strong">Cancelar chamado</p>
-                <p className="caption text-ink-soft">
-                  Para spam, golpes e engano. O chamado fica no histórico sem lançar o atendimento e
-                  não é reaberto.
-                </p>
-                <p className="caption text-ink-faint">
-                  O motivo é opcional e fica registrado com quem cancelou.
-                </p>
-                <Button
-                  variant="outline"
-                  className="mt-auto w-full text-destructive hover:bg-danger-soft"
-                  onClick={() => aoMudarEstado('cancelar')}
-                >
-                  <Ban strokeWidth={1.7} aria-hidden />
-                  Cancelar chamado
-                </Button>
-              </section>
-            </div>
-            <p className="caption flex items-start gap-1.5 text-warning-ink">
-              <CircleAlert strokeWidth={1.7} className="mt-0.5 size-[15px] shrink-0" aria-hidden />
-              As duas ações não podem ser desfeitas.
-            </p>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={aoFechar}>
-              Fechar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    )
-  }
-
-  if (variante === 'C') {
-    return (
-      <Dialog
-        open
-        onOpenChange={(aberto) => {
-          if (!aberto) aoFechar()
-        }}
-      >
-        <DialogContent style={{ width: 'min(520px, 92vw)' }}>
-          <DialogHeader>
-            <DialogTitle>Mesclar com atendimento encerrado</DialogTitle>
-            <DialogDescription>
-              {contato} voltou a falar. Este chamado pode entrar no último atendimento encerrado do
-              mesmo contato, setor e origem.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-3 px-5 py-[18px]">
-            <AvisoEstado estado={estado} variante={variante} />
-            {!semDestino && (
-              <div className="rounded-(--radius-9) border border-line bg-card px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <CircleCheck strokeWidth={1.7} className="size-[17px] text-success" aria-hidden />
-                  <span className="mono-num body-strong">{destino.protocolo}</span>
-                  <Badge variant="tag">Último encerrado</Badge>
-                  <span className="mono-num caption ml-auto text-ink-soft">
-                    {destino.encerradoEm}
-                  </span>
-                </div>
-                <p className="body mt-1.5 break-words">{destino.assunto}</p>
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <span className="caption text-ink-faint">
-                    {destino.modulo} · {plural(destino.lancamentos, 'lançamento', 'lançamentos')}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-expanded={detalhes}
-                    onClick={() => setDetalhes((v) => !v)}
-                  >
-                    {detalhes ? 'Ocultar detalhes' : 'Ver detalhes'}
-                  </Button>
-                </div>
-                {detalhes && (
-                  <div className="mt-2 flex flex-col gap-2 border-t border-line-soft pt-2">
-                    <dl className="flex flex-col gap-1.5">
-                      {[
-                        ['Responsável', destino.responsavel],
-                        ['Encerrado em', destino.encerradoEm],
-                        ['Origem', 'WhatsApp'],
-                      ].map(([rotulo, valor]) => (
-                        <div key={rotulo} className="flex items-baseline gap-2">
-                          <dt className="label w-[96px] shrink-0 text-ink-soft">{rotulo}</dt>
-                          <dd
-                            className={cn(
-                              'caption text-ink',
-                              rotulo === 'Encerrado em' && 'mono-num',
-                            )}
-                          >
-                            {valor}
-                          </dd>
-                        </div>
-                      ))}
-                      <div className="flex items-center gap-2">
-                        <dt className="label w-[96px] shrink-0 text-ink-soft">Lançamentos</dt>
-                        <dd>
-                          <ResumoLancamentos itens={lancamentosDestino} />
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-                )}
-              </div>
-            )}
-            <ListaEfeitos curta />
-          </div>
-          <DialogFooter className="flex-wrap">
-            <Button variant="ghost" onClick={aoFechar}>
-              Fechar
-            </Button>
-            <span className="flex-1" />
-            <Button variant="destructive" onClick={() => aoMudarEstado('cancelar')}>
-              Cancelar chamado
-            </Button>
-            {!semDestino && (
-              <Button disabled={enviando} onClick={aoFechar}>
-                <MessagesSquare strokeWidth={1.7} aria-hidden />
-                Mesclar com este atendimento
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    )
-  }
-
   return (
     <Dialog
       open
@@ -796,8 +589,8 @@ function JanelaX({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4 px-5 py-[18px]">
-          <AvisoEstado estado={estado} variante={variante} />
-          {!semDestino && <CartaoDestino />}
+          <AvisoEstado estado={estado} />
+          {!semDestino && <CartaoDestino lancamento={lancamento} />}
           {!semDestino && <ListaEfeitos />}
           {semDestino && (
             <div className="rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
@@ -830,15 +623,7 @@ function JanelaX({
 
 // --- tela da fila ----------------------------------------------------------
 
-function TelaFila({
-  tema,
-  variante,
-  estado,
-}: {
-  tema: Tema
-  variante: Variante
-  estado: EstadoJanela
-}) {
+function TelaFila({ tema, estado }: { tema: Tema; estado: EstadoJanela }) {
   const [aberta, setAberta] = useState(true)
   const [estadoAtual, setEstadoAtual] = useState<EstadoJanela>(estado)
   return (
@@ -940,7 +725,6 @@ function TelaFila({
       </div>
       {aberta ? (
         <JanelaX
-          variante={variante}
           estado={estadoAtual}
           aoMudarEstado={setEstadoAtual}
           aoFechar={() => setAberta(false)}
@@ -958,15 +742,7 @@ function TelaFila({
 
 // --- tela do chamado em atendimento ---------------------------------------
 
-function TelaChamado({
-  tema,
-  children,
-  acaoMesclar = true,
-}: {
-  tema: Tema
-  children?: ReactNode
-  acaoMesclar?: boolean
-}) {
+function TelaChamado({ tema, children }: { tema: Tema; children?: ReactNode }) {
   return (
     <Shell tema={tema}>
       <Topbar
@@ -976,12 +752,10 @@ function TelaChamado({
         subtitle={<p className="caption text-ink-soft">{organizacao}</p>}
         action={
           <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-            {acaoMesclar && (
-              <Button variant="outline">
-                <MessagesSquare strokeWidth={1.7} aria-hidden />
-                Mesclar em encerrado
-              </Button>
-            )}
+            <Button variant="outline">
+              <MessagesSquare strokeWidth={1.7} aria-hidden />
+              Mesclar em encerrado
+            </Button>
             <Button>
               <CircleCheck strokeWidth={1.7} aria-hidden />
               Encerrar
@@ -1056,9 +830,8 @@ function LinhaDestino({
         <span className="body break-words">{item.assunto}</span>
         <span className="flex flex-wrap items-center gap-1.5">
           <Badge variant="tag">{item.modulo}</Badge>
-          <span className="caption text-ink-faint">
-            {item.responsavel} · {plural(item.lancamentos, 'lançamento', 'lançamentos')}
-          </span>
+          <ChipSituacao lancamento={item.lancamento} />
+          <span className="caption text-ink-faint">{item.responsavel}</span>
         </span>
       </span>
     </label>
@@ -1116,44 +889,52 @@ function TelaDestino({ tema }: { tema: Tema }) {
                   </div>
                 </div>
                 <DialogFooter>
-                  <Button variant="ghost">Cancelar</Button>
+                  <Button variant="ghost" onClick={() => setAberta(false)}>
+                    Cancelar
+                  </Button>
                   <Button onClick={() => setEtapa('pergunta')}>Continuar</Button>
                 </DialogFooter>
               </>
             ) : (
               <>
                 <DialogHeader>
-                  <DialogTitle>Editar as resoluções?</DialogTitle>
+                  <DialogTitle>Editar a resolução?</DialogTitle>
                   <DialogDescription>
-                    O atendimento {escolhidoItem.protocolo} tem{' '}
-                    {plural(escolhidoItem.lancamentos, 'lançamento', 'lançamentos')}. Você pode
-                    editar as resoluções antes de mesclar; a quantidade de lançamentos não muda.
+                    O atendimento {escolhidoItem.protocolo} continua encerrado, com a resolução
+                    atual. Você pode editar essa resolução antes de mesclar; nada mais no
+                    atendimento muda.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col gap-3 px-5 py-[18px]">
-                  <CartaoDestino compacto />
+                  <CartaoDestino compacto lancamento={escolhidoItem.lancamento} />
                   <div className="flex flex-col gap-1.5 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
-                    <p className="body-strong">O que você pode editar</p>
+                    <p className="body-strong">O que a edição muda</p>
                     <p className="caption text-ink-soft">
-                      As resoluções dos lançamentos deste atendimento. Os já lançados no 4R não são
-                      reenviados; os que ainda vão ser lançados usam o texto novo.
+                      Só a resolução. Assunto, módulos, órgão e horários ficam como estão.
+                    </p>
+                    <p className="caption text-ink-soft">
+                      Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior. A
+                      auditoria registra quem alterou, quando e o valor anterior.
                     </p>
                     <p className="caption text-ink-faint">
-                      Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior. A
-                      auditoria registra quem alterou, quando e os valores anteriores.
+                      Nada é reenviado ao 4R e o cliente não recebe mensagem.
                     </p>
                   </div>
                 </div>
                 <DialogFooter className="flex-wrap">
-                  <Button variant="ghost" onClick={() => setEtapa('lista')}>
-                    Voltar
+                  <Button variant="ghost" onClick={() => setAberta(false)}>
+                    Cancelar
                   </Button>
                   <span className="flex-1" />
-                  <Button variant="outline" onClick={() => trocarParam('tela', 'resultado')}>
+                  <Button variant="outline" onClick={() => trocarParam({ tela: 'resultado' })}>
                     Mesclar sem editar
                   </Button>
-                  <Button onClick={() => trocarParam('tela', 'resolucoes')}>
-                    Editar resoluções
+                  <Button
+                    onClick={() =>
+                      trocarParam({ tela: 'resolucao', alvo: escolhidoItem.protocolo })
+                    }
+                  >
+                    Editar resolução
                   </Button>
                 </DialogFooter>
               </>
@@ -1171,454 +952,114 @@ function TelaDestino({ tema }: { tema: Tema }) {
   )
 }
 
-// --- edição das resoluções (tela 2) ---------------------------------------
+// --- edição da resolução (tela 2) -----------------------------------------
 
-function ResumoEdicao({ marcados, total }: { marcados: number; total: number }) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Badge tone="neutral">{total - marcados} mantidas</Badge>
-      <Badge tone="warning">{marcados} em edição</Badge>
-      <span className="caption text-ink-faint">A quantidade de lançamentos não muda.</span>
-    </div>
-  )
-}
-
-function CabecalhoLancamento({ item, indice }: { item: Lancamento; indice: number }) {
-  const info = estadoInfo[item.estado]
-  const Icone = info.icone
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <p className="label text-ink-soft">Lançamento {indice + 1}</p>
-      <Badge variant="tag">{item.modulo}</Badge>
-      <Badge tone={info.tone}>
-        <Icone strokeWidth={1.7} className="size-3" aria-hidden />
-        {info.rotulo}
-      </Badge>
-    </div>
-  )
-}
-
-function NotaEstadoLancamento({ item }: { item: Lancamento }) {
-  if (item.estado === 'lancado') {
-    return (
-      <p className="caption text-ink-soft">
-        Já lançado no 4R (nº <span className="mono-num">{item.numero}</span>). A edição não é
-        reenviada.
-      </p>
-    )
+function notaSituacao(lancamento: Lancamento) {
+  switch (lancamento.situacao) {
+    case 'lancado':
+      return `Já lançado no 4R${lancamento.numero ? ` (nº ${lancamento.numero}${lancamento.em ? `, em ${lancamento.em}` : ''})` : ''}. A edição não é reenviada ao 4R.`
+    case 'erro':
+      return `Erro: ${lancamento.motivo ?? 'falha na última tentativa.'} A resolução nova vale para o próximo envio ao 4R.`
+    case 'enviando':
+      return 'O envio ao 4R está em andamento agora. A mesclagem fica bloqueada até o envio terminar.'
+    case 'sem_lancamento':
+      return 'Sem lançamento no 4R. Este atendimento não vai ao legado, então a edição fica registrada só no XET.'
+    default:
+      return 'A lançar. A resolução nova vale para o próximo envio ao 4R.'
   }
-  if (item.estado === 'erro') {
-    return (
-      <p className="caption text-ink-soft">
-        Com erro: {item.motivo} A edição vale para a próxima tentativa, se ela acontecer.
-      </p>
-    )
-  }
-  return <p className="caption text-ink-soft">A lançar. A edição vale para este envio.</p>
 }
 
-function EditorResolucao({
-  item,
-  valor,
-  onChange,
-}: {
-  item: Lancamento
-  valor: string
-  onChange: (valor: string) => void
-}) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={`resolucao-${item.id}`}>Resolução</FieldLabel>
-      <Textarea
-        id={`resolucao-${item.id}`}
-        rows={2}
-        value={valor}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <FieldDescription>
-        {item.modulo} · {item.assunto}
-      </FieldDescription>
-    </Field>
-  )
-}
-
-function AvisoEdicao() {
-  return (
-    <div className="flex flex-col gap-1 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
-      <p className="caption text-ink-soft">
-        Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior. A auditoria
-        registra quem alterou, quando e os valores anteriores.
-      </p>
-      <p className="caption text-ink-faint">
-        Nada é reenviado ao 4R e o cliente não recebe mensagem. Os lançamentos continuam os mesmos.
-      </p>
-    </div>
-  )
-}
-
-function JanelaResolucoes({
-  variante,
-  marcados,
-  onMudarMarcado,
-  valores,
-  onMudarValor,
-  etapa,
-  onEtapa,
-  selecionado,
-  onSelecionar,
-  onCancelar,
-  onMesclar,
-}: {
-  variante: Variante
-  marcados: Set<number>
-  onMudarMarcado: (id: number, marcado: boolean) => void
-  valores: Record<number, string>
-  onMudarValor: (id: number, valor: string) => void
-  etapa: EtapaResolucoes
-  onEtapa: (etapa: EtapaResolucoes) => void
-  selecionado: number
-  onSelecionar: (id: number) => void
-  onCancelar: () => void
-  onMesclar: () => void
-}) {
-  const total = lancamentosDestino.length
-  const n = marcados.size
-  const titulo =
-    etapa === 'confirmar' ? 'Confirmar a mesclagem' : 'Editar resoluções do atendimento'
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(aberto) => {
-        if (!aberto) onCancelar()
-      }}
-    >
-      <DialogContent style={{ width: 'min(720px, 92vw)' }}>
-        <DialogHeader>
-          <DialogTitle>{titulo}</DialogTitle>
-          <DialogDescription>
-            {etapa === 'confirmar'
-              ? 'Confira o que vai mudar antes de mesclar. A ação não pode ser desfeita.'
-              : 'Escolha as resoluções que quer editar. A quantidade de lançamentos não muda, e os que já foram lançados não são reenviados.'}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-[18px]">
-          <div className="flex flex-wrap items-center gap-2 rounded-(--radius-9) border border-line bg-card px-3 py-2">
-            <span className="caption text-ink-soft">Destino</span>
-            <span className="mono-num body-strong">{destino.protocolo}</span>
-            <span className="mono-num caption text-ink-soft">{destino.encerradoEm}</span>
-            <span className="ml-auto">
-              <Badge tone="success">Encerrado</Badge>
-            </span>
-          </div>
-
-          {etapa === 'confirmar' ? (
-            <>
-              <div className="flex flex-col gap-2 rounded-(--radius-9) border border-line bg-card px-3 py-2.5">
-                <p className="body-strong">
-                  {plural(total, 'lançamento preservado', 'lançamentos preservados')}
-                </p>
-                <ResumoLancamentos itens={lancamentosDestino} />
-                <p className="caption text-ink-soft">
-                  {n > 0
-                    ? `${plural(n, 'resolução editada', 'resoluções editadas')}:`
-                    : 'Nenhuma resolução será editada.'}
-                </p>
-                {lancamentosDestino
-                  .filter((item) => marcados.has(item.id))
-                  .map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex flex-col gap-0.5 rounded-(--radius-7) bg-surface-2 px-2.5 py-2"
-                    >
-                      <span className="caption flex items-center gap-1.5 text-ink-soft">
-                        <Badge variant="tag">{item.modulo}</Badge>
-                        {item.assunto}
-                      </span>
-                      <span className="caption text-ink-faint">Antes: {item.resolucao}</span>
-                      <span className="caption text-ink">Depois: {valores[item.id]}</span>
-                    </div>
-                  ))}
-              </div>
-              <ListaEfeitos />
-              <p className="caption text-ink-soft">
-                A auditoria registra quem alterou, quando e os valores anteriores.
-              </p>
-            </>
-          ) : (
-            <>
-              {variante !== 'C' && <ResumoEdicao marcados={n} total={total} />}
-              {variante === 'A' && (
-                <div className="flex flex-col gap-2">
-                  {lancamentosDestino.map((item, indice) => {
-                    const marcado = marcados.has(item.id)
-                    return (
-                      <section
-                        key={item.id}
-                        aria-label={`Lançamento ${indice + 1}`}
-                        className={cn(
-                          'flex flex-col gap-2 rounded-(--radius-9) border px-3 py-2.5',
-                          marcado ? 'border-primary bg-accent-soft/30' : 'border-line bg-card',
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <CabecalhoLancamento item={item} indice={indice} />
-                          <label className="flex cursor-pointer items-center gap-1.5">
-                            <Checkbox
-                              checked={marcado}
-                              onCheckedChange={(v) => onMudarMarcado(item.id, v === true)}
-                            />
-                            <span className="label text-ink-soft">Editar</span>
-                          </label>
-                        </div>
-                        {marcado ? (
-                          <EditorResolucao
-                            item={item}
-                            valor={valores[item.id]}
-                            onChange={(valor) => onMudarValor(item.id, valor)}
-                          />
-                        ) : (
-                          <p className="body whitespace-pre-wrap break-words">{item.resolucao}</p>
-                        )}
-                        <NotaEstadoLancamento item={item} />
-                      </section>
-                    )
-                  })}
-                </div>
-              )}
-              {variante === 'B' && (
-                <div className="flex flex-col gap-2">
-                  {lancamentosDestino.map((item, indice) => {
-                    const editando = marcados.has(item.id)
-                    return (
-                      <section
-                        key={item.id}
-                        aria-label={`Lançamento ${indice + 1}`}
-                        className={cn(
-                          'flex flex-col gap-2 rounded-(--radius-9) border px-3 py-2.5',
-                          editando ? 'border-primary bg-accent-soft/30' : 'border-line bg-card',
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <CabecalhoLancamento item={item} indice={indice} />
-                          <div className="flex items-center gap-1">
-                            <Button
-                              size="sm"
-                              variant={editando ? 'outline' : 'default'}
-                              aria-pressed={!editando}
-                              onClick={() => onMudarMarcado(item.id, false)}
-                            >
-                              Manter
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant={editando ? 'default' : 'outline'}
-                              aria-pressed={editando}
-                              onClick={() => onMudarMarcado(item.id, true)}
-                            >
-                              Editar
-                            </Button>
-                          </div>
-                        </div>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <div>
-                            <p className="label text-ink-soft">Assunto</p>
-                            <p className="body break-words">{item.assunto}</p>
-                          </div>
-                          <div className="flex flex-col gap-0.5">
-                            <p className="label text-ink-soft">Resolução atual</p>
-                            <p className="caption whitespace-pre-wrap break-words">
-                              {item.resolucao}
-                            </p>
-                          </div>
-                        </div>
-                        {editando && (
-                          <EditorResolucao
-                            item={item}
-                            valor={valores[item.id]}
-                            onChange={(valor) => onMudarValor(item.id, valor)}
-                          />
-                        )}
-                        <NotaEstadoLancamento item={item} />
-                      </section>
-                    )
-                  })}
-                </div>
-              )}
-              {variante === 'C' && (
-                <>
-                  <div className="flex items-center gap-1.5">
-                    <span className="caption whitespace-nowrap text-ink-faint">
-                      Passo 2 de 3 · Resoluções
-                    </span>
-                    <span className="ml-auto">
-                      <ResumoEdicao marcados={n} total={total} />
-                    </span>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-[210px_minmax(0,1fr)]">
-                    <div className="flex flex-col gap-1.5">
-                      {lancamentosDestino.map((item, indice) => {
-                        const editando = marcados.has(item.id)
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => onSelecionar(item.id)}
-                            className={cn(
-                              'flex flex-col gap-1 rounded-(--radius-7) border px-2.5 py-2 text-left',
-                              selecionado === item.id
-                                ? 'border-primary bg-accent-soft/40'
-                                : 'border-line bg-card',
-                            )}
-                          >
-                            <span className="flex items-center gap-1.5">
-                              <span className="label text-ink-soft">Lançamento {indice + 1}</span>
-                              <span className="ml-auto">
-                                {editando ? (
-                                  <Badge tone="warning">Editar</Badge>
-                                ) : (
-                                  <Badge tone="neutral">Manter</Badge>
-                                )}
-                              </span>
-                            </span>
-                            <span className="caption break-words text-ink">{item.assunto}</span>
-                            <span className="caption text-ink-faint">{item.modulo}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                    <div className="flex flex-col gap-2.5 rounded-(--radius-9) border border-line bg-card px-3 py-2.5">
-                      {(() => {
-                        const item =
-                          lancamentosDestino.find((i) => i.id === selecionado) ??
-                          lancamentosDestino[0]
-                        const editando = marcados.has(item.id)
-                        return (
-                          <>
-                            <CabecalhoLancamento
-                              item={item}
-                              indice={lancamentosDestino.indexOf(item)}
-                            />
-                            <div>
-                              <p className="label text-ink-soft">Assunto</p>
-                              <p className="body break-words">{item.assunto}</p>
-                            </div>
-                            {editando ? (
-                              <EditorResolucao
-                                item={item}
-                                valor={valores[item.id]}
-                                onChange={(valor) => onMudarValor(item.id, valor)}
-                              />
-                            ) : (
-                              <div>
-                                <p className="label text-ink-soft">Resolução</p>
-                                <p className="caption whitespace-pre-wrap break-words">
-                                  {item.resolucao}
-                                </p>
-                              </div>
-                            )}
-                            <label className="flex cursor-pointer items-center gap-1.5">
-                              <Checkbox
-                                checked={editando}
-                                onCheckedChange={(v) => onMudarMarcado(item.id, v === true)}
-                              />
-                              <span className="label text-ink-soft">Editar esta resolução</span>
-                            </label>
-                            <NotaEstadoLancamento item={item} />
-                          </>
-                        )
-                      })()}
-                    </div>
-                  </div>
-                </>
-              )}
-              <AvisoEdicao />
-            </>
-          )}
-        </div>
-
-        <DialogFooter className="flex-wrap">
-          <Button
-            variant="ghost"
-            onClick={etapa === 'confirmar' ? () => onEtapa('editar') : onCancelar}
-          >
-            {etapa === 'confirmar' ? 'Voltar' : 'Cancelar'}
-          </Button>
-          <span className="flex-1" />
-          {etapa === 'confirmar' ? (
-            <Button onClick={onMesclar}>
-              <MessagesSquare strokeWidth={1.7} aria-hidden />
-              {n > 0 ? `Mesclar com ${plural(n, 'edição', 'edições')}` : 'Mesclar sem editar'}
-            </Button>
-          ) : (
-            <>
-              <Button variant="outline" onClick={onMesclar}>
-                Mesclar sem editar
-              </Button>
-              {variante === 'C' ? (
-                <Button onClick={() => onEtapa('confirmar')}>Continuar</Button>
-              ) : (
-                <Button disabled={n === 0} onClick={onMesclar}>
-                  <MessagesSquare strokeWidth={1.7} aria-hidden />
-                  {n > 0
-                    ? `Mesclar e editar ${plural(n, 'resolução', 'resoluções')}`
-                    : 'Escolha uma resolução'}
-                </Button>
-              )}
-            </>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function TelaResolucoes({
+function TelaResolucao({
   tema,
-  variante,
-  etapaInicial,
+  protocoloAlvo,
+  situacaoInicial,
 }: {
   tema: Tema
-  variante: Variante
-  etapaInicial: EtapaResolucoes
+  protocoloAlvo?: string
+  situacaoInicial?: SituacaoLanc
 }) {
-  const [marcados, setMarcados] = useState<Set<number>>(() => new Set([3]))
-  const [valores, setValores] = useState<Record<number, string>>(() =>
-    Object.fromEntries(
-      lancamentosDestino.map((item) => [
-        item.id,
-        etapaInicial === 'confirmar' && item.id === 3
-          ? `${item.resolucao} Confirmado com a Secretaria de Tributos.`
-          : item.resolucao,
-      ]),
-    ),
-  )
-  const [etapa, setEtapa] = useState<EtapaResolucoes>(etapaInicial)
-  const [selecionado, setSelecionado] = useState(3)
-  const mudarMarcado = (id: number, marcado: boolean) => {
-    setMarcados((atuais) => {
-      const proximo = new Set(atuais)
-      if (marcado) proximo.add(id)
-      else proximo.delete(id)
-      return proximo
-    })
-  }
+  const alvo = encerrados.find((item) => item.protocolo === protocoloAlvo) ?? destino
+  const lancamento = situacaoInicial ? situacaoExemplos[situacaoInicial] : alvo.lancamento
+  const [valor, setValor] = useState(alvo.resolucao)
+  const bloqueado = lancamento.situacao === 'enviando'
   return (
     <TelaChamado tema={tema}>
-      <JanelaResolucoes
-        variante={variante}
-        marcados={marcados}
-        onMudarMarcado={mudarMarcado}
-        valores={valores}
-        onMudarValor={(id, valor) => setValores((atuais) => ({ ...atuais, [id]: valor }))}
-        etapa={etapa}
-        onEtapa={setEtapa}
-        selecionado={selecionado}
-        onSelecionar={setSelecionado}
-        onCancelar={() => trocarParam('tela', 'destino')}
-        onMesclar={() => trocarParam('tela', 'resultado')}
-      />
+      <Dialog
+        open
+        onOpenChange={(aberto) => {
+          if (!aberto) trocarParam({ tela: 'destino' })
+        }}
+      >
+        <DialogContent style={{ width: 'min(640px, 92vw)' }}>
+          <DialogHeader>
+            <DialogTitle>Editar a resolução</DialogTitle>
+            <DialogDescription>
+              O atendimento {alvo.protocolo} continua encerrado. Só a resolução muda; assunto,
+              módulos, órgão e horários ficam como estão.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-[18px]">
+            <div className="flex flex-wrap items-center gap-2 rounded-(--radius-9) border border-line bg-card px-3 py-2">
+              <span className="caption text-ink-soft">Destino</span>
+              <span className="mono-num body-strong">{alvo.protocolo}</span>
+              <span className="mono-num caption text-ink-soft">{alvo.encerradoEm}</span>
+              <span className="ml-auto">
+                <Badge tone="success">Encerrado</Badge>
+              </span>
+            </div>
+
+            <Field>
+              <FieldLabel htmlFor="resolucao-destino">Resolução do atendimento</FieldLabel>
+              <Textarea
+                id="resolucao-destino"
+                rows={3}
+                value={valor}
+                onChange={(event) => setValor(event.target.value)}
+              />
+              <FieldDescription>
+                A resolução atual deste atendimento. Se ela ficar igual, a mesclagem conta como sem
+                edição e nenhuma alteração é registrada.
+              </FieldDescription>
+            </Field>
+
+            <div className="flex flex-col gap-1.5 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="body-strong">Situação no 4R</p>
+                <ChipSituacao lancamento={lancamento} />
+              </div>
+              <p className="caption text-ink-soft">{notaSituacao(lancamento)}</p>
+            </div>
+
+            <div className="flex flex-col gap-1 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
+              <p className="caption text-ink-soft">
+                Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior. A
+                auditoria registra quem alterou, quando e o valor anterior.
+              </p>
+              <p className="caption text-ink-faint">
+                Nada é reenviado ao 4R e o cliente não recebe mensagem. O lançamento do atendimento
+                não muda.
+              </p>
+            </div>
+          </div>
+          <DialogFooter className="flex-wrap">
+            <Button variant="ghost" onClick={() => trocarParam({ tela: 'destino' })}>
+              Cancelar
+            </Button>
+            <span className="flex-1" />
+            <Button
+              variant="outline"
+              disabled={bloqueado}
+              onClick={() => trocarParam({ tela: 'resultado' })}
+            >
+              Mesclar sem editar
+            </Button>
+            <Button disabled={bloqueado} onClick={() => trocarParam({ tela: 'resultado' })}>
+              <MessagesSquare strokeWidth={1.7} aria-hidden />
+              Mesclar e editar a resolução
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </TelaChamado>
   )
 }
@@ -1672,7 +1113,12 @@ function TelaResultado({ tema }: { tema: Tema }) {
                   <Badge tone="success">Encerrado</Badge>
                   <span className="caption text-ink-faint">Atualizado agora</span>
                 </div>
-                <ResumoLancamentos itens={lancamentosDestino} />
+                <div className="flex flex-col gap-1">
+                  <ChipSituacao lancamento={destino.lancamento} />
+                  <p className="caption text-ink-faint">
+                    O lançamento do atendimento não muda com a mesclagem.
+                  </p>
+                </div>
                 <dl className="flex flex-col gap-2.5">
                   {campo('Protocolo', <span className="mono-num">{destino.protocolo}</span>)}
                   {campo('Origem', 'WhatsApp')}
@@ -1718,23 +1164,18 @@ function TelaResultado({ tema }: { tema: Tema }) {
 
 const params = new URLSearchParams(window.location.search)
 const telaInicial = (params.get('tela') ?? 'fila') as Tela
-const varianteInicial = (params.get('variante') ?? 'A') as Variante
 const estadoInicial = (params.get('estado') ?? 'ok') as EstadoJanela
-const etapaInicial = (params.get('etapa') ?? 'editar') as EtapaResolucoes
 const temaInicial = (params.get('tema') ?? 'claro') as Tema
+const alvoInicial = params.get('alvo') ?? undefined
+const lancInicial = params.get('lanc') as SituacaoLanc | null
+const situacaoInicial = lancInicial && lancInicial in situacaoExemplos ? lancInicial : undefined
 const captura = params.get('captura') === '1'
 
 const nomesTela: Record<Tela, string> = {
   fila: 'Fila e janela do ×',
   destino: 'Mesclar depois de assumir',
-  resolucoes: 'Editar resoluções',
+  resolucao: 'Editar a resolução',
   resultado: 'Resultado da mesclagem',
-}
-
-const nomesVariante: Record<Variante, string> = {
-  A: 'A (cartão do destino)',
-  B: 'B (duas opções lado a lado)',
-  C: 'C (resumo compacto + detalhes)',
 }
 
 const nomesEstado: Record<EstadoJanela, string> = {
@@ -1745,15 +1186,27 @@ const nomesEstado: Record<EstadoJanela, string> = {
   cancelar: 'Confirmar cancelamento',
 }
 
-function trocarParam(chave: string, valor: string) {
+const nomesSituacao: Record<SituacaoLanc, string> = {
+  a_lancar: 'A lançar',
+  lancado: 'Lançado',
+  erro: 'Erro',
+  enviando: 'Enviando',
+  sem_lancamento: 'Sem lançamento',
+}
+
+function trocarParam(mudancas: Record<string, string>) {
   const url = new URL(window.location.href)
-  if (valor) url.searchParams.set(chave, valor)
-  else url.searchParams.delete(chave)
+  for (const [chave, valor] of Object.entries(mudancas)) {
+    if (valor) url.searchParams.set(chave, valor)
+    else url.searchParams.delete(chave)
+  }
   window.location.href = url.toString()
 }
 
 export default function Prototype653() {
   const [tema] = useState<Tema>(temaInicial)
+  const alvo = encerrados.find((item) => item.protocolo === alvoInicial) ?? destino
+  const situacaoAtual = situacaoInicial ?? alvo.lancamento.situacao
 
   useEffect(() => {
     document.documentElement.dataset.theme = tema === 'escuro' ? 'dark' : 'light'
@@ -1761,44 +1214,27 @@ export default function Prototype653() {
 
   return (
     <>
-      {telaInicial === 'fila' && (
-        <TelaFila tema={tema} variante={varianteInicial} estado={estadoInicial} />
-      )}
+      {telaInicial === 'fila' && <TelaFila tema={tema} estado={estadoInicial} />}
       {telaInicial === 'destino' && <TelaDestino tema={tema} />}
-      {telaInicial === 'resolucoes' && (
-        <TelaResolucoes tema={tema} variante={varianteInicial} etapaInicial={etapaInicial} />
+      {telaInicial === 'resolucao' && (
+        <TelaResolucao tema={tema} protocoloAlvo={alvoInicial} situacaoInicial={situacaoInicial} />
       )}
       {telaInicial === 'resultado' && <TelaResultado tema={tema} />}
 
       {!captura && (
         <div className="fixed bottom-3 left-1/2 z-[60] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-line bg-card p-2 text-xs shadow-lg">
-          <strong>Protótipo #653</strong>
+          <strong>Protótipo #653 · spec #681</strong>
           <label className="flex items-center gap-1">
             Tela
             <select
               aria-label="Tela"
               className="rounded-(--radius-7) border border-line bg-card px-1.5 py-1"
               value={telaInicial}
-              onChange={(event) => trocarParam('tela', event.target.value)}
+              onChange={(event) => trocarParam({ tela: event.target.value })}
             >
               {(Object.keys(nomesTela) as Tela[]).map((chave) => (
                 <option key={chave} value={chave}>
                   {nomesTela[chave]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1">
-            Variante
-            <select
-              aria-label="Variante"
-              className="rounded-(--radius-7) border border-line bg-card px-1.5 py-1"
-              value={varianteInicial}
-              onChange={(event) => trocarParam('variante', event.target.value)}
-            >
-              {(Object.keys(nomesVariante) as Variante[]).map((chave) => (
-                <option key={chave} value={chave}>
-                  {nomesVariante[chave]}
                 </option>
               ))}
             </select>
@@ -1809,7 +1245,7 @@ export default function Prototype653() {
               aria-label="Estado da janela"
               className="rounded-(--radius-7) border border-line bg-card px-1.5 py-1"
               value={estadoInicial}
-              onChange={(event) => trocarParam('estado', event.target.value)}
+              onChange={(event) => trocarParam({ estado: event.target.value })}
             >
               {(Object.keys(nomesEstado) as EstadoJanela[]).map((chave) => (
                 <option key={chave} value={chave}>
@@ -1818,13 +1254,30 @@ export default function Prototype653() {
               ))}
             </select>
           </label>
+          {telaInicial === 'resolucao' && (
+            <label className="flex items-center gap-1">
+              Situação
+              <select
+                aria-label="Situação do lançamento"
+                className="rounded-(--radius-7) border border-line bg-card px-1.5 py-1"
+                value={situacaoAtual}
+                onChange={(event) => trocarParam({ lanc: event.target.value })}
+              >
+                {(Object.keys(nomesSituacao) as SituacaoLanc[]).map((chave) => (
+                  <option key={chave} value={chave}>
+                    {nomesSituacao[chave]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="flex items-center gap-1">
             Tema
             <select
               aria-label="Tema"
               className="rounded-(--radius-7) border border-line bg-card px-1.5 py-1"
               value={temaInicial}
-              onChange={(event) => trocarParam('tema', event.target.value)}
+              onChange={(event) => trocarParam({ tema: event.target.value })}
             >
               <option value="claro">Claro</option>
               <option value="escuro">Escuro</option>
@@ -1832,12 +1285,12 @@ export default function Prototype653() {
           </label>
           <span className="basis-full text-center text-ink-faint">
             {telaInicial === 'fila'
-              ? 'O × mostra o último encerrado e oferece mesclar ou cancelar. Sem destino, só cancelar.'
+              ? 'O × mostra o último encerrado com o chip da situação do lançamento e oferece mesclar ou cancelar.'
               : telaInicial === 'destino'
-                ? 'Depois de assumir, o responsável escolhe entre os encerrados e decide se edita as resoluções.'
-                : telaInicial === 'resolucoes'
-                  ? 'Escolha as resoluções. A quantidade de lançamentos não muda e nada é reenviado ao 4R.'
-                  : 'O destino continua encerrado, com a conversa incorporada e o fim atualizado.'}
+                ? 'Depois de assumir, o responsável escolhe entre os encerrados e decide se edita a resolução.'
+                : telaInicial === 'resolucao'
+                  ? 'A resolução é uma só: um campo com o texto atual, a situação no 4R e o aviso do que a edição alcança.'
+                  : 'O destino continua encerrado, com a conversa incorporada, o fim atualizado e o lançamento intacto.'}
           </span>
         </div>
       )}
