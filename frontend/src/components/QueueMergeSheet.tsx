@@ -8,7 +8,7 @@ import {
   MessagesSquare,
   SendHorizontal,
 } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -38,9 +38,10 @@ import { formatDateTime } from '@/lib/format'
 // Mesclar com este atendimento. Não é mais o cancelamento direto da #395. A janela mostra a
 // situação do único lançamento do destino no lugar do resumo por estado do protótipo (#667 fora).
 //
-// O destino é o que estava na tela quando a janela abriu: se outro atendimento for encerrado com
-// ela aberta, o aviso aparece e o cartão não troca; a mesclagem manda esse id, e o backend aceita
-// se ele ainda for elegível. Enquanto o robô envia o destino ao 4R, a mesclagem fica bloqueada.
+// O destino é o que estava na tela quando a janela abriu: se outro atendimento for encerrado depois
+// dele com a janela aberta, o aviso aparece e o cartão não troca; a mesclagem manda esse id, e o
+// backend aceita se ele ainda for elegível. Enquanto o robô envia o destino ao 4R, a mesclagem fica
+// bloqueada.
 
 type LaunchStatusInfo = {
   label: string
@@ -170,6 +171,13 @@ export type QueueMergeTicket = {
   sectorId: number
 }
 
+// Um atendimento encerrado depois do destino fixado, pelo horário de encerramento. Sem horário dos
+// dois lados, não dá para afirmar que foi depois: o aviso não aparece.
+const closedAfter = (candidate: MergeTarget, pinned: MergeTarget) =>
+  candidate.closedAt !== null &&
+  pinned.closedAt !== null &&
+  new Date(candidate.closedAt).getTime() > new Date(pinned.closedAt).getTime()
+
 export function QueueMergeSheet({
   ticket,
   open,
@@ -185,27 +193,26 @@ export function QueueMergeSheet({
   const cancel = useCancelTicket()
   const [step, setStep] = useState<'merge' | 'cancel'>('merge')
   const [reason, setReason] = useState('')
-  // O primeiro encerrado e o destino fixado quando a janela abriu; a lista pode recarregar depois
-  // (outro atendimento encerrado) sem trocar o cartão.
-  const [initial, setInitial] = useState<{ first: number; target: MergeTarget } | null>(null)
   const targets = targetsQuery.data
-  useEffect(() => {
-    if (!open || initial || !targets || targets.length === 0) {
-      return
-    }
-    // A lista chega da API: o destino é fixado quando ela chega, e uma recarga posterior (outro
-    // atendimento encerrado) não troca o cartão (#683).
-    // eslint-disable-next-line react/set-state-in-effect
-    setInitial({ first: targets[0].id, target: targets[0] })
-  }, [open, initial, targets])
-  // O destino é o fixado na abertura, mas os dados dele acompanham a recarga: o robô pode reservar
-  // o lançamento com a janela aberta, e a mesclagem precisa bloquear sem fechar e abrir de novo.
-  const target = initial
-    ? (targets?.find((item) => item.id === initial.target.id) ?? initial.target)
-    : null
+  // O destino é fixado no primeiro resultado que chega. A lista pode recarregar com a janela aberta
+  // (outro atendimento encerrado, robô reservando o envio), mas o cartão não troca; os dados do
+  // mesmo destino acompanham a recarga para o bloqueio do envio aparecer (#683). Ajuste de estado
+  // no render, como o resto do app, em vez de setState dentro de um effect.
+  const [pinned, setPinned] = useState<MergeTarget | null>(null)
+  if (open && pinned === null && targets && targets.length > 0) {
+    setPinned(targets[0])
+  }
+  // O destino é o fixado, com os dados atualizados da recarga quando ele ainda está na lista.
+  const target = pinned ? (targets?.find((item) => item.id === pinned.id) ?? pinned) : null
   const sending = target?.launch.status === 'sending'
+  // O aviso de outro encerrado só aparece quando o destino fixado continua na lista e o primeiro da
+  // recarga foi encerrado depois dele. Se o destino sair da lista por outro motivo, nada de aviso.
+  const targetListed = pinned ? (targets?.some((item) => item.id === pinned.id) ?? false) : false
+  const first = targets?.[0] ?? null
   const other =
-    initial && targets && targets.length > 0 && targets[0].id !== initial.first ? targets[0] : null
+    pinned && targetListed && first && first.id !== pinned.id && closedAfter(first, pinned)
+      ? first
+      : null
   const loading = targetsQuery.isPending
   const noTarget = !loading && !targetsQuery.isError && targets?.length === 0
 
@@ -213,7 +220,7 @@ export function QueueMergeSheet({
     if (!nextOpen) {
       setStep('merge')
       setReason('')
-      setInitial(null)
+      setPinned(null)
       merge.reset()
       cancel.reset()
     }
@@ -439,5 +446,31 @@ export function QueueMergeSheet({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+// Abertura da janela do × a partir de um chamado da fila: o bloco que Chamados e a lista Fila do
+// Dashboard repetiam (chave, aberto, fechar limpando o estado). A #684 reusa.
+export function QueueMergeDialog({
+  ticket,
+  onClose,
+}: {
+  ticket: QueueMergeTicket | null
+  onClose: () => void
+}) {
+  if (!ticket) {
+    return null
+  }
+  return (
+    <QueueMergeSheet
+      key={ticket.id}
+      ticket={ticket}
+      open
+      onOpenChange={(isOpen) => {
+        if (!isOpen) {
+          onClose()
+        }
+      }}
+    />
   )
 }

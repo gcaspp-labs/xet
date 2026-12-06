@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Pagination } from '@/components/Pagination'
 import { CancelQueueButton } from '@/components/QueueCancel'
-import { QueueMergeSheet } from '@/components/QueueMergeSheet'
+import { QueueMergeDialog, type QueueMergeTicket } from '@/components/QueueMergeSheet'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -198,7 +198,7 @@ export function DashboardLists({
   const { data: user } = useCurrentUser()
   const assign = useAssignTicket()
   // O item da Fila com a janela do × aberta (#683): mesclar no último encerrado ou cancelar.
-  const [mergeTicket, setMergeTicket] = useState<LiveTicket | null>(null)
+  const [mergeTicket, setMergeTicket] = useState<QueueMergeTicket | null>(null)
   const navigate = useNavigate()
   return (
     <div className="flex flex-col gap-3">
@@ -258,7 +258,13 @@ export function DashboardLists({
                     {user && canCancelFromQueue(ticket.sector.id, user) && (
                       <CancelQueueButton
                         contactName={ticket.contact.name}
-                        onClick={() => setMergeTicket(ticket)}
+                        onClick={() =>
+                          setMergeTicket({
+                            id: ticket.id,
+                            contactName: ticket.contact.name,
+                            sectorId: ticket.sector.id,
+                          })
+                        }
                       />
                     )}
                   </div>
@@ -306,20 +312,7 @@ export function DashboardLists({
         </div>
       )}
       <p className="caption text-ink-faint">Ao vivo. Período e módulo não filtram as listas.</p>
-      {mergeTicket && (
-        <QueueMergeSheet
-          key={mergeTicket.id}
-          ticket={{
-            id: mergeTicket.id,
-            contactName: mergeTicket.contact.name,
-            sectorId: mergeTicket.sector.id,
-          }}
-          open
-          onOpenChange={(isOpen) => {
-            if (!isOpen) setMergeTicket(null)
-          }}
-        />
-      )}
+      <QueueMergeDialog ticket={mergeTicket} onClose={() => setMergeTicket(null)} />
     </div>
   )
 }

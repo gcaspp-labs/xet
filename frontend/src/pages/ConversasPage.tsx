@@ -27,7 +27,7 @@ import { PhoneCopy } from '@/components/PhoneCopy'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { PendingSheet } from '@/components/PendingSheet'
 import { CancelQueueButton } from '@/components/QueueCancel'
-import { QueueMergeSheet } from '@/components/QueueMergeSheet'
+import { QueueMergeDialog, type QueueMergeTicket } from '@/components/QueueMergeSheet'
 import { ResumePendingSheet } from '@/components/ResumePendingSheet'
 import { ReturnSheet } from '@/components/ReturnSheet'
 import { Topbar } from '@/components/Topbar'
@@ -380,7 +380,7 @@ export default function ConversasPage() {
   const assign = useAssignTicket()
   const resume = useResumeTicket()
   // O chamado da Fila com a janela do × aberta (#683): mesclar no último encerrado ou cancelar.
-  const [mergeTicket, setMergeTicket] = useState<SectorTicket | null>(null)
+  const [mergeTicket, setMergeTicket] = useState<QueueMergeTicket | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
   // O chamado aberto pelo histórico (aba Histórico, da ficha ou de Contatos) oferece a seta
@@ -934,7 +934,13 @@ export default function ConversasPage() {
                           {user && canCancelFromQueue(item.sectorId, user) && (
                             <CancelQueueButton
                               contactName={item.contact.name}
-                              onClick={() => setMergeTicket(item)}
+                              onClick={() =>
+                                setMergeTicket({
+                                  id: item.id,
+                                  contactName: item.contact.name,
+                                  sectorId: item.sectorId,
+                                })
+                              }
                             />
                           )}
                         </div>
@@ -994,20 +1000,7 @@ export default function ConversasPage() {
           </Card>
         </div>
       </div>
-      {mergeTicket && (
-        <QueueMergeSheet
-          key={mergeTicket.id}
-          ticket={{
-            id: mergeTicket.id,
-            contactName: mergeTicket.contact.name,
-            sectorId: mergeTicket.sectorId,
-          }}
-          open
-          onOpenChange={(isOpen) => {
-            if (!isOpen) setMergeTicket(null)
-          }}
-        />
-      )}
+      <QueueMergeDialog ticket={mergeTicket} onClose={() => setMergeTicket(null)} />
     </div>
   )
 }

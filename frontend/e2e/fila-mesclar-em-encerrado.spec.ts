@@ -214,7 +214,13 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   const target = targetJSON(seed)
-  const other = { ...target, id: target.id + 1_000_000, protocol: '2026-999999' }
+  // O outro foi encerrado de fato depois do destino fixado, pelo horário de encerramento.
+  const other = {
+    ...target,
+    id: target.id + 1_000_000,
+    protocol: '2026-999999',
+    closedAt: new Date(Date.now() + 60_000).toISOString(),
+  }
   let targetList = [target]
   await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
     route.fulfill({ json: targetList }),
@@ -250,6 +256,49 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
   // A mesclagem manda o id mostrado, e o backend aceita mesmo com o outro encerrado depois.
   await sheet.getByRole('button', { name: 'Mesclar com este atendimento' }).click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.closed.id}$`))
+})
+
+test('se o destino sair da lista, o aviso de outro encerrado some', async ({ page, baseURL }) => {
+  const seed = await seedClosedThenQueued(baseURL!)
+  const target = targetJSON(seed)
+  // Encerrado de fato depois do destino fixado, pelo horário de encerramento.
+  const other = {
+    ...target,
+    id: target.id + 1_000_000,
+    protocol: '2026-888888',
+    closedAt: new Date(Date.now() + 60_000).toISOString(),
+  }
+  let targetList = [target]
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
+    route.fulfill({ json: targetList }),
+  )
+  const nextList = async () =>
+    page.waitForResponse((response) =>
+      response.url().includes(`/api/tickets/${seed.newTicket.id}/merge-targets`),
+    )
+  await signIn(page, seed.agent, userPassword)
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
+  const sheet = sheetOf(page)
+  await expect(sheet).toBeVisible()
+  await expect(sheet).toContainText(seed.closed.protocol)
+
+  // Outro encerrado depois do destino: o aviso aparece.
+  targetList = [other, target]
+  let refreshed = nextList()
+  await ticketEvent(baseURL!, seed)
+  await refreshed
+  await expect(sheet).toContainText('Enquanto esta janela estava aberta')
+
+  // O destino sai da lista por outro motivo, mesmo com o outro ainda na frente: o aviso não pode
+  // continuar dizendo que outro atendimento foi encerrado.
+  targetList = [other]
+  refreshed = nextList()
+  await ticketEvent(baseURL!, seed)
+  await refreshed
+  await expect(sheet).not.toContainText('Enquanto esta janela estava aberta')
+  // O cartão e a lista de efeitos continuam no destino que estava na tela.
+  await expect(sheet).toContainText(`A conversa deste chamado passa para o ${seed.closed.protocol}`)
 })
 
 test('cancelar pela janela: com motivo, a conversa registra quem, quando e o motivo', async ({
