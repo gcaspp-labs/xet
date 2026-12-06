@@ -1357,6 +1357,17 @@ type Ticket struct {
 	AssigneeReadAt     *time.Time
 }
 
+type TicketLaunchItem struct {
+	ID         int64
+	TicketID   int64
+	Position   int32
+	ModuleID   *int64
+	Subject    *string
+	Resolution *string
+	Reference  string
+	CreatedAt  time.Time
+}
+
 type TicketModule struct {
 	TicketID  int64
 	ModuleID  int64
