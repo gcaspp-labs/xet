@@ -1083,3 +1083,216 @@ func TestMessageTranscriptionsKeepOnePerMessageAndOneProcessing(t *testing.T) {
 		t.Fatalf("messages after down = %d, want 2", messages)
 	}
 }
+
+// A migração dos lançamentos por chamado (spec #667, ticket #668) cria um item
+// por chamado encerrado normalmente e garante um item para todo chamado com
+// linha em legacy_launches, sem divisão retroativa. A contagem e os campos de
+// legacy_launches ficam idênticos, e o down remove só a tabela nova.
+func TestTicketLaunchItemsMigration(t *testing.T) {
+	db, err := sql.Open("pgx", testdb.NewEmptyDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	p, err := migrations.NewProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := p.UpTo(ctx, 48); err != nil {
+		t.Fatalf("up to 48: %v", err)
+	}
+
+	// Cadastros mínimos. Dois módulos com o nome fora da ordem de id provam a
+	// regra do primeiro módulo (nome sem diferenciar maiúsculas, desempate pelo
+	// id), e o módulo inativo também concorre.
+	if _, err := db.ExecContext(ctx, `
+		insert into sectors (name, provider) values ('Contabilidade', 'whatsmeow');
+		insert into modules (sector_id, name, active) values
+			(1, 'Zeta', true), (1, 'alfa', true), (1, 'Meio', false);
+		insert into users (name, nickname, email, password_hash, role, sector_id)
+		values ('Ana', 'Ana', 'ana@exemplo.com', 'x', 'agent', 1);
+		insert into organizations (name, municipality_id)
+		select 'Prefeitura', min(id) from municipalities;
+		insert into contacts (name, registered, phone, organization_id)
+		select c.name, true, c.phone, (select min(id) from organizations)
+		from (values ('Maria', '5511999990001'), ('João', '5511999990002')) as c(name, phone);`); err != nil {
+		t.Fatalf("seed cadastros: %v", err)
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		insert into tickets (protocol, sector_id, contact_id, organization_id, assignee_id,
+			status, closed_by_id, closure_type, closed_at, ended_at, arrived_at, started_at, subject, resolution)
+		values
+			('2026-000001', 1, 1, 1, 1, 'closed', 1, 'resolved', now(), now(), now(), now(), 'Senha', 'Redefinida'),
+			('2026-000002', 1, 1, 1, 1, 'closed', 1, 'cancelled', now(), now(), now(), now(), null, null),
+			('2026-000003', 1, 1, 1, 1, 'closed', 1, 'transferred', now(), now(), now(), now(), null, null);
+		insert into tickets (protocol, sector_id, contact_id, organization_id, assignee_id,
+			status, arrived_at, started_at)
+		values ('2026-000004', 1, 1, 1, 1, 'in_progress', now(), now());`); err != nil {
+		t.Fatalf("seed chamados simples: %v", err)
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		insert into tickets (protocol, sector_id, contact_id, organization_id, assignee_id,
+			status, closed_by_id, closure_type, merged_into_ticket_id, closed_at, ended_at, arrived_at, started_at, subject, resolution)
+		values
+			('2026-000005', 1, 2, 1, 1, 'closed', 1, 'merged',
+				(select id from tickets where protocol = '2026-000004'), now(), now(), now(), now(), null, null),
+			('2026-000006', 1, 2, 1, 1, 'closed', 1, 'merged',
+				(select id from tickets where protocol = '2026-000004'), now(), now(), now(), now(), null, null),
+			('2026-000007', 1, 1, 1, 1, 'closed', 1, 'resolved', null, now(), now(), now(), now(), 'Férias', 'Agendada'),
+			('2026-000008', 1, 1, 1, 1, 'closed', 1, 'resolved', null, now(), now(), now(), now(), 'Ponto', 'Corrigido'),
+			('2026-000009', 1, 1, 1, 1, 'closed', 1, 'resolved', null, now(), now(), now(), now(), 'Folha', 'Processada');`); err != nil {
+		t.Fatalf("seed chamados encerrados: %v", err)
+	}
+
+	// Chamado resolvido com três módulos: o item antigo fica com o primeiro pela
+	// regra atual (alfa), não com o de menor id nem com o ativo.
+	if _, err := db.ExecContext(ctx, `
+		insert into ticket_modules (ticket_id, module_id)
+		select id, module_id from tickets, (values (1), (2), (3)) as m(module_id)
+		where protocol = '2026-000001';
+		insert into ticket_modules (ticket_id, module_id)
+		select id, 1 from tickets where protocol = '2026-000008';`); err != nil {
+		t.Fatalf("seed módulos: %v", err)
+	}
+
+	// Lançamentos nos estados possíveis: concluído de chamado depois mesclado,
+	// a lançar, erro que espera alguém e reserva em curso.
+	if _, err := db.ExecContext(ctx, `
+		insert into legacy_launches (ticket_id, status, legacy_number, launched_at, attempts)
+		select id, 'launched', 'LEG-1', now(), 1 from tickets where protocol = '2026-000006';
+		insert into legacy_launches (ticket_id, status, attempts, next_attempt_at)
+		select id, 'pending', 0, now() from tickets where protocol = '2026-000007';
+		insert into legacy_launches (ticket_id, status, error_kind, error_reason, attempts)
+		select id, 'failed', 'mapping_missing', 'Módulo não configurado', 2 from tickets where protocol = '2026-000008';
+		insert into legacy_launches (ticket_id, status, attempts, claimed_at, claim_id)
+		select id, 'pending', 3, now(), gen_random_uuid() from tickets where protocol = '2026-000009';`); err != nil {
+		t.Fatalf("seed lançamentos: %v", err)
+	}
+
+	var launchesBefore string
+	if err := db.QueryRowContext(ctx, `
+		select coalesce(jsonb_agg(to_jsonb(l) order by l.ticket_id), '[]'::jsonb)::text
+		from legacy_launches l`).Scan(&launchesBefore); err != nil {
+		t.Fatalf("foto dos lançamentos: %v", err)
+	}
+
+	if _, err := p.UpTo(ctx, 49); err != nil {
+		t.Fatalf("up to 49: %v", err)
+	}
+
+	type item struct {
+		position   int
+		moduleID   int64
+		subject    string
+		resolution string
+		reference  string
+	}
+	want := map[string]item{
+		// Encerrado normalmente, nunca na fila do legado: item da posição 1.
+		"2026-000001": {1, 2, "Senha", "Redefinida", "2026-000001"},
+		// Concluído de um chamado depois mesclado: item histórico sem textos.
+		"2026-000006": {1, 0, "", "", "2026-000006"},
+		// Encerrado normal com lançamento a lançar.
+		"2026-000007": {1, 0, "Férias", "Agendada", "2026-000007"},
+		// Erro e reserva em curso continuam com um item só.
+		"2026-000008": {1, 1, "Ponto", "Corrigido", "2026-000008"},
+		"2026-000009": {1, 0, "Folha", "Processada", "2026-000009"},
+	}
+	rows, err := db.QueryContext(ctx, `
+		select t.protocol, i.position, i.module_id, i.subject, i.resolution, i.reference
+		from ticket_launch_items i
+		join tickets t on t.id = i.ticket_id
+		order by t.protocol`)
+	if err != nil {
+		t.Fatalf("itens: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	got := map[string]item{}
+	for rows.Next() {
+		var protocol string
+		var it item
+		var moduleID sql.NullInt64
+		var subject, resolution sql.NullString
+		if err := rows.Scan(&protocol, &it.position, &moduleID, &subject, &resolution, &it.reference); err != nil {
+			t.Fatal(err)
+		}
+		it.moduleID = moduleID.Int64
+		it.subject = subject.String
+		it.resolution = resolution.String
+		got[protocol] = it
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("itens = %d, want %d: %v", len(got), len(want), got)
+	}
+	for protocol, expected := range want {
+		if got[protocol] != expected {
+			t.Fatalf("item de %s = %+v, want %+v (itens: %+v)", protocol, got[protocol], expected, got)
+		}
+	}
+	for _, protocol := range []string{"2026-000002", "2026-000003", "2026-000004", "2026-000005"} {
+		if _, ok := got[protocol]; ok {
+			t.Fatalf("chamado %s não deveria ter item", protocol)
+		}
+	}
+
+	// A referência não se repete e não aceita texto em branco.
+	if _, err := db.ExecContext(ctx, `
+		insert into ticket_launch_items (ticket_id, position, reference)
+		select id, 2, protocol from tickets where protocol = '2026-000001'`); err == nil {
+		t.Fatal("referência repetida: aceita")
+	}
+	if _, err := db.ExecContext(ctx, `
+		insert into ticket_launch_items (ticket_id, position, reference)
+		select id, 3, '  ' from tickets where protocol = '2026-000001'`); err == nil {
+		t.Fatal("referência em branco: aceita")
+	}
+
+	var launchesAfter string
+	if err := db.QueryRowContext(ctx, `
+		select coalesce(jsonb_agg(to_jsonb(l) order by l.ticket_id), '[]'::jsonb)::text
+		from legacy_launches l`).Scan(&launchesAfter); err != nil {
+		t.Fatalf("foto dos lançamentos depois: %v", err)
+	}
+	if launchesAfter != launchesBefore {
+		t.Fatalf("legacy_launches mudou:\nantes: %s\ndepois: %s", launchesBefore, launchesAfter)
+	}
+
+	if _, err := p.DownTo(ctx, 48); err != nil {
+		t.Fatalf("down to 48: %v", err)
+	}
+	var table sql.NullString
+	if err := db.QueryRowContext(ctx, `select to_regclass('public.ticket_launch_items')::text`).Scan(&table); err != nil {
+		t.Fatal(err)
+	}
+	if table.Valid {
+		t.Fatalf("tabela depois do down = %q, want ausente", table.String)
+	}
+	var launchesAfterDown string
+	if err := db.QueryRowContext(ctx, `
+		select coalesce(jsonb_agg(to_jsonb(l) order by l.ticket_id), '[]'::jsonb)::text
+		from legacy_launches l`).Scan(&launchesAfterDown); err != nil {
+		t.Fatalf("foto dos lançamentos depois do down: %v", err)
+	}
+	if launchesAfterDown != launchesBefore {
+		t.Fatalf("legacy_launches mudou no down:\nantes: %s\ndepois: %s", launchesBefore, launchesAfterDown)
+	}
+
+	// Subir de novo recria a tabela e repete o preenchimento.
+	if _, err := p.UpTo(ctx, 49); err != nil {
+		t.Fatalf("up to 49 again: %v", err)
+	}
+	var items int
+	if err := db.QueryRowContext(ctx, `select count(*) from ticket_launch_items`).Scan(&items); err != nil {
+		t.Fatal(err)
+	}
+	if items != len(want) {
+		t.Fatalf("itens depois de subir de novo = %d, want %d", items, len(want))
+	}
+}
