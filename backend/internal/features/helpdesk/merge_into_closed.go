@@ -23,17 +23,22 @@ const (
 )
 
 // mergeNewTicketStatusError tells why the new ticket cannot be merged into a
-// closed attendance because of its own status: closed → ErrClosed, pending →
-// ErrPending. The two paths, listing the destinations and merging, start from
-// it, so they refuse the same statuses for the same reason (#689).
+// closed attendance because of its own status: queued and in progress may be
+// merged, closed → ErrClosed, pending → ErrPending, and a status this code does
+// not know is refused instead of passing silently (#689). The two paths,
+// listing the destinations and merging, start from it, so they refuse the same
+// statuses for the same reason.
 func mergeNewTicketStatusError(status db.TicketStatus) error {
 	switch status {
+	case db.TicketStatusQueued, db.TicketStatusInProgress:
+		return nil
 	case db.TicketStatusClosed:
 		return ErrClosed
 	case db.TicketStatusPending:
 		return ErrPending
+	default:
+		return ErrMergeStatusUnsupported
 	}
-	return nil
 }
 
 // MergeTargets lists the closed attendances that may receive the new ticket:

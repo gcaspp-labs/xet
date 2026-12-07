@@ -123,6 +123,10 @@ var (
 	// ErrMergeViaInvalid refuses a merge whose origin is neither the queue nor
 	// the attendance (#682).
 	ErrMergeViaInvalid = errors.New("unknown merge origin")
+	// ErrMergeStatusUnsupported refuses merging a ticket whose status this code
+	// does not know: a status added later fails closed instead of passing
+	// silently through the merge (#689).
+	ErrMergeStatusUnsupported = errors.New("ticket status does not allow merging")
 )
 
 var (

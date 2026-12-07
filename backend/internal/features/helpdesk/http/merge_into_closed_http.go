@@ -142,6 +142,8 @@ func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, e
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
 	case errors.Is(err, helpdesk.ErrPending):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está pendente. Retome o chamado para continuar.")
+	case errors.Is(err, helpdesk.ErrMergeStatusUnsupported):
+		httpx.WriteError(w, http.StatusConflict, "Este chamado está numa situação que não permite mesclar.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}
