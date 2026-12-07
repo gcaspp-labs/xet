@@ -123,6 +123,9 @@ var (
 	// ErrMergeViaInvalid refuses a merge whose origin is neither the queue nor
 	// the attendance (#682).
 	ErrMergeViaInvalid = errors.New("unknown merge origin")
+	// ErrResolutionRequired refuses the resolution edited in a merge when it is
+	// empty: the merge without editing leaves it out (#685).
+	ErrResolutionRequired = errors.New("resolution missing")
 )
 
 var (

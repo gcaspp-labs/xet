@@ -117,6 +117,8 @@ export type MergeTarget = {
   protocol: string
   closedAt: string | null
   subject: string | null
+  // A resolução atual do atendimento encerrado, que a mesclagem pode editar (#685).
+  resolution: string | null
   modules: string[]
   assigneeName: string | null
   launch: MergeTargetLaunch
@@ -873,11 +875,16 @@ export function useMergeTargets(ticketId: number, enabled: boolean) {
 
 // Mescla o chamado novo num atendimento já encerrado do mesmo contato e setor (#683, #684). O id
 // do destino é o que a janela mostrou, e o backend aceita mesmo que outro tenha sido encerrado
-// depois; o chamado novo fica Mesclado e nada é reenviado ao 4R.
+// depois; o chamado novo fica Mesclado e nada é reenviado ao 4R. Com `resolution`, a resolução do
+// destino muda junto, na mesma transação e com auditoria (#685); sem ela, a mesclagem não edita.
 export function useMergeIntoClosed(ticketId: number, sectorId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: { targetTicketId: number; via: 'queue' | 'assigned' }) =>
+    mutationFn: (input: {
+      targetTicketId: number
+      via: 'queue' | 'assigned'
+      resolution?: string
+    }) =>
       api<MergeIntoClosedResult>(`/tickets/${ticketId}/merge-into-closed`, {
         method: 'POST',
         body: input,

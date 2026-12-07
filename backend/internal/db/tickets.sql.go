@@ -1547,7 +1547,7 @@ func (q *Queries) ListLaterTicketSectors(ctx context.Context, id int64) ([]int64
 
 const listMergeTargets = `-- name: ListMergeTargets :many
 select
-    t.id, t.protocol, t.closed_at, t.subject,
+    t.id, t.protocol, t.closed_at, t.subject, t.resolution,
     u.name as assignee_name,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id
@@ -1575,6 +1575,7 @@ type ListMergeTargetsRow struct {
 	Protocol     string
 	ClosedAt     *time.Time
 	Subject      *string
+	Resolution   *string
 	AssigneeName *string
 	ModuleNames  []string
 	LaunchStatus NullLegacyLaunchStatus
@@ -1602,6 +1603,7 @@ func (q *Queries) ListMergeTargets(ctx context.Context, arg ListMergeTargetsPara
 			&i.Protocol,
 			&i.ClosedAt,
 			&i.Subject,
+			&i.Resolution,
 			&i.AssigneeName,
 			&i.ModuleNames,
 			&i.LaunchStatus,
@@ -2509,6 +2511,57 @@ type SetTicketOrganizationParams struct {
 
 func (q *Queries) SetTicketOrganization(ctx context.Context, arg SetTicketOrganizationParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, setTicketOrganization, arg.OrganizationID, arg.ID)
+	var i Ticket
+	err := row.Scan(
+		&i.ID,
+		&i.Protocol,
+		&i.SectorID,
+		&i.ContactID,
+		&i.OrganizationID,
+		&i.AssigneeID,
+		&i.Status,
+		&i.PreviousTicketID,
+		&i.CreatedByID,
+		&i.ArrivedAt,
+		&i.AssignedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.ClosedAt,
+		&i.ClosedByID,
+		&i.ClosureType,
+		&i.Subject,
+		&i.Resolution,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TransferReason,
+		&i.Channel,
+		&i.ClientRequestID,
+		&i.PendingReason,
+		&i.PendingByID,
+		&i.PendingAt,
+		&i.MergedIntoTicketID,
+		&i.AssigneeReadAt,
+	)
+	return i, err
+}
+
+const setTicketResolution = `-- name: SetTicketResolution :one
+update tickets
+set resolution = $1::text
+where id = $2
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+`
+
+type SetTicketResolutionParams struct {
+	Resolution string
+	ID         int64
+}
+
+// A resolução do atendimento encerrado muda na mesclagem de um chamado novo
+// (#685, spec #681): só ela, sem tocar no resto do encerramento. O chamador
+// segura a trava do chamado e grava a auditoria na mesma transação.
+func (q *Queries) SetTicketResolution(ctx context.Context, arg SetTicketResolutionParams) (Ticket, error) {
+	row := q.db.QueryRow(ctx, setTicketResolution, arg.Resolution, arg.ID)
 	var i Ticket
 	err := row.Scan(
 		&i.ID,

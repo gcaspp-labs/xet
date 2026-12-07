@@ -441,7 +441,7 @@ returning id, protocol, sector_id, contact_id, organization_id, assignee_id, sta
 -- WhatsApp, do encerramento mais recente para o mais antigo. Cada um vem com a
 -- situação do lançamento no legado, inclusive a reserva do robô.
 select
-    t.id, t.protocol, t.closed_at, t.subject,
+    t.id, t.protocol, t.closed_at, t.subject, t.resolution,
     u.name as assignee_name,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id
@@ -572,6 +572,15 @@ order by module_id;
 -- name: RemoveTicketModules :exec
 delete from ticket_modules
 where ticket_id = @ticket_id and module_id = any(@module_ids::bigint[]);
+
+-- name: SetTicketResolution :one
+-- A resolução do atendimento encerrado muda na mesclagem de um chamado novo
+-- (#685, spec #681): só ela, sem tocar no resto do encerramento. O chamador
+-- segura a trava do chamado e grava a auditoria na mesma transação.
+update tickets
+set resolution = @resolution::text
+where id = @id
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at;
 
 -- name: CorrectTicket :one
 -- Correction of a closed ticket. The caller holds the lock of the ticket and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -72,12 +73,21 @@ func (s *Service) MergeTargets(ctx context.Context, actor auth.User, ticketID in
 // and the movement share the transaction, so the robot cannot reserve it in
 // between.
 //
+// The window may also edit the resolution of A before merging (#685, spec
+// #681): resolution is the new text, or nil for a merge without editing. An
+// absent or equal text leaves A and the audit alone; a new one is trimmed and
+// required as in the closing, saved with A and audited as a correction with
+// the reason of the merge, all in the same transaction. Only the resolution
+// changes — subject, modules, organization and times stay — and the launch of A
+// is untouched: a pending or failed one goes out with the new text next time,
+// a launched one is not updated nor resent.
+//
 // A is locked first and B after it, the order of resuming a pending ticket from
 // a new one (#335) and of merging a closed one into a pending (#341), and the
 // contact at the end, as in the closing. So the merge never crosses the
 // reception of a message: a message that arrives meanwhile falls in a single
 // ticket, before or after the merge, never in two.
-func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticketID, targetTicketID int64, via MergeVia) (db.Ticket, db.Ticket, error) {
+func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticketID, targetTicketID int64, via MergeVia, resolution *string) (db.Ticket, db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, db.Ticket{}, err
 	}
@@ -153,6 +163,30 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 		}
 		if lookupErr == nil && launch.ClaimedAt != nil {
 			return ErrLegacyLaunchInProgress
+		}
+
+		// The resolution comes before the movement, so a refused text leaves
+		// the merge undone with it. Nothing touches the launch: a pending or
+		// failed one reads the new text at the next Prepare, and a launched one
+		// stays as it reached the legacy.
+		if resolution != nil {
+			edited := strings.TrimSpace(*resolution)
+			if edited == "" {
+				return ErrResolutionRequired
+			}
+			if a.Resolution == nil || edited != *a.Resolution {
+				previous := a.Resolution
+				a, err = db.AsTicket(q.SetTicketResolution(ctx, db.SetTicketResolutionParams{ID: a.ID, Resolution: edited}))
+				if err != nil {
+					return fmt.Errorf("edit resolution of the merge target: %w", err)
+				}
+				editedChanges := audit.Changes{}
+				editedChanges.Set("resolution", previous, &edited)
+				reason := "Mesclagem do chamado «" + b.Protocol + "»"
+				if err := recordTicketReason(ctx, q, a.ID, "ticket_corrected", actor.ID, &reason, editedChanges); err != nil {
+					return err
+				}
+			}
 		}
 
 		messageIDs, err := q.MoveMessagesToTicket(ctx, db.MoveMessagesToTicketParams{ToTicketID: a.ID, FromTicketID: b.ID})
