@@ -124,6 +124,12 @@ export type MergeTarget = {
   launch: MergeTargetLaunch
 }
 
+// Limite da resolução editada na mesclagem (#685), em caracteres. É o mesmo de
+// helpdesk.MaxResolutionLength, em
+// backend/internal/features/helpdesk/merge_into_closed.go: de lá saem a recusa 422 do servidor,
+// e daqui o corte do campo. Mudou um, mude o outro.
+export const MERGE_RESOLUTION_MAX_LENGTH = 10000
+
 // Resposta da mesclagem: o atendimento encerrado que recebeu a conversa, que a tela abre em
 // /atendimentos/<id>, e o chamado novo, que ficou Mesclado (#682).
 export type MergeIntoClosedResult = {

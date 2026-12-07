@@ -2,7 +2,10 @@ package helpdeskhttp
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -145,7 +148,9 @@ func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, helpdesk.ErrResolutionRequired):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Preencha a resolução.")
 	case errors.Is(err, helpdesk.ErrResolutionTooLong):
-		httpx.WriteError(w, http.StatusUnprocessableEntity, "A resolução pode ter no máximo 10.000 caracteres.")
+		httpx.WriteError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+			"A resolução pode ter no máximo %s caracteres.", withThousandsSeparator(helpdesk.MaxResolutionLength),
+		))
 	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
 	case errors.Is(err, helpdesk.ErrPending):
@@ -155,4 +160,19 @@ func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, e
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}
+}
+
+// withThousandsSeparator writes a number the way the texts of the app write it
+// (10.000), so the refusal text follows the limit of the rule instead of
+// repeating the number.
+func withThousandsSeparator(n int) string {
+	digits := strconv.Itoa(n)
+	var b strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(digit)
+	}
+	return b.String()
 }
