@@ -124,10 +124,14 @@ export function DeleteMessageDialog({
   message,
   ticketId,
   onClose,
+  onDeleteLocal,
 }: {
   message: Message
   ticketId: number
   onClose: () => void
+  // Balão de um envio que nunca chegou ao servidor: "Excluir para mim" só apaga o registro guardado
+  // no navegador, sem chamar a API.
+  onDeleteLocal?: () => void
 }) {
   const remove = useDeleteMessage(ticketId)
   // O mesmo identificador numa repetição devolve o resultado da primeira; depois de uma resposta do
@@ -136,6 +140,11 @@ export function DeleteMessageDialog({
   const changes = messageChanges(message)
 
   const confirm = (scope: 'everyone' | 'local') => {
+    if (onDeleteLocal) {
+      onDeleteLocal()
+      onClose()
+      return
+    }
     if (remove.isPending) return
     requestIds.current[scope] ??= newRequestId()
     remove.mutate(
@@ -162,7 +171,11 @@ export function DeleteMessageDialog({
       >
         <DialogHeader>
           <DialogTitle>Excluir mensagem</DialogTitle>
-          <DialogDescription>Escolha como deseja excluir esta mensagem.</DialogDescription>
+          <DialogDescription>
+            {onDeleteLocal
+              ? 'Esta mensagem não chegou ao servidor. Excluir para mim apaga o registro guardado neste navegador.'
+              : 'Escolha como deseja excluir esta mensagem.'}
+          </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 overflow-y-auto p-5 text-sm">
           {remove.error && (
@@ -180,10 +193,17 @@ export function DeleteMessageDialog({
               {changes?.note ?? 'O prazo para excluir para todos terminou.'}
             </p>
           )}
-          <p>
-            <strong>Para mim:</strong> oculta a mensagem para todo o setor no XET. O registro
-            permanece em Atendimentos e pode continuar nos celulares e outros dispositivos.
-          </p>
+          {onDeleteLocal ? (
+            <p>
+              <strong>Para mim:</strong> apaga o texto, o arquivo ou o áudio guardado neste
+              navegador. A mensagem nunca foi enviada ao cliente.
+            </p>
+          ) : (
+            <p>
+              <strong>Para mim:</strong> oculta a mensagem para todo o setor no XET. O registro
+              permanece em Atendimentos e pode continuar nos celulares e outros dispositivos.
+            </p>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" disabled={remove.isPending} onClick={onClose}>

@@ -239,6 +239,261 @@ test('mensagem que falhou é reenviada pelo responsável', async ({ page, reques
   await expect(page.getByRole('listitem', { name: 'Mensagem enviada' })).toHaveCount(1)
 })
 
+// A caixa limpa no Enter e a mensagem aparece como "Enviando" antes de o servidor responder. Dois
+// envios seguidos entram na fila na ordem, cada um com o seu identificador.
+test('três Enteres seguidos mostram três balões Enviando, na ordem e com identificadores próprios', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Nina Fila ${unique().id}`
+  const { phone: nina } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: nina,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, nina)
+  const field = page.getByRole('textbox', { name: 'Mensagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const requests: { clientRequestId: string; body: string }[] = []
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    requests.push(route.request().postDataJSON() as { clientRequestId: string; body: string })
+    // A resposta demora: a tela não pode esperar por ela para liberar a caixa.
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    await route.continue()
+  })
+
+  await field.fill('Primeira da fila')
+  await field.press('Enter')
+  await expect(field).toHaveValue('')
+  await field.fill('Segunda da fila')
+  await field.press('Enter')
+  await expect(field).toHaveValue('')
+  await field.fill('Terceira da fila')
+  await field.press('Enter')
+  await expect(field).toHaveValue('')
+
+  const sent = ['Primeira da fila', 'Segunda da fila', 'Terceira da fila'].map((text) =>
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: text }),
+  )
+  // Antes de qualquer resposta, os três balões já estão na conversa, como "Enviando".
+  for (const message of sent) {
+    await expect(message).toContainText('Enviando')
+    await expect(message).toBeVisible()
+  }
+
+  for (const message of sent) {
+    await expect(message).toContainText('Enviada', { timeout: 15000 })
+  }
+  await expect.poll(() => requests.length).toBe(3)
+  expect(requests.map((request) => request.body)).toEqual([
+    'Primeira da fila',
+    'Segunda da fila',
+    'Terceira da fila',
+  ])
+  expect(new Set(requests.map((request) => request.clientRequestId)).size).toBe(3)
+})
+
+// A falha fica no balão, com "Reenviar": recarregar mantém o registro guardado e o reenvio repete
+// o mesmo identificador, para o servidor não duplicar uma mensagem que já tinha chegado.
+test('envio que falha fica no balão, volta ao recarregar e reenvia o mesmo identificador', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Oto Falha ${unique().id}`
+  const { phone: oto } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: oto,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, oto)
+  const field = page.getByRole('textbox', { name: 'Mensagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const ids: string[] = []
+  let failNext = true
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    const { clientRequestId } = route.request().postDataJSON() as { clientRequestId: string }
+    ids.push(clientRequestId)
+    if (failNext) {
+      failNext = false
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Não foi possível enviar agora.' }),
+      })
+      return
+    }
+    await route.continue()
+  })
+
+  await field.fill('Texto que não saiu')
+  await field.press('Enter')
+  // A caixa fica vazia, e o texto não volta para ela.
+  await expect(field).toHaveValue('')
+  const message = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Texto que não saiu' })
+  await expect(message).toContainText('Falhou')
+  await expect(message).toContainText('Não foi possível enviar agora.')
+  await expect(message.getByRole('button', { name: 'Reenviar' })).toBeVisible()
+
+  // Recarregar mantém o balão com o reenvio.
+  await page.reload()
+  await expect(message).toContainText('Falhou')
+  await expect(message.getByRole('button', { name: 'Reenviar' })).toBeVisible()
+  await expect(field).toHaveValue('')
+
+  await message.getByRole('button', { name: 'Reenviar' }).click()
+  await expect(message).toContainText('Enviada', { timeout: 15000 })
+  await expect.poll(() => ids.length).toBe(2)
+  expect(ids[0]).toBe(ids[1])
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
+      hasText: 'Texto que não saiu',
+    }),
+  ).toHaveCount(1)
+})
+
+// Fechar ou recarregar a página com o envio ainda "Enviando" não perde o texto: ao reabrir, o balão
+// volta como falha com "Reenviar", e o reenvio repete o mesmo identificador.
+test('envio interrompido ao recarregar volta como falha e reenvia o mesmo identificador', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Quim Interrompido ${unique().id}`
+  const { phone: quim } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: quim,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, quim)
+  const field = page.getByRole('textbox', { name: 'Mensagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const ids: string[] = []
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    ids.push((route.request().postDataJSON() as { clientRequestId: string }).clientRequestId)
+    // A resposta fica pendurada: a página é recarregada antes de o envio terminar.
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+    await route.continue()
+  })
+
+  await field.fill('Envio interrompido')
+  await field.press('Enter')
+  const message = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Envio interrompido' })
+  await expect(message).toContainText('Enviando')
+  await page.reload()
+
+  // O envio que ficou "Enviando" volta como falha, com o texto e o reenvio. O motivo pode ser o do
+  // cancelamento da requisição pelo navegador ao sair, ou o aviso de envio interrompido.
+  await expect(message).toContainText('Falhou')
+  await expect(message.getByRole('button', { name: 'Reenviar' })).toBeVisible()
+  await expect(field).toHaveValue('')
+
+  await message.getByRole('button', { name: 'Reenviar' }).click()
+  await expect(message).toContainText('Enviada', { timeout: 15000 })
+  await expect.poll(() => ids.length).toBe(2)
+  expect(ids[0]).toBe(ids[1])
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
+      hasText: 'Envio interrompido',
+    }),
+  ).toHaveCount(1)
+})
+
+// "Excluir para mim" de um balão que nunca chegou ao servidor apaga só o registro guardado, sem
+// chamar a API, e o balão não volta ao recarregar.
+test('excluir para mim o balão que falhou apaga o registro local sem chamar o servidor', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Pia Falha ${unique().id}`
+  const { phone: pia } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: pia,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, pia)
+  const field = page.getByRole('textbox', { name: 'Mensagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  let posts = 0
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    posts += 1
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Não foi possível enviar agora.' }),
+    })
+  })
+
+  await field.fill('Registro que não chegou')
+  await field.press('Enter')
+  const message = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Registro que não chegou' })
+  await expect(message).toContainText('Falhou')
+  await message.getByRole('button', { name: 'Ações da mensagem' }).click()
+  await page.getByRole('menuitem', { name: 'Excluir' }).click()
+  await page.getByRole('button', { name: 'Excluir para mim' }).click()
+  await expect(message).toHaveCount(0)
+  expect(posts).toBe(1)
+  await page.reload()
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
+      hasText: 'Registro que não chegou',
+    }),
+  ).toHaveCount(0)
+})
+
 // Abre o chamado de um contato que está na fila e o assume, deixando o compositor à vista.
 async function assume(page: Page, contactName: string, phone: string) {
   await openQueued(page, contactName, phone)
@@ -665,9 +920,13 @@ test('sair e voltar ao chamado antes da confirmação não traz o texto enviado 
   await expect(field).toHaveValue('')
 })
 
-// Envio que falha devolve o texto como rascunho: a pessoa sai do chamado e, ao voltar, encontra o
-// que escreveu para reenviar depois de resolver o problema.
-test('envio que falha devolve o texto como rascunho', async ({ page, request, baseURL }) => {
+// Envio que falha não devolve o texto para a caixa: ele fica no balão do chamado, com o motivo e o
+// "Reenviar", e continua lá ao sair do chamado e voltar.
+test('envio que falha não devolve o texto e o balão fica no chamado', async ({
+  page,
+  request,
+  baseURL,
+}) => {
   const { sector, agent } = await seedSector(baseURL!)
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
@@ -701,14 +960,22 @@ test('envio que falha devolve o texto como rascunho', async ({ page, request, ba
   })
   await field.fill('Texto que não saiu')
   await field.press('Enter')
-  await expect(page.getByText('Não foi possível enviar agora.')).toBeVisible()
-  // O texto volta para o armazenamento e, ao sair e voltar ao chamado, está no campo de novo.
-  await expect.poll(drafts).toHaveLength(1)
+  await expect(field).toHaveValue('')
+  const failed = page
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Texto que não saiu' })
+  await expect(failed).toContainText('Falhou')
+  await expect(failed).toContainText('Não foi possível enviar agora.')
+  await expect(failed.getByRole('button', { name: 'Reenviar' })).toBeVisible()
+  // O texto não volta como rascunho: sair e voltar ao chamado não o traz para a caixa.
+  await expect.poll(drafts).toHaveLength(0)
   await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await mine.getByRole('link', { name: new RegExp(contactName) }).click()
   await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
-  await expect(field).toHaveValue('Texto que não saiu')
+  await expect(field).toHaveValue('')
+  await expect(failed).toContainText('Falhou')
+  await expect(failed.getByRole('button', { name: 'Reenviar' })).toBeVisible()
 })
 
 // O erro de um envio é do chamado em que ele foi feito: se o envio do chamado A falhar depois de a
@@ -764,22 +1031,28 @@ test('falha de envio de outro chamado não aparece no chamado aberto', async ({
     }
     await route.continue()
   })
-  const failed = page.waitForResponse(
+  const failedResponse = page.waitForResponse(
     (response) => response.request().method() === 'POST' && response.url().includes('/messages'),
   )
   await field.press('Enter')
   await open(second)
-  await failed
+  await failedResponse
 
-  // O texto voltou a ser rascunho do chamado A, mas o aviso do erro não aparece no B.
-  await expect.poll(drafts).toHaveLength(1)
+  // A falha é do chamado A: o aviso não aparece no B, a caixa dele continua vazia e nenhum texto
+  // voltou como rascunho.
+  await expect.poll(drafts).toHaveLength(0)
   await expect(page.getByText('Não foi possível enviar agora.')).toHaveCount(0)
   await expect(field).toHaveValue('')
 
-  // No chamado A, o aviso e o texto para reenviar estão lá.
+  // No chamado A, o balão com o motivo e o "Reenviar" está lá, e a caixa continua vazia.
   await open(first)
-  await expect(page.getByText('Não foi possível enviar agora.')).toBeVisible()
-  await expect(field).toHaveValue('Mensagem do chamado que falha')
+  const failed = page
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Mensagem do chamado que falha' })
+  await expect(failed).toContainText('Falhou')
+  await expect(failed).toContainText('Não foi possível enviar agora.')
+  await expect(failed.getByRole('button', { name: 'Reenviar' })).toBeVisible()
+  await expect(field).toHaveValue('')
 })
 
 // A gravação em andamento é do chamado em que começou: ao trocar de chamado ela é descartada, para o

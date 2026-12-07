@@ -13,7 +13,6 @@ import { pageParams, type Page, type PageRequest } from '@/lib/paging'
 import type { User } from '@/lib/auth'
 import { closedTicketsKey, type TicketChannel } from '@/lib/closed-tickets'
 import { dashboardKey } from '@/lib/dashboard'
-import { readDraft, saveDraft } from '@/lib/message-draft'
 import {
   type MergedInto,
   type MessageType,
@@ -287,7 +286,7 @@ export type AssignmentLog = {
 }
 
 export const ticketKey = (ticketId: number) => ['tickets', ticketId]
-const messagesKey = (ticketId: number) => ['tickets', ticketId, 'messages']
+export const messagesKey = (ticketId: number) => ['tickets', ticketId, 'messages']
 const assignmentsKey = (ticketId: number) => ['tickets', ticketId, 'assignments']
 const closingFormKey = (ticketId: number) => ['tickets', ticketId, 'closing-form']
 const modulesKey = (ticketId: number) => ['tickets', ticketId, 'modules']
@@ -413,7 +412,7 @@ export function useOrganizationHistory(
   })
 }
 
-type SentMessage = { id: number; status: MessageStatus; failureReason: string | null }
+export type SentMessage = { id: number; status: MessageStatus; failureReason: string | null }
 
 export type Outgoing = {
   // O chamado do envio e quem envia: a confirmação apaga o rascunho guardado desse chamado, mesmo
@@ -437,38 +436,34 @@ function recordingName(blob: Blob) {
 // Envia texto, arquivo ou áudio gravado (como mensagem de voz, sem legenda).
 // O mesmo requestId numa nova tentativa devolve a mensagem já registrada, sem
 // enviar de novo; o backend confere o responsável.
+export function sendMessage({ ticketId, requestId, body, file, voice, quotedMessageId }: Outgoing) {
+  if (voice) {
+    const form = new FormData()
+    form.append('clientRequestId', requestId)
+    if (quotedMessageId !== undefined) form.append('quotedMessageId', String(quotedMessageId))
+    form.append('voice', voice, recordingName(voice))
+    return api<SentMessage>(`/tickets/${ticketId}/messages`, { method: 'POST', body: form })
+  }
+  if (!file) {
+    return api<SentMessage>(`/tickets/${ticketId}/messages`, {
+      method: 'POST',
+      body: { clientRequestId: requestId, body, quotedMessageId },
+    })
+  }
+  const form = new FormData()
+  form.append('clientRequestId', requestId)
+  if (quotedMessageId !== undefined) form.append('quotedMessageId', String(quotedMessageId))
+  form.append('caption', body)
+  form.append('file', file)
+  return api<SentMessage>(`/tickets/${ticketId}/messages`, { method: 'POST', body: form })
+}
+
+// Envio avulso pela API, para quem precisa do resultado fora de um componente (a caixa de saída da
+// conversa). A falha não devolve o texto como rascunho: ela fica no balão do envio, com "Reenviar".
 export function useSendMessage() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ ticketId, requestId, body, file, voice, quotedMessageId }: Outgoing) => {
-      if (voice) {
-        const form = new FormData()
-        form.append('clientRequestId', requestId)
-        if (quotedMessageId !== undefined) form.append('quotedMessageId', String(quotedMessageId))
-        form.append('voice', voice, recordingName(voice))
-        return api<SentMessage>(`/tickets/${ticketId}/messages`, { method: 'POST', body: form })
-      }
-      if (!file) {
-        return api<SentMessage>(`/tickets/${ticketId}/messages`, {
-          method: 'POST',
-          body: { clientRequestId: requestId, body, quotedMessageId },
-        })
-      }
-      const form = new FormData()
-      form.append('clientRequestId', requestId)
-      if (quotedMessageId !== undefined) form.append('quotedMessageId', String(quotedMessageId))
-      form.append('caption', body)
-      form.append('file', file)
-      return api<SentMessage>(`/tickets/${ticketId}/messages`, { method: 'POST', body: form })
-    },
-    // O rascunho do chamado sai do armazenamento já no envio, no próprio campo de mensagem: sair do
-    // chamado e voltar antes de o servidor confirmar não pode trazer de volta o texto (nem a legenda)
-    // já enviado, senão um Enter o manda de novo. Aqui a falha devolve o texto como rascunho, para a
-    // pessoa reenviar depois sem perdê-lo; a confirmação não apaga nada de outro chamado.
-    onError: (_error, { userId, ticketId, body }) => {
-      // Se a pessoa já escreveu outra coisa nesse chamado, o texto novo é que vale.
-      if (body && !readDraft(userId, ticketId)) saveDraft(userId, ticketId, body)
-    },
+    mutationFn: sendMessage,
     onSettled: (_sent, _error, { ticketId }) =>
       queryClient.invalidateQueries({ queryKey: messagesKey(ticketId) }),
   })

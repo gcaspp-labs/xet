@@ -48,6 +48,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useParams } from 'react-router'
 import { AudioPlayer } from '@/components/AudioPlayer'
 import { ContactCards } from '@/components/ContactCards'
@@ -100,7 +101,6 @@ import {
   messageChanges,
   messageChangesId,
   maxFileSize,
-  newRequestId,
   useAssignments,
   useContactHistory,
   useCorrections,
@@ -108,7 +108,6 @@ import {
   useOrganizationHistory,
   useReactToMessage,
   useRetryMessage,
-  useSendMessage,
   useTicket,
   useTicketModules,
   useTranscribeMessage,
@@ -129,7 +128,16 @@ import { useRetryLegacyLaunch } from '@/lib/legacy-launch'
 import { canCorrect, canResumePending, conducts } from '@/lib/permissions'
 import { clearDraft, readDraft, saveDraft } from '@/lib/message-draft'
 import { type Recording, useVoiceRecorder } from '@/lib/recorder'
-import { parseTicketId } from '@/lib/tickets'
+import {
+  type OutboxItem,
+  deleteOutbox,
+  isLocalEcho,
+  pruneConfirmed,
+  retryOutbox,
+  sendNow,
+  useOutbox,
+} from '@/lib/message-outbox'
+import { type MessageType, parseTicketId } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
 import NotFoundPage from '@/pages/NotFoundPage'
 import { ImageViewer } from '@/pages/ticket/ImageViewer'
@@ -177,11 +185,11 @@ function opensInBrowser(mimeType: string) {
 // Imagens e vídeos com pré-visualização e áudios com player na própria
 // conversa (a imagem abre ampliada por cima dela); os demais arquivos viram
 // um cartão com "Visualizar" e "Baixar" (regra 9 da conversa).
-function MessageMedia({ message }: { message: Message }) {
+function MessageMedia({ message, localSrc }: { message: Message; localSrc?: string }) {
   if (!message.media) {
     return null
   }
-  const src = `/api/media/${message.media.id}`
+  const src = localSrc ?? `/api/media/${message.media.id}`
   switch (message.type) {
     case 'image':
       return <ImageViewer src={src} />
@@ -253,7 +261,7 @@ function MessageMedia({ message }: { message: Message }) {
           </a>
         )}
         <a
-          href={`${src}?download=1`}
+          href={localSrc ?? `${src}?download=1`}
           download={fileName}
           aria-label={`Baixar ${fileName}`}
           title={fileName}
@@ -485,9 +493,16 @@ function AssignmentEntry({ log, modern = false }: { log: AssignmentLog; modern?:
 type TimelineItem =
   | { kind: 'message'; at: number; message: Message }
   | { kind: 'assignment'; at: number; log: AssignmentLog }
+  | { kind: 'outbox'; at: number; item: OutboxItem }
 
-// Mensagens e registros de responsável numa única sequência pelo horário.
-function timeline(messages: Message[], logs: AssignmentLog[]): TimelineItem[] {
+// Mensagens, envios ainda não confirmados e registros de responsável numa única sequência pelo
+// horário. Empate no mesmo milissegundo: o registro antes da mensagem, e o envio local depois de
+// tudo o que já estava no servidor, na ordem em que foi pedido.
+function timeline(
+  messages: Message[],
+  logs: AssignmentLog[],
+  outbox: OutboxItem[],
+): TimelineItem[] {
   const items: TimelineItem[] = [
     ...messages.map((message) => ({
       kind: 'message' as const,
@@ -495,12 +510,11 @@ function timeline(messages: Message[], logs: AssignmentLog[]): TimelineItem[] {
       message,
     })),
     ...logs.map((log) => ({ kind: 'assignment' as const, at: Date.parse(log.createdAt), log })),
+    ...outbox.map((item) => ({ kind: 'outbox' as const, at: Date.parse(item.createdAt), item })),
   ]
-  // No mesmo instante (conversa iniciada), o registro vem antes da primeira mensagem.
-  return items.sort(
-    (a, b) =>
-      a.at - b.at || (a.kind === 'assignment' ? -1 : 0) - (b.kind === 'assignment' ? -1 : 0),
-  )
+  const rank = (item: TimelineItem) =>
+    item.kind === 'assignment' ? 0 : item.kind === 'message' ? 1 : 2
+  return items.sort((a, b) => a.at - b.at || rank(a) - rank(b))
 }
 
 // A mensagem do XET que esta cita, quando a citação está ligada a uma do mesmo chamado.
@@ -523,6 +537,8 @@ function MessageBubble({
   hideDeleted = false,
   quoted,
   modern = false,
+  localSrc,
+  local = false,
 }: {
   message: Message
   canRetry: boolean
@@ -538,15 +554,19 @@ function MessageBubble({
   // Em Atendimentos, abre só para leitura as versões conhecidas e a exclusão da mensagem.
   onShowChanges?: () => void
   // Transcrever o áudio recebido e tentar de novo: qualquer um que vê o chamado pode, também no
-  // atendimento encerrado.
-  onTranscribe: () => void
+  // atendimento encerrado. O envio local não tem áudio recebido, então pode faltar.
+  onTranscribe?: () => void
   // O pedido de transcrição desta mensagem está em andamento.
-  transcribing: boolean
+  transcribing?: boolean
   // Em Chamados, o conteúdo excluído pelo XET (para todos ou para mim) vira um aviso.
   hideDeleted?: boolean
   // A mensagem do XET que esta cita, quando está na conversa.
   quoted?: Message
   modern?: boolean
+  // Endereço local (blob) do arquivo ou áudio que ainda está saindo, antes de o servidor gravá-lo.
+  localSrc?: string
+  // Balão da caixa de saída, que ainda não foi carregado do servidor.
+  local?: boolean
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
@@ -576,6 +596,7 @@ function MessageBubble({
   return (
     <li
       id={`message-${message.id}`}
+      data-outbox={local ? 'true' : undefined}
       aria-label={outbound ? 'Mensagem enviada' : 'Mensagem recebida'}
       className={cn(
         // A largura máxima da mensagem (78% da conversa) fica só em --msg-max: a linha do balão,
@@ -628,12 +649,12 @@ function MessageBubble({
               hideDeleted={hideDeleted}
             />
           )}
-          {!hidden && <MessageMedia message={message} />}
+          {!hidden && <MessageMedia message={message} localSrc={localSrc} />}
           {!hidden && message.transcription && (
             <TranscriptionBlock
               transcription={message.transcription}
-              pending={transcribing}
-              onTranscribe={onTranscribe}
+              pending={transcribing ?? false}
+              onTranscribe={onTranscribe ?? (() => {})}
             />
           )}
           {!hidden && message.type === 'media_unavailable' && (
@@ -778,7 +799,7 @@ function Composer({
   quoted: Message | null
   onCancelQuote: () => void
 }) {
-  const send = useSendMessage()
+  const queryClient = useQueryClient()
   const recorder = useVoiceRecorder()
   // Limpar o erro do gravador na troca de chamado, com uma referência estável para as dependências.
   const clearRecorderError = recorder.setError
@@ -793,9 +814,6 @@ function Composer({
   const [fileError, setFileError] = useState<string | null>(null)
   // A janela "Enviar contato" aberta no menu do anexo.
   const [contactOpen, setContactOpen] = useState(false)
-  // O mesmo identificador numa nova tentativa evita mensagem duplicada; muda
-  // quando o conteúdo muda.
-  const requestId = useRef<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const messageInput = useRef<HTMLTextAreaElement>(null)
   // O chamado aberto agora: a confirmação do envio pode chegar depois de a pessoa trocar de chamado.
@@ -828,7 +846,6 @@ function Composer({
   if (textTicketId !== ticketId) {
     setTextTicketId(ticketId)
     setText(readDraft(userId, ticketId))
-    requestId.current = null
   }
 
   // O rascunho volta com o cursor no fim do texto, pronto para continuar a frase.
@@ -839,11 +856,10 @@ function Composer({
     }
   }, [ticketId])
 
-  // Citar outra mensagem, ou cancelar a citação, muda a mensagem a enviar: um novo identificador de
-  // envio. Ao citar, o foco vai para o campo, para escrever a resposta.
+  // Citar outra mensagem, ou cancelar a citação, muda a mensagem a enviar. Ao citar, o foco vai
+  // para o campo, para escrever a resposta.
   const quotedId = quoted?.id
   useEffect(() => {
-    requestId.current = null
     if (quotedId !== undefined) messageInput.current?.focus()
   }, [quotedId])
 
@@ -851,14 +867,12 @@ function Composer({
     insertEmojiAtCursor(messageInput.current, text, emoji, changeText)
 
   const changeText = (value: string) => {
-    requestId.current = null
     setText(value)
     saveDraft(userId, ticketId, value)
   }
 
   // A mesma regra para o botão de anexo, a colagem e o soltar.
   const attachFile = (chosen: File) => {
-    requestId.current = null
     if (chosen.size > maxFileSize) {
       setFileError('O arquivo passa de 16 MB. Escolha um arquivo menor.')
       return
@@ -887,7 +901,6 @@ function Composer({
   }
 
   const changeVoice = (recording: Recording | null) => {
-    requestId.current = null
     if (voiceRef.current) {
       URL.revokeObjectURL(voiceRef.current.url)
     }
@@ -952,47 +965,30 @@ function Composer({
 
   const submit = () => {
     const body = text.trim()
-    if ((!body && !file && !voice) || send.isPending) {
+    if (!body && !file && !voice) {
       return
     }
-    requestId.current ??= newRequestId()
     const quotedMessageId = quoted?.id
-    // O rascunho do chamado sai já no envio, e não só na confirmação: sair do chamado e voltar
-    // enquanto o servidor responde não pode trazer de volta o texto (nem a legenda) que já foi
-    // enviado. Se o envio falhar, o texto volta a ser rascunho (regra no `useSendMessage`).
-    clearDraft(userId, ticketId)
+    // A caixa limpa na hora, como no WhatsApp Web: o balão local assume o conteúdo, e a pessoa já
+    // pode escrever e enviar a próxima mensagem. O envio segue na caixa de saída, um de cada vez.
+    sendNow({
+      ticketId,
+      userId,
+      body: voice ? '' : body,
+      file,
+      voice: voice?.blob,
+      voiceSeconds: voice?.seconds,
+      quotedMessageId,
+      queryClient,
+    })
+    // O texto já saiu: o rascunho daquele chamado sai junto, e a falha fica no balão, nunca de
+    // volta no campo.
+    changeText('')
+    setFile(null)
+    changeVoice(null)
+    onCancelQuote()
     // Mensagem enviada por aqui sempre desce ao fim, esteja a conversa onde estiver.
     onSent()
-    send.mutate(
-      voice
-        ? {
-            ticketId,
-            userId,
-            requestId: requestId.current,
-            body: '',
-            file: null,
-            voice: voice.blob,
-            quotedMessageId,
-          }
-        : { ticketId, userId, requestId: requestId.current, body, file, quotedMessageId },
-      {
-        onSuccess: () => {
-          requestId.current = null
-          // A pessoa trocou de chamado antes de o servidor confirmar: o campo agora é do chamado
-          // novo, com o rascunho dele, e não pode ser limpo. O rascunho do enviado saiu no envio,
-          // e o arquivo e o áudio dele saíram na troca.
-          if (shownTicketId.current !== ticketId) return
-          onCancelQuote()
-          if (voice) {
-            changeVoice(null)
-          } else {
-            // Enviar a mensagem limpa o campo daquele chamado.
-            changeText('')
-            setFile(null)
-          }
-        },
-      },
-    )
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1002,10 +998,9 @@ function Composer({
     }
   }
 
-  // O erro de um envio fica ligado ao chamado em que ele foi feito: falhou o envio do chamado A
-  // depois de a pessoa abrir o B, o aviso é do A e não aparece no B.
-  const sendError = send.error && send.variables?.ticketId === ticketId ? send.error.message : null
-  const error = fileError ?? recorder.error ?? sendError
+  // A falha do envio não vira aviso no campo: ela fica no balão do chamado em que aconteceu, com
+  // o motivo e o "Reenviar".
+  const error = fileError ?? recorder.error
 
   return (
     <div className="flex flex-col gap-2 border-t border-line-soft p-3">
@@ -1034,10 +1029,7 @@ function Composer({
             size="icon"
             variant="ghost"
             aria-label="Remover arquivo"
-            onClick={() => {
-              requestId.current = null
-              setFile(null)
-            }}
+            onClick={() => setFile(null)}
           >
             <X strokeWidth={1.7} aria-hidden />
           </Button>
@@ -1074,12 +1066,11 @@ function Composer({
             variant="ghost"
             size="icon"
             aria-label="Descartar áudio"
-            disabled={send.isPending}
             onClick={() => changeVoice(null)}
           >
             <Trash2 strokeWidth={1.7} aria-hidden />
           </Button>
-          <Button size="icon" aria-label="Enviar áudio" disabled={send.isPending} onClick={submit}>
+          <Button size="icon" aria-label="Enviar áudio" onClick={submit}>
             <SendHorizontal strokeWidth={1.7} aria-hidden />
           </Button>
         </div>
@@ -1128,19 +1119,13 @@ function Composer({
               aria-label="Gravar áudio"
               onClick={() => {
                 setFileError(null)
-                send.reset()
                 void recorder.start()
               }}
             >
               <Mic strokeWidth={1.7} aria-hidden />
             </Button>
           ) : (
-            <Button
-              size="icon"
-              aria-label="Enviar mensagem"
-              disabled={send.isPending}
-              onClick={submit}
-            >
+            <Button size="icon" aria-label="Enviar mensagem" onClick={submit}>
               <SendHorizontal strokeWidth={1.7} aria-hidden />
             </Button>
           )}
@@ -1199,6 +1184,8 @@ export function ConversationCard({
 }) {
   const { data: messages = [] } = useMessages(ticket.id)
   const { data: logs = [] } = useAssignments(ticket.id)
+  const queryClient = useQueryClient()
+  const outbox = useOutbox(user.id, ticket.id)
   const retry = useRetryMessage(ticket.id)
   const react = useReactToMessage(ticket.id)
   const transcribe = useTranscribeMessage(ticket.id)
@@ -1228,6 +1215,82 @@ export function ConversationCard({
   // Sem direito de responder, a citação em preparo é descartada de vez: ao reassumir, o campo volta limpo.
   if (!canReply && quoting !== null) setQuoting(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
+  // A conversa já carregou um envio confirmado: o balão local sai e o do servidor fica no lugar.
+  useEffect(() => {
+    pruneConfirmed(user.id, ticket.id, new Set(messages.map((message) => message.id)))
+  }, [messages, user.id, ticket.id])
+  // O eco do servidor de um envio que ainda está saindo não aparece: o balão local já está na tela.
+  const shownMessages = useMemo(() => {
+    const confirmed = new Set(
+      outbox.filter((item) => item.serverId !== undefined).map((item) => item.serverId!),
+    )
+    const claimed = new Set<string>()
+    return messages.filter(
+      (message) => !confirmed.has(message.id) && !isLocalEcho(message, user.id, ticket.id, claimed),
+    )
+  }, [messages, outbox, user.id, ticket.id])
+  // A mensagem local tem as mesmas peças de uma do servidor, com id negativo estável (a ordem do
+  // envio) e o endereço blob do arquivo ou áudio que ainda não foi gravado no servidor.
+  const localMessage = (item: OutboxItem): Message => {
+    const type: MessageType =
+      item.kind === 'voice'
+        ? 'audio'
+        : item.kind === 'file'
+          ? item.mimeType?.startsWith('image/')
+            ? 'image'
+            : item.mimeType?.startsWith('video/')
+              ? 'video'
+              : 'document'
+          : 'text'
+    const status: MessageStatus =
+      item.status === 'sending'
+        ? 'pending'
+        : item.status === 'confirmed'
+          ? (item.serverStatus ?? 'pending')
+          : 'failed'
+    const quoted = item.quotedMessageId !== undefined ? byId.get(item.quotedMessageId) : undefined
+    return {
+      // Confirmado, o balão já pode ser excluído pelo id real do servidor até a conversa carregar.
+      id: item.serverId ?? -item.sequence,
+      ticketId: ticket.id,
+      direction: 'outbound',
+      origin: 'agent',
+      type,
+      body: type === 'audio' ? null : item.body,
+      status,
+      failureReason: item.failureReason,
+      sentAt: item.createdAt,
+      author: { id: user.id, name: user.name },
+      media:
+        type === 'text'
+          ? null
+          : {
+              id: -item.sequence,
+              mimeType: item.mimeType ?? '',
+              fileName: item.kind === 'file' ? (item.fileName ?? 'Arquivo') : null,
+              sizeBytes: item.sizeBytes ?? 0,
+              durationSeconds: item.durationSeconds ?? null,
+            },
+      reactions: { customer: null, sector: null },
+      quote: quoted
+        ? { messageId: quoted.id, type: quoted.type, text: null }
+        : item.quotedMessageId !== undefined
+          ? { messageId: item.quotedMessageId, type: null, text: null }
+          : null,
+      editedAt: null,
+      deletion: null,
+      contactCards: null,
+      preview: null,
+      transcription: null,
+    }
+  }
+  // "Excluir para mim" de um balão que nunca chegou ao servidor: só o registro do navegador sai.
+  const [localDeleting, setLocalDeleting] = useState<OutboxItem | null>(null)
+  const [localDeletingTicketId, setLocalDeletingTicketId] = useState(ticket.id)
+  if (localDeletingTicketId !== ticket.id) {
+    setLocalDeletingTicketId(ticket.id)
+    setLocalDeleting(null)
+  }
   const quotedDraft = canReply && quoting !== null ? (byId.get(quoting) ?? null) : null
   // A mensagem citada que o XET passou a ocultar (excluída para todos ou para mim, aqui ou em outra
   // sessão) sai da citação em preparo, para o conteúdo não ficar no compositor; o texto digitado fica.
@@ -1464,7 +1527,7 @@ export function ConversationCard({
     })
     observer.observe(content)
     return () => observer.disconnect()
-  }, [ticket.id, messages.length, logs.length])
+  }, [ticket.id, messages.length, logs.length, outbox.length])
 
   let notice: string | null = null
   if (ticket.status === 'pending') {
@@ -1537,10 +1600,46 @@ export function ConversationCard({
             modern && 'border-y border-line-soft bg-background [[data-contrast=high]_&]:bg-muted',
           )}
         >
-          {messages.length > 0 || logs.length > 0 ? (
+          {shownMessages.length > 0 || logs.length > 0 || outbox.length > 0 ? (
             <ol className="flex flex-col gap-2">
-              {timeline(messages, logs).map((item) =>
-                item.kind === 'message' ? (
+              {timeline(shownMessages, logs, outbox).map((item) => {
+                if (item.kind === 'assignment') {
+                  return (
+                    <AssignmentEntry key={`log-${item.log.id}`} log={item.log} modern={modern} />
+                  )
+                }
+                if (item.kind === 'outbox') {
+                  const message = localMessage(item.item)
+                  return (
+                    <MessageBubble
+                      key={`outbox-${item.item.requestId}`}
+                      message={message}
+                      modern={modern}
+                      canRetry={canReply}
+                      retrying={retry.isPending}
+                      onRetry={() =>
+                        item.item.serverId !== undefined
+                          ? retry.mutate(item.item.serverId)
+                          : retryOutbox(user.id, ticket.id, item.item.requestId, queryClient)
+                      }
+                      onDelete={
+                        item.item.status === 'failed' ||
+                        (item.item.status === 'confirmed' && item.item.serverStatus === 'failed')
+                          ? () => setLocalDeleting(item.item)
+                          : item.item.status === 'sending'
+                            ? () => {}
+                            : undefined
+                      }
+                      // Em envio, o menu só explica por que editar e excluir não cabem, como no
+                      // balão do servidor; com falha, o Excluir abre a janela só do registro local.
+                      onEdit={item.item.status === 'confirmed' ? undefined : () => {}}
+                      localSrc={item.item.url}
+                      local
+                      hideDeleted
+                    />
+                  )
+                }
+                return (
                   <MessageBubble
                     key={`message-${item.message.id}`}
                     message={item.message}
@@ -1566,10 +1665,8 @@ export function ConversationCard({
                     transcribing={transcribe.isPending && transcribe.variables === item.message.id}
                     hideDeleted
                   />
-                ) : (
-                  <AssignmentEntry key={`log-${item.log.id}`} log={item.log} modern={modern} />
-                ),
-              )}
+                )
+              })}
             </ol>
           ) : (
             <Empty>
@@ -1627,6 +1724,22 @@ export function ConversationCard({
           message={deleting}
           ticketId={ticket.id}
           onClose={() => setDeletingId(null)}
+        />
+      )}
+      {localDeleting && (
+        <DeleteMessageDialog
+          key={`local-${localDeleting.requestId}`}
+          message={localMessage(localDeleting)}
+          ticketId={ticket.id}
+          onClose={() => setLocalDeleting(null)}
+          // O envio confirmado (falhou no WhatsApp) já tem id no servidor: "Excluir para mim" passa
+          // pela API como qualquer mensagem com falha. Só o que nunca chegou ao servidor apaga o
+          // registro local.
+          onDeleteLocal={
+            localDeleting.serverId === undefined
+              ? () => deleteOutbox(user.id, ticket.id, localDeleting.requestId)
+              : undefined
+          }
         />
       )}
       {canReply ? (
@@ -2097,8 +2210,12 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
         <div ref={list} className="flex-1 overflow-y-auto px-4 py-4">
           {messages.length > 0 || logs.length > 0 ? (
             <ol className="flex flex-col gap-2">
-              {timeline(messages, logs).map((item) =>
-                item.kind === 'message' ? (
+              {timeline(messages, logs, []).map((item) => {
+                if (item.kind === 'assignment') {
+                  return <AssignmentEntry key={`log-${item.log.id}`} log={item.log} />
+                }
+                if (item.kind === 'outbox') return null
+                return (
                   <MessageBubble
                     key={`message-${item.message.id}`}
                     message={item.message}
@@ -2114,10 +2231,8 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
                         : undefined
                     }
                   />
-                ) : (
-                  <AssignmentEntry key={`log-${item.log.id}`} log={item.log} />
-                ),
-              )}
+                )
+              })}
             </ol>
           ) : (
             <Empty>
