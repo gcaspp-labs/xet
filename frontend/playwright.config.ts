@@ -1,9 +1,10 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// Portas próprias para não colidir com servidores de desenvolvimento.
-const backendPort = 18080
-const frontendPort = 15173
-const cnpjApiPort = 18081
+// Portas próprias para não colidir com servidores de desenvolvimento. O Makefile passa as da
+// pasta (somadas ao XET_PORT_OFFSET do .env.ports); sem ele, valem as de sempre, que são as do CI.
+const backendPort = Number(process.env.E2E_BACKEND_PORT ?? 18080)
+const frontendPort = Number(process.env.E2E_FRONTEND_PORT ?? 15173)
+const cnpjApiPort = Number(process.env.E2E_CNPJ_PORT ?? 18081)
 // O servidor dos testes sobe com a transcrição ligada num serviço falso: a
 // própria API serve o falso em /api/test/transcriber (só com MESSAGING_PROVIDER=fake),
 // e as rotas /hold, /release, /fail, /invalid e /busy seguram a resposta,
@@ -18,7 +19,9 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   // Na máquina de desenvolvimento, com outros programas abertos, mais navegadores em paralelo
   // esgotam a memória e param o sistema por segundos, estourando os tempos de espera dos testes.
-  workers: process.env.CI ? undefined : 4,
+  // Com mais de uma pasta rodando E2E ao mesmo tempo, E2E_WORKERS no .env.ports de cada uma
+  // divide os navegadores entre elas.
+  workers: process.env.CI ? undefined : Number(process.env.E2E_WORKERS || 4),
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://localhost:${frontendPort}`,

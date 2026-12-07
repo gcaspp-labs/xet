@@ -4,14 +4,14 @@ Os comandos do xet que as skills rodam, a partir da raiz do repositório. Este a
 
 | Para | Comando |
 |---|---|
-| Subir o ambiente de desenvolvimento | `make dev` (banco em `:5440`, backend em `:8090`, frontend em `:5173`); roda `npm ci` no frontend sozinho quando o `package.json` ou o lockfile são mais novos que o `node_modules` |
-| Reiniciar o ambiente na branch atual | `make dev-restart` (em segundo plano, log em `/tmp/xet-dev.log`; necessário a cada mudança no backend) |
+| Subir o ambiente de desenvolvimento | `make dev` (banco em `:5440`, backend em `:8090`, frontend em `:5173`, somadas ao `XET_PORT_OFFSET` da pasta: ver Concorrência); roda `npm ci` no frontend sozinho quando o `package.json` ou o lockfile são mais novos que o `node_modules` |
+| Reiniciar o ambiente na branch atual | `make dev-restart` (em segundo plano, log em `/tmp/xet-dev.log`, ou `/tmp/xet-dev-<XET_SLOT>.log` numa pasta com `.env.ports`; necessário a cada mudança no backend; só derruba as portas da pasta) |
 | Testes | `make test` (integração do backend com `go test -race` e ponta a ponta com Playwright); separados: `make test-backend`, `make test-transcriber` (suíte do serviço `transcriber/`, no contêiner, sem o modelo do Whisper), `make test-robot` (suíte do robô do legado em `robot/`, com o adaptador falso e a tela falsa local, sem tocar no legado) e `make test-e2e` |
 | Estresse dos testes ponta a ponta | `make test-e2e-stress` (roda só os arquivos afetados pela #528 — os que usam o `queuedTicketId`/`openQueued` e o `conversas-nova.spec.ts`, que não usa o helper —, 10 vezes por padrão com 6 navegadores ao mesmo tempo e sem retries; `E2E_STRESS_REPEAT`, `E2E_STRESS_WORKERS` e `E2E_STRESS_SPECS` mudam a carga; não é para o CI, e ele e o `make test-e2e` não rodam juntos na mesma máquina) |
 | Lint e formatação | `make lint` |
 | Caminhos sensíveis do merge-gate | `make check-sensitive-paths` (roda no `make lint`; falha se uma expressão do bloco `sensitive-paths` não casar com arquivo versionado ou tiver sintaxe inválida) |
 | Conferência do código gerado | `make check-generated` (sqlc, `go.mod` e a tabela de emojis das reações, que pede `npm ci` no frontend e o roda sozinho; depois de mudar `backend/db/queries`, rode `make sqlc` antes) |
-| Protótipo de interface | `make dev-restart` na branch `prototype/*`, com a tela aberta em `http://localhost:5173`, depois do preparo isolado descrito abaixo |
+| Protótipo de interface | `make dev-restart` na branch `prototype/*`, com a tela aberta na porta de frontend da pasta (`http://localhost:5173` mais o `XET_PORT_OFFSET`; o comando imprime o endereço), depois do preparo isolado descrito abaixo |
 
 ## Protótipo de interface
 
@@ -67,7 +67,7 @@ Numa branch `prototype/*`, o protótipo só mostra o design system que o `fronte
 
    O `npm ls` imprime a versão e a URL resolvida com o commit (ex.: `@gcaspp-labs/glab-design-system@2.0.0 (git+ssh://git@github.com/gcaspp-labs/glab-design-system.git#a583ac3e…)`), e é ele que prova o commit instalado; o `package.json` de dentro do pacote traz só nome e versão. Se a URL, o commit ou a versão não forem os do passo 2, pare sem subir o protótipo e avise a pessoa.
 
-5. Só então suba a tela, a partir da raiz do worktree: `make dev-restart`, em `http://localhost:5173`.
+5. Só então suba a tela, a partir da raiz do worktree: `make dev-restart`, no endereço que ele imprime.
 
 Nunca aponte, copie ou linke o `node_modules` de outro worktree para o atual: cada branch `prototype/*` usa a sua própria instalação, e a preparação nunca altera, apaga nem aponta para a instalação de outra branch.
 
@@ -84,7 +84,7 @@ develop
 Como a `verify-app` prova que uma mudança funciona no app em execução.
 
 - **Nível:** `journeys`
-- **Start:** `scripts/verify/scripts/launch.sh` (instância isolada: banco em `127.0.0.1:25440`, API de CNPJ falsa em `:28091`, backend em `127.0.0.1:28090` com `MESSAGING_PROVIDER=fake`, frontend em `127.0.0.1:25173`). Saída 3: o Docker não responde; avise a pessoa e pare.
+- **Start:** `scripts/verify/scripts/launch.sh` (instância isolada: banco em `127.0.0.1:25440`, API de CNPJ falsa em `:28091`, backend em `127.0.0.1:28090` com `MESSAGING_PROVIDER=fake`, frontend em `127.0.0.1:25173`, somadas ao `XET_PORT_OFFSET` da pasta). Saída 3: o Docker não responde; avise a pessoa e pare.
 - **Check:** `scripts/verify/scripts/doctor.sh` (só lê; saída 1 quer dizer que não vale conduzir).
 - **Run:** `scripts/verify/scripts/drive.sh <jornada...>` ou `drive.sh all`. As jornadas ficam em `scripts/verify/journeys/`; o objeto `t` delas está descrito em `scripts/verify/README.md`. Depois, `scripts/verify/scripts/evidence.sh` gera o resumo.
 - **Clean up:** `scripts/verify/scripts/cleanup.sh` (encerra só o que a execução iniciou; nunca por nome de processo).
@@ -101,8 +101,33 @@ Como a `verify-app` prova que uma mudança funciona no app em execução.
 
 ## Concorrência
 
-- **Portas fixas:** sim. Desenvolvimento: 5440, 8090, 5173. `make test`: 18080, 18081, 15173, 15432. `verify-app`: 25440, 28090, 28091, 25173. Outros projetos da máquina usam 5432, 5433, 8080 e 8081: não pare, remova nem altere os contêineres deles.
-- **Tarefas em paralelo:** uma por vez.
+Cada pasta que sobe o app ou roda testes tem as **suas** portas, os **seus** contêineres e o **seu** banco de teste. Isso vem do arquivo `.env.ports` na raiz da pasta, fora do git (modelo em `.env.ports.example`):
+
+- `XET_SLOT`: nome curto da pasta. Entra no nome dos contêineres (`xet-dev-db-<slot>`, `xet-e2e-db-<slot>`), do volume do banco de desenvolvimento, da trava E2E e do log do `make dev-restart`.
+- `XET_PORT_OFFSET`: somado a todas as portas do `make dev`, do `make test-e2e` e da `verify-app`.
+- `E2E_WORKERS`: navegadores do `make test-e2e` nesta pasta (padrão 4).
+
+Sem o arquivo, valem as portas de sempre, que são as do CI e as da pasta da pessoa.
+
+| Pasta | `XET_SLOT` | `XET_PORT_OFFSET` | `make dev` (banco, backend, frontend) | `make test-e2e` (backend, CNPJ, frontend, banco) | `verify-app` (banco, backend, CNPJ, frontend) |
+|---|---|---|---|---|---|
+| `xet` (pessoa) | — | 0 | 5440, 8090, 5173 | 18080, 18081, 15173, 15432 | 25440, 28090, 28091, 25173 |
+| `xet-implementer` (Jorge) | `jorge` | 100 | 5540, 8190, 5273 | 18180, 18181, 15273, 15532 | 25540, 28190, 28191, 25273 |
+| `xet-franco` (Franco) | `franco` | 200 | 5640, 8290, 5373 | 18280, 18281, 15373, 15632 | 25640, 28290, 28291, 25373 |
+| `xet-designer` (Ana) | `ana` | 300 | 5740, 8390, 5473 | 18380, 18381, 15473, 15732 | 25740, 28390, 28391, 25473 |
+| `xet-reviewer` (Gean) | `gean` | 400 | 5840, 8490, 5573 | 18480, 18481, 15573, 15832 | 25840, 28490, 28491, 25573 |
+| `xet-senior-reviewer` (Ciely) | `ciely` | 500 | 5940, 8590, 5673 | 18580, 18581, 15673, 15932 | 25940, 28590, 28591, 25673 |
+
+Regras:
+
+- **Uma pasta fixa por agente.** Cada agente trabalha sempre no mesmo worktree, o da tabela, e troca de branch a cada ticket (`git switch -c ticket/<NN>-<nome> origin/develop`). Nunca crie outro worktree nem outra pasta por ticket: a pasta nova não teria o `.env.ports` e cairia nas portas da pessoa.
+- **Nunca** inicie, pare, reinicie nem reaproveite contêineres, portas, banco de teste ou trava E2E de outra pasta. O `make dev-restart` e os testes só tocam os da pasta atual.
+- Outros projetos da máquina usam 5432, 5433, 8080 e 8081: não pare, remova nem altere os contêineres deles.
+- O banco de desenvolvimento de cada slot começa vazio: crie o administrador com `make dev-create-admin` na própria pasta.
+- **Memória:** a máquina tem 15 GB. Com duas pastas rodando E2E ou `verify-app` ao mesmo tempo, use `E2E_WORKERS=2` em cada uma e confira `free -m` antes de culpar a mudança por uma parada.
+- Pasta ou agente novo: acrescente uma linha nesta tabela com o próximo `XET_PORT_OFFSET` livre (múltiplo de 100, até 900), no mesmo PR que cria a pasta.
+
+**Tarefas em paralelo:** até 2, uma por implementer.
 
 ## Teste manual
 

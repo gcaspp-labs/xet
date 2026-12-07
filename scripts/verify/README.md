@@ -13,7 +13,7 @@ Esta skill não substitui `make test`. Os testes dizem que as regras continuam v
 - Prove pelo caminho do usuário: entre pela tela de login, clique no que ele clica e confira o que ele vê. Dados de preparação podem vir pela API, mas o que está sendo provado, não.
 - Se os dados não atenderem a uma pré-condição, a jornada falha, e o motivo vai para os Gotchas do fluxo. Nunca enfraqueça uma jornada para ela passar.
 - Não leia `.dev-credentials` nem mostre senhas na saída. A execução cria os próprios usuários, com senhas que morrem com o banco dela.
-- Não mexa no ambiente do `make dev` (5440, 8090 e 5173), nas portas do `make test` (18080, 18081, 15173 e 15432) nem em outros projetos da máquina (5432, 5433, 8080 e 8081, com os contêineres deles).
+- Não mexa no ambiente do `make dev` (5440, 8090 e 5173), nas portas do `make test` (18080, 18081, 15173 e 15432) nem em outros projetos da máquina (5432, 5433, 8080 e 8081, com os contêineres deles). Numa pasta com `.env.ports`, todas essas portas, e as da tabela abaixo, somam o `XET_PORT_OFFSET` dela (`docs/agents/commands.md`, seção Concorrência); não mexa nas portas de outra pasta.
 - Se a verificação precisar de uma rota ou mudança no produto, pare e pergunte. Esta skill não altera código do produto.
 - Rode sempre em ordem: Launch, Doctor, Drive, Evidence e Cleanup. Depois de qualquer tentativa que falhar, rode o Cleanup.
 
