@@ -3,6 +3,7 @@ import { expect, request as apiRequest, test } from '@playwright/test'
 import {
   admin,
   clearSession,
+  e2eDbContainer,
   expectLockedDialog,
   json,
   ok,
@@ -105,7 +106,7 @@ test('o histórico de alterações esconde o "falou com" de correções antigas'
              '${reason}', '${JSON.stringify(changes)}'::jsonb, '${createdAt}')`
   execFileSync('docker', [
     'exec',
-    'xet-e2e-db',
+    e2eDbContainer,
     'psql',
     '-U',
     'xet',

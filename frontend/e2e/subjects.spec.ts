@@ -5,6 +5,7 @@ import {
   admin,
   adminApi,
   clearSession,
+  e2eDbContainer,
   expectClosableDialog,
   login,
   seedDirectory,
@@ -702,7 +703,7 @@ test('filtro Sem módulo encontra assuntos legados e combina com a busca', async
   expect(Number.isSafeInteger(sector.id)).toBeTruthy()
   execFileSync('docker', [
     'exec',
-    'xet-e2e-db',
+    e2eDbContainer,
     'psql',
     '-U',
     'xet',

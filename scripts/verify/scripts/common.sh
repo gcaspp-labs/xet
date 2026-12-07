@@ -9,12 +9,23 @@ WORK_DIR="$ROOT/.verify-app"
 RUNS_DIR="$WORK_DIR/runs"
 CURRENT_FILE="$WORK_DIR/current"
 
-# Portas próprias: um 2 na frente das portas do make dev. Fixas de propósito: como não há memória
-# para duas instâncias ao mesmo tempo, a porta ocupada também impede a segunda execução na máquina.
-DB_PORT=25440
-BACKEND_PORT=28090
-CNPJ_PORT=28091
-FRONTEND_PORT=25173
+# Portas próprias: um 2 na frente das portas do make dev, somadas ao XET_PORT_OFFSET do .env.ports
+# desta pasta (docs/agents/commands.md, seção Concorrência). Na mesma pasta, a porta ocupada impede
+# uma segunda execução; pastas diferentes têm portas diferentes e podem verificar ao mesmo tempo,
+# desde que a memória aguente (confira available_mb).
+# Como no Makefile, o arquivo da pasta vale mais que o ambiente.
+if [ -f "$ROOT/.env.ports" ]; then
+  file_offset="$(sed -n 's/^XET_PORT_OFFSET=\([0-9]*\)$/\1/p' "$ROOT/.env.ports" | tail -n 1)"
+  XET_PORT_OFFSET="${file_offset:-${XET_PORT_OFFSET:-0}}"
+fi
+XET_PORT_OFFSET="${XET_PORT_OFFSET:-0}"
+case "$XET_PORT_OFFSET" in
+  '' | *[!0-9]*) echo "ERRO: XET_PORT_OFFSET inválido: '$XET_PORT_OFFSET' (use só dígitos)." >&2 && exit 1 ;;
+esac
+DB_PORT=$((25440 + XET_PORT_OFFSET))
+BACKEND_PORT=$((28090 + XET_PORT_OFFSET))
+CNPJ_PORT=$((28091 + XET_PORT_OFFSET))
+FRONTEND_PORT=$((25173 + XET_PORT_OFFSET))
 ALL_PORTS="$DB_PORT $BACKEND_PORT $CNPJ_PORT $FRONTEND_PORT"
 
 BACKEND_URL="http://127.0.0.1:$BACKEND_PORT"
