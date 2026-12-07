@@ -10,6 +10,7 @@ import {
   admin,
   clearSession,
   defaultMunicipality,
+  e2eDbContainer,
   login,
   seedDirectory,
   seedSector,
@@ -528,7 +529,7 @@ test('fila do administrador ignora setores inativos e preserva os demais perfis'
   expect(Number.isSafeInteger(inactive.sector.id)).toBeTruthy()
   execFileSync('docker', [
     'exec',
-    'xet-e2e-db',
+    e2eDbContainer,
     'psql',
     '-U',
     'xet',

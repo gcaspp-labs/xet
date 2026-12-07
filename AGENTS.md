@@ -17,7 +17,7 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 
 - Problemas e ideias viram issues com `needs-triage` (skill `journal`) e passam pela triagem (`triage`).
 - Uma mudança planejada vira uma spec (`to-spec`, rótulo `spec`), quebrada em tickets como sub-issues (`to-tickets`), com bloqueios nativos do GitHub e um rótulo de risco (`risk:low`, `risk:medium` ou `risk:high`). Tela nova ou mudança de layout passa antes pelo protótipo (`prototype`).
-- Cada ticket é implementado pela skill `implement`, em branch própria, até o PR aberto com `Closes #NN`. Um ticket por vez, porque as portas são fixas, e só depois de todos os bloqueios fechados.
+- Cada ticket é implementado pela skill `implement`, em branch própria, até o PR aberto com `Closes #NN`. Até dois tickets ao mesmo tempo, um por implementer, cada pasta com as suas portas (`docs/agents/commands.md`, seção Concorrência), e só depois de todos os bloqueios fechados.
 - O PR é revisado pela `code-review` e verificado no app pela `verify-app` quando toca a interface. Só a `merge-gate` faz merge sem a pessoa, e só de `risk:low` ou `risk:medium`; `risk:high` espera a aprovação da pessoa, a não ser no modo comando (janela com fim, ligada pela pessoa, em que as áreas sensíveis também passam, menos `docs/agents/` e `.github/`; ver `docs/agents/merge-gate.md`). A `chief-of-staff` conduz a sequência.
 - Quando todos os tickets de uma spec entram, a `to-docs` atualiza `docs/features/`. Só a pessoa fecha a spec.
 - O ticket só termina quando todos os critérios de aceite forem atendidos e os testes passarem.
@@ -34,6 +34,8 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 - O WhatsApp é simulado por um adaptador falso que implementa o contrato de mensageria; o Whatsmeow real só é usado em testes manuais com número de teste.
 - Testes do backend rodam com `go test -race`.
 - Cada teste de integração obtém seu próprio banco com `testdb.New(t)` (clonado de um modelo já migrado), podendo rodar em paralelo sem compartilhar estado.
+- Teste existente que falha indica código errado. Nunca mude a asserção ou o valor esperado de um teste existente, nem o apague, pule ou restrinja para passar, a não ser que o ticket ou a spec mude aquele comportamento explicitamente; nesse caso, o PR lista o teste na seção "Changed tests" com a linha da spec. Se o teste parecer errado e a spec não disser nada, pare e pergunte.
+- Antes do PR, rodam o lint, os testes do backend e os testes ponta a ponta da área do ticket (`docs/agents/commands.md`, seção "Antes do PR"); a suíte completa roda no CI.
 
 ## Idempotência, concorrência e consistência (ACID)
 
@@ -72,7 +74,7 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 
 Executados na raiz do repositório:
 
-- `make dev`: banco de desenvolvimento em `:5440` (container `xet-dev-db`, dados persistidos), backend em `:8090` e frontend em `:5173`, com proxy de `/api` para o backend. `make dev-db-stop` para o banco. O frontend escuta em todas as interfaces e aceita o nome MagicDNS do Tailscale (`http://<máquina>.<tailnet>.ts.net:5173`), para testes manuais pelo celular. As portas do banco e do backend fogem das padrão (5432, 5433, 8080, 8081) porque outros projetos usam essas portas na mesma máquina; dentro do Docker Compose o backend continua em `:8080`.
+- `make dev`: banco de desenvolvimento em `:5440` (container `xet-dev-db`, dados persistidos), backend em `:8090` e frontend em `:5173`, com proxy de `/api` para o backend. Numa pasta de agente, o `.env.ports` muda as portas e os nomes dos contêineres (`docs/agents/commands.md`, seção Concorrência). `make dev-db-stop` para o banco. O frontend escuta em todas as interfaces e aceita o nome MagicDNS do Tailscale (`http://<máquina>.<tailnet>.ts.net:5173`), para testes manuais pelo celular. As portas do banco e do backend fogem das padrão (5432, 5433, 8080, 8081) porque outros projetos usam essas portas na mesma máquina; dentro do Docker Compose o backend continua em `:8080`.
 - `make sqlc`: gera o código Go das queries.
 - `make check-generated`: confere se o código do sqlc e o `go.mod` estão em dia com o commit (também roda no CI).
 - `make test`: testes de integração do backend (`go test -race`, PostgreSQL via testcontainers) e ponta a ponta (Playwright, em portas próprias 18080, 18081 (API de CNPJ falsa) e 15173, com banco próprio em `:15432` criado e removido a cada execução).
@@ -88,5 +90,5 @@ Configuração do fluxo com agentes, um arquivo por assunto em `docs/agents/`:
 - Rótulos: categoria, triagem, `spec`, `in-progress`, `to-docs` e risco. `docs/agents/labels.md`
 - Domínio e regras das funcionalidades: um contexto só; regras em `docs/features/`, globais em `spec.md`, modelo em `docs/data-model.md`. `docs/agents/domain.md`
 - Design: `design.md` na raiz (GCASPP LAB com shadcn/ui); capturas só em desktop. `docs/agents/design.md`
-- Comandos: develop; `make dev`, `make test`, `make lint`, `make check-generated`; uma task por vez; evidência: `journeys`. `docs/agents/commands.md`
+- Comandos: develop; `make dev`, `make test`, `make lint`, `make check-generated`; até duas tasks em paralelo, cada pasta com as suas portas (`.env.ports`); evidência: `journeys`. `docs/agents/commands.md`
 - Trava do merge: os jobs obrigatórios do CI verdes; sem a pessoa, só `risk:low` ou `risk:medium` sem área sensível. `docs/agents/merge-gate.md`

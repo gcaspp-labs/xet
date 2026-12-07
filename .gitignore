@@ -1,4 +1,5 @@
 deploy/.env
+.env.ports
 .DS_Store
 .claude/settings.local.json
 .dev-credentials

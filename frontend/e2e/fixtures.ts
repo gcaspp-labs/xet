@@ -283,9 +283,15 @@ export function formatCnpj(cnpj: string) {
   return `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`
 }
 
+// Portas e banco da rodada, passados pelo Makefile (portas por pasta, docs/agents/commands.md);
+// sem ele, os valores de sempre.
+export const e2eBackendURL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? 18080}`
+export const e2eCnpjApiURL = `http://localhost:${process.env.E2E_CNPJ_PORT ?? 18081}`
+export const e2eDbContainer = process.env.XET_E2E_DB_CONTAINER ?? 'xet-e2e-db'
+
 // Define a resposta da API de CNPJ falsa para um CNPJ; sem resposta definida, ela devolve 404.
 export async function fakeCnpjResponse(cnpj: string, status: number, body: unknown = {}) {
-  const response = await fetch(`http://localhost:18081/responses/${cnpj}`, {
+  const response = await fetch(`${e2eCnpjApiURL}/responses/${cnpj}`, {
     method: 'PUT',
     body: JSON.stringify({ status, body }),
   })
