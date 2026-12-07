@@ -80,9 +80,9 @@ async function seedClosedTargets(baseURL: string) {
   }
 
   await receive('Primeiro atendimento')
-  const primeiro = await close('Acesso ao portal bloqueado')
+  const firstClosed = await close('Acesso ao portal bloqueado')
   await receive('Segundo atendimento')
-  const segundo = await close('Segunda via do boleto não gerada')
+  const secondClosed = await close('Segunda via do boleto não gerada')
 
   // Registro por telefone do mesmo contato: nasce encerrado, e a janela não o oferece.
   const now = new Date()
@@ -102,8 +102,8 @@ async function seedClosedTargets(baseURL: string) {
   )
 
   await receive('Deu certo, obrigado! Só preciso confirmar uma coisa.')
-  const novo = await queued()
-  ok(await api.post(`/api/tickets/${novo.id}/assign`))
+  const newTicket = await queued()
+  ok(await api.post(`/api/tickets/${newTicket.id}/assign`))
   await api.dispose()
   return {
     sector,
@@ -114,9 +114,9 @@ async function seedClosedTargets(baseURL: string) {
     module,
     organizationId,
     contactId,
-    primeiro,
-    segundo,
-    novo,
+    firstClosed,
+    secondClosed,
+    newTicket,
   }
 }
 
@@ -159,7 +159,7 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
 }) => {
   const seed = await seedClosedTargets(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  await page.goto(`/chamados/${seed.novo.id}`)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
 
   const action = page.getByRole('button', { name: 'Mesclar em encerrado', exact: true })
   await expect(action).toBeVisible()
@@ -171,8 +171,8 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   await expect(sheet.getByRole('radio')).toHaveCount(2)
   await expect(sheet).toContainText('Registros por telefone não entram.')
   await expect(sheet).not.toContainText('Atendimento por telefone')
-  await expect(sheet).toContainText(seed.segundo.protocol)
-  await expect(sheet).toContainText(seed.primeiro.protocol)
+  await expect(sheet).toContainText(seed.secondClosed.protocol)
+  await expect(sheet).toContainText(seed.firstClosed.protocol)
   await expect(sheet).toContainText('Segunda via do boleto não gerada')
   await expect(sheet).toContainText(seed.module.name)
   await expect(sheet).toContainText(agentNameOf(seed.agent))
@@ -182,24 +182,24 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   )
 
   // O mais recente vem marcado e com a marca do último encerrado.
-  const ultimo = sheet.locator('label').filter({ hasText: seed.segundo.protocol })
-  await expect(ultimo).toContainText('Último encerrado')
-  await expect(ultimo.getByRole('radio')).toBeChecked()
+  const latest = sheet.locator('label').filter({ hasText: seed.secondClosed.protocol })
+  await expect(latest).toContainText('Último encerrado')
+  await expect(latest.getByRole('radio')).toBeChecked()
   await expect(
-    sheet.locator('label').filter({ hasText: seed.primeiro.protocol }).getByRole('radio'),
+    sheet.locator('label').filter({ hasText: seed.firstClosed.protocol }).getByRole('radio'),
   ).not.toBeChecked()
 
   await sheet.getByRole('button', { name: 'Mesclar', exact: true }).click()
   await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
 
   // A ficha do destino abre com a conversa do chamado novo e o aviso da mesclagem.
-  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.segundo.id}$`))
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.secondClosed.id}$`))
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
   await expect(details).toContainText('Encerrado')
   await expect(details).toContainText('Segunda via do boleto não gerada')
   await expect(page.getByText('Deu certo, obrigado! Só preciso confirmar uma coisa.')).toBeVisible()
   await expect(
-    page.getByText(`mesclou o chamado ${seed.novo.protocol} neste atendimento`),
+    page.getByText(`mesclou o chamado ${seed.newTicket.protocol} neste atendimento`),
   ).toBeVisible()
 })
 
@@ -209,22 +209,22 @@ test('o responsável escolhe outro destino e a ficha dele abre com a conversa', 
 }) => {
   const seed = await seedClosedTargets(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  await page.goto(`/chamados/${seed.novo.id}`)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
 
   const sheet = sheetOf(page)
-  const outro = sheet.locator('label').filter({ hasText: seed.primeiro.protocol })
-  await outro.getByRole('radio').check()
-  await expect(outro.getByRole('radio')).toBeChecked()
+  const other = sheet.locator('label').filter({ hasText: seed.firstClosed.protocol })
+  await other.getByRole('radio').check()
+  await expect(other.getByRole('radio')).toBeChecked()
   await expect(
-    sheet.locator('label').filter({ hasText: seed.segundo.protocol }).getByRole('radio'),
+    sheet.locator('label').filter({ hasText: seed.secondClosed.protocol }).getByRole('radio'),
   ).not.toBeChecked()
 
   await sheet.getByRole('button', { name: 'Mesclar', exact: true }).click()
   await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.primeiro.id}$`))
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.firstClosed.id}$`))
   await expect(
-    page.getByText(`mesclou o chamado ${seed.novo.protocol} neste atendimento`),
+    page.getByText(`mesclou o chamado ${seed.newTicket.protocol} neste atendimento`),
   ).toBeVisible()
 })
 
@@ -233,36 +233,36 @@ test('cada destino mostra a situação do lançamento, de Lançado a Sem lançam
   baseURL,
 }) => {
   const seed = await seedClosedTargets(baseURL!)
-  const alvo = seed.segundo
-  const lancado = targetJSON(seed, alvo, 'Lançado com número', {
+  const target = seed.secondClosed
+  const launched = targetJSON(seed, target, 'Lançado com número', {
     status: 'launched',
     legacyNumber: '004821',
     launchedAt: '2026-12-05T21:06:00Z',
   })
-  const erro = targetJSON(seed, seed.primeiro, 'Erro no lançamento', {
+  const failed = targetJSON(seed, seed.firstClosed, 'Erro no lançamento', {
     status: 'failed',
     errorReason: 'O 4R não respondeu a tempo na última tentativa.',
   })
-  const aLancar = targetJSON(
+  const pending = targetJSON(
     seed,
-    { ...alvo, id: alvo.id + 1000, protocol: '2026-000901' },
+    { ...target, id: target.id + 1000, protocol: '2026-000901' },
     'A lançar',
     {
       status: 'pending',
     },
   )
-  const semLancamento = targetJSON(
+  const noLaunch = targetJSON(
     seed,
-    { ...alvo, id: alvo.id + 2000, protocol: '2026-000902' },
+    { ...target, id: target.id + 2000, protocol: '2026-000902' },
     'Sem lançamento no legado',
     { status: 'none' },
   )
-  await page.route(`**/api/tickets/${seed.novo.id}/merge-targets`, (route) =>
-    route.fulfill({ json: [lancado, erro, aLancar, semLancamento] }),
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
+    route.fulfill({ json: [launched, failed, pending, noLaunch] }),
   )
 
   await signIn(page, seed.agent, userPassword)
-  await page.goto(`/chamados/${seed.novo.id}`)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
 
   const sheet = sheetOf(page)
@@ -280,15 +280,15 @@ test('destino sendo enviado ao 4R: o aviso aparece e a confirmação fica desabi
   baseURL,
 }) => {
   const seed = await seedClosedTargets(baseURL!)
-  const enviando = targetJSON(seed, seed.segundo, 'Segunda via do boleto não gerada', {
+  const sending = targetJSON(seed, seed.secondClosed, 'Segunda via do boleto não gerada', {
     status: 'sending',
   })
-  await page.route(`**/api/tickets/${seed.novo.id}/merge-targets`, (route) =>
-    route.fulfill({ json: [enviando] }),
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
+    route.fulfill({ json: [sending] }),
   )
 
   await signIn(page, seed.agent, userPassword)
-  await page.goto(`/chamados/${seed.novo.id}`)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
 
   const sheet = sheetOf(page)
@@ -305,20 +305,20 @@ test('se o chamado for encerrado antes da confirmação, a mesclagem é recusada
 }) => {
   const seed = await seedClosedTargets(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  await page.goto(`/chamados/${seed.novo.id}`)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
 
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
   // Outra pessoa encerra o chamado com a janela aberta; a confirmação chega tarde.
   ok(
-    await page.request.post(`/api/tickets/${seed.novo.id}/cancel`, {
+    await page.request.post(`/api/tickets/${seed.newTicket.id}/cancel`, {
       data: { reason: '' },
     }),
   )
   await sheet.getByRole('button', { name: 'Mesclar', exact: true }).click()
   await expect(sheet).toContainText('Este chamado já foi encerrado.')
-  await expect(page).toHaveURL(new RegExp(`/chamados/${seed.novo.id}$`))
+  await expect(page).toHaveURL(new RegExp(`/chamados/${seed.newTicket.id}$`))
 })
 
 test('supervisor que não é o responsável não vê a ação, e a API recusa a leitura', async ({
@@ -327,13 +327,13 @@ test('supervisor que não é o responsável não vê a ação, e a API recusa a 
 }) => {
   const seed = await seedClosedTargets(baseURL!)
   await signIn(page, seed.supervisor, userPassword)
-  await page.goto(`/chamados/${seed.novo.id}`)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
   await expect(page.getByRole('heading', { name: seed.contact })).toBeVisible()
 
   await expect(page.getByRole('button', { name: 'Mesclar em encerrado', exact: true })).toHaveCount(
     0,
   )
-  const response = await page.request.get(`/api/tickets/${seed.novo.id}/merge-targets`)
+  const response = await page.request.get(`/api/tickets/${seed.newTicket.id}/merge-targets`)
   expect(response.status()).toBe(403)
 })
 
@@ -348,7 +348,7 @@ test('no celular, no tema escuro e com texto grande a janela abre, prende o foco
     localStorage.setItem('text-size', 'larger')
   })
   await signIn(page, seed.agent, userPassword)
-  await page.goto(`/chamados/${seed.novo.id}`)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
 
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
   const sheet = sheetOf(page)
@@ -365,5 +365,5 @@ test('no celular, no tema escuro e com texto grande a janela abre, prende o foco
 
   await sheet.getByRole('button', { name: 'Mesclar', exact: true }).click()
   await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.segundo.id}$`))
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.secondClosed.id}$`))
 })

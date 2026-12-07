@@ -17,24 +17,24 @@ import {
 
 // Situação do lançamento do destino como a lista a mostra (#684, spec #681): a mesma leitura da
 // janela da Fila, inclusive para o atendente, que na ficha não veria o lançamento.
-const situacoes: Record<
+const launchStatuses: Record<
   MergeTargetLaunch['status'],
-  { rotulo: string; tone: 'success' | 'warning' | 'danger' | 'neutral'; icone: typeof CircleCheck }
+  { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral'; icon: typeof CircleCheck }
 > = {
-  launched: { rotulo: 'Lançado', tone: 'success', icone: CircleCheck },
-  pending: { rotulo: 'A lançar', tone: 'neutral', icone: Clock },
-  failed: { rotulo: 'Erro', tone: 'danger', icone: CircleAlert },
-  sending: { rotulo: 'Enviando', tone: 'warning', icone: SendHorizontal },
-  none: { rotulo: 'Sem lançamento', tone: 'neutral', icone: CircleSlash },
+  launched: { label: 'Lançado', tone: 'success', icon: CircleCheck },
+  pending: { label: 'A lançar', tone: 'neutral', icon: Clock },
+  failed: { label: 'Erro', tone: 'danger', icon: CircleAlert },
+  sending: { label: 'Enviando', tone: 'warning', icon: SendHorizontal },
+  none: { label: 'Sem lançamento', tone: 'neutral', icon: CircleSlash },
 }
 
 function LaunchChip({ launch }: { launch: MergeTargetLaunch }) {
-  const info = situacoes[launch.status]
-  const Icone = info.icone
+  const info = launchStatuses[launch.status]
+  const Icon = info.icon
   return (
     <Badge tone={info.tone}>
-      <Icone strokeWidth={1.7} className="size-3" aria-hidden />
-      {info.rotulo}
+      <Icon strokeWidth={1.7} className="size-3" aria-hidden />
+      {info.label}
       {launch.status === 'launched' && launch.legacyNumber && (
         <span className="mono-num">nº {launch.legacyNumber}</span>
       )}
@@ -75,9 +75,9 @@ function TargetLine({
         <span className="body break-words">{target.subject ?? 'Sem assunto'}</span>
         <span className="flex flex-wrap items-center gap-1.5">
           {target.modules.length > 0 ? (
-            target.modules.map((modulo) => (
-              <Badge key={modulo} variant="tag">
-                {modulo}
+            target.modules.map((moduleName) => (
+              <Badge key={moduleName} variant="tag">
+                {moduleName}
               </Badge>
             ))
           ) : (
@@ -122,11 +122,11 @@ export function MergeIntoClosedSheet({
   const targets = useMergeTargets(ticket.id, open)
   const merge = useMergeIntoClosed(ticket.id, ticket.sector.id)
   const [chosen, setChosen] = useState<number | null>(null)
-  const lista = targets.data ?? []
+  const targetList = targets.data ?? []
   // O último encerrado (o primeiro da API) vem marcado; uma escolha que sumiu da lista dá lugar a
   // ele de novo.
-  const selected = lista.find((item) => item.id === chosen)?.id ?? lista[0]?.id ?? null
-  const enviando = lista.find((item) => item.id === selected)?.launch.status === 'sending'
+  const selected = targetList.find((item) => item.id === chosen)?.id ?? targetList[0]?.id ?? null
+  const sending = targetList.find((item) => item.id === selected)?.launch.status === 'sending'
 
   const changeOpen = (next: boolean) => {
     if (!next) {
@@ -138,7 +138,7 @@ export function MergeIntoClosedSheet({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (merge.isPending || selected === null || enviando) {
+    if (merge.isPending || selected === null || sending) {
       return
     }
     merge.mutate(
@@ -163,7 +163,7 @@ export function MergeIntoClosedSheet({
       description="Só o responsável pelo chamado pode mesclar. O atendimento escolhido continua encerrado, e a conversa deste chamado passa para ele."
       submitLabel="Mesclar"
       pending={merge.isPending}
-      submitDisabled={selected === null || enviando}
+      submitDisabled={selected === null || sending}
       error={merge.error?.message}
       onSubmit={submit}
     >
@@ -173,14 +173,14 @@ export function MergeIntoClosedSheet({
       </p>
       {targets.isPending ? (
         <FieldDescription>Carregando atendimentos encerrados…</FieldDescription>
-      ) : lista.length === 0 ? (
+      ) : targetList.length === 0 ? (
         <FieldDescription>
           Este contato não tem atendimento encerrado para mesclar.
         </FieldDescription>
       ) : (
         <fieldset className="flex flex-col gap-2">
           <legend className="label mb-1 text-ink-soft">Atendimento de destino</legend>
-          {lista.map((item, index) => (
+          {targetList.map((item, index) => (
             <TargetLine
               key={item.id}
               target={item}
@@ -191,7 +191,7 @@ export function MergeIntoClosedSheet({
           ))}
         </fieldset>
       )}
-      {enviando && (
+      {sending && (
         <Alert variant="warning">
           <CircleAlert strokeWidth={1.7} aria-hidden />
           <AlertDescription>
