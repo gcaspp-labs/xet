@@ -130,6 +130,7 @@ import { clearDraft, readDraft, saveDraft } from '@/lib/message-draft'
 import { type Recording, useVoiceRecorder } from '@/lib/recorder'
 import {
   type OutboxItem,
+  clearTicketOutbox,
   deleteOutbox,
   isLocalEcho,
   pruneConfirmed,
@@ -137,7 +138,8 @@ import {
   sendNow,
   useOutbox,
 } from '@/lib/message-outbox'
-import { type MessageType, parseTicketId } from '@/lib/tickets'
+import { outboxMessage } from '@/lib/outbox-message'
+import { parseTicketId } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
 import NotFoundPage from '@/pages/NotFoundPage'
 import { ImageViewer } from '@/pages/ticket/ImageViewer'
@@ -1198,10 +1200,12 @@ export function ConversationCard({
     (ticket.status === 'in_progress' || ticket.status === 'queued') && pendings.length > 0
   const canResumePendingNow = canResumePending(ticket, user)
   // Chamado que não está mais com o usuário (encerrado, transferido, cancelado, devolvido) não
-  // mostra rascunho: o que estava guardado é descartado, para não voltar num chamado futuro.
+  // mostra rascunho nem balão com falha: o que estava guardado é descartado, para não voltar num
+  // chamado futuro nem ficar no navegador para sempre.
   useEffect(() => {
     if (!canReply) {
       clearDraft(user.id, ticket.id)
+      clearTicketOutbox(ticket.id)
     }
   }, [canReply, user.id, ticket.id])
   // A citação em preparo é deste chamado: trocar de chamado a descarta, e perder o direito de
@@ -1229,61 +1233,6 @@ export function ConversationCard({
       (message) => !confirmed.has(message.id) && !isLocalEcho(message, user.id, ticket.id, claimed),
     )
   }, [messages, outbox, user.id, ticket.id])
-  // A mensagem local tem as mesmas peças de uma do servidor, com id negativo estável (a ordem do
-  // envio) e o endereço blob do arquivo ou áudio que ainda não foi gravado no servidor.
-  const localMessage = (item: OutboxItem): Message => {
-    const type: MessageType =
-      item.kind === 'voice'
-        ? 'audio'
-        : item.kind === 'file'
-          ? item.mimeType?.startsWith('image/')
-            ? 'image'
-            : item.mimeType?.startsWith('video/')
-              ? 'video'
-              : 'document'
-          : 'text'
-    const status: MessageStatus =
-      item.status === 'sending'
-        ? 'pending'
-        : item.status === 'confirmed'
-          ? (item.serverStatus ?? 'pending')
-          : 'failed'
-    const quoted = item.quotedMessageId !== undefined ? byId.get(item.quotedMessageId) : undefined
-    return {
-      // Confirmado, o balão já pode ser excluído pelo id real do servidor até a conversa carregar.
-      id: item.serverId ?? -item.sequence,
-      ticketId: ticket.id,
-      direction: 'outbound',
-      origin: 'agent',
-      type,
-      body: type === 'audio' ? null : item.body,
-      status,
-      failureReason: item.failureReason,
-      sentAt: item.createdAt,
-      author: { id: user.id, name: user.name },
-      media:
-        type === 'text'
-          ? null
-          : {
-              id: -item.sequence,
-              mimeType: item.mimeType ?? '',
-              fileName: item.kind === 'file' ? (item.fileName ?? 'Arquivo') : null,
-              sizeBytes: item.sizeBytes ?? 0,
-              durationSeconds: item.durationSeconds ?? null,
-            },
-      reactions: { customer: null, sector: null },
-      quote: quoted
-        ? { messageId: quoted.id, type: quoted.type, text: null }
-        : item.quotedMessageId !== undefined
-          ? { messageId: item.quotedMessageId, type: null, text: null }
-          : null,
-      editedAt: null,
-      deletion: null,
-      contactCards: null,
-      preview: null,
-      transcription: null,
-    }
-  }
   // "Excluir para mim" de um balão que nunca chegou ao servidor: só o registro do navegador sai.
   const [localDeleting, setLocalDeleting] = useState<OutboxItem | null>(null)
   const [localDeletingTicketId, setLocalDeletingTicketId] = useState(ticket.id)
@@ -1609,7 +1558,7 @@ export function ConversationCard({
                   )
                 }
                 if (item.kind === 'outbox') {
-                  const message = localMessage(item.item)
+                  const message = outboxMessage(item.item, ticket.id, user, byId)
                   return (
                     <MessageBubble
                       key={`outbox-${item.item.requestId}`}
@@ -1729,7 +1678,7 @@ export function ConversationCard({
       {localDeleting && (
         <DeleteMessageDialog
           key={`local-${localDeleting.requestId}`}
-          message={localMessage(localDeleting)}
+          message={outboxMessage(localDeleting, ticket.id, user, byId)}
           ticketId={ticket.id}
           onClose={() => setLocalDeleting(null)}
           // O envio confirmado (falhou no WhatsApp) já tem id no servidor: "Excluir para mim" passa

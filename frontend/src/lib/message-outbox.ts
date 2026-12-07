@@ -25,6 +25,9 @@ export type OutboxItem = {
   serverId?: number
   serverStatus?: MessageStatus
   failureReason: string | null
+  // O chamado deixou de ser deste usuário (encerrado, transferido, cancelado, devolvido) ou a
+  // conta saiu: o item foi descartado e um envio que ainda estava na fila não deve sair.
+  cancelled?: boolean
   // Só enquanto a página está aberta: o conteúdo binário e o endereço temporário para mostrá-lo.
   blob?: Blob
   url?: string
@@ -254,11 +257,9 @@ function fail(item: OutboxItem, reason: string) {
   notify()
 }
 
-function chainKey(userId: number, ticketId: number) {
-  return keyOf(userId, ticketId)
-}
-
 async function deliver(item: OutboxItem, queryClient: QueryClient) {
+  // O chamado saiu deste usuário (ou a conta saiu) antes da vez: a mensagem não deve mais sair.
+  if (item.cancelled) return
   // O binário sai do IndexedDB (ou é guardado nele) antes de o POST sair; o conteúdo não pode
   // depender de a página continuar aberta.
   if (item.kind !== 'text' && !item.blob) {
@@ -296,10 +297,10 @@ async function deliver(item: OutboxItem, queryClient: QueryClient) {
     // Confirmado não volta depois de recarregar; fica só na tela até a conversa carregar o servidor.
     persist(item.userId, item.ticketId)
     notify()
-    if (sent.status !== 'failed') {
-      // O conteúdo binário já está no servidor depois da confirmação.
-      void deleteMedia(item)
-    }
+    // O conteúdo binário já está no servidor depois da confirmação, inclusive quando o WhatsApp
+    // recusou a mensagem (o reenvio usa o que o servidor guardou): o IndexedDB não precisa dele e,
+    // sem isso, fechar a página antes do balão sair deixaria o arquivo órfão.
+    void deleteMedia(item)
     void queryClient.invalidateQueries({ queryKey: messagesKey(item.ticketId) })
   } catch (error) {
     fail(item, error instanceof Error ? error.message : 'Não foi possível enviar agora.')
@@ -307,7 +308,7 @@ async function deliver(item: OutboxItem, queryClient: QueryClient) {
 }
 
 function enqueueDelivery(item: OutboxItem, queryClient: QueryClient) {
-  const key = chainKey(item.userId, item.ticketId)
+  const key = keyOf(item.userId, item.ticketId)
   const previous = queues.get(key) ?? Promise.resolve()
   // Os envios do mesmo chamado saem um de cada vez, na ordem em que foram pedidos.
   const next = previous.catch(() => undefined).then(() => deliver(item, queryClient))
@@ -338,6 +339,10 @@ export function sendNow(input: NewOutboxMessage): OutboxItem {
     blob: voice ?? file ?? undefined,
   }
   if (item.blob) item.url = URL.createObjectURL(item.blob)
+  // O arquivo ou o áudio vai para o IndexedDB já na entrada da fila, e não só quando chega a vez
+  // dele: com a página fechada antes da vez, o balão volta como falha e o "Reenviar" ainda acha o
+  // conteúdo. Gravar não segura a fila, que continua na ordem dos envios.
+  if (item.kind !== 'text') void saveMedia(item)
   const key = keyOf(userId, ticketId)
   load(userId, ticketId)
   items.set(key, [...(items.get(key) ?? []), item])
@@ -456,33 +461,90 @@ async function hydrateMedia(item: OutboxItem) {
   notify()
 }
 
-// Ao abrir a página, todo "Enviando" guardado vira falha com "Reenviar": o envio antigo não está
-// mais acontecendo, e o mesmo requestId devolve a mensagem já gravada se ela tiver chegado.
-function recoverInterrupted() {
-  let keys: string[] = []
+// Um item descartado não volta mais à tela nem sai: o envio em andamento já partiu, e o que ainda
+// esperava a vez para aqui.
+function discard(userId: number, ticketId: number) {
+  const key = keyOf(userId, ticketId)
+  for (const item of items.get(key) ?? []) {
+    item.cancelled = true
+    release(item)
+  }
+  items.delete(key)
+  loaded.delete(key)
+}
+
+function dropStored(match: (userId: number, ticketId: number) => boolean) {
+  const doomed: string[] = []
   try {
     for (let index = 0; index < localStorage.length; index += 1) {
       const key = localStorage.key(index)
-      if (key?.startsWith(`${prefix}.`)) keys.push(key)
+      if (!key?.startsWith(`${prefix}.`)) continue
+      const [userId, ticketId] = key
+        .slice(prefix.length + 1)
+        .split('.')
+        .map(Number)
+      if (match(userId, ticketId)) doomed.push(key)
     }
+    for (const key of doomed) localStorage.removeItem(key)
   } catch {
-    return
-  }
-  for (const key of keys) {
-    const [userIdText, ticketIdText] = key.slice(prefix.length + 1).split('.')
-    const userId = Number(userIdText)
-    const ticketId = Number(ticketIdText)
-    if (!Number.isFinite(userId) || !Number.isFinite(ticketId)) continue
-    const stored = readStored(userId, ticketId)
-    if (!stored.length) continue
-    items.set(keyOf(userId, ticketId), stored)
-    loaded.add(keyOf(userId, ticketId))
-    sequence = Math.max(sequence, ...stored.map((item) => item.sequence ?? 0))
-    persist(userId, ticketId)
-    for (const item of stored) {
-      if (item.kind !== 'text') void hydrateMedia(item)
-    }
+    // Sem acesso ao armazenamento, só o que está na memória sai.
   }
 }
 
-recoverInterrupted()
+// Apaga do IndexedDB os arquivos e áudios dos itens que casam, inclusive os que ficaram órfãos de
+// um registro já removido do localStorage.
+async function dropMedia(match: (userId: number, ticketId: number) => boolean) {
+  const db = await openDb()
+  if (!db) return
+  try {
+    const keys = await new Promise<IDBValidKey[]>((resolve) => {
+      try {
+        const request = db.transaction(storeName, 'readonly').objectStore(storeName).getAllKeys()
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => resolve([])
+      } catch {
+        resolve([])
+      }
+    })
+    const doomed = keys.filter((key) => {
+      const [userId, ticketId] = String(key).split('.').map(Number)
+      return match(userId, ticketId)
+    })
+    if (!doomed.length) return
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite')
+        for (const key of doomed) tx.objectStore(storeName).delete(key)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+        tx.onabort = () => resolve()
+      } catch {
+        resolve()
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
+function clearWhere(match: (userId: number, ticketId: number) => boolean) {
+  for (const key of [...items.keys()]) {
+    const [userId, ticketId] = key.split('.').map(Number)
+    if (match(userId, ticketId)) discard(userId, ticketId)
+  }
+  dropStored(match)
+  void dropMedia(match)
+  notify()
+}
+
+// O chamado encerrou, foi transferido, cancelado ou devolvido: o que ficou com falha nele não serve
+// mais a ninguém, e um envio que ainda esperava a vez não deve mais sair.
+export function clearTicketOutbox(ticketId: number) {
+  clearWhere((_userId, storedTicketId) => storedTicketId === ticketId)
+}
+
+// Sair da conta apaga os balões do usuário, como os rascunhos: num computador compartilhado, o que
+// ele escreveu e não chegou a sair não fica no navegador.
+export function clearUserOutbox(userId: number) {
+  clearWhere((storedUserId) => storedUserId === userId)
+}

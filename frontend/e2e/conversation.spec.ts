@@ -5,7 +5,15 @@ import {
   type APIRequestContext,
   type Page,
 } from '@playwright/test'
-import { admin, seedSector, signIn, unique, userPassword, openQueued } from './fixtures'
+import {
+  admin,
+  chooseAction,
+  seedSector,
+  signIn,
+  unique,
+  userPassword,
+  openQueued,
+} from './fixtures'
 
 // Liga o número do setor pelo adaptador falso: conectar e o celular ler o QR code.
 async function connectSector(baseURL: string, sectorId: number) {
@@ -24,6 +32,53 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
     data,
   })
   expect(response.ok()).toBeTruthy()
+}
+
+// As chaves do IndexedDB onde ficam os arquivos e áudios dos balões que ainda não saíram.
+function storedMediaKeys(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<string[]>((resolve) => {
+        const request = indexedDB.open('xet-outbox', 1)
+        request.onerror = () => resolve([])
+        request.onsuccess = () => {
+          const db = request.result
+          if (!db.objectStoreNames.contains('media')) {
+            db.close()
+            resolve([])
+            return
+          }
+          const keys = db.transaction('media', 'readonly').objectStore('media').getAllKeys()
+          keys.onsuccess = () => {
+            db.close()
+            resolve(keys.result.map(String))
+          }
+          keys.onerror = () => {
+            db.close()
+            resolve([])
+          }
+        }
+      }),
+  )
+}
+
+// Cria um segundo atendente no setor, para a transferência entre pessoas.
+async function seedColleague(baseURL: string, sectorId: number) {
+  const api = await apiRequest.newContext({ baseURL })
+  expect(
+    (
+      await api.post('/api/auth/login', { data: { email: admin.email, password: admin.password } })
+    ).ok(),
+  ).toBeTruthy()
+  const { id } = unique()
+  const name = `Colega ${id}`
+  const email = `colega.${id}@e2e.test`
+  const created = await api.post('/api/users', {
+    data: { name, email, role: 'agent', sectorId, password: userPassword },
+  })
+  expect(created.ok()).toBeTruthy()
+  await api.dispose()
+  return { email, name }
 }
 
 test('responsável conversa com o cliente pelo painel e outro atendente é bloqueado', async ({
@@ -438,6 +493,109 @@ test('envio interrompido ao recarregar volta como falha e reenvia o mesmo identi
   ).toHaveCount(1)
 })
 
+// O arquivo entra na fila com o conteúdo já guardado: se a página for recarregada antes de chegar a
+// vez dele, o balão volta como falha e o "Reenviar" encontra o arquivo e repete o mesmo identificador.
+test('arquivo que espera a vez na fila sobrevive ao recarregar e reenvia o mesmo identificador', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Rita Anexo ${unique().id}`
+  const { phone: rita } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: rita,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, rita)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const ids: string[] = []
+  let hold = true
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    // Texto vai em JSON; arquivo vai em multipart, com o identificador num campo do formulário.
+    const contentType = route.request().headers()['content-type'] ?? ''
+    ids.push(
+      contentType.includes('application/json')
+        ? (route.request().postDataJSON() as { clientRequestId: string }).clientRequestId
+        : (route
+            .request()
+            .postData()
+            ?.match(/name="clientRequestId"\r?\n\r?\n([^\r\n]+)/)?.[1] ?? ''),
+    )
+    // A resposta fica pendurada: o texto segura a fila, e a página é recarregada antes da vez do
+    // arquivo. Depois do recarregamento, o reenvio passa direto.
+    if (hold) await new Promise((resolve) => setTimeout(resolve, 5000))
+    await route.continue()
+  })
+
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Texto que segura a fila')
+  await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
+  await expect(
+    conversation
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Texto que segura a fila' }),
+  ).toContainText('Enviando')
+
+  const fileName = `anexo-fila-${unique().id}.pdf`
+  await page.getByLabel('Arquivo para enviar').setInputFiles({
+    name: fileName,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.7 anexo na fila'),
+  })
+  await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Anexo na fila')
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+  const queued = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: fileName })
+  await expect(queued).toContainText('Enviando')
+  // Só o texto foi ao servidor; o arquivo ainda espera a vez dele.
+  expect(ids).toHaveLength(1)
+
+  const stored = await page.evaluate(() => {
+    const out: { requestId: string; kind: string; fileName?: string; status: string }[] = []
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith('message-outbox.')) continue
+      out.push(...JSON.parse(localStorage.getItem(key) ?? '[]'))
+    }
+    return out
+  })
+  const storedFile = stored.find((item) => item.fileName === fileName)
+  expect(storedFile?.kind).toBe('file')
+  expect(storedFile?.status).toBe('sending')
+  const requestId = storedFile!.requestId
+
+  // O conteúdo já está no IndexedDB antes da vez, mesmo com o texto segurando a fila.
+  await expect
+    .poll(async () => (await storedMediaKeys(page)).some((key) => key.endsWith(`.${requestId}`)))
+    .toBe(true)
+
+  hold = false
+  await page.reload()
+
+  // O arquivo que esperava a vez volta como falha, com o "Reenviar", e não como arquivo perdido.
+  await expect(queued).toContainText('Falhou')
+  await expect(queued.getByRole('button', { name: 'Reenviar' })).toBeVisible()
+  await expect(queued).not.toContainText('O arquivo guardado não está mais disponível')
+
+  await queued.getByRole('button', { name: 'Reenviar' }).click()
+  await expect(queued).toContainText('Enviada', { timeout: 15000 })
+  await expect.poll(() => ids.length).toBe(2)
+  expect(ids[1]).toBe(requestId)
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: fileName }),
+  ).toHaveCount(1)
+})
+
 // "Excluir para mim" de um balão que nunca chegou ao servidor apaga só o registro guardado, sem
 // chamar a API, e o balão não volta ao recarregar.
 test('excluir para mim o balão que falhou apaga o registro local sem chamar o servidor', async ({
@@ -618,6 +776,162 @@ test('sair da conta apaga os rascunhos do usuário', async ({ page, request, bas
     .click()
   await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveValue('')
+})
+
+// Computador compartilhado: sair da conta leva também os balões que falharam, com o texto no
+// localStorage e o arquivo no IndexedDB, não só os rascunhos.
+test('sair da conta apaga os balões com falha do usuário', async ({ page, request, baseURL }) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Nina Falha ${unique().id}`
+  const { phone: nina } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: nina,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, nina)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Não foi possível enviar agora.' }),
+    })
+  })
+
+  const field = page.getByRole('textbox', { name: 'Mensagem' })
+  await field.fill('Texto que não saiu')
+  await field.press('Enter')
+  await expect(
+    conversation
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Texto que não saiu' }),
+  ).toContainText('Falhou')
+
+  const fileName = `falha-${unique().id}.pdf`
+  await page.getByLabel('Arquivo para enviar').setInputFiles({
+    name: fileName,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.7 balão com falha'),
+  })
+  await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Arquivo que não saiu')
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: fileName }),
+  ).toContainText('Falhou')
+
+  // O balão com falha fica guardado: o texto no localStorage, o arquivo no IndexedDB.
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith('message-outbox.')),
+    ),
+  ).toHaveLength(1)
+  await expect.poll(async () => (await storedMediaKeys(page)).length).toBe(1)
+
+  await page.getByRole('button', { name: 'Configurações' }).click()
+  await page.getByRole('menuitem', { name: 'Sair' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith('message-outbox.')),
+    ),
+  ).toHaveLength(0)
+  await expect.poll(async () => (await storedMediaKeys(page)).length).toBe(0)
+
+  // Ao entrar de novo no mesmo navegador, o chamado não traz mais o balão com falha.
+  await signIn(page, agent, userPassword)
+  await page
+    .getByRole('navigation', { name: 'Meus chamados' })
+    .getByRole('link', { name: contactName })
+    .click()
+  await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
+  await expect(
+    page
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Texto que não saiu' }),
+  ).toHaveCount(0)
+})
+
+// Um chamado deixou de ser deste usuário: o balão com falha dele sai do navegador, para não ficar
+// guardado para sempre nem voltar se o chamado passar por outra pessoa.
+test('transferir o chamado apaga os balões com falha dele', async ({ page, request, baseURL }) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const colleague = await seedColleague(baseURL!, sector.id)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Tito Falha ${unique().id}`
+  const { phone: tito } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: tito,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, tito)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Não foi possível enviar agora.' }),
+    })
+  })
+
+  const field = page.getByRole('textbox', { name: 'Mensagem' })
+  await field.fill('Transferido sem sair')
+  await field.press('Enter')
+  await expect(
+    conversation
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Transferido sem sair' }),
+  ).toContainText('Falhou')
+
+  const fileName = `transferido-${unique().id}.pdf`
+  await page.getByLabel('Arquivo para enviar').setInputFiles({
+    name: fileName,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.7 balão transferido'),
+  })
+  await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Arquivo transferido')
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: fileName }),
+  ).toContainText('Falhou')
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith('message-outbox.')),
+    ),
+  ).toHaveLength(1)
+  await expect.poll(async () => (await storedMediaKeys(page)).length).toBe(1)
+
+  await chooseAction(page, 'Transferir')
+  const sheet = page.getByRole('dialog', { name: 'Transferir chamado' })
+  await sheet.getByRole('combobox', { name: 'Transferir para' }).click()
+  await page.getByRole('option', { name: new RegExp(`^${colleague.name} · Atendente`) }).click()
+  await sheet.getByRole('button', { name: 'Transferir' }).click()
+  await expect(page.getByText('Chamado transferido')).toBeVisible()
+
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith('message-outbox.')),
+    ),
+  ).toHaveLength(0)
+  await expect.poll(async () => (await storedMediaKeys(page)).length).toBe(0)
 })
 
 test('sem acesso ao armazenamento do navegador, a tela funciona e não há rascunho', async ({
