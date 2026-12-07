@@ -204,8 +204,11 @@ test-robot: robot-deps
 # O backend é compilado antes para que o Playwright não espere a compilação ao subir o servidor.
 # O frontend-deps instala o Playwright numa pasta nova ou depois de mudar o lockfile; no CI,
 # que roda npm ci antes, não faz nada.
+# E2E_ARGS vai direto ao Playwright, para rodar só uma parte da suíte (arquivos ou -g "<título>");
+# sem ele, roda tudo, como no CI. Ex.: make test-e2e E2E_ARGS="e2e/correction.spec.ts".
+E2E_ARGS ?=
 test-e2e: frontend-deps
-	$(call run-e2e,npm run test:e2e)
+	$(call run-e2e,npm run test:e2e -- $(E2E_ARGS))
 
 ## Estresse do E2E (#534): roda várias vezes só os arquivos afetados pelas corridas da #528 (os
 ## que usam queuedTicketId/openQueued e o conversas-nova.spec.ts, que não usa o helper), sem

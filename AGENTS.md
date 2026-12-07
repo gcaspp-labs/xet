@@ -34,6 +34,8 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 - O WhatsApp é simulado por um adaptador falso que implementa o contrato de mensageria; o Whatsmeow real só é usado em testes manuais com número de teste.
 - Testes do backend rodam com `go test -race`.
 - Cada teste de integração obtém seu próprio banco com `testdb.New(t)` (clonado de um modelo já migrado), podendo rodar em paralelo sem compartilhar estado.
+- Teste existente que falha indica código errado. Nunca mude a asserção ou o valor esperado de um teste existente, nem o apague, pule ou restrinja para passar, a não ser que o ticket ou a spec mude aquele comportamento explicitamente; nesse caso, o PR lista o teste na seção "Changed tests" com a linha da spec. Se o teste parecer errado e a spec não disser nada, pare e pergunte.
+- Antes do PR, rodam o lint, os testes do backend e os testes ponta a ponta da área do ticket (`docs/agents/commands.md`, seção "Antes do PR"); a suíte completa roda no CI.
 
 ## Idempotência, concorrência e consistência (ACID)
 

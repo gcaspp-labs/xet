@@ -7,11 +7,23 @@ Os comandos do xet que as skills rodam, a partir da raiz do repositório. Este a
 | Subir o ambiente de desenvolvimento | `make dev` (banco em `:5440`, backend em `:8090`, frontend em `:5173`, somadas ao `XET_PORT_OFFSET` da pasta: ver Concorrência); roda `npm ci` no frontend sozinho quando o `package.json` ou o lockfile são mais novos que o `node_modules` |
 | Reiniciar o ambiente na branch atual | `make dev-restart` (em segundo plano, log em `/tmp/xet-dev.log`, ou `/tmp/xet-dev-<XET_SLOT>.log` numa pasta com `.env.ports`; necessário a cada mudança no backend; só derruba as portas da pasta) |
 | Testes | `make test` (integração do backend com `go test -race` e ponta a ponta com Playwright); separados: `make test-backend`, `make test-transcriber` (suíte do serviço `transcriber/`, no contêiner, sem o modelo do Whisper), `make test-robot` (suíte do robô do legado em `robot/`, com o adaptador falso e a tela falsa local, sem tocar no legado) e `make test-e2e`; o `make test-e2e` e o `make test-e2e-stress` rodam `npm ci` no frontend sozinhos quando falta o `node_modules` ou ele está velho |
+| Só uma parte dos testes ponta a ponta | `make test-e2e E2E_ARGS="e2e/<arquivo>.spec.ts ..."` ou `make test-e2e E2E_ARGS='-g "<título do teste>"'` (mesmo banco e mesma trava do `make test-e2e`; sem `E2E_ARGS`, roda a suíte inteira) |
 | Estresse dos testes ponta a ponta | `make test-e2e-stress` (roda só os arquivos afetados pela #528 — os que usam o `queuedTicketId`/`openQueued` e o `conversas-nova.spec.ts`, que não usa o helper —, 10 vezes por padrão com 6 navegadores ao mesmo tempo e sem retries; `E2E_STRESS_REPEAT`, `E2E_STRESS_WORKERS` e `E2E_STRESS_SPECS` mudam a carga; não é para o CI, e ele e o `make test-e2e` não rodam juntos na mesma máquina) |
 | Lint e formatação | `make lint` |
 | Caminhos sensíveis do merge-gate | `make check-sensitive-paths` (roda no `make lint`; falha se uma expressão do bloco `sensitive-paths` não casar com arquivo versionado ou tiver sintaxe inválida) |
 | Conferência do código gerado | `make check-generated` (sqlc, `go.mod` e a tabela de emojis das reações, que pede `npm ci` no frontend e o roda sozinho; depois de mudar `backend/db/queries`, rode `make sqlc` antes) |
 | Protótipo de interface | `make dev-restart` na branch `prototype/*`, com a tela aberta na porta de frontend da pasta (`http://localhost:5173` mais o `XET_PORT_OFFSET`; o comando imprime o endereço), depois do preparo isolado descrito abaixo |
+
+## Antes do PR
+
+O que o implementer roda antes de abrir ou atualizar um PR. A suíte ponta a ponta completa fica para o CI, que roda em todo PR e sem o qual a `merge-gate` não deixa entrar; se ele ficar vermelho, o PR volta ao implementer.
+
+1. `make lint`.
+2. `make check-generated`, se o ticket mexeu em `backend/db/queries`, no `go.mod` ou nas reações.
+3. `make test-backend`, sempre que o ticket mexeu no `backend/`.
+4. `make test-transcriber` ou `make test-robot`, se o ticket mexeu em `transcriber/` ou em `robot/`.
+5. `make test-e2e E2E_ARGS="..."` com os arquivos de `frontend/e2e/` da área que o ticket mexeu, mais os que ele criou ou alterou. Na dúvida sobre qual é a área, procure nos specs pelo nome da tela ou da rota (`grep -l`).
+6. A suíte completa (`make test-e2e`, sem `E2E_ARGS`) só quando o ticket muda algo de todas as telas (layout geral, navegação, autenticação, permissões, WebSocket do painel) ou quando o ticket pedir.
 
 ## Protótipo de interface
 
