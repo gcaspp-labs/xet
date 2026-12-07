@@ -6,14 +6,14 @@ import { FormDialog } from '@/components/FormDialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { FieldDescription } from '@/components/ui/field'
-import type { TicketDetail } from '@/lib/conversation'
-import { formatDateTime } from '@/lib/format'
 import {
   type MergeTarget,
   type MergeTargetLaunch,
+  type TicketDetail,
   useMergeIntoClosed,
   useMergeTargets,
-} from '@/lib/merge-closed'
+} from '@/lib/conversation'
+import { formatDateTime } from '@/lib/format'
 
 // Situação do lançamento do destino como a lista a mostra (#684, spec #681): a mesma leitura da
 // janela da Fila, inclusive para o atendente, que na ficha não veria o lançamento.

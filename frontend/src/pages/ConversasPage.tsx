@@ -28,8 +28,8 @@ import { MergeIntoClosedSheet } from '@/components/MergeIntoClosedSheet'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { PendingSheet } from '@/components/PendingSheet'
-import { CancelQueueButton, CancelQueueConfirm } from '@/components/QueueCancel'
-import { useCancelFromQueue } from '@/lib/cancel-from-queue'
+import { CancelQueueButton } from '@/components/QueueCancel'
+import { QueueMergeDialog, type QueueMergeTicket } from '@/components/QueueMergeSheet'
 import { ResumePendingSheet } from '@/components/ResumePendingSheet'
 import { ReturnSheet } from '@/components/ReturnSheet'
 import { Topbar } from '@/components/Topbar'
@@ -60,8 +60,13 @@ import { cn } from '@/lib/utils'
 import { type Sector, useSectors } from '@/lib/admin'
 import { isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
-import { ticketKey, useAssignTicket, useResumeTicket, useTicket } from '@/lib/conversation'
-import { useMergeTargets } from '@/lib/merge-closed'
+import {
+  ticketKey,
+  useAssignTicket,
+  useMergeTargets,
+  useResumeTicket,
+  useTicket,
+} from '@/lib/conversation'
 import {
   contactHeading,
   formatDateTime,
@@ -402,9 +407,8 @@ export default function ConversasPage() {
   const queryClient = useQueryClient()
   const assign = useAssignTicket()
   const resume = useResumeTicket()
-  // O item da Fila com a confirmação do X aberta (#395). O X não cancela na hora.
-  const [confirming, setConfirming] = useState<number | null>(null)
-  const { cancel, cancelFromQueue } = useCancelFromQueue(() => setConfirming(null))
+  // O chamado da Fila com a janela do × aberta (#683): mesclar no último encerrado ou cancelar.
+  const [mergeTicket, setMergeTicket] = useState<QueueMergeTicket | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
   // O chamado aberto pelo histórico (aba Histórico, da ficha ou de Contatos) oferece a seta
@@ -939,43 +943,40 @@ export default function ConversasPage() {
                             {organizationLabel(item.organizationName, item.municipalityName)}
                           </span>
                         )}
-                        {confirming === item.id ? (
-                          <CancelQueueConfirm
-                            contactName={item.contact.name}
-                            pending={cancel.isPending && cancel.variables?.ticketId === item.id}
-                            onBack={() => setConfirming(null)}
-                            onCancel={() => cancelFromQueue(item.id, item.sectorId)}
-                          />
-                        ) : (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              disabled={assign.isPending}
-                              aria-label={`Assumir chamado de ${item.contact.name}`}
-                              onClick={() =>
-                                assign.mutate(
-                                  { ticketId: item.id, sectorId: item.sectorId },
-                                  {
-                                    onSuccess: () => {
-                                      setTab('queue')
-                                      setPanel('conversation')
-                                      void navigate(ticketLink(item.id))
-                                    },
+                        <div className="flex items-center gap-2">
+                          <Button
+                            disabled={assign.isPending}
+                            aria-label={`Assumir chamado de ${item.contact.name}`}
+                            onClick={() =>
+                              assign.mutate(
+                                { ticketId: item.id, sectorId: item.sectorId },
+                                {
+                                  onSuccess: () => {
+                                    setTab('queue')
+                                    setPanel('conversation')
+                                    void navigate(ticketLink(item.id))
                                   },
-                                )
+                                },
+                              )
+                            }
+                          >
+                            <UserCheck strokeWidth={1.7} aria-hidden />
+                            Assumir
+                          </Button>
+                          <span className="flex-1" />
+                          {user && canCancelFromQueue(item.sectorId, user) && (
+                            <CancelQueueButton
+                              contactName={item.contact.name}
+                              onClick={() =>
+                                setMergeTicket({
+                                  id: item.id,
+                                  contactName: item.contact.name,
+                                  sectorId: item.sectorId,
+                                })
                               }
-                            >
-                              <UserCheck strokeWidth={1.7} aria-hidden />
-                              Assumir
-                            </Button>
-                            <span className="flex-1" />
-                            {user && canCancelFromQueue(item.sectorId, user) && (
-                              <CancelQueueButton
-                                contactName={item.contact.name}
-                                onClick={() => setConfirming(item.id)}
-                              />
-                            )}
-                          </div>
-                        )}
+                            />
+                          )}
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -1032,6 +1033,7 @@ export default function ConversasPage() {
           </Card>
         </div>
       </div>
+      <QueueMergeDialog ticket={mergeTicket} onClose={() => setMergeTicket(null)} />
     </div>
   )
 }
