@@ -412,7 +412,7 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
-test('a janela de registro por telefone tem bloqueio', async ({ page, baseURL }) => {
+test('a janela de atendimento avulso tem bloqueio', async ({ page, baseURL }) => {
   const { agent } = await seedSector(baseURL!)
   await signIn(page, agent, userPassword)
   await page.goto('/atendimentos')
@@ -420,7 +420,7 @@ test('a janela de registro por telefone tem bloqueio', async ({ page, baseURL })
   await page.getByRole('button', { name: 'Novo atendimento' }).click()
   await expectLockedDialog(
     page,
-    page.getByRole('dialog', { name: 'Registrar atendimento por telefone' }),
+    page.getByRole('dialog', { name: 'Registrar atendimento avulso' }),
     { field: 'Buscar contato' },
   )
 })

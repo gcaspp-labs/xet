@@ -298,7 +298,7 @@ async function seedSearchMatch(
   return { sector, agent, contactName, closed }
 }
 
-test('registro por telefone aparece com a marca Telefone, e o filtro Canal recorta a lista', async ({
+test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta a lista', async ({
   page,
   baseURL,
 }) => {
@@ -306,19 +306,23 @@ test('registro por telefone aparece com a marca Telefone, e o filtro Canal recor
   await openList(page, h.origin.agent, userPassword)
   await expect(bodyRows(page)).toHaveCount(2)
 
-  // Só o registro por telefone ganha a marca; o de WhatsApp fica como sempre.
+  // Só o atendimento avulso ganha a marca; o de WhatsApp fica como sempre.
   const phoneRow = bodyRows(page).filter({ hasText: h.phone.protocol })
-  await expect(phoneRow.getByText('Telefone', { exact: true })).toBeVisible()
+  await expect(phoneRow.getByText('Avulso', { exact: true })).toBeVisible()
   const whatsappRow = bodyRows(page).filter({ hasText: h.whatsapp.protocol })
-  await expect(whatsappRow.getByText('Telefone', { exact: true })).toHaveCount(0)
+  await expect(whatsappRow.getByText('Avulso', { exact: true })).toHaveCount(0)
 
   // O filtro Canal recorta a lista no servidor, fica no endereço e sobrevive a recarregar.
-  await choose(page, 'Canal', 'Telefone')
-  await expect(page).toHaveURL(/canal=telefone/)
+  await choose(page, 'Canal', 'Avulso')
+  await expect(page).toHaveURL(/canal=avulso/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
   await page.reload()
-  await expect(page).toHaveURL(/canal=telefone/)
+  await expect(page).toHaveURL(/canal=avulso/)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
+  // Link guardado com o valor antigo cai no mesmo filtro.
+  await page.goto(`${baseURL}/atendimentos?canal=telefone`)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
 
@@ -331,9 +335,22 @@ test('registro por telefone aparece com a marca Telefone, e o filtro Canal recor
   await choose(page, 'Canal', 'Todos')
   await expect(page).not.toHaveURL(/canal=/)
   await expect(bodyRows(page)).toHaveCount(2)
+
+  // Um canal desconhecido digitado no endereço é ignorado: a lista inteira, e a consulta
+  // não leva um canal vazio.
+  const channelQueries: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/api/closed-tickets') && url.searchParams.has('channel')) {
+      channelQueries.push(url.search)
+    }
+  })
+  await page.goto(`${baseURL}/atendimentos?canal=constructor`)
+  await expect(bodyRows(page)).toHaveCount(2)
+  expect(channelQueries).toEqual([])
 })
 
-test('a ficha do registro por telefone não tem conversa, e a correção salva com motivo', async ({
+test('a ficha do atendimento avulso não tem conversa, e a correção salva com motivo', async ({
   page,
   baseURL,
 }) => {
@@ -342,11 +359,11 @@ test('a ficha do registro por telefone não tem conversa, e a correção salva c
   await bodyRows(page).filter({ hasText: h.phone.protocol }).getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${h.phone.id}$`))
 
-  // No lugar da conversa, o aviso com a ligação; sem área de mensagens nem campo de envio.
-  const panel = page.getByRole('region', { name: 'Atendimento por telefone' })
+  // No lugar da conversa, o aviso com o atendimento; sem área de mensagens nem campo de envio.
+  const panel = page.getByRole('region', { name: 'Atendimento avulso' })
   await expect(panel).toBeVisible()
-  await expect(panel).toContainText('Atendimento por telefone, sem conversa')
-  await expect(panel).toContainText(/Ligação das \d{2}:\d{2} às \d{2}:\d{2} · 30 min/)
+  await expect(panel).toContainText('Atendimento avulso, sem conversa')
+  await expect(panel).toContainText(/Atendimento das \d{2}:\d{2} às \d{2}:\d{2} · 30 min/)
   await expect(panel).toContainText(
     `Registrado por ${h.origin.agent.replace(/^(\w+)\.(\d+)@.*$/, '$1 $2')}`,
   )
@@ -358,7 +375,7 @@ test('a ficha do registro por telefone não tem conversa, e a correção salva c
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
   await expect(details).toContainText(h.contact)
   await expect(details).toContainText('Canal')
-  await expect(details.getByText('Telefone', { exact: true })).toBeVisible()
+  await expect(details.getByText('Avulso', { exact: true })).toBeVisible()
   await expect(details).toContainText('Encerrado')
   await expect(details).toContainText(`Prefeitura de Itu ${h.id}`)
   await expect(details).toContainText('Contracheque')
@@ -377,15 +394,15 @@ test('a ficha do registro por telefone não tem conversa, e a correção salva c
   await expect(page.getByText('Atendimento corrigido')).toBeVisible()
   await expect(sheet).toHaveCount(0)
 
-  // O histórico do contato e o do órgão mostram o registro com a marca Telefone.
+  // O histórico do contato e o do órgão mostram o registro com a marca Avulso.
   await page.getByRole('tab', { name: 'Histórico' }).click()
   const contactHistory = page.getByRole('list', { name: 'Chamados do contato' })
   await expect(contactHistory).toContainText(h.phone.protocol)
   await expect(contactHistory).toContainText(h.whatsapp.protocol)
-  await expect(contactHistory.getByText('Telefone', { exact: true })).toHaveCount(1)
+  await expect(contactHistory.getByText('Avulso', { exact: true })).toHaveCount(1)
   const organizationHistory = page.getByRole('list', { name: 'Chamados do órgão' })
   await expect(organizationHistory).toContainText(h.phone.protocol)
-  await expect(organizationHistory.getByText('Telefone', { exact: true })).toHaveCount(1)
+  await expect(organizationHistory.getByText('Avulso', { exact: true })).toHaveCount(1)
 })
 
 test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem situação aberta nem Novo chamado', async ({

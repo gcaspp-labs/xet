@@ -659,7 +659,7 @@ test('filtros mudam os números, indicam o que não se aplica e sobrevivem ao re
   await expect(page).not.toHaveURL(/organizationId/)
 })
 
-test('o filtro Canal separa WhatsApp de Telefone e não se aplica aos números da fila', async ({
+test('o filtro Canal separa WhatsApp de Avulso e não se aplica aos números da fila', async ({
   page,
   baseURL,
 }) => {
@@ -701,7 +701,7 @@ test('o filtro Canal separa WhatsApp de Telefone e não se aplica aos números d
   await expectListCount(page, 'Fila', '1')
 
   // Telefone: só o registro por telefone conta, do início ao fim da ligação.
-  await choose(page, 'Canal', 'Telefone')
+  await choose(page, 'Canal', 'Avulso')
   await expect(page).toHaveURL(/channel=phone/)
   await expectTotal(page, 'Encerrados', '1')
   await expectTotal(page, 'Transferidos', '0')

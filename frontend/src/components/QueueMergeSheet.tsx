@@ -403,8 +403,8 @@ export function QueueMergeSheet({
                     </div>
                     <p className="caption text-ink-soft">
                       {ticket.contactName} não tem atendimento encerrado neste setor com a mesma
-                      origem (WhatsApp). Registros por telefone não entram. Você ainda pode cancelar
-                      o chamado.
+                      origem (WhatsApp). Atendimentos avulsos não entram. Você ainda pode cancelar o
+                      chamado.
                     </p>
                   </div>
                 )}

@@ -180,8 +180,8 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   await expect(sheet).toBeVisible()
   // A lista é a dos encerrados do contato no setor e no WhatsApp: dois, sem o registro por telefone.
   await expect(sheet.getByRole('radio')).toHaveCount(2)
-  await expect(sheet).toContainText('Registros por telefone não entram.')
-  await expect(sheet).not.toContainText('Atendimento por telefone')
+  await expect(sheet).toContainText('Atendimentos avulsos não entram.')
+  await expect(sheet).not.toContainText('Atendimento avulso')
   await expect(sheet).toContainText(seed.secondClosed.protocol)
   await expect(sheet).toContainText(seed.firstClosed.protocol)
   await expect(sheet).toContainText('Segunda via do boleto não gerada')

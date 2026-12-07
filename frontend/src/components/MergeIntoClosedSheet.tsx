@@ -246,7 +246,7 @@ export function MergeIntoClosedSheet({
                 )}
                 <p className="caption text-ink-soft">
                   Atendimentos encerrados de {ticket.contact.name} neste setor e com a mesma origem
-                  (WhatsApp). O último encerrado vem marcado. Registros por telefone não entram.
+                  (WhatsApp). O último encerrado vem marcado. Atendimentos avulsos não entram.
                 </p>
                 {targets.isPending ? (
                   <FieldDescription>Carregando atendimentos encerrados…</FieldDescription>

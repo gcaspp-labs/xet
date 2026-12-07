@@ -180,7 +180,7 @@ export function PhoneRegistrationSheet({
         locked
         open={open}
         onOpenChange={onOpenChange}
-        title="Registrar atendimento por telefone"
+        title="Registrar atendimento avulso"
         description="O registro entra em Atendimentos já encerrado, com o protocolo para passar ao cliente."
         submitLabel="Registrar atendimento"
         pending={registerPhone.isPending}

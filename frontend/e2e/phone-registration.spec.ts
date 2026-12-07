@@ -58,7 +58,7 @@ async function seedPhoneSector(baseURL: string) {
 
 async function openWindow(page: Page) {
   await page.getByRole('button', { name: 'Novo atendimento' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Registrar atendimento por telefone' })
+  const dialog = page.getByRole('dialog', { name: 'Registrar atendimento avulso' })
   await expect(dialog).toBeVisible()
   return dialog
 }
@@ -88,7 +88,7 @@ async function phoneRecords(baseURL: string, contactId: number) {
   return page.items.filter((item) => item.channel === 'phone')
 }
 
-test('o atendente registra por telefone e vê o protocolo e a marca na lista', async ({
+test('o atendente registra um atendimento avulso e vê o protocolo e a marca na lista', async ({
   page,
   baseURL,
 }) => {
@@ -116,19 +116,19 @@ test('o atendente registra por telefone e vê o protocolo e a marca na lista', a
   expect(message).toBeDefined()
   const protocol = /protocolo (\S+)$/.exec(message!)![1]
 
-  // A lista se atualiza com o registro, já encerrado e com a marca Telefone.
+  // A lista se atualiza com o registro, já encerrado e com a marca Avulso.
   const row = page.getByRole('row', { name: new RegExp(seed.contactName) })
   await expect(row).toContainText(protocol)
   await expect(row).toContainText('Encerrado')
-  await expect(row).toContainText('Telefone')
+  await expect(row).toContainText('Avulso')
   await expect(row).toContainText('Certidão negativa')
   await expect(row).toContainText('Tributos')
 
   // Sem número conectado, nada foi enviado e o atendimento não tem conversa.
   expect(await phoneRecords(baseURL!, seed.contact.id)).toHaveLength(1)
   await row.getByRole('link', { name: protocol }).click()
-  await expect(page.getByRole('region', { name: 'Atendimento por telefone' })).toContainText(
-    'Atendimento por telefone, sem conversa',
+  await expect(page.getByRole('region', { name: 'Atendimento avulso' })).toContainText(
+    'Atendimento avulso, sem conversa',
   )
 })
 

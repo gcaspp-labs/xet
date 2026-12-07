@@ -2162,18 +2162,16 @@ function PhoneConversation({ ticket }: { ticket: TicketDetail }) {
       : null
   const registeredBy = ticket.closedBy?.name ?? ticket.assignee?.name
   return (
-    <Card role="region" aria-label="Atendimento por telefone" className="flex min-h-0 flex-col">
+    <Card role="region" aria-label="Atendimento avulso" className="flex min-h-0 flex-col">
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10">
         <Empty>
           <EmptyMedia>
             <Phone strokeWidth={1.7} aria-hidden />
           </EmptyMedia>
           <EmptyDescription>
-            <span className="body-strong block text-ink">
-              Atendimento por telefone, sem conversa
-            </span>
+            <span className="body-strong block text-ink">Atendimento avulso, sem conversa</span>
             {callTime && endTime
-              ? `Ligação das ${callTime} às ${endTime}${
+              ? `Atendimento das ${callTime} às ${endTime}${
                   seconds !== null ? ` · ${formatAverageTime(seconds)}` : ''
                 }.`
               : 'O registro fica nos Detalhes, ao lado.'}
@@ -2207,7 +2205,7 @@ function MergedConversation({ ticket }: { ticket: TicketDetail }) {
           </EmptyMedia>
           <EmptyDescription>
             <span className="body-strong block text-ink">
-              {byPhone ? 'Atendimento por telefone mesclado' : 'Chamado mesclado'}
+              {byPhone ? 'Atendimento avulso mesclado' : 'Chamado mesclado'}
             </span>
             {byPhone
               ? 'Os dados deste atendimento foram para o chamado original.'

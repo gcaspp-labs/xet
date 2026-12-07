@@ -311,7 +311,7 @@ test('o mesclado só avisa a mesclagem com o link, sem conversa e sem Corrigir',
 // aviso, e não a ficha do atendimento por telefone. Hoje o banco só aceita registro por telefone
 // encerrado como resolvido (constraint tickets_phone_closed), então a API ainda não cria esse
 // estado; o teste troca o canal na resposta do detalhe para cobrir a ordem dos ramos da ficha.
-test('o registro por telefone mesclado mostra o aviso da mesclagem, e não a ficha do telefone', async ({
+test('o atendimento avulso mesclado mostra o aviso da mesclagem, e não a ficha do avulso', async ({
   page,
   baseURL,
 }) => {
@@ -328,7 +328,7 @@ test('o registro por telefone mesclado mostra o aviso da mesclagem, e não a fic
   const card = page.getByRole('region', { name: 'Conversa', exact: true })
   // O primeiro carregamento da ficha depois do login pode passar dos 5 s padrão do expect.
   await expect(card).toBeVisible({ timeout: 15_000 })
-  await expect(card).toContainText('Atendimento por telefone mesclado')
+  await expect(card).toContainText('Atendimento avulso mesclado')
   await expect(card).toContainText('Os dados deste atendimento foram para o chamado original.')
   await expect(card.getByRole('link', { name: `Ver chamado ${m.original.protocol}` })).toBeVisible()
   await expect(card).toContainText('os dados do atendimento foram para o chamado original')
