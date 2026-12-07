@@ -25,6 +25,7 @@ import {
   useMergeTargets,
 } from '@/lib/conversation'
 import { formatDateTime } from '@/lib/format'
+import { clearTicketOutbox } from '@/lib/message-outbox'
 
 // Uma linha da escolha: protocolo, encerramento, assunto, módulos, situação do lançamento e
 // responsável, como o protótipo A revisado (653-36/653-37).
@@ -156,6 +157,8 @@ export function MergeIntoClosedSheet({
 
   const succeeded = (merged: { id: number }) => {
     toast.success('Chamado mesclado')
+    // A conversa foi para o atendimento encerrado: o que ficou com falha no chamado não volta.
+    clearTicketOutbox(ticket.id)
     changeOpen(false)
     // A ficha do atendimento que recebeu a conversa abre no lugar do chamado.
     void navigate(`/atendimentos/${merged.id}`)

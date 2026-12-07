@@ -5,6 +5,7 @@ import { FormDialog } from '@/components/FormDialog'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
 import { type TicketDetail, useCancelTicket } from '@/lib/conversation'
+import { clearTicketOutbox } from '@/lib/message-outbox'
 
 // Janela de cancelamento: finaliza o chamado sem lançar o atendimento, com motivo opcional
 // (spec.md, Cancelamento; #395). Sem motivo, a conversa mostra só quem cancelou e quando. O backend
@@ -42,6 +43,8 @@ export function CancelSheet({
       {
         onSuccess: () => {
           toast.success('Chamado cancelado')
+          // O chamado acabou: o que ficou com falha nele não fica guardado no navegador.
+          clearTicketOutbox(ticket.id)
           changeOpen(false)
           // A próxima ação depois de cancelar está no painel.
           void navigate(successTo)

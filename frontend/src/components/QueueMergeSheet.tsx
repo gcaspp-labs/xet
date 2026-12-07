@@ -32,6 +32,7 @@ import {
   useMergeTargets,
 } from '@/lib/conversation'
 import { formatDateTime } from '@/lib/format'
+import { clearTicketOutbox } from '@/lib/message-outbox'
 
 // O × do chamado na fila abre esta janela (#683, spec #681): o último atendimento encerrado do
 // mesmo contato, setor e canal WhatsApp, o que a mesclagem faz, e as ações Cancelar chamado e
@@ -255,6 +256,8 @@ export function QueueMergeSheet({
       {
         onSuccess: () => {
           toast.success('Chamado cancelado')
+          // O chamado acabou: o que ficou com falha nele não fica guardado no navegador.
+          clearTicketOutbox(ticket.id)
           close(false)
         },
       },

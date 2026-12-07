@@ -17,6 +17,7 @@ import { useClosingQuestions } from '@/hooks/use-closing-questions'
 import { checkPeriod, closingShape, localInput } from '@/lib/closing'
 import { type TicketDetail, ticketKey, useCloseTicket, useClosingForm } from '@/lib/conversation'
 import { formatPhone } from '@/lib/format'
+import { clearTicketOutbox } from '@/lib/message-outbox'
 
 const schema = z.object(closingShape).superRefine(checkPeriod)
 
@@ -110,6 +111,8 @@ export function ClosingSheet({
     }
     const onSuccess = () => {
       toast.success('Chamado encerrado')
+      // O chamado terminou: o que ficou com falha nele não fica guardado no navegador.
+      clearTicketOutbox(ticket.id)
       onOpenChange(false)
       // A próxima ação depois de encerrar está no painel.
       void navigate(successTo)
