@@ -144,6 +144,8 @@ func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, e
 		httpx.WriteError(w, http.StatusBadRequest, "Escolha de onde vem a mesclagem.")
 	case errors.Is(err, helpdesk.ErrResolutionRequired):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Preencha a resolução.")
+	case errors.Is(err, helpdesk.ErrResolutionTooLong):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "A resolução pode ter no máximo 10.000 caracteres.")
 	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
 	case errors.Is(err, helpdesk.ErrPending):

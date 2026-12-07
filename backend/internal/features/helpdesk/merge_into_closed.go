@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -17,6 +18,11 @@ import (
 // from: the queue's × or the action after assuming the ticket (#682, spec
 // #681).
 type MergeVia string
+
+// maxResolutionLength is the longest resolution the merge window accepts,
+// counted in characters as the field of the app does (#685). The API repeats
+// the limit so a request that bypasses the form is refused the same way.
+const maxResolutionLength = 10000
 
 const (
 	MergeViaQueue    MergeVia = "queue"
@@ -189,7 +195,12 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 			if edited == "" {
 				return ErrResolutionRequired
 			}
+			// O limite vale para o texto novo: o mesmo da resolução atual conta como
+			// sem edição, como no campo do app (#685).
 			if a.Resolution == nil || edited != *a.Resolution {
+				if utf8.RuneCountInString(edited) > maxResolutionLength {
+					return ErrResolutionTooLong
+				}
 				previous := a.Resolution
 				a, err = db.AsTicket(q.SetTicketResolution(ctx, db.SetTicketResolutionParams{ID: a.ID, Resolution: edited}))
 				if err != nil {

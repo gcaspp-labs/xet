@@ -418,12 +418,17 @@ test('editar a resolução mescla com o texto novo e o histórico do destino mos
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
   const sheet = sheetOf(page)
   await sheet.getByRole('button', { name: 'Continuar' }).click()
-  await page
-    .getByRole('dialog', { name: 'Editar a resolução?' })
-    .getByRole('button', { name: 'Editar resolução' })
-    .click()
+  // O aviso de auditoria aparece uma etapa só: na pergunta, não se repete na edição (#685).
+  const question = page.getByRole('dialog', { name: 'Editar a resolução?' })
+  await expect(question).toContainText(
+    'Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior.',
+  )
+  await question.getByRole('button', { name: 'Editar resolução' }).click()
 
   const edit = page.getByRole('dialog', { name: 'Editar a resolução', exact: true })
+  await expect(edit).not.toContainText(
+    'Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior.',
+  )
   await expect(edit).toContainText(seed.secondClosed.protocol)
   await expect(edit.getByText('Encerrado', { exact: true })).toBeVisible()
   const field = edit.getByLabel('Resolução do atendimento')
@@ -514,6 +519,54 @@ test('a edição avisa o efeito em cada situação do lançamento', async ({ pag
   await expect(edit).toContainText(
     'Sem lançamento no 4R. Este atendimento não vai ao legado, então a edição fica registrada só no XET.',
   )
+})
+
+test('a recusa da mesclagem mantém o texto digitado no campo', async ({ page, baseURL }) => {
+  const seed = await seedClosedTargets(baseURL!)
+  let attempts = 0
+  // A primeira confirmação encontra o robô enviando o destino ao 4R (409); a segunda passa.
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-into-closed`, (route) => {
+    attempts += 1
+    if (attempts === 1) {
+      return route.fulfill({
+        status: 409,
+        json: {
+          error:
+            'Este atendimento está sendo enviado ao sistema legado agora. Tente mesclar de novo em alguns minutos.',
+        },
+      })
+    }
+    return route.continue()
+  })
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
+  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  const sheet = sheetOf(page)
+  await sheet.getByRole('button', { name: 'Continuar' }).click()
+  await page
+    .getByRole('dialog', { name: 'Editar a resolução?' })
+    .getByRole('button', { name: 'Editar resolução' })
+    .click()
+
+  const edit = page.getByRole('dialog', { name: 'Editar a resolução', exact: true })
+  const field = edit.getByLabel('Resolução do atendimento')
+  const typed = 'Resolvido com a segunda via enviada por e-mail.'
+  await field.fill(typed)
+  await edit.getByRole('button', { name: 'Mesclar e editar a resolução' }).click()
+
+  // A recusa não fecha a janela, não volta a etapa e não troca o texto digitado (#685).
+  await expect(edit).toBeVisible()
+  await expect(edit).toContainText(
+    'Este atendimento está sendo enviado ao sistema legado agora. Tente mesclar de novo em alguns minutos.',
+  )
+  await expect(field).toHaveValue(typed)
+
+  // Na segunda tentativa a mesclagem passa com o mesmo texto.
+  await edit.getByRole('button', { name: 'Mesclar e editar a resolução' }).click()
+  await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.secondClosed.id}$`))
+  await expect(page.getByRole('region', { name: 'Atendimento', exact: true })).toContainText(typed)
 })
 
 test('no celular, no tema escuro e com texto grande a janela abre, prende o foco e mescla', async ({

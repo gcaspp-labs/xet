@@ -124,6 +124,9 @@ export function MergeIntoClosedSheet({
   const [step, setStep] = useState<'target' | 'question' | 'edit'>('target')
   const [chosen, setChosen] = useState<number | null>(null)
   const [resolution, setResolution] = useState('')
+  // O destino a que o texto digitado pertence: ao trocar de destino, o campo traz a resolução do
+  // novo; na recusa da mesma mesclagem, o texto digitado continua no campo (#685).
+  const [resolutionFor, setResolutionFor] = useState<number | null>(null)
   const [missing, setMissing] = useState(false)
   const targetList = targets.data ?? []
   // O último encerrado (o primeiro da API) vem marcado; uma escolha que sumiu da lista dá lugar a
@@ -136,7 +139,6 @@ export function MergeIntoClosedSheet({
   if (open && step !== 'target' && chosen !== null && targets.data && selected?.id !== chosen) {
     setStep('target')
     setChosen(null)
-    setResolution('')
   }
 
   const changeOpen = (next: boolean) => {
@@ -144,6 +146,7 @@ export function MergeIntoClosedSheet({
       setStep('target')
       setChosen(null)
       setResolution('')
+      setResolutionFor(null)
       setMissing(false)
       merge.reset()
     }
@@ -158,9 +161,9 @@ export function MergeIntoClosedSheet({
   }
 
   // A recusa pode ser o destino que deixou de valer (enviado ao 4R, corrigido, mesclado): a lista
-  // recarrega e a escolha mostra o estado de agora, como a janela do pendente.
+  // recarrega e a escolha mostra o estado de agora, como a janela do pendente. A etapa e o texto
+  // digitado ficam como estão, para a pessoa não perder o que escreveu ao tentar de novo (#685).
   const refused = () => {
-    setStep('target')
     void targets.refetch()
   }
 
@@ -345,7 +348,12 @@ export function MergeIntoClosedSheet({
               <Button
                 disabled={sending || merge.isPending}
                 onClick={() => {
-                  setResolution(selected.resolution ?? '')
+                  // A resolução atual do destino entra só quando ele muda; numa recusa, o texto
+                  // digitado continua no campo (#685).
+                  if (resolutionFor !== selected.id) {
+                    setResolution(selected.resolution ?? '')
+                    setResolutionFor(selected.id)
+                  }
                   setMissing(false)
                   setStep('edit')
                 }}
@@ -416,16 +424,6 @@ export function MergeIntoClosedSheet({
                     <MergeTargetLaunchChip launch={selected.launch} />
                   </div>
                   <p className="caption text-ink-soft">{resolutionNote(selected.launch)}</p>
-                </div>
-                <div className="flex flex-col gap-1 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
-                  <p className="caption text-ink-soft">
-                    Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior. A
-                    auditoria registra quem alterou, quando e o valor anterior.
-                  </p>
-                  <p className="caption text-ink-faint">
-                    Nada é reenviado ao 4R e o cliente não recebe mensagem. O lançamento do
-                    atendimento não muda.
-                  </p>
                 </div>
               </div>
             </form>

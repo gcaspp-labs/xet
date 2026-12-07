@@ -3,6 +3,7 @@ package helpdesk_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -204,6 +205,51 @@ func TestMergeIntoClosedRefusesAnEmptyResolutionAndNothingChanges(t *testing.T) 
 			}
 		})
 	}
+}
+
+// TestMergeIntoClosedResolutionLengthLimit covers the limit of the resolution
+// edited in a merge (#685, spec #681): the same 10.000 characters of the field,
+// counted in characters, so a request that bypasses the form is refused with
+// 422 and nothing changes.
+func TestMergeIntoClosedResolutionLengthLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("on the limit is accepted", func(t *testing.T) {
+		t.Parallel()
+		c, targetID, nextID := editedMergeEnv(t)
+		e := c.e
+		atLimit := strings.Repeat("é", 10000)
+
+		if resp := e.mergeIntoClosedWithResolution(nextID, c.biaToken, "queue", targetID, atLimit); resp.Status != http.StatusOK {
+			t.Fatalf("merge with a resolution on the limit: status %d, body %v", resp.Status, resp.Body)
+		}
+		if got := e.closedByMerge(targetID); got.Resolution == nil || *got.Resolution != atLimit {
+			t.Fatalf("resolution of the target is not the one on the limit")
+		}
+	})
+
+	t.Run("over the limit is refused and nothing changes", func(t *testing.T) {
+		t.Parallel()
+		c, targetID, nextID := editedMergeEnv(t)
+		e := c.e
+		over := strings.Repeat("é", 10001)
+
+		resp := e.mergeIntoClosedWithResolution(nextID, c.biaToken, "queue", targetID, over)
+		if resp.Status != http.StatusUnprocessableEntity ||
+			resp.Body["error"] != "A resolução pode ter no máximo 10.000 caracteres." {
+			t.Fatalf("merge with a resolution over the limit: status %d, body %v", resp.Status, resp.Body)
+		}
+		assertMergeRefusalLeftEverything(t, e, nextID, targetID)
+		if got := e.closedByMerge(targetID); got.Resolution == nil || *got.Resolution != "Enviada a segunda via." {
+			t.Fatalf("resolution after the refusal = %v", got.Resolution)
+		}
+		actions, _ := e.AuditChanges("ticket", targetID)
+		for _, action := range actions {
+			if action == "ticket_corrected" {
+				t.Fatalf("audit of the target = %v, want no correction", actions)
+			}
+		}
+	})
 }
 
 // TestMergeIntoClosedEditAndTheLegacyLaunch covers the launch of the
