@@ -3,6 +3,7 @@ import {
   admin,
   adminApi,
   clearSession,
+  e2eBackendURL,
   json,
   ok,
   seedClosedTicket,
@@ -20,7 +21,7 @@ test.describe.configure({ mode: 'serial' })
 
 // A API interna com o robô não passa pelo proxy do frontend: fala direto com o
 // backend da suíte, na mesma porta do playwright.config.ts.
-const backendURL = 'http://localhost:18080'
+const backendURL = e2eBackendURL
 // Token fixo do ambiente de teste, o mesmo de playwright.config.ts e de
 // internal/testapi: o teste faz o papel do robô.
 const robotToken = 'xet-e2e-robot-token'

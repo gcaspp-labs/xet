@@ -3,6 +3,7 @@ import { expect, type APIRequestContext, type Page, type Route } from '@playwrig
 import {
   admin,
   adminApi,
+  e2eDbContainer,
   json,
   ok,
   seedSector,
@@ -288,7 +289,7 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   expect(Number.isSafeInteger(inactive.sector.id)).toBeTruthy()
   execFileSync('docker', [
     'exec',
-    'xet-e2e-db',
+    e2eDbContainer,
     'psql',
     '-U',
     'xet',
