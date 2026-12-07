@@ -202,7 +202,9 @@ test-robot: robot-deps
 
 # Os testes ponta a ponta usam um banco próprio, criado do zero e removido ao final.
 # O backend é compilado antes para que o Playwright não espere a compilação ao subir o servidor.
-test-e2e:
+# O frontend-deps instala o Playwright numa pasta nova ou depois de mudar o lockfile; no CI,
+# que roda npm ci antes, não faz nada.
+test-e2e: frontend-deps
 	$(call run-e2e,npm run test:e2e)
 
 ## Estresse do E2E (#534): roda várias vezes só os arquivos afetados pelas corridas da #528 (os
@@ -212,7 +214,7 @@ test-e2e:
 ## carga, não para o CI. Não altera nenhum teste; a carga vem de E2E_STRESS_REPEAT e
 ## E2E_STRESS_WORKERS (padrão no topo do Makefile). Como o test-e2e, usa a trava E2E: os
 ## dois não rodam juntos na mesma máquina.
-test-e2e-stress:
+test-e2e-stress: frontend-deps
 	@echo "Estresse E2E: $(E2E_STRESS_REPEAT) repetições, $(E2E_STRESS_WORKERS) workers, retries=0"
 	$(call run-e2e,npx playwright test $(E2E_STRESS_SPECS) --retries=0 --repeat-each=$(E2E_STRESS_REPEAT) --workers=$(E2E_STRESS_WORKERS))
 
