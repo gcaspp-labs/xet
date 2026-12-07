@@ -859,7 +859,7 @@ func TestMergeIntoClosedAndMessageArriveAtOnce(t *testing.T) {
 	}
 }
 
-// TestMergeNewTicketIntoClosedOpensNoLaunch proves a merge into a closed
+// TestMergeNewTicketIntoClosedDoesNotLaunch proves a merge into a closed
 // attendance creates no launch and never sends a message to the customer when
 // the automatic key is on (#682, spec #681).
 func TestMergeNewTicketIntoClosedDoesNotLaunch(t *testing.T) {

@@ -42,30 +42,19 @@ func (h *Handler) listMergeTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.service.MergeTargets(r.Context(), auth.CurrentUser(r.Context()), ticketID)
-	switch {
-	case err == nil:
-		out := make([]mergeTargetResponse, len(rows))
-		for i, row := range rows {
-			out[i] = mergeTargetResponse{
-				ID: row.ID, Protocol: row.Protocol, ClosedAt: row.ClosedAt, Subject: row.Subject,
-				Resolution: row.Resolution, Modules: row.ModuleNames, AssigneeName: row.AssigneeName,
-				Launch: mergeTargetLaunch(row),
-			}
-		}
-		httpx.WriteJSON(w, http.StatusOK, out)
-	case errors.Is(err, helpdesk.ErrNotFound):
-		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
-	case errors.Is(err, helpdesk.ErrForbidden):
-		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
-	case errors.Is(err, helpdesk.ErrNotAssignee):
-		httpx.WriteError(w, http.StatusForbidden, "Apenas o responsável pelo chamado pode mesclá-lo.")
-	case errors.Is(err, helpdesk.ErrClosed):
-		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
-	case errors.Is(err, helpdesk.ErrPending):
-		httpx.WriteError(w, http.StatusConflict, "Este chamado está pendente. Retome o chamado para continuar.")
-	default:
-		httpx.InternalError(h.logger, w, r, err)
+	if err != nil {
+		h.mergeIntoClosedError(w, r, err)
+		return
 	}
+	out := make([]mergeTargetResponse, len(rows))
+	for i, row := range rows {
+		out[i] = mergeTargetResponse{
+			ID: row.ID, Protocol: row.Protocol, ClosedAt: row.ClosedAt, Subject: row.Subject,
+			Resolution: row.Resolution, Modules: row.ModuleNames, AssigneeName: row.AssigneeName,
+			Launch: mergeTargetLaunch(row),
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // mergeTargetLaunch turns the row into the situation the window shows: Lançado
@@ -120,12 +109,23 @@ func (h *Handler) mergeIntoClosed(w http.ResponseWriter, r *http.Request) {
 	target, merged, err := h.service.MergeNewIntoClosed(
 		r.Context(), auth.CurrentUser(r.Context()), ticketID, req.TargetTicketID, helpdesk.MergeVia(req.Via), req.Resolution,
 	)
+	if err != nil {
+		h.mergeIntoClosedError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, mergeIntoClosedResponse{
+		ID: target.ID, Protocol: target.Protocol, Status: target.Status,
+		MergedTicketID: merged.ID, MergedTicketProtocol: merged.Protocol,
+	})
+}
+
+// mergeIntoClosedError answers the errors of the two routes that merge a new
+// ticket into a closed attendance, so both answer the same status and message
+// for the same error (#689). The refusal for not being the assignee has its own
+// text here — it is about merging, not answering — so it does not go through
+// ticketError.
+func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case err == nil:
-		httpx.WriteJSON(w, http.StatusOK, mergeIntoClosedResponse{
-			ID: target.ID, Protocol: target.Protocol, Status: target.Status,
-			MergedTicketID: merged.ID, MergedTicketProtocol: merged.Protocol,
-		})
 	case errors.Is(err, helpdesk.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
 	case errors.Is(err, helpdesk.ErrForbidden):
@@ -148,6 +148,8 @@ func (h *Handler) mergeIntoClosed(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
 	case errors.Is(err, helpdesk.ErrPending):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado está pendente. Retome o chamado para continuar.")
+	case errors.Is(err, helpdesk.ErrMergeStatusUnsupported):
+		httpx.WriteError(w, http.StatusConflict, "Este chamado está numa situação que não permite mesclar.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}
