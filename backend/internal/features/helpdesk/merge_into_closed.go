@@ -22,6 +22,20 @@ const (
 	MergeViaAssigned MergeVia = "assigned"
 )
 
+// mergeNewTicketStatusError tells why the new ticket cannot be merged into a
+// closed attendance because of its own status: closed → ErrClosed, pending →
+// ErrPending. The two paths, listing the destinations and merging, start from
+// it, so they refuse the same statuses for the same reason (#689).
+func mergeNewTicketStatusError(status db.TicketStatus) error {
+	switch status {
+	case db.TicketStatusClosed:
+		return ErrClosed
+	case db.TicketStatusPending:
+		return ErrPending
+	}
+	return nil
+}
+
 // MergeTargets lists the closed attendances that may receive the new ticket:
 // resolved, of the same contact and sector, on WhatsApp, the most recent
 // closing first, each with the situation of its legacy launch (#682, spec
@@ -34,6 +48,9 @@ func (s *Service) MergeTargets(ctx context.Context, actor auth.User, ticketID in
 	if err != nil {
 		return nil, err
 	}
+	if err := mergeNewTicketStatusError(t.Status); err != nil {
+		return nil, err
+	}
 	switch t.Status {
 	case db.TicketStatusQueued:
 		// Anyone of the sector cancels from the queue (cancellation.md, rule 2).
@@ -41,10 +58,6 @@ func (s *Service) MergeTargets(ctx context.Context, actor auth.User, ticketID in
 		if t.AssigneeID == nil || *t.AssigneeID != actor.ID {
 			return nil, ErrNotAssignee
 		}
-	case db.TicketStatusClosed:
-		return nil, ErrClosed
-	default:
-		return nil, ErrPending
 	}
 
 	rows, err := s.q.ListMergeTargets(ctx, db.ListMergeTargetsParams{
@@ -103,30 +116,27 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 			return fmt.Errorf("lock ticket: %w", err)
 		}
 
+		// An unknown origin has precedence over everything else and is refused
+		// first; then the status of B, the same from the queue or the
+		// attendance; then where it has to be for the chosen origin.
+		if via != MergeViaQueue && via != MergeViaAssigned {
+			return ErrMergeViaInvalid
+		}
+		if err := mergeNewTicketStatusError(b.Status); err != nil {
+			return err
+		}
 		switch via {
 		case MergeViaQueue:
-			switch b.Status {
-			case db.TicketStatusClosed:
-				return ErrClosed
-			case db.TicketStatusPending:
-				return ErrPending
-			case db.TicketStatusInProgress:
+			if b.Status == db.TicketStatusInProgress {
 				return ErrMergeNotQueued
 			}
 		case MergeViaAssigned:
-			switch b.Status {
-			case db.TicketStatusClosed:
-				return ErrClosed
-			case db.TicketStatusPending:
-				return ErrPending
-			case db.TicketStatusQueued:
+			if b.Status == db.TicketStatusQueued {
 				return ErrMergeNotInProgress
 			}
 			if b.AssigneeID == nil || *b.AssigneeID != actor.ID {
 				return ErrNotAssignee
 			}
-		default:
-			return ErrMergeViaInvalid
 		}
 
 		// A still has to be a resolved WhatsApp attendance of the same contact
