@@ -127,6 +127,13 @@ var (
 	// does not know: a status added later fails closed instead of passing
 	// silently through the merge (#689).
 	ErrMergeStatusUnsupported = errors.New("ticket status does not allow merging")
+	// ErrResolutionRequired refuses the resolution edited in a merge when it is
+	// empty: the merge without editing leaves it out (#685).
+	ErrResolutionRequired = errors.New("resolution missing")
+	// ErrResolutionTooLong refuses the resolution edited in a merge over the
+	// limit of the field, which the API repeats so a request that bypasses the
+	// form is refused the same way (#685).
+	ErrResolutionTooLong = errors.New("resolution over the limit")
 )
 
 var (

@@ -135,7 +135,8 @@ func TestMergeTargetsListsEligibleClosedTickets(t *testing.T) {
 	}
 	first := targets[0]
 	if first["protocol"] != closed[4].Protocol || first["closedAt"] == nil ||
-		first["subject"] != "Assunto 5" || first["assigneeName"] != "ana@exemplo.com" {
+		first["subject"] != "Assunto 5" || first["resolution"] != "Enviada a segunda via." ||
+		first["assigneeName"] != "ana@exemplo.com" {
 		t.Fatalf("first target = %v", first)
 	}
 	modules, _ := first["modules"].([]any)
@@ -765,6 +766,33 @@ func TestMergeIntoClosedRefusesReservedLegacyLaunch(t *testing.T) {
 		if !ok || launch.Status != db.LegacyLaunchStatusLaunched || launch.LegacyNumber == nil || *launch.LegacyNumber != "9001" ||
 			launch.Attempts != 3 || launch.LaunchedAt == nil || !launch.LaunchedAt.Equal(launchedAt) {
 			t.Fatalf("launch of the launched target = %+v", launch)
+		}
+	})
+
+	t.Run("a reserved launch refuses the merge with an edit too", func(t *testing.T) {
+		t.Parallel()
+		c, target, next := targetWithLaunch(t)
+		e := c.e
+		if status, body := e.robotNext(t); status != http.StatusOK {
+			t.Fatalf("reserve the launch: status %d, body %v", status, body)
+		}
+		before := e.closedByMerge(target)
+		resp := e.mergeIntoClosedWithResolution(next, c.biaToken, "queue", target, "Resolução nova na mesclagem.")
+		if resp.Status != http.StatusConflict || resp.Body["error"] != busy {
+			t.Fatalf("merge with the resolution edited and the launch reserved: status %d, body %v", resp.Status, resp.Body)
+		}
+		after := e.closedByMerge(target)
+		if after.Resolution == nil || before.Resolution == nil || *after.Resolution != *before.Resolution {
+			t.Fatalf("resolution after the refusal = %v, before = %v", after.Resolution, before.Resolution)
+		}
+		actions, _ := e.AuditChanges("ticket", target)
+		for _, action := range actions {
+			if action == "ticket_corrected" {
+				t.Fatalf("audit of the target = %v, want no correction", actions)
+			}
+		}
+		if got := e.mergedState(next); got.MergedInto != nil {
+			t.Fatalf("new ticket after the refusal = %+v", got)
 		}
 	})
 }

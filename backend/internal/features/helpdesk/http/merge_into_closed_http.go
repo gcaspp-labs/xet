@@ -2,7 +2,10 @@ package helpdeskhttp
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -27,6 +30,7 @@ type mergeTargetResponse struct {
 	Protocol     string                    `json:"protocol"`
 	ClosedAt     *time.Time                `json:"closedAt"`
 	Subject      *string                   `json:"subject"`
+	Resolution   *string                   `json:"resolution"`
 	Modules      []string                  `json:"modules"`
 	AssigneeName *string                   `json:"assigneeName"`
 	Launch       mergeTargetLaunchResponse `json:"launch"`
@@ -49,7 +53,7 @@ func (h *Handler) listMergeTargets(w http.ResponseWriter, r *http.Request) {
 	for i, row := range rows {
 		out[i] = mergeTargetResponse{
 			ID: row.ID, Protocol: row.Protocol, ClosedAt: row.ClosedAt, Subject: row.Subject,
-			Modules: row.ModuleNames, AssigneeName: row.AssigneeName,
+			Resolution: row.Resolution, Modules: row.ModuleNames, AssigneeName: row.AssigneeName,
 			Launch: mergeTargetLaunch(row),
 		}
 	}
@@ -79,6 +83,9 @@ func mergeTargetLaunch(row db.ListMergeTargetsRow) mergeTargetLaunchResponse {
 type mergeIntoClosedRequest struct {
 	TargetTicketID int64  `json:"targetTicketId" validate:"required"`
 	Via            string `json:"via" validate:"required,oneof=queue assigned"`
+	// Resolution is the new text of the destination, or absent for a merge
+	// without editing (#685, spec #681).
+	Resolution *string `json:"resolution"`
 }
 
 // mergeIntoClosedResponse answers with the closed attendance that received the
@@ -103,7 +110,7 @@ func (h *Handler) mergeIntoClosed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, merged, err := h.service.MergeNewIntoClosed(
-		r.Context(), auth.CurrentUser(r.Context()), ticketID, req.TargetTicketID, helpdesk.MergeVia(req.Via),
+		r.Context(), auth.CurrentUser(r.Context()), ticketID, req.TargetTicketID, helpdesk.MergeVia(req.Via), req.Resolution,
 	)
 	if err != nil {
 		h.mergeIntoClosedError(w, r, err)
@@ -138,6 +145,12 @@ func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, e
 		httpx.WriteError(w, http.StatusConflict, "Este atendimento está sendo enviado ao sistema legado agora. Tente mesclar de novo em alguns minutos.")
 	case errors.Is(err, helpdesk.ErrMergeViaInvalid):
 		httpx.WriteError(w, http.StatusBadRequest, "Escolha de onde vem a mesclagem.")
+	case errors.Is(err, helpdesk.ErrResolutionRequired):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "Preencha a resolução.")
+	case errors.Is(err, helpdesk.ErrResolutionTooLong):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+			"A resolução pode ter no máximo %s caracteres.", withThousandsSeparator(helpdesk.MaxResolutionLength),
+		))
 	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
 	case errors.Is(err, helpdesk.ErrPending):
@@ -147,4 +160,19 @@ func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, e
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}
+}
+
+// withThousandsSeparator writes a number the way the texts of the app write it
+// (10.000), so the refusal text follows the limit of the rule instead of
+// repeating the number.
+func withThousandsSeparator(n int) string {
+	digits := strconv.Itoa(n)
+	var b strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(digit)
+	}
+	return b.String()
 }

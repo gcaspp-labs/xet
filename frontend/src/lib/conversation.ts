@@ -117,10 +117,18 @@ export type MergeTarget = {
   protocol: string
   closedAt: string | null
   subject: string | null
+  // A resolução atual do atendimento encerrado, que a mesclagem pode editar (#685).
+  resolution: string | null
   modules: string[]
   assigneeName: string | null
   launch: MergeTargetLaunch
 }
+
+// Limite da resolução editada na mesclagem (#685), em caracteres. É o mesmo de
+// helpdesk.MaxResolutionLength, em
+// backend/internal/features/helpdesk/merge_into_closed.go: de lá saem a recusa 422 do servidor,
+// e daqui o corte do campo. Mudou um, mude o outro.
+export const MERGE_RESOLUTION_MAX_LENGTH = 10000
 
 // Resposta da mesclagem: o atendimento encerrado que recebeu a conversa, que a tela abre em
 // /atendimentos/<id>, e o chamado novo, que ficou Mesclado (#682).
@@ -873,11 +881,16 @@ export function useMergeTargets(ticketId: number, enabled: boolean) {
 
 // Mescla o chamado novo num atendimento já encerrado do mesmo contato e setor (#683, #684). O id
 // do destino é o que a janela mostrou, e o backend aceita mesmo que outro tenha sido encerrado
-// depois; o chamado novo fica Mesclado e nada é reenviado ao 4R.
+// depois; o chamado novo fica Mesclado e nada é reenviado ao 4R. Com `resolution`, a resolução do
+// destino muda junto, na mesma transação e com auditoria (#685); sem ela, a mesclagem não edita.
 export function useMergeIntoClosed(ticketId: number, sectorId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: { targetTicketId: number; via: 'queue' | 'assigned' }) =>
+    mutationFn: (input: {
+      targetTicketId: number
+      via: 'queue' | 'assigned'
+      resolution?: string
+    }) =>
       api<MergeIntoClosedResult>(`/tickets/${ticketId}/merge-into-closed`, {
         method: 'POST',
         body: input,
