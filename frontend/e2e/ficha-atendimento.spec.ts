@@ -328,7 +328,7 @@ test('o registro por telefone mesclado mostra o aviso da mesclagem, e não a fic
   const card = page.getByRole('region', { name: 'Conversa', exact: true })
   // O primeiro carregamento da ficha depois do login pode passar dos 5 s padrão do expect.
   await expect(card).toBeVisible({ timeout: 15_000 })
-  await expect(card).toContainText('Atendimento por telefone mesclado')
+  await expect(card).toContainText('Atendimento avulso mesclado')
   await expect(card).toContainText('Os dados deste atendimento foram para o chamado original.')
   await expect(card.getByRole('link', { name: `Ver chamado ${m.original.protocol}` })).toBeVisible()
   await expect(card).toContainText('os dados do atendimento foram para o chamado original')

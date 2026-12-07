@@ -110,7 +110,7 @@ function withStatus(option: { name: string; active: boolean }) {
 
 const channelChoices: { value: DashboardChannel; label: string }[] = [
   { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'phone', label: 'Telefone' },
+  { value: 'phone', label: 'Avulso' },
 ]
 
 // O canal vale para os encerramentos e a tabela por atendente; nos demais

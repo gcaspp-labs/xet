@@ -420,7 +420,7 @@ test('a janela de registro por telefone tem bloqueio', async ({ page, baseURL })
   await page.getByRole('button', { name: 'Novo atendimento' }).click()
   await expectLockedDialog(
     page,
-    page.getByRole('dialog', { name: 'Registrar atendimento por telefone' }),
+    page.getByRole('dialog', { name: 'Registrar atendimento avulso' }),
     { field: 'Buscar contato' },
   )
 })
