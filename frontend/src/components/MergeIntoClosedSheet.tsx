@@ -150,6 +150,11 @@ export function MergeIntoClosedSheet({
           // A ficha do atendimento que recebeu a conversa abre no lugar do chamado.
           void navigate(`/atendimentos/${merged.id}`)
         },
+        // A recusa pode ser o destino que deixou de valer (enviado ao 4R, corrigido, mesclado): a
+        // lista recarrega para a escolha mostrar o estado de agora, como a janela do pendente.
+        onError: () => {
+          void targets.refetch()
+        },
       },
     )
   }

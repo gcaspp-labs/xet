@@ -86,7 +86,7 @@ async function seedClosedTargets(baseURL: string) {
 
   // Registro por telefone do mesmo contato: nasce encerrado, e a janela não o oferece.
   const now = new Date()
-  ok(
+  const phoneTicket = await json<{ id: number; protocol: string }>(
     await api.post(`/api/sectors/${sector.id}/phone-tickets`, {
       data: {
         contactId,
@@ -116,6 +116,7 @@ async function seedClosedTargets(baseURL: string) {
     contactId,
     firstClosed,
     secondClosed,
+    phoneTicket,
     newTicket,
   }
 }
@@ -319,6 +320,54 @@ test('se o chamado for encerrado antes da confirmação, a mesclagem é recusada
   await sheet.getByRole('button', { name: 'Mesclar', exact: true }).click()
   await expect(sheet).toContainText('Este chamado já foi encerrado.')
   await expect(page).toHaveURL(new RegExp(`/chamados/${seed.newTicket.id}$`))
+})
+
+test('se a mesclagem falhar, a janela recarrega a lista de encerrados', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedClosedTargets(baseURL!)
+  // A janela mostrou um destino que o backend passou a recusar (aqui, um registro por telefone,
+  // que não recebe mesclagem): enquanto a confirmação não falha, a leitura devolve só ele; depois
+  // do erro, a recarga já traz os encerrados de WhatsApp do contato.
+  const stale = {
+    id: seed.phoneTicket.id,
+    protocol: seed.phoneTicket.protocol,
+    closedAt: new Date().toISOString(),
+    subject: 'Atendimento por telefone',
+    modules: [],
+    assigneeName: agentNameOf(seed.agent),
+    launch: { status: 'none', legacyNumber: null, launchedAt: null, errorReason: null },
+  }
+  let confirming = false
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-into-closed`, (route) => {
+    confirming = true
+    return route.continue()
+  })
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
+    confirming ? route.continue() : route.fulfill({ json: [stale] }),
+  )
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
+  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+
+  const sheet = sheetOf(page)
+  await expect(sheet.getByRole('radio')).toHaveCount(1)
+  await expect(sheet).toContainText(seed.phoneTicket.protocol)
+
+  await sheet.getByRole('button', { name: 'Mesclar', exact: true }).click()
+  await expect(sheet).toContainText(
+    'Este atendimento não pode mais receber a mesclagem. Atualize a lista e escolha outro.',
+  )
+  await expect(page).toHaveURL(new RegExp(`/chamados/${seed.newTicket.id}$`))
+
+  // A lista recarregada some com o destino recusado e volta ao último encerrado, que fica marcado.
+  await expect(sheet.getByRole('radio')).toHaveCount(2)
+  await expect(sheet).not.toContainText(seed.phoneTicket.protocol)
+  await expect(
+    sheet.locator('label').filter({ hasText: seed.secondClosed.protocol }).getByRole('radio'),
+  ).toBeChecked()
 })
 
 test('supervisor que não é o responsável não vê a ação, e a API recusa a leitura', async ({
