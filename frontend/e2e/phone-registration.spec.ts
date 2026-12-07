@@ -88,7 +88,7 @@ async function phoneRecords(baseURL: string, contactId: number) {
   return page.items.filter((item) => item.channel === 'phone')
 }
 
-test('o atendente registra por telefone e vê o protocolo e a marca na lista', async ({
+test('o atendente registra um atendimento avulso e vê o protocolo e a marca na lista', async ({
   page,
   baseURL,
 }) => {

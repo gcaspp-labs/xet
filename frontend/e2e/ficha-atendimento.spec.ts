@@ -311,7 +311,7 @@ test('o mesclado só avisa a mesclagem com o link, sem conversa e sem Corrigir',
 // aviso, e não a ficha do atendimento por telefone. Hoje o banco só aceita registro por telefone
 // encerrado como resolvido (constraint tickets_phone_closed), então a API ainda não cria esse
 // estado; o teste troca o canal na resposta do detalhe para cobrir a ordem dos ramos da ficha.
-test('o registro por telefone mesclado mostra o aviso da mesclagem, e não a ficha do telefone', async ({
+test('o atendimento avulso mesclado mostra o aviso da mesclagem, e não a ficha do telefone', async ({
   page,
   baseURL,
 }) => {

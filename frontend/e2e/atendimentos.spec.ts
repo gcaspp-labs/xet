@@ -298,7 +298,7 @@ async function seedSearchMatch(
   return { sector, agent, contactName, closed }
 }
 
-test('registro por telefone aparece com a marca Avulso, e o filtro Canal recorta a lista', async ({
+test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta a lista', async ({
   page,
   baseURL,
 }) => {
@@ -335,9 +335,22 @@ test('registro por telefone aparece com a marca Avulso, e o filtro Canal recorta
   await choose(page, 'Canal', 'Todos')
   await expect(page).not.toHaveURL(/canal=/)
   await expect(bodyRows(page)).toHaveCount(2)
+
+  // Um canal desconhecido digitado no endereço é ignorado: a lista inteira, e a consulta
+  // não leva um canal vazio.
+  const channelQueries: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/api/closed-tickets') && url.searchParams.has('channel')) {
+      channelQueries.push(url.search)
+    }
+  })
+  await page.goto(`${baseURL}/atendimentos?canal=constructor`)
+  await expect(bodyRows(page)).toHaveCount(2)
+  expect(channelQueries).toEqual([])
 })
 
-test('a ficha do registro por telefone não tem conversa, e a correção salva com motivo', async ({
+test('a ficha do atendimento avulso não tem conversa, e a correção salva com motivo', async ({
   page,
   baseURL,
 }) => {

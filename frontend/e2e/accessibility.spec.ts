@@ -365,7 +365,7 @@ test('todo texto das telas densas acompanha o tamanho escolhido', async ({ brows
   await context.close()
 })
 
-test('o texto da janela de registro por telefone acompanha o tamanho escolhido', async ({
+test('o texto da janela de atendimento avulso acompanha o tamanho escolhido', async ({
   browser,
   baseURL,
 }) => {

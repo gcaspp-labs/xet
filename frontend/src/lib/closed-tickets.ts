@@ -108,9 +108,11 @@ export function useClosedTicketsFilter() {
   const subject = params.get('assunto') ?? ''
 
   const canalParam = params.get('canal') ?? ''
+  // Só os canais conhecidos valem: um valor digitado à mão (ou herdado do protótipo do
+  // objeto, como "constructor") é ignorado, e a lista abre com todos.
   const channel =
     (Object.keys(channelParams) as ChannelChoice[]).find((value) => value === canalParam) ??
-    legacyChannelParams[canalParam]
+    (Object.hasOwn(legacyChannelParams, canalParam) ? legacyChannelParams[canalParam] : undefined)
 
   const periodParam = params.get('periodo')
   const period: PeriodChoice =
