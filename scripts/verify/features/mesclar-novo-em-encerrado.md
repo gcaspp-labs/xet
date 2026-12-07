@@ -4,7 +4,7 @@ O contato volta a falar depois do encerramento e o chamado novo entra na Fila. E
 
 ## Sub-features
 
-- [jornada] O × do chamado na Fila abre **Mesclar com o último encerrado**, com protocolo, data de encerramento, assunto, módulos, responsável e a situação do lançamento do destino, a lista do que a mesclagem faz e as ações **Cancelar chamado** e **Mesclar com este atendimento**. Sem encerrado elegível, a janela só oferece cancelar.
+- [jornada] O × do chamado na Fila abre **Mesclar com o último encerrado**, com protocolo, data de encerramento, assunto, módulos, responsável e a situação do lançamento do destino, a lista do que a mesclagem faz e as ações **Cancelar chamado** e **Mesclar com este atendimento**. Sem encerrado elegível, a janela só oferece cancelar. Enquanto o robô envia o destino ao 4R, a janela mostra **Enviando**, avisa "Este atendimento está sendo enviado ao 4R agora. Aguarde o envio ao 4R para mesclar." e desabilita **Mesclar com este atendimento**.
 - [jornada] A mesclagem pela Fila não assume o chamado: as mensagens do chamado novo passam para o destino, que continua **Encerrado** com assunto, resolução, módulos, órgão, responsável e lançamento; o fim passa ao momento da mesclagem e a conversa mostra "<quem> mesclou o chamado <protocolo> neste atendimento".
 - [jornada] O chamado novo aparece em Atendimentos como **Mesclado**, com o link "Ver chamado <protocolo do destino>", e nada é enviado ao cliente.
 - [jornada] Depois de assumir, o responsável vê **Mesclar em encerrado** ao lado de Encerrar. A janela lista os encerrados do contato no setor e no WhatsApp, com o último marcado; a escolha de outro destino troca o cartão e o botão **Continuar**.
@@ -16,8 +16,8 @@ O contato volta a falar depois do encerramento e o chamado novo entra na Fila. E
 
 ## How to get to it
 
-1. Entre como atendente do setor e tenha um contato cadastrado num órgão, com dois atendimentos já encerrados no WhatsApp (um deles com lançamento na fila do legado).
-2. O contato escreve de novo: o chamado novo entra na Fila. Na linha dele, o **×** (nome acessível "Cancelar chamado de <contato>") abre a janela do último encerrado; **Mesclar com este atendimento** leva a conversa para ele sem assumir.
+1. Entre como atendente do setor e tenha um contato cadastrado num órgão, com dois atendimentos já encerrados no WhatsApp, os dois com lançamento no legado (um já **Lançado**, o outro **Enviando**).
+2. O contato escreve de novo: o chamado novo entra na Fila. Na linha dele, o **×** (nome acessível "Cancelar chamado de <contato>") abre a janela do último encerrado; enquanto o destino está em envio ao 4R, a janela bloqueia a mesclagem, e depois do envio **Mesclar com este atendimento** leva a conversa para ele sem assumir.
 3. Para o outro caminho, o contato escreve mais uma vez e o atendente assume o chamado novo. No topo, **Mesclar em encerrado** abre a escolha; **Continuar**, a pergunta da resolução; **Editar resolução**, o campo. A mesclagem abre a ficha do destino em `/atendimentos/<destino>`.
 
 ## Driving it
@@ -28,9 +28,10 @@ scripts/verify/scripts/drive.sh mesclar-novo-em-encerrado
 
 - O setor, o órgão, o contato e os dois encerrados são preparação pela API (`t.seedSector`, `t.seedOrganization`, `t.admin`). O órgão ganha `legacyCode`, o módulo `legacySystem`, o setor `legacySector` e o atendente `legacyUser`, para o adaptador falso conseguir montar o lançamento: nada toca o 4R real.
 - A chave do lançamento automático é ligada só para encerrar os dois atendimentos e desligada em seguida. Os dois ficam `pending` em `legacy_launches`.
-- O robô é o do contrato do adaptador falso: a jornada chama `POST http://127.0.0.1:28090/internal/legacy/next` com o token fixo da execução e devolve `POST /internal/legacy/results` com `outcome: "launched"` e um número derivado do id do chamado, único por execução (o número tem chave única, e a mesma base pode receber a jornada mais de uma vez). Assim o destino fica **Enviando** e depois **Lançado** de verdade, sem o legado. Um lançamento de outra execução que apareça na frente é liberado como `failed`/`unavailable`, como em `lancamento-em-lote`.
+- Antes de abrir o ×, o robô reserva os dois encerrados: o mais antigo (A) sai primeiro da fila e continua reservado até a janela de depois de assumir; o último (B), destino do ×, fica **Enviando** e depois **Lançado**. É assim que as duas janelas provam o bloqueio do envio ao 4R sem o legado real.
+- O robô é o do contrato do adaptador falso: a jornada chama `POST http://127.0.0.1:28090/internal/legacy/next` com o token fixo da execução e devolve `POST /internal/legacy/results` com `outcome: "launched"` e um número derivado do id do chamado, único por execução (o número tem chave única, e a mesma base pode receber a jornada mais de uma vez). Assim o destino fica **Enviando** e depois **Lançado** de verdade, sem o legado. Um lançamento de outra execução que apareça na frente é liberado como `failed`/`unavailable`, como em `lancamento-em-lote`; um dos chamados desta jornada não é liberado, e a jornada falha alto.
 - A lista de destinos da janela se atualiza com um evento de chamado: por isso a jornada manda uma mensagem do contato depois de o robô responder, e ela entra no chamado novo.
-- O destino da Fila é o **último** encerrado (B); depois de assumir, a jornada escolhe o mais antigo (A), que tem o lançamento já concluído, para provar a escolha de outro destino e a edição da resolução.
+- O destino da Fila é o **último** encerrado (B), já **Lançado** quando a mesclagem acontece: o × prova que mesclar não reenvia nem atualiza o lançamento. Depois de assumir, a jornada escolhe o mais antigo (A), cujo envio o robô conclui depois do bloqueio, para provar a escolha de outro destino e a edição da resolução.
 - O contato da segunda pessoa não tem encerrado: é ele que mostra o estado sem destino na janela do ×.
 
 ## Gotchas
@@ -46,8 +47,8 @@ scripts/verify/scripts/drive.sh mesclar-novo-em-encerrado
 
 ## Estado final observável
 
-- **Tela:** a janela do × com o último encerrado e o chip do lançamento; o destino com a conversa do chamado novo e o aviso da mesclagem; a lista de Atendimentos com o chamado novo como Mesclado e o link; a janela de depois de assumir com o último marcado e o bloqueio do envio; a pergunta da resolução e o campo com o texto atual; a ficha do destino com a resolução editada e o histórico.
+- **Tela:** a janela do × com o último encerrado, o bloqueio do envio e o chip do lançamento; o destino com a conversa do chamado novo e o aviso da mesclagem; a lista de Atendimentos com o chamado novo como Mesclado e o link; a janela de depois de assumir com o último marcado e o bloqueio do envio; a pergunta da resolução e o campo com o texto atual; a ficha do destino com a resolução editada e o histórico.
 - **`tickets`:** o destino da Fila e o de depois de assumir continuam `closed`/`resolved`, com assunto, resolução (a editada no segundo), órgão e responsável preservados, sem `merged_into_ticket_id`, e `ended_at` maior que `closed_at`; os dois chamados novos ficam `closed`/`merged`, com `merged_into_ticket_id` no destino, sem assunto, resolução nem módulos e sem mensagens.
-- **`legacy_launches`:** o destino de depois de assumir continua `launched` com o número devolvido pelo robô e a mesma data; o da Fila continua `pending`; os chamados novos não têm lançamento. A mesclagem não cria, não apaga nem reenfileira lançamento.
+- **`legacy_launches`:** os dois destinos continuam `launched`, cada um com o número devolvido pelo robô e a mesma data de antes da mesclagem; os chamados novos não têm lançamento. A mesclagem não cria, não apaga nem reenfileira lançamento.
 - **`messages`:** nenhuma mensagem `outbound` nos quatro chamados; o cliente não recebe nada.
 - **`audit_logs`:** nos chamados novos, `ticket_merged` (com o destino e as mensagens movidas); nos destinos, `ticket_received_closed_merge` (com o protocolo do chamado novo e o novo `ended_at`); no destino editado, `ticket_corrected` com a resolução anterior e a nova e o motivo "Mesclagem do chamado «<protocolo>»".

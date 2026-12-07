@@ -15,6 +15,20 @@ const backendURL = 'http://127.0.0.1:28090'
 const robotToken = 'xet-e2e-robot-token'
 const robotHeaders = { Authorization: `Bearer ${robotToken}` }
 
+// Confere na tela que a primeira mensagem aparece acima da última: a ordem do tempo na conversa.
+async function expectInTimeOrder(conversation, firstText, lastText) {
+  const first = conversation.getByText(firstText)
+  const last = conversation.getByText(lastText)
+  await expect(first).toBeVisible()
+  await expect(last).toBeVisible()
+  const firstAt = await first.boundingBox()
+  const lastAt = await last.boundingBox()
+  if (!firstAt || !lastAt) {
+    throw new Error('As duas mensagens precisam estar visíveis para conferir a ordem do tempo.')
+  }
+  expect(firstAt.y).toBeLessThan(lastAt.y)
+}
+
 await journey('mesclar-novo-em-encerrado', async (t) => {
   const originalResolution = 'Enviada por e-mail, a pedido da servidora.'
   const editedResolution = 'Resolvido com o contato e a segunda via enviada por e-mail.'
@@ -22,9 +36,11 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
   const secondMessage = 'Também queria o comprovante de rendimentos'
   const refreshMessage = 'Ah, e o do ano passado também.'
 
-  // A mesa do robô: reserva o próximo lançamento da fila. Um lançamento de outra execução, que não
-  // seja o desta jornada, é liberado como erro passageiro para não prender a fila.
-  async function claimLaunch(protocol) {
+  // A mesa do robô: reserva o lançamento de `protocol`. Um lançamento de outra execução que apareça
+  // na frente é liberado como erro passageiro para não prender a fila; os dos chamados desta
+  // jornada não são tocados, e a jornada falha alto se um deles vier antes do esperado. Os chamados
+  // novos não têm lançamento, então só os três que já existem entram na lista.
+  async function claimLaunch(protocol, ownProtocols) {
     for (let i = 0; i < 20; i++) {
       const response = await t.admin.post(`${backendURL}/internal/legacy/next`, {
         headers: robotHeaders,
@@ -36,6 +52,11 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       const claim = await response.json()
       if (claim.protocol === protocol) {
         return claim
+      }
+      if (ownProtocols.includes(claim.protocol)) {
+        throw new Error(
+          `O lançamento de ${claim.protocol} veio antes do de ${protocol}: a jornada não o libera.`,
+        )
       }
       const released = await t.admin.post(`${backendURL}/internal/legacy/results`, {
         headers: robotHeaders,
@@ -178,10 +199,24 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
   // O número do legado é único por execução: a mesma base pode receber a jornada mais de uma vez
   // (drive.sh em repetição) e o número tem chave única. O id do chamado cresce a cada execução.
   const legacyNumber = String(100000 + a.id)
+  const legacyNumberB = String(100000 + b.id)
 
   const page = await t.signIn(agent)
 
-  await t.step('A Fila mostra o retorno e o × abre o último encerrado do contato', async () => {
+  // A fila do legado é FIFO pelo id: o mais antigo (A) sai primeiro. Os dois ficam reservados, e o
+  // mais antigo continua em envio até a janela de depois de assumir; o último é o destino do ×.
+  const claims = await t.step(
+    'O robô reserva os dois encerrados: o último, que a Fila mostra, fica em envio ao 4R',
+    async () => {
+      const claimA = await claimLaunch(a.protocol, [a.protocol, b.protocol, n1.protocol])
+      expect(claimA, 'o lançamento de A precisa estar na fila do legado').toBeTruthy()
+      const claimB = await claimLaunch(b.protocol, [a.protocol, b.protocol, n1.protocol])
+      expect(claimB, 'o lançamento de B precisa estar na fila do legado').toBeTruthy()
+      return { claimA, claimB }
+    },
+  )
+
+  await t.step('A Fila mostra o retorno e o × bloqueia o último encerrado em envio', async () => {
     await expect(page).toHaveURL(/\/chamados$/)
     const row = queueRowOf(page, customer)
     await expect(row).toContainText(queueMergeMessage)
@@ -193,11 +228,45 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     await expect(dialog).toContainText(b.protocol)
     await expect(dialog).toContainText('Comprovante de rendimentos')
     await expect(dialog).toContainText(agent.name)
-    // O destino tem um lançamento na fila do legado: a janela mostra a situação, não um resumo.
-    await expect(dialog.getByText('A lançar', { exact: true })).toBeVisible()
+    // O destino tem o envio ao 4R reservado: a janela mostra a situação e não deixa mesclar.
+    await expect(dialog).toContainText('Enviando')
+    await expect(dialog).toContainText(
+      'Este atendimento está sendo enviado ao 4R agora. Aguarde o envio ao 4R para mesclar.',
+    )
     await expect(dialog).toContainText(`A conversa deste chamado passa para o ${b.protocol}`)
     await expect(dialog).toContainText('A mesclagem não pode ser desfeita.')
-    await t.shot(page, 'fila-x-ultimo-encerrado')
+    await expect(
+      dialog.getByRole('button', { name: 'Mesclar com este atendimento' }),
+    ).toBeDisabled()
+    await t.shot(page, 'fila-x-enviando-bloqueado')
+
+    await dialog.getByRole('button', { name: 'Fechar', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  })
+
+  let launchedBBefore
+  await t.step('Depois do envio, o × mostra o lançamento e mescla sem assumir', async () => {
+    const result = await t.admin.post(`${backendURL}/internal/legacy/results`, {
+      headers: robotHeaders,
+      data: { claimId: claims.claimB.claimId, outcome: 'launched', legacyNumber: legacyNumberB },
+    })
+    expect(result.status()).toBe(204)
+    const [before] = t.sql(
+      `select status, legacy_number, launched_at::text as launched_at
+         from legacy_launches where ticket_id = ${b.id}`,
+    )
+    expect(before).toMatchObject({ status: 'launched', legacy_number: legacyNumberB })
+    launchedBBefore = before
+
+    const row = queueRowOf(page, customer)
+    await row.getByRole('button', { name: `Cancelar chamado de ${customer.name}` }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+    await expect(dialog).toContainText('Último encerrado')
+    await expect(dialog).toContainText('Lançado')
+    await expect(dialog).toContainText(`nº ${legacyNumberB}`)
+    await expect(dialog.getByRole('button', { name: 'Mesclar com este atendimento' })).toBeEnabled()
+    await t.shot(page, 'fila-x-lancado')
 
     await dialog.getByRole('button', { name: 'Mesclar com este atendimento' }).click()
     await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
@@ -210,16 +279,11 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     await expect(details).toContainText('Comprovante de rendimentos')
 
     const conversation = conversationOf(page)
-    const firstMessage = conversation.getByText('Preciso também do comprovante de rendimentos')
-    const lastMessage = conversation.getByText(queueMergeMessage)
-    await expect(firstMessage).toBeVisible()
-    await expect(lastMessage).toBeVisible()
-    const firstAt = await firstMessage.boundingBox()
-    const lastAt = await lastMessage.boundingBox()
-    if (!firstAt || !lastAt) {
-      throw new Error('As duas mensagens precisam estar visíveis para conferir a ordem do tempo.')
-    }
-    expect(firstAt.y).toBeLessThan(lastAt.y)
+    await expectInTimeOrder(
+      conversation,
+      'Preciso também do comprovante de rendimentos',
+      queueMergeMessage,
+    )
 
     const notice = conversation
       .getByRole('listitem', { name: 'Registro do chamado' })
@@ -265,31 +329,25 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     await expect(dialog).toBeHidden()
   })
 
-  const claim = await t.step(
-    'O robô pega o lançamento do mais antigo e o cliente volta a falar; o atendente assume o novo',
-    async () => {
-      const reservation = await claimLaunch(a.protocol)
-      expect(reservation, 'o lançamento de A precisa estar na fila do legado').toBeTruthy()
-      await t.phone(sector.id).receive(customer, secondMessage)
-      await panelOf(page).getByRole('tab', { name: /^Fila/ }).click()
-      await panelOf(page)
-        .getByRole('button', { name: `Assumir chamado de ${customer.name}` })
-        .click()
-      await expect(page).toHaveURL(/\/chamados\/\d+$/)
-      await expect(page.getByRole('button', { name: 'Mesclar em encerrado' })).toBeVisible()
-      await t.shot(page, 'assumido-com-a-acao')
-      return reservation
-    },
-  )
-
   let n2
-  await t.step(
-    'A janela marca o último encerrado e bloqueia o destino em envio ao 4R',
-    async () => {
-      const ticketId = Number(page.url().split('/').pop())
-      const [ticket] = t.sql(`select id, protocol from tickets where id = ${ticketId}`)
-      n2 = ticket
+  await t.step('O cliente volta a falar e o atendente assume o chamado novo', async () => {
+    await t.phone(sector.id).receive(customer, secondMessage)
+    await panelOf(page).getByRole('tab', { name: /^Fila/ }).click()
+    await panelOf(page)
+      .getByRole('button', { name: `Assumir chamado de ${customer.name}` })
+      .click()
+    await expect(page).toHaveURL(/\/chamados\/\d+$/)
+    await expect(page.getByRole('button', { name: 'Mesclar em encerrado' })).toBeVisible()
+    await t.shot(page, 'assumido-com-a-acao')
 
+    const ticketId = Number(page.url().split('/').pop())
+    const [ticket] = t.sql(`select id, protocol from tickets where id = ${ticketId}`)
+    n2 = ticket
+  })
+
+  await t.step(
+    'A janela marca o último encerrado e bloqueia o outro destino em envio ao 4R',
+    async () => {
       await page.getByRole('button', { name: 'Mesclar em encerrado' }).click()
       const dialog = page.getByRole('dialog', { name: 'Mesclar com atendimento encerrado' })
       await expect(dialog.getByRole('radio')).toHaveCount(2)
@@ -297,10 +355,10 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
 
       const last = dialog.locator('label').filter({ hasText: b.protocol })
       await expect(last).toContainText('Último encerrado')
-      await expect(last).toContainText('A lançar')
+      await expect(last).toContainText('Lançado')
       await expect(last.getByRole('radio')).toBeChecked()
 
-      // O responsável escolhe outro destino, e nele o robô está enviando agora.
+      // O responsável escolhe outro destino, e nele o robô está enviando desde a Fila.
       const sending = dialog.locator('label').filter({ hasText: a.protocol })
       await sending.getByRole('radio').check()
       await expect(sending.getByRole('radio')).toBeChecked()
@@ -321,7 +379,7 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     async () => {
       const result = await t.admin.post(`${backendURL}/internal/legacy/results`, {
         headers: robotHeaders,
-        data: { claimId: claim.claimId, outcome: 'launched', legacyNumber },
+        data: { claimId: claims.claimA.claimId, outcome: 'launched', legacyNumber },
       })
       expect(result.status()).toBe(204)
       const [before] = t.sql(
@@ -377,17 +435,12 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     await expect(details).toContainText(editedResolution)
 
     const conversation = conversationOf(page)
-    const firstMessage = conversation.getByText('Preciso da segunda via do contracheque de março')
-    const lastMessage = conversation.getByText(refreshMessage)
-    await expect(firstMessage).toBeVisible()
+    await expectInTimeOrder(
+      conversation,
+      'Preciso da segunda via do contracheque de março',
+      refreshMessage,
+    )
     await expect(conversation.getByText(secondMessage)).toBeVisible()
-    await expect(lastMessage).toBeVisible()
-    const firstAt = await firstMessage.boundingBox()
-    const lastAt = await lastMessage.boundingBox()
-    if (!firstAt || !lastAt) {
-      throw new Error('As duas mensagens precisam estar visíveis para conferir a ordem do tempo.')
-    }
-    expect(firstAt.y).toBeLessThan(lastAt.y)
 
     const notice = conversation
       .getByRole('listitem', { name: 'Registro do chamado' })
@@ -474,7 +527,7 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       ])
       t.observe('Chamados novos mesclados', merged)
 
-      // O lançamento de A continua o mesmo e o de B segue na fila; a mesclagem não criou nem mexeu.
+      // Os dois lançamentos ficam como o robô os deixou; a mesclagem não criou nem mexeu em nenhum.
       const launches = t.sql(
         `select ticket_id, status, legacy_number, launched_at::text as launched_at
            from legacy_launches where ticket_id in (${a.id}, ${b.id}, ${n1.id}, ${n2.id})
@@ -485,7 +538,8 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       const launchB = launches.find((launch) => launch.ticket_id === b.id)
       expect(launchA).toMatchObject({ status: 'launched', legacy_number: legacyNumber })
       expect(launchA.launched_at).toBe(launchedBefore.launched_at)
-      expect(launchB).toMatchObject({ status: 'pending', legacy_number: null })
+      expect(launchB).toMatchObject({ status: 'launched', legacy_number: legacyNumberB })
+      expect(launchB.launched_at).toBe(launchedBBefore.launched_at)
       t.observe('Lançamentos preservados; nenhum criado para os chamados novos', launches)
 
       const outbound = t.sql(
