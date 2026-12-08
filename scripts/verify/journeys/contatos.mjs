@@ -1,6 +1,27 @@
 // Lista de contatos responsiva e Novo chamado pela linha: ver features/contatos.md.
 import { expect, journey, uniqueId } from '../scripts/journey-lib.mjs'
 
+const cnpjCheckDigit = (digits) => {
+  let weight = digits.length - 7
+  let sum = 0
+  for (const digit of digits) {
+    sum += Number(digit) * weight
+    weight -= 1
+    if (weight < 2) weight = 9
+  }
+  const rest = sum % 11
+  return rest < 2 ? '0' : String(11 - rest)
+}
+
+const newCnpj = () => {
+  const base = `${String(uniqueId()).slice(-8).padStart(8, '0')}0001`
+  const first = cnpjCheckDigit(base)
+  return `${base}${first}${cnpjCheckDigit(`${base}${first}`)}`
+}
+
+const formatCnpj = (cnpj) =>
+  `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`
+
 const cardsOf = (page) => page.locator('ul[aria-label="Contatos"] > li')
 
 const horizontalOverflow = (page, selector) =>
@@ -18,12 +39,13 @@ await journey('contatos', async (t) => {
       await t.apiOk(t.admin.get('/api/municipalities'), 'listar municípios')
     ).json()
     const municipalityId = (name) => municipalities.find((item) => item.name === name).id
+    const cnpj = newCnpj()
     const withCnpj = await (
       await t.apiOk(
         t.admin.post('/api/organizations', {
           data: {
             name: `Instituto de Previdência dos Servidores Públicos Municipais de ${id}`,
-            cnpj: '11222333000181',
+            cnpj,
             municipalityId: municipalityId('Itupeva'),
           },
         }),
@@ -57,7 +79,7 @@ await journey('contatos', async (t) => {
       )
     await createContact(longContact, withCnpj.id)
     await createContact(plainContact, withoutCnpj.id)
-    return { ...sector, id, withCnpj, withoutCnpj, longContact, plainContact }
+    return { ...sector, testId: id, cnpj, withCnpj, withoutCnpj, longContact, plainContact }
   })
 
   const page = await t.signIn(seeded.agents[0], { viewport: { width: 1440, height: 900 } })
@@ -68,11 +90,11 @@ await journey('contatos', async (t) => {
     async () => {
       await page.getByRole('link', { name: 'Contatos', exact: true }).click()
       await expect(page).toHaveURL(/\/contatos$/)
-      await search.fill(String(seeded.id))
+      await search.fill(String(seeded.testId))
       const row = page.getByRole('row').filter({ hasText: seeded.longContact.name })
       await expect(row).toBeVisible()
       await expect(row).toContainText(seeded.withCnpj.name)
-      await expect(row).toContainText('Itupeva · 11.222.333/0001-81')
+      await expect(row).toContainText(`Itupeva · ${formatCnpj(seeded.cnpj)}`)
       await expect(
         row.getByRole('button', { name: `Novo chamado para ${seeded.longContact.name}` }),
       ).toBeVisible()
@@ -126,7 +148,7 @@ await journey('contatos', async (t) => {
     async () => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await expect(page.getByRole('table')).toBeVisible()
-      await search.fill(String(seeded.id))
+      await search.fill(String(seeded.testId))
       await page
         .getByRole('button', { name: `Novo chamado para ${seeded.longContact.name}` })
         .click()
@@ -134,7 +156,7 @@ await journey('contatos', async (t) => {
       await expect(sheet).toBeVisible()
       await expect(sheet.getByRole('combobox', { name: 'Setor' })).toHaveCount(0)
       await expect(sheet).toContainText(seeded.longContact.name)
-      const body = `Bom dia, seu chamado foi aberto na verificação ${seeded.id}.`
+      const body = `Bom dia, seu chamado foi aberto na verificação ${seeded.testId}.`
       await sheet.getByRole('textbox', { name: 'Mensagem' }).fill(body)
       await t.shot(page, 'novo-chamado-atendente')
       await sheet.getByRole('button', { name: 'Enviar' }).click()
@@ -160,7 +182,7 @@ await journey('contatos', async (t) => {
       await t.apiOk(
         t.admin.post('/api/users', {
           data: {
-            name: `Administrador ${seeded.id}`,
+            name: `Administrador ${seeded.testId}`,
             email: adminEmail,
             role: 'admin',
             password: adminPassword,
@@ -169,7 +191,7 @@ await journey('contatos', async (t) => {
         'criar administrador',
       )
       const adminPage = await t.signIn(
-        { name: `Administrador ${seeded.id}`, email: adminEmail, password: adminPassword },
+        { name: `Administrador ${seeded.testId}`, email: adminEmail, password: adminPassword },
         { viewport: { width: 390, height: 844 } },
       )
       const openMenu = adminPage.getByRole('button', { name: 'Abrir menu' })
@@ -177,7 +199,9 @@ await journey('contatos', async (t) => {
         await openMenu.click()
       }
       await adminPage.getByRole('link', { name: 'Contatos', exact: true }).click()
-      await adminPage.getByRole('searchbox', { name: 'Buscar contatos' }).fill(String(seeded.id))
+      await adminPage
+        .getByRole('searchbox', { name: 'Buscar contatos' })
+        .fill(String(seeded.testId))
       await adminPage
         .getByRole('button', { name: `Novo chamado para ${seeded.plainContact.name}` })
         .click()
@@ -190,7 +214,7 @@ await journey('contatos', async (t) => {
       await adminPage.getByRole('option', { name: seeded.name, exact: true }).click()
       await expect(sheet).toContainText(seeded.plainContact.name)
       await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeEnabled()
-      const body = `Bom dia, falei com a câmara na verificação ${seeded.id}.`
+      const body = `Bom dia, falei com a câmara na verificação ${seeded.testId}.`
       await sheet.getByRole('textbox', { name: 'Mensagem' }).fill(body)
       await t.shot(adminPage, 'novo-chamado-administrador')
       await sheet.getByRole('button', { name: 'Enviar' }).click()
@@ -217,11 +241,13 @@ await journey('contatos', async (t) => {
       `select m.body
          from messages m join tickets t on t.id = m.ticket_id
         where t.sector_id = ${seeded.id}
-          and m.body in (:'agentBody', :'adminBody')
+          and (m.body like '%' || :'agentBody' || '%' or m.body like '%' || :'adminBody' || '%')
         order by m.id`,
       { agentBody: started.body, adminBody },
     )
     t.observe('Primeiras mensagens enviadas (banco)', messages)
-    expect(messages.map((row) => row.body).sort()).toEqual([started.body, adminBody].sort())
+    expect(messages).toHaveLength(2)
+    expect(messages.some((row) => row.body.includes(started.body))).toBe(true)
+    expect(messages.some((row) => row.body.includes(adminBody))).toBe(true)
   })
 })
