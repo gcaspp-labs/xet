@@ -8,7 +8,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// legacyUserOf reads the column straight from the database, to prove what was stored.
 func legacyUserOf(t *testing.T, e *testEnv, userID int64) *string {
 	t.Helper()
 	var value *string
@@ -25,7 +24,6 @@ func TestAdminSetsTheLegacyUser(t *testing.T) {
 	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
 	token := e.Login("admin@exemplo.com", testPassword)
 
-	// Creating with surrounding spaces stores the trimmed value and returns it.
 	resp := e.Do(http.MethodPost, "/api/users", token, map[string]any{
 		"name": "Maria Souza", "email": "maria@exemplo.com", "role": "agent", "sectorId": contab.ID,
 		"password": testPassword, "legacyUser": "  maria.souza  ",
@@ -41,7 +39,6 @@ func TestAdminSetsTheLegacyUser(t *testing.T) {
 		t.Fatalf("stored legacy user = %v, want maria.souza", stored)
 	}
 
-	// Creating without the field keeps the old behavior: the value is null.
 	resp = e.Do(http.MethodPost, "/api/users", token, map[string]any{
 		"name": "João Pereira", "email": "joao@exemplo.com", "role": "agent", "sectorId": contab.ID,
 		"password": testPassword,
@@ -56,7 +53,6 @@ func TestAdminSetsTheLegacyUser(t *testing.T) {
 		t.Fatalf("stored legacy user without the field = %v, want null", stored)
 	}
 
-	// The list reads the value back.
 	list := e.DoPageItems("/api/users", token)
 	var found bool
 	for _, u := range list {
@@ -71,7 +67,6 @@ func TestAdminSetsTheLegacyUser(t *testing.T) {
 		t.Fatalf("user %d not in the list: %v", mariaID, list)
 	}
 
-	// Editing changes the value; clearing with an empty string stores null.
 	path := fmt.Sprintf("/api/users/%d", mariaID)
 	body := func(legacy string) map[string]any {
 		return map[string]any{
@@ -84,7 +79,6 @@ func TestAdminSetsTheLegacyUser(t *testing.T) {
 		t.Fatalf("update legacy user: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Only whitespace is refused, and the stored value stays as it was.
 	resp = e.Do(http.MethodPut, path, token, body("   "))
 	if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "O Usuário no legado não pode ficar em branco." {
 		t.Fatalf("blank legacy user: status %d, body %v", resp.Status, resp.Body)
@@ -101,7 +95,6 @@ func TestAdminSetsTheLegacyUser(t *testing.T) {
 		t.Fatalf("stored legacy user after clearing = %v, want null", stored)
 	}
 
-	// Every change is in the audit log.
 	actions, changes := e.AuditChanges("user", mariaID)
 	if len(actions) != 3 || actions[0] != "user_created" || actions[1] != "user_updated" || actions[2] != "user_updated" {
 		t.Fatalf("audit actions: %v", actions)
@@ -117,8 +110,6 @@ func TestAdminSetsTheLegacyUser(t *testing.T) {
 	}
 }
 
-// The blank check lives in the database too, as the last barrier: the API never
-// sends a blank value through, but a direct write still has to be refused.
 func TestLegacyUserDatabaseRefusesBlank(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

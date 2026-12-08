@@ -16,8 +16,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// Handler exposes the test controls over HTTP, for the end-to-end tests that
-// run against the server process. Mounted only with MESSAGING_PROVIDER=fake.
 func (a *Adapter) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Post("/messaging/sectors/{sectorID}/pair", func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +25,6 @@ func (a *Adapter) Handler() http.Handler {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		a.control(w, r, func(sectorID int64) error {
 			if body.AccountID == "" {
-				// Único por setor, para os testes que não tratam da recusa de número.
 				body.AccountID = fmt.Sprintf("%d@s.whatsapp.net", 5511900000000+sectorID)
 			}
 			return a.Pair(r.Context(), sectorID, body.AccountID)
@@ -39,19 +36,12 @@ func (a *Adapter) Handler() http.Handler {
 	r.Post("/messaging/sectors/{sectorID}/drop", func(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r, func(sectorID int64) error { return a.Drop(r.Context(), sectorID) })
 	})
-	// The sends of the sector wait until release, keeping the message pending.
 	r.Post("/messaging/sectors/{sectorID}/hold", func(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r, func(sectorID int64) error { a.Hold(sectorID); return nil })
 	})
 	r.Post("/messaging/sectors/{sectorID}/release", func(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r, func(sectorID int64) error { a.Release(sectorID); return nil })
 	})
-	// Message from a contact, identified by the phone: a text or, with type
-	// and media (content in base64), an image, video, audio or document. An
-	// optional quote cites another message by its provider ID, with or
-	// without the snippet (type, text by default). Type "contact" takes the
-	// cards in contactCards, in order. An optional preview (url, title,
-	// description and thumbnail in base64) is the card of a link of the text.
 	r.Post("/messaging/sectors/{sectorID}/receive", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			ExternalMessageID string                `json:"externalMessageId"`
@@ -133,8 +123,6 @@ func (a *Adapter) Handler() http.Handler {
 		}
 		a.control(w, r, func(sectorID int64) error { return a.Receive(r.Context(), sectorID, msg) })
 	})
-	// Message sent from the phone of the sector, outside the system: it opens a
-	// ticket started by the sector phone, with no agent as author.
 	r.Post("/messaging/sectors/{sectorID}/send-outside", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			ExternalMessageID string    `json:"externalMessageId"`
@@ -162,8 +150,6 @@ func (a *Adapter) Handler() http.Handler {
 		}
 		a.control(w, r, func(sectorID int64) error { return a.SendOutside(r.Context(), sectorID, msg) })
 	})
-	// Reaction of a contact to a message, or from the phone of the sector;
-	// an empty emoji removes it.
 	r.Post("/messaging/sectors/{sectorID}/react", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			TargetExternalMessageID string `json:"targetExternalMessageId"`
@@ -186,9 +172,6 @@ func (a *Adapter) Handler() http.Handler {
 		}
 		a.control(w, r, func(sectorID int64) error { return a.React(r.Context(), sectorID, ev) })
 	})
-	// Edit of a message by the contact or, with fromSector, from the phone of
-	// the sector. An optional externalEventId makes a redelivery or an echo
-	// change nothing; an optional at (RFC 3339) simulates a late event.
 	r.Post("/messaging/sectors/{sectorID}/edit", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			changeBody
@@ -205,7 +188,6 @@ func (a *Adapter) Handler() http.Handler {
 		}
 		a.control(w, r, func(sectorID int64) error { return a.Edit(r.Context(), sectorID, ev) })
 	})
-	// Deletion for everyone, with the same options as the edit.
 	r.Post("/messaging/sectors/{sectorID}/revoke", func(w http.ResponseWriter, r *http.Request) {
 		var body changeBody
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TargetExternalMessageID == "" || body.Phone == "" {
@@ -219,8 +201,6 @@ func (a *Adapter) Handler() http.Handler {
 		}
 		a.control(w, r, func(sectorID int64) error { return a.Revoke(r.Context(), sectorID, ev) })
 	})
-	// What the provider supports on a message already sent (windows in
-	// seconds; zero = unavailable). Without a body, back to WhatsApp's.
 	r.Post("/messaging/capabilities", func(w http.ResponseWriter, r *http.Request) {
 		var body *struct {
 			EditWindowSeconds   int  `json:"editWindowSeconds"`
@@ -242,7 +222,6 @@ func (a *Adapter) Handler() http.Handler {
 		a.SetCapabilities(c)
 		w.WriteHeader(http.StatusNoContent)
 	})
-	// Delivery progress of sent messages, as the contact's phone reports it.
 	r.Post("/messaging/sectors/{sectorID}/status", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Status             messaging.DeliveryStatus `json:"status"`
@@ -256,7 +235,6 @@ func (a *Adapter) Handler() http.Handler {
 			return a.UpdateStatus(r.Context(), sectorID, body.Status, body.ExternalMessageIDs...)
 		})
 	})
-	// Address book of the sector number.
 	r.Post("/messaging/sectors/{sectorID}/saved-contacts", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Contacts []struct {
@@ -277,10 +255,6 @@ func (a *Adapter) Handler() http.Handler {
 			return nil
 		})
 	})
-	// Profile picture of a contact: POST sets a generated picture, DELETE
-	// removes it, and GET serves the image. The provider builds the absolute
-	// image URLs from the Host of the request that sets the picture, so the
-	// backend can download them.
 	r.Post("/messaging/sectors/{sectorID}/profile-picture", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			ContactID string `json:"contactId"`
@@ -315,23 +289,18 @@ func (a *Adapter) Handler() http.Handler {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(data)
 	})
-	// The next profile picture lookup of the sector fails.
 	r.Post("/messaging/sectors/{sectorID}/fail-next-profile-picture", func(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r, func(sectorID int64) error {
 			a.FailNextProfilePicture(sectorID, ErrProfilePictureUnreachable)
 			return nil
 		})
 	})
-	// The provider refuses the next reaction of the sector.
 	r.Post("/messaging/sectors/{sectorID}/fail-next-reaction", func(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r, func(sectorID int64) error {
 			a.FailNextReaction(sectorID)
 			return nil
 		})
 	})
-	// The next edit or deletion for everyone of the sector fails: refused by
-	// the provider ("refused", the default) or without a known result
-	// ("uncertain", as after a timeout).
 	r.Post("/messaging/sectors/{sectorID}/fail-next-change", func(w http.ResponseWriter, r *http.Request) {
 		var body *struct {
 			Result string `json:"result"`
@@ -349,7 +318,6 @@ func (a *Adapter) Handler() http.Handler {
 			return nil
 		})
 	})
-	// The next unlink of the sector cannot reach the device.
 	r.Post("/messaging/sectors/{sectorID}/unreachable", func(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r, func(sectorID int64) error {
 			a.FailNextDisconnect(sectorID)
@@ -359,9 +327,6 @@ func (a *Adapter) Handler() http.Handler {
 	r.Post("/messaging/sectors/{sectorID}/logout", func(w http.ResponseWriter, r *http.Request) {
 		a.control(w, r, func(sectorID int64) error { return a.LogOut(r.Context(), sectorID) })
 	})
-	// What was handed to the provider for the sector, in order, with the ID it
-	// returned for each one: the end-to-end tests see only the server process,
-	// so they read here the card, the text and the quote that reached WhatsApp.
 	r.Get("/messaging/sectors/{sectorID}/sent", func(w http.ResponseWriter, r *http.Request) {
 		sectorID, err := strconv.ParseInt(chi.URLParam(r, "sectorID"), 10, 64)
 		if err != nil {
@@ -374,7 +339,6 @@ func (a *Adapter) Handler() http.Handler {
 	return r
 }
 
-// sentItem is one of what the provider received, as the test route shows it.
 type sentItem struct {
 	ID                      string     `json:"id"`
 	Kind                    string     `json:"kind"`
@@ -411,7 +375,6 @@ func quoteOf(q *messaging.Quote) *sentQuote {
 	return out
 }
 
-// sentTo is what the provider received for the sector, in the order it came.
 func (a *Adapter) sentTo(sectorID int64) []sentItem {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -457,7 +420,6 @@ func (a *Adapter) sentTo(sectorID int64) []sentItem {
 	return items
 }
 
-// changeBody is what an edit and a deletion share.
 type changeBody struct {
 	ExternalEventID         string    `json:"externalEventId"`
 	TargetExternalMessageID string    `json:"targetExternalMessageId"`
@@ -466,9 +428,6 @@ type changeBody struct {
 	At                      time.Time `json:"at"`
 }
 
-// requestBaseURL builds the absolute base of the image routes from the
-// request: the scheme, the Host that reached the server and the path up to
-// the sectors, which is where this handler is mounted.
 func requestBaseURL(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {

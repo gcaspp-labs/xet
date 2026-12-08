@@ -10,8 +10,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// A lista de usuários vem em páginas de 20, feitas no servidor (#130): a
-// resposta traz só os itens da página, o total e a página devolvida.
 func TestUserListPages(t *testing.T) {
 	t.Parallel()
 	e, _, token := pagingEnv(t)
@@ -29,13 +27,11 @@ func TestUserListPages(t *testing.T) {
 		{"", all[:20], 45, 1},
 		{"?page=2", all[20:40], 45, 2},
 		{"?page=3", all[40:], 45, 3},
-		// Página além da última devolve a última; página inválida, a primeira.
 		{"?page=9", all[40:], 45, 3},
 		{"?page=abc", all[:20], 45, 1},
 		{"?page=0", all[:20], 45, 1},
 		{"?direction=desc", reversed[:20], 45, 1},
 		{"?sort=name&direction=desc&page=3", reversed[40:], 45, 3},
-		// Coluna desconhecida cai na ordem padrão, com a direção padrão.
 		{"?sort=email&direction=desc", all[:20], 45, 1},
 		{"?sort=name&direction=sideways", all[:20], 45, 1},
 	} {
@@ -50,11 +46,6 @@ func TestUserListPages(t *testing.T) {
 	}
 }
 
-// Cada coluna de dados ordena nas duas direções, ignorando maiúsculas e
-// acentos: Papel pelo rótulo, Setor pelo nome com quem não tem setor por
-// último, Situação com os ativos primeiro na crescente. Ativos e inativos
-// vêm na mesma lista; Situação desempata direto pelo id, e as outras colunas
-// pelo nome e depois pelo id.
 func TestUserListSortColumns(t *testing.T) {
 	t.Parallel()
 	e, admin, token := pagingEnv(t)
@@ -73,15 +64,10 @@ func TestUserListSortColumns(t *testing.T) {
 	}{
 		{"", []string{"Ana", "bia", "Bruno", "Carla", "Diego Admin", "Élio"}},
 		{"?sort=name&direction=desc", []string{"Élio", "Diego Admin", "Carla", "Bruno", "bia", "Ana"}},
-		// Administrador, Atendente, Supervisor.
 		{"?sort=role", []string{"Diego Admin", "Ana", "bia", "Carla", "Élio", "Bruno"}},
 		{"?sort=role&direction=desc", []string{"Bruno", "Élio", "Carla", "bia", "Ana", "Diego Admin"}},
-		// Sem setor por último.
 		{"?sort=sector", []string{"Ana", "bia", "Élio", "Bruno", "Carla", "Diego Admin"}},
 		{"?sort=sector&direction=desc", []string{"Carla", "Bruno", "Élio", "bia", "Ana", "Diego Admin"}},
-		// Ativos primeiro na crescente; inativos primeiro na decrescente; os
-		// empates saem na ordem do id (Diego Admin, Ana, bia e Bruno foram
-		// criados nesta ordem).
 		{"?sort=status", []string{"Diego Admin", "Ana", "bia", "Bruno", "Carla", "Élio"}},
 		{"?sort=status&direction=desc", []string{"Élio", "Carla", "Bruno", "bia", "Ana", "Diego Admin"}},
 	} {
@@ -91,8 +77,6 @@ func TestUserListSortColumns(t *testing.T) {
 	}
 }
 
-// Nomes iguais desempatam pelo id, na mesma direção: nenhum usuário aparece
-// em duas páginas nem some entre elas.
 func TestUserListTieBreaksByID(t *testing.T) {
 	t.Parallel()
 	e, _, token := pagingEnv(t)
@@ -103,7 +87,6 @@ func TestUserListTieBreaksByID(t *testing.T) {
 		e.seedUser("Igual", fmt.Sprintf("Igual %02d", i), email, db.UserRoleAgent, &sector.ID, true)
 		ids = append(ids, email)
 	}
-	// Só os usuários de nome igual: o administrador fica de fora da comparação.
 	emails := func(query string) []string {
 		var out []string
 		for _, page := range []string{"", "&page=2"} {
@@ -128,8 +111,6 @@ func TestUserListTieBreaksByID(t *testing.T) {
 	}
 }
 
-// A busca procura no nome, no apelido e no e-mail, sem diferenciar maiúsculas
-// nem acentos, no servidor, antes de contar e paginar.
 func TestUserListSearch(t *testing.T) {
 	t.Parallel()
 	e, _, token := pagingEnv(t)
@@ -143,13 +124,11 @@ func TestUserListSearch(t *testing.T) {
 		q    string
 		want []string
 	}{
-		// Nome, e-mail e apelido (com acento), sem diferenciar maiúsculas.
 		{"PRADO", []string{"João Prado", "Lia Souza", "Rui Costa"}},
 		{"joao", []string{"João Prado"}},
 		{"liazinha", []string{"Lia Souza"}},
 		{"RUI@exemplo", []string{"Rui Costa"}},
 		{"  prádo  ", []string{"João Prado", "Lia Souza", "Rui Costa"}},
-		// Curinga do LIKE é texto comum.
 		{"%", []string{"Teo 100%"}},
 		{"_", nil},
 		{"ninguém", nil},
@@ -163,14 +142,11 @@ func TestUserListSearch(t *testing.T) {
 		}
 	}
 
-	// A busca combina com a ordem.
 	if got := userNames(e, token, "?q=prado&sort=status&direction=desc"); !slices.Equal(got, []string{"Lia Souza", "Rui Costa", "João Prado"}) {
 		t.Errorf("search + status desc: %v", got)
 	}
 }
 
-// Busca, ordem e página juntas: o total é o da busca, e as páginas recortam o
-// resultado já ordenado.
 func TestUserListSearchSortAndPage(t *testing.T) {
 	t.Parallel()
 	e, _, token := pagingEnv(t)
@@ -203,8 +179,6 @@ func TestUserListSearchSortAndPage(t *testing.T) {
 	}
 }
 
-// A lista é só do administrador: atendente e supervisor recebem 403, sem
-// itens nem total; a resposta nunca traz o hash da senha.
 func TestUserListIsAdminOnly(t *testing.T) {
 	t.Parallel()
 	e, _, token := pagingEnv(t)
@@ -236,15 +210,11 @@ func TestUserListIsAdminOnly(t *testing.T) {
 	}
 }
 
-// A Situação desempata pelo id, não pelo nome: os nomes entram na ordem
-// inversa ao id, e a ordem aprovada atravessa as páginas nas duas direções.
 func TestUserListStatusOrdersByID(t *testing.T) {
 	t.Parallel()
 	e, _, token := pagingEnv(t)
 	sector := e.Sector("Contabilidade")
 	email := func(prefix string, n int) string { return fmt.Sprintf("%s%02d@exemplo.com", prefix, n) }
-	// 25 ativos e 25 inativos, cada grupo inserido com o nome em ordem inversa
-	// ao id: o menor id fica com o maior nome.
 	for i := 25; i >= 1; i-- {
 		e.seedUser(fmt.Sprintf("Ativo %02d", i), "", email("ativo", i), db.UserRoleAgent, &sector.ID, true)
 	}
@@ -256,7 +226,6 @@ func TestUserListStatusOrdersByID(t *testing.T) {
 		active = append(active, email("ativo", i))
 		inactive = append(inactive, email("inativo", i))
 	}
-	// 51 usuários com o administrador: três páginas.
 	seeded := func(query string) []string {
 		var out []string
 		for page := 1; page <= 3; page++ {
@@ -284,8 +253,6 @@ func TestUserListStatusOrdersByID(t *testing.T) {
 		slices.Reverse(out)
 		return out
 	}
-	// Ativos primeiro na crescente, pelo id; na decrescente, inativos primeiro
-	// e o id também desce.
 	if got := seeded("?sort=status"); !slices.Equal(got, want(active, inactive)) {
 		t.Errorf("status asc: got %v, want %v", got, want(active, inactive))
 	}

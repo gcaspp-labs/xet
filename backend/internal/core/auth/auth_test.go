@@ -44,7 +44,6 @@ func TestLoginAndLogout(t *testing.T) {
 		t.Fatalf("login body: %v", resp.Body)
 	}
 
-	// The token itself is never stored, only its hash.
 	var stored int
 	if err := e.Pool.QueryRow(t.Context(), "select count(*) from sessions where user_id = $1 and token_hash <> $2", agent.ID, cookie.Value).Scan(&stored); err != nil {
 		t.Fatal(err)

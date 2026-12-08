@@ -15,7 +15,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
-// Handler serves the routes of the users.
 type Handler struct {
 	logger  *slog.Logger
 	service *Service
@@ -25,15 +24,12 @@ func NewHandler(logger *slog.Logger, service *Service) *Handler {
 	return &Handler{logger: logger, service: service}
 }
 
-// Routes registers the routes of the users, behind the session middleware.
 func (h *Handler) Routes(r chi.Router) {
-	// Qualquer usuário logado troca a própria senha.
 	r.Put("/auth/me/password", h.changeOwnPassword)
 
 	r.With(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin)).
 		Put("/users/{userID}/password", h.resetPassword)
 
-	// Administração: usuários só pelo administrador.
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAdmin))
 		r.Get("/users", h.listUsers)
@@ -44,13 +40,10 @@ func (h *Handler) Routes(r chi.Router) {
 
 const msgWeakPassword = "A senha precisa ter no mínimo 8 caracteres, com letra maiúscula, letra minúscula, número e caractere especial."
 
-// adminUserResponse is a user as shown in the administration; the password
-// hash never leaves the backend.
 type adminUserResponse struct {
 	auth.UserResponse
-	Nickname string `json:"nickname"`
-	Active   bool   `json:"active"`
-	// LegacyUser is the attendant's name in the legacy User list; null when empty.
+	Nickname   string  `json:"nickname"`
+	Active     bool    `json:"active"`
 	LegacyUser *string `json:"legacyUser"`
 }
 
@@ -63,8 +56,6 @@ func toAdminUserResponse(u db.User) adminUserResponse {
 	}
 }
 
-// listUsers returns a page of the users, with the search by name, nickname or
-// e-mail in ?q= and the page and order of every list.
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	users, total, page, err := h.service.SearchUsers(r.Context(), r.URL.Query().Get("q"),
 		paging.Parse(r, UserSortColumns, SortUserName, false))
@@ -126,10 +117,6 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.service.UpdateUser(r.Context(), auth.CurrentUser(r.Context()), id, UserInput{
 		Name: req.Name, Nickname: req.Nickname, Email: req.Email, Role: req.Role, SectorID: req.SectorID, Active: *req.Active,
-		// O PUT substitui o cadastro inteiro: sem o campo, chega "" e o valor
-		// gravado vira null, apagando o vínculo com o legado sem aviso. O próximo
-		// lançamento falha com "Usuário não encontrado no legado" (#416). Quem
-		// não gerencia o campo precisa devolver o valor atual.
 		LegacyUser: req.LegacyUser,
 	})
 	if err != nil {
@@ -216,8 +203,6 @@ type changeOwnPasswordRequest struct {
 	NewPassword     string `json:"new_password" validate:"required"`
 }
 
-// changeOwnPassword answers a wrong current password with 422, not 401: the
-// frontend treats 401 as an expired session and signs out.
 func (h *Handler) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
 	var req changeOwnPasswordRequest
 	if !httpx.DecodeJSON(w, r, &req) {

@@ -40,9 +40,6 @@ func passwordHashOf(e *testEnv, userID int64) string {
 	return hash
 }
 
-// waitForLockWaits waits until n other backends of the test database are
-// waiting on a lock: an advisory one when event is "advisory", any other
-// (a row or a transaction) when event is empty.
 func waitForLockWaits(e *testEnv, event string, n int) {
 	e.T.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -64,8 +61,6 @@ func waitForLockWaits(e *testEnv, event string, n int) {
 	}
 }
 
-// pagingEnv is a test database with an administrator named "Zuleica Admin",
-// last in the default order, and the administrator's token.
 func pagingEnv(t *testing.T) (*testEnv, db.User, string) {
 	t.Helper()
 	e := newTestEnv(t, nil)
@@ -81,8 +76,6 @@ func (e *testEnv) rename(userID int64, name string) {
 	}
 }
 
-// seedUser inserts a user straight into the database, with a nickname and an
-// e-mail made from the sequence when they are empty.
 func (e *testEnv) seedUser(name, nickname, email string, role db.UserRole, sectorID *int64, active bool) int64 {
 	e.T.Helper()
 	var id int64
@@ -97,7 +90,6 @@ func (e *testEnv) seedUser(name, nickname, email string, role db.UserRole, secto
 	return id
 }
 
-// seedNumberedUsers inserts n active agents of the sector named "<prefix> <nn>".
 func (e *testEnv) seedNumberedUsers(prefix string, sectorID int64, n int) {
 	e.T.Helper()
 	for i := 1; i <= n; i++ {
