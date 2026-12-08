@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, request as apiRequest, test } from '@p
 import {
   admin,
   defaultMunicipality,
+  expectLockedDialog,
   fakeCnpjResponse,
   formatCnpj,
   seedDirectory,
@@ -283,7 +284,8 @@ test('atendente cadastra contato vinculado a um órgão e não cadastra órgãos
   await expect(drawer).toBeHidden()
   const row = page.getByRole('row', { name: new RegExp(`Maria ${id}`) })
   await expect(row).toContainText(formatted)
-  await expect(row).toContainText(`${org.name} — ${defaultMunicipality}`)
+  await expect(row).toContainText(org.name)
+  await expect(row).toContainText(`${defaultMunicipality} · ${formatCnpj(org.cnpj!)}`)
 
   await page.getByRole('button', { name: 'Novo contato' }).click()
   const duplicate = page.getByRole('dialog', { name: 'Novo contato' })
@@ -1130,4 +1132,229 @@ test('supervisor grava, troca e limpa o Código no legado do órgão', async ({ 
   await edit.getByRole('button', { name: 'Salvar' }).click()
   await expect(edit).toBeHidden()
   await expect(row).not.toContainText('No legado')
+})
+
+async function expectNoHorizontalScroll(page: Page, selector?: string) {
+  const overflow = await page.evaluate((target) => {
+    const element = target ? document.querySelector(target) : document.documentElement
+    if (!element) return Number.NaN
+    return element.scrollWidth - element.clientWidth
+  }, selector)
+  expect(overflow).toBeLessThanOrEqual(0)
+}
+
+test('a lista de contatos cabe na largura do computador, com o órgão e as três ações à vista', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const cnpj = uniqueCnpj()
+  const longName = `Maria Aparecida Oliveira de Souza ${id}`
+  const longOrganization = `Instituto de Previdência dos Servidores Públicos Municipais de Itupeva ${id}`
+  await seedDirectory(
+    baseURL!,
+    [
+      { name: longOrganization, cnpj, municipality: 'Itupeva' },
+      { name: `Câmara ${id}`, municipality: 'Salto' },
+    ],
+    [
+      { name: longName, phone: `5511${id}`, organization: 0, sector: sector.id },
+      { name: `João ${id}`, phone: `5521${id}`, organization: 1, sector: sector.id },
+    ],
+  )
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  await expect(rows).toHaveCount(2)
+
+  const maria = rows.filter({ hasText: longName })
+  await expect(maria).toContainText(longOrganization)
+  await expect(maria).toContainText(`Itupeva · ${formatCnpj(cnpj)}`)
+  await expect(maria.getByRole('button', { name: `Novo chamado para ${longName}` })).toBeVisible()
+  await expect(maria.getByRole('button', { name: `Histórico de ${longName}` })).toBeVisible()
+  await expect(maria.getByRole('button', { name: `Editar ${longName}` })).toBeVisible()
+
+  const joão = rows.filter({ hasText: `João ${id}` })
+  await expect(joão).toContainText(`Câmara ${id}`)
+  await expect(joão).toContainText('Salto')
+  await expect(joão).not.toContainText('·')
+
+  await expectNoHorizontalScroll(page, '[data-slot="table-container"]')
+  const actions = page.getByRole('button', { name: `Novo chamado para ${longName}` })
+  const box = await actions.boundingBox()
+  expect(box!.x + box!.width).toBeLessThanOrEqual(1440)
+})
+
+test('abaixo de 1080px a lista vira cartões, sem rolagem horizontal e com as três ações', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Regina da Conceição Albuquerque e Silva ${id}`
+  const organization = `Serviço Autônomo de Água e Esgoto de Indaiatuba ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: organization, cnpj: uniqueCnpj(), municipality: 'Indaiatuba' }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 1080, height: 900 })
+  await page.goto(`/contatos?busca=${id}`)
+  await expect(page.getByRole('table')).toBeVisible()
+
+  await page.setViewportSize({ width: 1079, height: 900 })
+  await expect(page.getByRole('table')).toHaveCount(0)
+  const cards = page.locator('ul[aria-label="Contatos"] > li')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText(name)
+  await expect(cards.first()).toContainText(organization)
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Histórico de ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Editar ${name}` })).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(cards).toHaveCount(1)
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  const box = await page.getByRole('button', { name: `Novo chamado para ${name}` }).boundingBox()
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+})
+
+test('cartões mostram contato sem órgão e sem setor, e órgão sem CNPJ só com o município', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Carlos Eduardo Nogueira ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}`, municipality: 'Elias Fausto' }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+  await page.route('**/api/contacts?**', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as {
+      items: { name: string; organization: unknown; sectors: unknown[] }[]
+    }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        items: body.items.map((item) =>
+          item.name === name ? { ...item, organization: null, sectors: [] } : item,
+        ),
+      },
+    })
+  })
+
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/contatos?busca=${id}`)
+  const card = page.getByRole('list', { name: 'Contatos' }).getByRole('listitem').first()
+  await expect(card).toContainText('Sem órgão')
+  await expect(card).toContainText('Sem setor')
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toBeVisible()
+
+  await page.unroute('**/api/contacts?**')
+  await page.route('**/api/contacts?**', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as {
+      items: { name: string; organization: { cnpj: string | null } | null }[]
+    }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        items: body.items.map((item) =>
+          item.name === name && item.organization
+            ? { ...item, organization: { ...item.organization, cnpj: null } }
+            : item,
+        ),
+      },
+    })
+  })
+  await page.reload()
+  await expect(card).toContainText(`Elias Fausto`)
+  await expect(card).not.toContainText('·')
+})
+
+test('cartões mantêm busca, ordem, página e filtros no endereço', async ({ page, baseURL }) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Pessoa ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Câmara ${id}` }],
+    names.map((name, i) => ({
+      name,
+      phone: `55${String(11 + i)}${id}`,
+      organization: 0,
+      sector: sector.id,
+    })),
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await page.goto('/contatos')
+  const cards = page.locator('ul[aria-label="Contatos"] > li')
+  await expect(cards).toHaveCount(20)
+  await expect(page.getByText('Página 1 de 2 · 23 contatos')).toBeVisible()
+
+  await page.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Órgão' }).click()
+  await expect(page).toHaveURL(/ordem=orgao/)
+  await page.getByRole('button', { name: 'Ordem crescente, inverter para decrescente' }).click()
+  await expect(page).toHaveURL(/direcao=desc/)
+  await page.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(cards).toHaveCount(3)
+
+  await page.reload()
+  await expect(cards).toHaveCount(3)
+  await expect(page.getByRole('combobox', { name: 'Ordenar por' })).toContainText('Órgão')
+  await expect(page).toHaveURL(/pagina=2/)
+
+  await page.getByLabel('Buscar contatos').fill(`${id} 1`)
+  await expect(page).toHaveURL(/busca=/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(cards).toHaveCount(10)
+  await page.reload()
+  await expect(page.getByLabel('Buscar contatos')).toHaveValue(`${id} 1`)
+  await expect(cards).toHaveCount(10)
+})
+
+test('em tamanho Maior no celular, as ações e a janela Novo chamado continuam alcançáveis', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Sônia Regina ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+  await page.addInitScript(() => localStorage.setItem('text-size', 'larger'))
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/contatos?busca=${id}`)
+
+  const action = page.getByRole('button', { name: `Novo chamado para ${name}` })
+  await action.focus()
+  await expect(action).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expectLockedDialog(page, sheet)
+  await expectNoHorizontalScroll(page)
 })

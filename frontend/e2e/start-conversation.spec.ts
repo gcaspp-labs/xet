@@ -381,3 +381,208 @@ test('Novo chamado alcança e escolhe um contato depois do 20º só pelo teclado
   await expect(sheet.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
   await expect(sheet.getByText(names[22])).toBeVisible()
 })
+
+test('atendente inicia o chamado pela linha da lista de Contatos, com o setor próprio', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone } = unique()
+  const name = `Sônia ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  await page.getByRole('button', { name: `Novo chamado para ${name}` }).click()
+
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('combobox', { name: 'Setor' })).toHaveCount(0)
+  await expect(sheet).toContainText(name)
+  await expect(sheet).toContainText(`Prefeitura ${id}`)
+  await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Bom dia, seu chamado foi aberto.')
+  await sheet.getByRole('button', { name: 'Enviar' }).click()
+
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await expect(page.getByText('Chamado iniciado')).toBeVisible()
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(
+    page
+      .getByRole('region', { name: 'Conversa', exact: true })
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Bom dia, seu chamado foi aberto.' }),
+  ).toContainText('Enviada')
+  const detail = await page.request.get(`/api/tickets/${page.url().split('/').pop()}`)
+  const ticket = (await detail.json()) as { sector: { id: number } }
+  expect(ticket.sector.id).toBe(sector.id)
+})
+
+test('administrador escolhe o setor na janela aberta pela linha, mantendo o contato', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone } = unique()
+  const name = `Tadeu ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto(`/contatos?busca=${id}`)
+  await page.getByRole('button', { name: `Novo chamado para ${name}` }).click()
+
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  const sectorSelect = sheet.getByRole('combobox', { name: 'Setor' })
+  await expect(sectorSelect).toContainText('Escolha um setor')
+  await expect(sheet).toContainText(name)
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+
+  await sectorSelect.click()
+  await page.getByRole('option', { name: sector.name, exact: true }).click()
+  await expect(sheet).toContainText(name)
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeEnabled()
+  await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Bom dia, falei com a prefeitura.')
+  await sheet.getByRole('button', { name: 'Enviar' }).click()
+
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await expect(page.getByText('Chamado iniciado')).toBeVisible()
+  const detail = await page.request.get(`/api/tickets/${page.url().split('/').pop()}`)
+  const ticket = (await detail.json()) as { sector: { id: number } }
+  expect(ticket.sector.id).toBe(sector.id)
+})
+
+test('contato sem telefone não inicia chamado pela linha e explica o motivo', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id, phone } = unique()
+  const name = `Sem telefone ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+  await page.route('**/api/contacts?**', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+      },
+    })
+  })
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  await page.getByRole('button', { name: `Novo chamado para ${name}` }).click()
+
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('alert')).toContainText(
+    'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.',
+  )
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toHaveCount(0)
+  await expect(sheet.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
+
+  const tickets = await page.request.get(`/api/sectors/${sector.id}/tickets`)
+  const list = (await tickets.json()) as { contact: { name: string } }[]
+  expect(list.some((item) => item.contact.name === name)).toBe(false)
+})
+
+test('a linha leva ao chamado já aberto no setor, sem enviar mensagem', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone } = unique()
+  const name = `Vera ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: {
+          externalMessageId: `E2E-${id}`,
+          phone,
+          contactName: name,
+          body: 'Já estou com um chamado aberto',
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  await page.getByRole('button', { name: `Novo chamado para ${name}` }).click()
+
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await expect(page.getByText('O contato já tem um chamado aberto no setor.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
+    'Já estou com um chamado aberto',
+  )
+  await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
+})
+
+test('chamado que surge enquanto a mensagem é escrita não recebe a mensagem', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone } = unique()
+  const name = `Wagner ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  await page.getByRole('button', { name: `Novo chamado para ${name}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await sheet.getByRole('textbox', { name: 'Mensagem' }).fill(`Mensagem ${id} que não deve sair`)
+
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: {
+          externalMessageId: `E2E-${id}`,
+          phone,
+          contactName: name,
+          body: 'Escrevi enquanto o atendente digitava',
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+
+  await sheet.getByRole('button', { name: 'Enviar' }).click()
+
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await expect(
+    page.getByText('O contato já tem um chamado aberto no setor. A mensagem não foi enviada.'),
+  ).toBeVisible()
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await expect(conversation).toContainText('Escrevi enquanto o atendente digitava')
+  await expect(conversation).not.toContainText(`Mensagem ${id} que não deve sair`)
+})
