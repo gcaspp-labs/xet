@@ -12,7 +12,7 @@ Os comandos do xet que as skills rodam, a partir da raiz do repositório. Este a
 | Lint e formatação | `make lint` |
 | Caminhos sensíveis do merge-gate | `make check-sensitive-paths` (roda no `make lint`; falha se uma expressão do bloco `sensitive-paths` não casar com arquivo versionado ou tiver sintaxe inválida) |
 | Conferência do código gerado | `make check-generated` (sqlc, `go.mod`, a tabela de emojis das reações, que pede `npm ci` no frontend e o roda sozinho, e o limite do frontend, gerado de `helpdesk.MaxTextLength` por `go generate ./internal/features/helpdesk`; depois de mudar `backend/db/queries`, rode `make sqlc` antes) |
-| Protótipo de interface | `make dev-restart` na branch `prototype/*`, com a tela aberta na porta de frontend da pasta (`http://localhost:5173` mais o `XET_PORT_OFFSET`; o comando imprime o endereço), depois do preparo isolado descrito abaixo |
+| Protótipo de interface | `make dev-restart` na branch `prototype/*`, com a tela aberta na porta de frontend da pasta (`http://localhost:5173` mais o `XET_PORT_OFFSET`; o comando imprime o endereço), depois do preparo isolado descrito abaixo. Endereço para a pessoa abrir de outro aparelho: o nome do Tailscale da máquina na mesma porta (passo 6 abaixo) |
 
 ## Antes do PR
 
@@ -80,6 +80,15 @@ Numa branch `prototype/*`, o protótipo só mostra o design system que o `fronte
    O `npm ls` imprime a versão e a URL resolvida com o commit (ex.: `@gcaspp-labs/glab-design-system@2.0.0 (git+ssh://git@github.com/gcaspp-labs/glab-design-system.git#a583ac3e…)`), e é ele que prova o commit instalado; o `package.json` de dentro do pacote traz só nome e versão. Se a URL, o commit ou a versão não forem os do passo 2, pare sem subir o protótipo e avise a pessoa.
 
 5. Só então suba a tela, a partir da raiz do worktree: `make dev-restart`, no endereço que ele imprime.
+6. **Link ao vivo para a pessoa.** O frontend aceita o nome do Tailscale da máquina, então a pessoa abre o protótipo do computador ou do celular. Monte o endereço com o nome da máquina e a porta de frontend da pasta (5173 mais o `XET_PORT_OFFSET`; na pasta da Ana, 5473):
+
+   ```bash
+   host=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
+   port=$((5173 + $(sed -n 's/^XET_PORT_OFFSET=//p' .env.ports 2>/dev/null || echo 0)))
+   echo "http://$host:$port/<rota>?variant=A"
+   ```
+
+   Um link por versão, trocando o `?variant=`. Abra cada um com `curl -sf -o /dev/null` antes de publicar. O protótipo fica no ar até a pessoa responder; não rode `make dev-db-stop` nem derrube as portas da pasta no fim.
 
 Nunca aponte, copie ou linke o `node_modules` de outro worktree para o atual: cada branch `prototype/*` usa a sua própria instalação, e a preparação nunca altera, apaga nem aponta para a instalação de outra branch.
 
