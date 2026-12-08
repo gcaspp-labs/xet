@@ -163,20 +163,33 @@ await journey('close', async (t) => {
   )
 
   await t.step(
-    'Cancelar pelo X da fila, com a confirmação no item e sem motivo, dispensa o cadastro',
+    'Cancelar pelo X da fila, pela janela de mesclar e sem motivo, dispensa o cadastro',
     async () => {
       const golpe = t.customer('Paula Golpe')
       await phone.receive(golpe, 'Seu boleto venceu')
       await agentPage.getByRole('link', { name: 'Chamados', exact: true }).click()
       const queue = panelOf(agentPage)
       const x = queue.getByRole('button', { name: `Cancelar chamado de ${golpe.name}` })
-      // O X não cancela no primeiro clique: o próprio item pede confirmação, com o Voltar em foco.
+      // O X não cancela no primeiro clique: desde a #683, abre a janela "Mesclar com o último
+      // encerrado". Como o contato não tem atendimento encerrado, não há destino a mesclar, e o
+      // cancelamento segue disponível no rodapé da janela.
       await x.click()
-      await expect(queue).toContainText(`Cancelar o chamado de ${golpe.name}? Ele não é reaberto.`)
-      await expect(queue.getByRole('button', { name: 'Voltar' })).toBeFocused()
+      const merge = agentPage.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+      await expect(merge).toBeVisible()
+      await expect(merge).toContainText('Nenhum atendimento encerrado para mesclar')
+      await expect(merge.getByRole('button', { name: 'Mesclar com este atendimento' })).toHaveCount(
+        0,
+      )
+      await t.shot(agentPage, 'cancelamento-pela-janela')
+      await merge.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+      // A janela troca para o passo do cancelamento, com o motivo opcional vazio.
+      const cancel = agentPage.getByRole('dialog', { name: 'Cancelar chamado' })
+      await expect(cancel.getByLabel('Motivo (opcional)')).toHaveValue('')
+      await expect(cancel).toContainText(
+        'Sem o motivo, a conversa mostra só quem cancelou e quando.',
+      )
       await t.shot(agentPage, 'cancelamento-confirmar')
-      await expect(agentPage.getByRole('dialog', { name: 'Cancelar chamado' })).toHaveCount(0)
-      await queue.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+      await cancel.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
       await expect(agentPage.getByText('Chamado cancelado', { exact: true })).toBeVisible()
       await expect(queue.getByText(golpe.name)).toHaveCount(0)
       await agentPage.getByRole('link', { name: 'Atendimentos', exact: true }).click()
