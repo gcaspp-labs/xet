@@ -102,7 +102,7 @@ define run-e2e
 	cd ../frontend && DATABASE_URL="$(E2E_DATABASE_URL)" $(1)
 endef
 
-.PHONY: frontend-deps robot-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog test test-backend test-transcriber test-robot test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
+.PHONY: frontend-deps robot-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog check-frontend-limits test test-backend test-transcriber test-robot test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
 
 ## Desenvolvimento: banco em :5440, backend em :8090 e frontend em :5173 (com proxy para o backend),
 ## somadas ao XET_PORT_OFFSET do .env.ports da pasta, se houver.
@@ -165,8 +165,8 @@ robot/node_modules/.package-lock.json: robot/package.json robot/package-lock.jso
 dev-frontend: frontend-deps
 	cd frontend && BACKEND_URL=http://localhost:$(DEV_BACKEND_PORT) npm run dev -- --host --port $(DEV_FRONTEND_PORT) --strictPort
 
-## Confere se o código gerado (sqlc, tabela de emojis das reações) e o go.mod estão em dia com o que foi commitado.
-check-generated: sqlc check-emoji-catalog
+## Confere se o código gerado (sqlc, tabela de emojis das reações, limite do frontend) e o go.mod estão em dia com o que foi commitado.
+check-generated: sqlc check-emoji-catalog check-frontend-limits
 	cd backend && go mod tidy
 	@git diff --exit-code -- backend/internal/db backend/go.mod backend/go.sum || \
 		(echo "Código gerado desatualizado: rode make sqlc e go mod tidy e commite o resultado." && exit 1)
@@ -180,6 +180,13 @@ check-emoji-catalog: frontend-deps
 	cd backend && go test ./internal/features/helpdesk -count=1 -run '^TestEmojiCatalogFollowsThePicker$$' -update-emoji-catalog
 	@git diff --exit-code -- backend/internal/features/helpdesk/emoji_catalog.txt || \
 		(echo "Tabela de emojis desatualizada: com npm ci no frontend, rode em backend/ go test ./internal/features/helpdesk -run TestEmojiCatalogFollowsThePicker -update-emoji-catalog e commite o resultado." && exit 1)
+
+## Regera o limite do frontend (frontend/src/lib/limits.ts) a partir de helpdesk.MaxTextLength e falha
+## se ele mudar. Roda só o teste do limite, sem -race nem banco.
+check-frontend-limits:
+	cd backend && go test ./internal/features/helpdesk -count=1 -run '^TestFrontendLimitsFollowTheBackend$$' -update-frontend-limits
+	@git diff --exit-code -- frontend/src/lib/limits.ts || \
+		(echo "Limite do frontend desatualizado: rode em backend/ go test ./internal/features/helpdesk -run TestFrontendLimitsFollowTheBackend -update-frontend-limits e commite o resultado." && exit 1)
 
 ## Testes: integração do backend e ponta a ponta com Playwright.
 test: test-backend test-e2e
