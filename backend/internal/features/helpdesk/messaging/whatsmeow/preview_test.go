@@ -11,9 +11,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// The card of a link of a received text comes from the message itself: the
-// title, the description, the address and the JPEG thumbnail the provider
-// delivered (spec #511). The server never opens the site.
 func TestLinkPreviewComesFromTheReceivedText(t *testing.T) {
 	a, rec, _ := newTestAdapter(t)
 	s := &session{sectorID: 7, adapter: a}
@@ -68,7 +65,6 @@ func TestLinkPreviewComesFromTheReceivedText(t *testing.T) {
 		}
 	}
 
-	// A text sent from the phone of the sector never carries the card.
 	if got := receive("PV-OWN", true, ext("Notícia do dia", "https://exemplo.com/noticia")); got != nil {
 		t.Fatalf("sent from the phone: preview = %+v, want none", got)
 	}

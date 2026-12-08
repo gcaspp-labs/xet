@@ -8,7 +8,6 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
-// logger sends the Whatsmeow logs to the structured log of the service.
 type logger struct {
 	l      *slog.Logger
 	module string
@@ -19,7 +18,6 @@ func newLogger(l *slog.Logger, module string) waLog.Logger {
 }
 
 func (w logger) log(level slog.Level, msg string, args []any) {
-	// The Whatsmeow logger interface carries no context.
 	w.l.Log(context.Background(), level, fmt.Sprintf(msg, args...), "component", "whatsmeow", "module", w.module)
 }
 

@@ -22,11 +22,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/testdb"
 )
 
-// The store keys each device by its full JID, with the device part, while the
-// sector keeps the account without it. These tests insert devices the way a
-// real pairing saves them, which the fake adapter does not show. They do not
-// run in parallel: New sets package globals of Whatsmeow.
-
 type recorder struct {
 	mu     sync.Mutex
 	events []messaging.Event
@@ -67,8 +62,6 @@ func newTestAdapter(t *testing.T) (*Adapter, *recorder, *syncBuffer) {
 	return newTestAdapterAt(t, slog.LevelInfo)
 }
 
-// newTestAdapterAt builds the adapter with the given log level, so a test can
-// read the debug lines too.
 func newTestAdapterAt(t *testing.T, level slog.Level) (*Adapter, *recorder, *syncBuffer) {
 	t.Helper()
 	logs := &syncBuffer{}
@@ -81,13 +74,11 @@ func newTestAdapterAt(t *testing.T, level slog.Level) (*Adapter, *recorder, *syn
 	return a, rec, logs
 }
 
-// storeDevice saves a paired device under its full JID, as Whatsmeow does.
 func storeDevice(t *testing.T, a *Adapter, user string, device uint16) types.JID {
 	t.Helper()
 	jid := types.JID{User: user, Device: device, Server: types.DefaultUserServer}
 	d := a.container.NewDevice()
 	d.ID = &jid
-	// Placeholder pairing data, with the sizes the store checks.
 	d.Account = &waAdv.ADVSignedDeviceIdentity{
 		Details:             []byte{1},
 		AccountSignature:    make([]byte, 64),
@@ -185,9 +176,6 @@ func assertLoggedOut(t *testing.T, rec *recorder, sectorID int64) {
 	}
 }
 
-// Shared contacts arrive as vCards, one in ContactMessage or several in
-// ContactsArrayMessage; the session turns them into neutral cards, and a vCard
-// it cannot read into an unsupported message, never an error.
 func TestContactsBecomeNeutralCards(t *testing.T) {
 	a, rec, _ := newTestAdapter(t)
 	s := &session{sectorID: 7, adapter: a}
@@ -297,11 +285,6 @@ func TestContactsBecomeNeutralCards(t *testing.T) {
 	}
 }
 
-// The neutral card goes as the ContactMessage WhatsApp Web sends: the display
-// name and a vCard with the name, the phone with its waid and the
-// organization with the municipality, which reads back as the same card. As
-// a reply it carries the context of the quote, and a quoted card has the
-// snippet contact with its name, received and sent.
 func TestContactCardBecomesContactMessage(t *testing.T) {
 	a, rec, _ := newTestAdapter(t)
 	sector := storeDevice(t, a, "5511900001111", 3)
@@ -328,12 +311,10 @@ func TestContactCardBecomesContactMessage(t *testing.T) {
 	if back, ok := contactCard(m); !ok || !reflect.DeepEqual(back, card) {
 		t.Fatalf("vCard read back = %+v, want %+v", back, card)
 	}
-	// A phone without WhatsApp goes without waid.
 	if v := vcardOf(messaging.ContactCard{Name: "Sem WhatsApp", Phones: []messaging.ContactPhone{{Phone: "551140221000"}}}); !strings.Contains(v, "\nTEL;type=CELL:+551140221000\n") || strings.Contains(v, "ORG:") {
 		t.Fatalf("vCard without waid nor organization = %q", v)
 	}
 
-	// As a reply, quoting a card the sector sent.
 	to := contactChat
 	quote := &messaging.Quote{ExternalMessageID: "OUT-CT", FromSector: true, Snippet: &messaging.QuoteSnippet{Type: messaging.TypeContact, Text: "João Silva"}}
 	reply := contactContent(card, replyContext(cli, to, quote)).GetContactMessage().GetContextInfo()
@@ -341,12 +322,10 @@ func TestContactCardBecomesContactMessage(t *testing.T) {
 		reply.GetQuotedMessage().GetContactMessage().GetDisplayName() != "João Silva" {
 		t.Fatalf("reply context = %v", reply)
 	}
-	// The quoted card reads back as the snippet it came from.
 	if sn := snippet(reply.GetQuotedMessage()); !reflect.DeepEqual(sn, quote.Snippet) {
 		t.Fatalf("snippet of the quoted card = %+v", sn)
 	}
 
-	// The customer quotes a card, one or several: the snippet is the name of the first.
 	at := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 	s := &session{sectorID: 7, adapter: a}
 	quoting := func(id string, quoted *waE2E.Message) *events.Message {
@@ -377,11 +356,6 @@ func TestContactCardBecomesContactMessage(t *testing.T) {
 	}
 }
 
-// The card of the register has no WhatsApp account: the send asks WhatsApp
-// for it by the phone and puts the account it answers (with or without the
-// ninth digit) as the waid. A phone without WhatsApp still goes, without
-// waid; an error of the query fails the send, before anything is sent, and
-// the card it got stays as it was, for "Reenviar" to ask again.
 func TestContactCardGetsItsWhatsAppIDFromThePhone(t *testing.T) {
 	registered := messaging.ContactCard{
 		Name:         "Carla Souza",
@@ -403,7 +377,6 @@ func TestContactCardGetsItsWhatsAppIDFromThePhone(t *testing.T) {
 		return contactContent(card, nil).GetContactMessage().GetVcard(), nil
 	}
 
-	// Resolved: WhatsApp answers the account without the ninth digit.
 	onWhatsApp := answer([]types.IsOnWhatsAppResponse{{Query: "+5511977776666", JID: types.NewJID("551177776666", types.DefaultUserServer), IsIn: true}}, nil)
 	v, err := vcardSent(onWhatsApp)
 	if err != nil || !strings.Contains(v, "\nTEL;type=CELL;waid=551177776666:+5511977776666\n") {
@@ -416,7 +389,6 @@ func TestContactCardGetsItsWhatsAppIDFromThePhone(t *testing.T) {
 		t.Fatalf("the card it got changed: %+v", registered)
 	}
 
-	// A phone that already has its account is not asked again.
 	asked = nil
 	known := registered
 	known.Phones = []messaging.ContactPhone{{Phone: "5511977776666", WhatsAppID: "551177776666"}}
@@ -424,7 +396,6 @@ func TestContactCardGetsItsWhatsAppIDFromThePhone(t *testing.T) {
 		t.Fatalf("known account: card %+v, err %v, asked %v", card, err, asked)
 	}
 
-	// Without WhatsApp: the card goes, without waid.
 	for name, resp := range map[string][]types.IsOnWhatsAppResponse{
 		"not in":    {{Query: "+5511977776666", IsIn: false}},
 		"no answer": nil,
@@ -435,7 +406,6 @@ func TestContactCardGetsItsWhatsAppIDFromThePhone(t *testing.T) {
 		}
 	}
 
-	// The query fails: no message to send, and the error says why.
 	queryErr := errors.New("websocket not connected")
 	if v, err := vcardSent(answer(nil, queryErr)); !errors.Is(err, queryErr) || v != "" {
 		t.Fatalf("query error: vCard %q, err %v", v, err)

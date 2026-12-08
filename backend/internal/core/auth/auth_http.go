@@ -17,7 +17,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// Handler serves the login routes and the session middleware.
 type Handler struct {
 	logger       *slog.Logger
 	service      *Service
@@ -25,15 +24,10 @@ type Handler struct {
 	trustProxy   bool
 }
 
-// NewHandler creates the handler. secureCookie sets the Secure flag on the
-// session cookie; it is disabled only in development over plain HTTP. trustProxy
-// takes the client IP from X-Forwarded-For; it is enabled only when the backend
-// is reachable just through the reverse proxy, or the header could be forged.
 func NewHandler(logger *slog.Logger, service *Service, secureCookie, trustProxy bool) *Handler {
 	return &Handler{logger: logger, service: service, secureCookie: secureCookie, trustProxy: trustProxy}
 }
 
-// Routes registers the login routes, the only ones open without a session.
 func (h *Handler) Routes(r chi.Router) {
 	r.Post("/auth/login", h.login)
 	r.Post("/auth/logout", h.logout)
@@ -44,14 +38,11 @@ const SessionCookie = "xet_session"
 
 type userKey struct{}
 
-// CurrentUser returns the user set by RequireUser.
-
 func CurrentUser(ctx context.Context) User {
 	u, _ := ctx.Value(userKey{}).(User)
 	return u
 }
 
-// UserResponse is a user as the API shows it.
 type UserResponse struct {
 	ID       int64       `json:"id"`
 	Name     string      `json:"name"`
@@ -128,8 +119,6 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, toUserResponse(user))
 }
 
-// clientIP is the address of the connection or, behind the trusted proxy, the
-// last value of X-Forwarded-For, the only one the proxy itself writes.
 func (h *Handler) clientIP(r *http.Request) string {
 	if h.trustProxy {
 		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
@@ -158,8 +147,6 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, toUserResponse(CurrentUser(r.Context())))
 }
 
-// RequireUser rejects requests without a valid session (401) and renews the
-// session cookie of valid ones.
 func (h *Handler) RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := SessionToken(r)
@@ -178,7 +165,6 @@ func (h *Handler) RequireUser(next http.Handler) http.Handler {
 	})
 }
 
-// RequireRole rejects users without one of the roles (403). Use after RequireUser.
 func RequireRole(roles ...db.UserRole) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -191,9 +177,6 @@ func RequireRole(roles ...db.UserRole) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireSector rejects users without access to the sector named by the URL
-// parameter (403): agents and supervisors only reach their own sector, admins
-// reach all. Use after RequireUser.
 func RequireSector(param string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
