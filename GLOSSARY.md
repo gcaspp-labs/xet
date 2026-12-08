@@ -54,6 +54,10 @@ _Evite_: resposta pronta, modelo
 O texto que registra como o chamado foi resolvido, vindo de uma solução ou digitado no formulário.
 _Evite_: solução, resposta
 
+**Lançamento no legado** (`legacy_launches`):
+O registro de um atendimento no sistema legado da 4R, feito por um robô pela tela porque o legado não tem API. Cada chamado tem no máximo um, com a situação A lançar, Lançado (com o número e a data que o legado devolveu) ou Erro (com o tipo e o motivo); só entram os atendimentos encerrados normalmente e os avulsos.
+_Evite_: exportação, integração, sincronização
+
 ### Pessoas e acesso
 
 **Atendente** (`user_role = 'agent'`):
