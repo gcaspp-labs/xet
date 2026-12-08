@@ -27,7 +27,7 @@ O chamado que o responsável deixou parado, com um motivo, porque depende de out
 _Evite_: em espera, aguardando, pausado
 
 **Mesclado** (`closure_type = 'merged'`):
-O chamado cujas mensagens passaram para um pendente do mesmo contato e setor, que foi retomado a partir dele (`merged_into_ticket_id`). Fica em Atendimentos com o link para o chamado de destino e não conta como encerrado.
+O chamado cujas mensagens passaram para um pendente do mesmo contato e setor, retomado a partir dele, ou para um atendimento encerrado do mesmo contato, setor e canal WhatsApp (`merged_into_ticket_id`). Fica em Atendimentos com o link "Ver chamado <protocolo>" do destino e não conta como encerrado nem como cancelado no Dashboard.
 _Evite_: unido, juntado, duplicado
 
 **Responsável** (`assignee_id`):
