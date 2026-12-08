@@ -27,15 +27,7 @@ select
 from (
     select
         t.created_by_id,
-        coalesce(t.created_by_id,
-            (select coalesce(ta.assignee_id, (al.changes -> 'assignee_id' ->> 'to')::bigint)
-             from audit_logs al
-             left join tickets ta on ta.id = (al.changes -> 'merged_into_ticket_id' ->> 'to')::bigint
-             where al.ticket_id = t.id
-               and al.changes -> 'assignee_id' ->> 'from' is null
-               and al.changes -> 'assignee_id' ->> 'to' is not null
-             order by al.id
-             limit 1)) as started_by,
+        coalesce(t.created_by_id, ticket_first_assignment(t.id)) as started_by,
         -- A merged ticket (#335, #341) left its messages in the pending one, so
         -- the first message that opened it comes from the ticket_merged audit.
         t.previous_ticket_id is not null or (t.created_by_id is null
@@ -144,16 +136,9 @@ from (
     select t.sector_id, coalesce(t.created_by_id, first_assignment.user_id),
         0, 1, 0, 0, 0, 0, 0::float8
     from tickets t
-    left join lateral (
-        select coalesce(target.assignee_id, (a.changes -> 'assignee_id' ->> 'to')::bigint) as user_id
-        from audit_logs a
-        left join tickets target on target.id = (a.changes -> 'merged_into_ticket_id' ->> 'to')::bigint
-        where a.ticket_id = t.id
-          and a.changes -> 'assignee_id' ->> 'from' is null
-          and a.changes -> 'assignee_id' ->> 'to' is not null
-        order by a.id
-        limit 1
-    ) first_assignment on true
+    cross join lateral (
+        select ticket_first_assignment(t.id) as user_id
+    ) first_assignment
     where t.channel <> 'phone'
       and coalesce(t.created_by_id, first_assignment.user_id) is not null
       and (t.created_by_id is not null or (t.previous_ticket_id is null and coalesce(

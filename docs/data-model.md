@@ -654,10 +654,11 @@ Registros de auditoria nunca são alterados nem excluídos.
 
 ## Funções do banco
 
-Duas funções guardam regras que o Dashboard repetia nas suas consultas, `DashboardClosures` e `DashboardByAssignee` (migração 00040, [#452](https://github.com/gcaspp-labs/xet/issues/452)):
+Estas funções guardam regras que o Dashboard repetia nas suas consultas (migrações 00040 e 00049, [#452](https://github.com/gcaspp-labs/xet/issues/452) e [#711](https://github.com/gcaspp-labs/xet/issues/711)):
 
 - `ticket_handling_start(channel ticket_channel, started_at timestamptz, assigned_at timestamptz) → timestamptz`: devolve o momento em que o atendimento começou. No canal `phone`, é o `started_at` atual, o início informado no registro por telefone, que a correção pode mudar; nos demais canais, o `assigned_at`, a primeira vez que alguém assumiu. É imutável e marcada como segura para plano paralelo, porque depende só dos argumentos.
 - `ticket_pending_seconds(ticket_id bigint) → double precision`: devolve quantos segundos o chamado ficou pendente, lendo a auditoria do chamado uma vez. Cada `ticket_pending` termina na retomada seguinte, por ordem de id (`ticket_resumed` ou `ticket_resumed_by_merge`) e, na mesclagem de um atendimento encerrado (`ticket_closed_by_merge`), no momento em que o chamado mesclado foi assumido, ou no próprio registro quando ele nunca foi assumido; como o fim pode ser anterior ao início, a diferença nunca é negativa. Um período pendente que ainda não terminou fica de fora, e a função devolve `0` quando o chamado nunca ficou pendente. É estável, porque só lê dados, e marcada como segura para plano paralelo, para o Postgres poder usar plano paralelo nas consultas do Dashboard.
+- `ticket_first_assignment(ticket_id bigint) → bigint`: devolve quem conta como o primeiro atendente que assumiu o chamado, pela primeira mudança de `assignee_id` de vazio para alguém na auditoria, e `null` quando não há esse registro. Na mesclagem direta da fila num atendimento encerrado, a mudança guarda o destino e a função devolve o responsável desse atendimento ou, sem responsável, quem fez a mesclagem. É estável, porque só lê dados, e marcada como segura para plano paralelo.
 
 O tempo de atendimento é `ended_at - ticket_handling_start(...) - ticket_pending_seconds(t.id)`, nunca negativo; cancelados, mesclados e os que terminam antes do início ficam fora da média (as regras estão em [features/dashboard.md](features/dashboard.md), regras 11 e 15).
 
