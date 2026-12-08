@@ -36,8 +36,9 @@ from (
     select
         t.created_by_id,
         coalesce(t.created_by_id,
-            (select (al.changes -> 'assignee_id' ->> 'to')::bigint
+            (select coalesce(ta.assignee_id, (al.changes -> 'assignee_id' ->> 'to')::bigint)
              from audit_logs al
+             left join tickets ta on ta.id = (al.changes -> 'merged_into_ticket_id' ->> 'to')::bigint
              where al.ticket_id = t.id
                and al.changes -> 'assignee_id' ->> 'from' is null
                and al.changes -> 'assignee_id' ->> 'to' is not null
@@ -77,11 +78,7 @@ type DashboardArrivalsRow struct {
 	Started  int64
 }
 
-// Tickets that arrived in the period, received or started by the team. The
-// assignee filter is who started the ticket in the system or, when the
-// sector's phone opened it without an author (#711), the first one who assumed
-// it. That first assignment is the first audit row that took the ticket from
-// no one to someone: later transfers only change the current assignee.
+// Tickets that arrived in the period, received or started by the team.
 func (q *Queries) DashboardArrivals(ctx context.Context, arg DashboardArrivalsParams) (DashboardArrivalsRow, error) {
 	row := q.db.QueryRow(ctx, dashboardArrivals,
 		arg.AssigneeID,
@@ -115,15 +112,13 @@ from (
       and ($4::bigint is null or t.assignee_id = $4)
       and ($5::bigint is null or t.organization_id = $5)
     union all
-    -- Iniciados: o autor da abertura ou, no chamado que o celular do setor
-    -- abriu sem autor (#711), o primeiro que assumiu. Sem esse registro, o
-    -- chamado não faz linha e fica só na diferença da linha "Sem atendente".
     select t.sector_id, coalesce(t.created_by_id, first_assignment.user_id),
         0, 1, 0, 0, 0, 0, 0::float8
     from tickets t
     left join lateral (
-        select (a.changes -> 'assignee_id' ->> 'to')::bigint as user_id
+        select coalesce(target.assignee_id, (a.changes -> 'assignee_id' ->> 'to')::bigint) as user_id
         from audit_logs a
+        left join tickets target on target.id = (a.changes -> 'merged_into_ticket_id' ->> 'to')::bigint
         where a.ticket_id = t.id
           and a.changes -> 'assignee_id' ->> 'from' is null
           and a.changes -> 'assignee_id' ->> 'to' is not null
@@ -207,10 +202,7 @@ type DashboardByAssigneeRow struct {
 // One row per person and sector, with the rules of the numbers above. Only
 // what counts makes a row, so nobody appears with everything at zero. A merged
 // ticket counts nowhere in the closings, so its assignee does not make a row
-// with it either. A started ticket opened by the sector's phone without an
-// author credits the first one who assumed it (#711); without that record it
-// makes no row and stays only in the "Sem atendente" difference. With a module,
-// only the closings that apply to it count. With
+// with it either. With a module, only the closings that apply to it count. With
 // a channel, the tickets in progress and the started ones do not make a row:
 // the channel does not apply to those numbers, and the closings are the numbers
 // of the channel.

@@ -654,8 +654,6 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 		t.Fatalf("wait = %v", got)
 	}
 
-	// O iniciado pelo celular do setor, agora assumido pela Ana, também credita Iniciados
-	// a ela (#711).
 	ana := url.Values{"assigneeId": {fmt.Sprint(d.ana.ID)}}
 	if got := d.number(d.supToken, ana, "started"); got != 2 {
 		t.Fatalf("started by Ana = %v", got)
@@ -690,7 +688,6 @@ func TestDashboardCreditsThePhoneStartedTicketToTheFirstAssignee(t *testing.T) {
 	ticket := d.phoneTicket(d.contab.ID, d.orgA)
 	d.setTimes(ticket.ID, ticketTimes{arrived: &dashboardNoon})
 
-	// Antes da primeira assunção, conta no Total e em ninguém.
 	if got := d.number(d.supToken, query, "started"); got != 1 {
 		t.Fatalf("started before the assignment = %v", got)
 	}
@@ -708,7 +705,6 @@ func TestDashboardCreditsThePhoneStartedTicketToTheFirstAssignee(t *testing.T) {
 		t.Fatalf("started by Ana = %v", got)
 	}
 
-	// A transferência não muda nem duplica o crédito.
 	if resp := d.e.transfer(ticket.ID, d.bia.ID, d.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -719,7 +715,6 @@ func TestDashboardCreditsThePhoneStartedTicketToTheFirstAssignee(t *testing.T) {
 		t.Fatalf("started by Bia = %v", got)
 	}
 
-	// Devolver à fila e ser assumido por outra pessoa também não move o crédito.
 	if resp := d.e.returnToQueue(ticket.ID, d.biaToken); resp.Status != http.StatusOK {
 		t.Fatalf("return: status %d", resp.Status)
 	}
@@ -730,7 +725,6 @@ func TestDashboardCreditsThePhoneStartedTicketToTheFirstAssignee(t *testing.T) {
 		t.Fatalf("rows after the return = %v", rows)
 	}
 
-	// Encerrar não duplica a contagem.
 	d.close(ticket.ID, d.biaToken, d.form(d.orgA, d.modA))
 	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 {
 		t.Fatalf("rows after the closing = %v", rows)
@@ -747,7 +741,6 @@ func TestDashboardCountsThePhoneStartedTicketOnTheArrivalPeriod(t *testing.T) {
 	if resp := d.e.assign(ticket.ID, d.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Assumido fora do período escolhido: Iniciados segue a data da abertura.
 	d.setTimes(ticket.ID, ticketTimes{arrived: &dashboardNoon})
 
 	ana := d.ana.Name + "/Contabilidade"
@@ -779,15 +772,12 @@ func TestDashboardCreditsOldPhoneStartedTicketsOnlyWithARecordOfTheFirstAssignee
 	query := filtered("sectorId", d.contab.ID)
 	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
 
-	// Chamado antigo sem o histórico de quem assumiu: o responsável atual não inventa autoria.
 	unrecorded := d.phoneTicket(d.contab.ID, d.orgA)
 	if _, err := d.e.Pool.Exec(t.Context(), `
 		update tickets set status = 'in_progress', assignee_id = $2, assigned_at = $3 where id = $1`,
 		unrecorded.ID, d.ana.ID, dashboardNoon); err != nil {
 		t.Fatal(err)
 	}
-	// Chamado antigo com o primeiro atendente no histórico: o crédito vai para ele, mesmo
-	// depois da transferência para outra pessoa.
 	recorded := d.phoneTicket(d.contab.ID, d.orgB)
 	if resp := d.e.assign(recorded.ID, d.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
@@ -806,6 +796,46 @@ func TestDashboardCreditsOldPhoneStartedTicketsOnlyWithARecordOfTheFirstAssignee
 	}
 	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID), "started"); got != 1 {
 		t.Fatalf("started by Ana = %v", got)
+	}
+}
+
+func TestDashboardCreditsTheMergedPhoneStartedTicketToTheTargetOwner(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	query := filtered("sectorId", d.contab.ID)
+	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
+
+	contact, phone := d.contact(d.orgA)
+	target := d.e.queuedTicket(d.contab.ID, fmt.Sprintf("IN-%d", d.next()), phone)
+	if resp := d.e.assign(target.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign target: status %d, body %v", resp.Status, resp.Body)
+	}
+	d.close(target.ID, d.anaToken, d.form(d.orgA, d.modA))
+	d.setTimes(target.ID, ticketTimes{arrived: &dashboardNoon})
+
+	d.e.sendOutside(d.contab.ID, text(fmt.Sprintf("OUT-%d", d.next()), phone+"@s.whatsapp.net", phone, "Bom dia"))
+	merged := d.openTicket(d.contab.ID, contact)
+	d.setTimes(merged.ID, ticketTimes{arrived: &dashboardNoon})
+
+	if resp := d.e.mergeIntoClosed(merged.ID, d.biaToken, "queue", target.ID); resp.Status != http.StatusOK {
+		t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	if got := d.number(d.supToken, query, "started"); got != 1 {
+		t.Fatalf("started = %v", got)
+	}
+	order, rows := d.rows(d.supToken, query)
+	if len(order) != 1 || order[0] != ana || rows[ana]["started"] != 1 {
+		t.Fatalf("rows after the merge = %v %v", order, rows)
+	}
+	if row, ok := rows[bia]; ok {
+		t.Fatalf("rows credited to the one who merged = %v", row)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID), "started"); got != 1 {
+		t.Fatalf("started by Ana = %v", got)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.bia.ID), "started"); got != 0 {
+		t.Fatalf("started by Bia = %v", got)
 	}
 }
 

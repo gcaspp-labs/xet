@@ -1070,7 +1070,6 @@ test('iniciados pelo celular do setor ficam em "Sem atendente" até alguém assu
     'Sem atendente: chamados iniciados pelo celular do setor, ainda sem registro de quem assumiu primeiro.',
   )
 
-  // Depois da primeira assunção, o crédito vai para quem assumiu e a linha sem pessoa some.
   const assigned = await assignNext(baseURL!, sector.id, agent)
   await assigned.api.dispose()
   await expect(
