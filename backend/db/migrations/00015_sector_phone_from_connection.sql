@@ -1,8 +1,4 @@
 -- +goose Up
--- O telefone do setor vem do número lido no QR code (modelo-dados.md, sectors).
--- O digitado em setor sem conta vinculada não foi lido de nenhum aparelho e
--- poderia bloquear o número certo em outro setor; o dos vinculados é
--- substituído na próxima conexão.
 alter table sectors
     alter column phone drop not null,
     add column connection_error text;

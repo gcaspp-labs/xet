@@ -1,7 +1,4 @@
 -- +goose Up
--- Cartões da mensagem de contato (#323, spec #312, docs/data-model.md). Só
--- acréscimo: as mensagens existentes ficam sem cartões, sem mudar mais nada
--- nelas. Os cartões são o que veio na mensagem, sem ligação com contacts.
 alter table messages
     add column contact_cards jsonb,
     add constraint messages_contact_cards check (
@@ -11,7 +8,6 @@ alter table messages
     );
 
 -- +goose Down
--- Falha se já houver mensagem de contato: apagar os cartões perderia mensagens.
 -- +goose StatementBegin
 do $$
 begin

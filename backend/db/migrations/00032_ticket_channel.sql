@@ -1,8 +1,4 @@
 -- +goose Up
--- Canal do chamado e registro por telefone (#316, spec #311, docs/data-model.md).
--- Só acréscimo: os chamados existentes ficam com o padrão WhatsApp, sem mudar
--- mais nada neles. O registro por telefone nasce e fica encerrado, e a chave
--- de idempotência da tela impede que o duplo clique crie dois registros.
 create type ticket_channel as enum ('whatsapp', 'phone');
 
 alter table tickets
@@ -15,7 +11,6 @@ create unique index tickets_client_request_id_key on tickets (client_request_id)
     where client_request_id is not null;
 
 -- +goose Down
--- Falha se já houver registro por telefone: apagá-lo perderia atendimentos.
 -- +goose StatementBegin
 do $$
 begin

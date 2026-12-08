@@ -1,13 +1,4 @@
 -- name: ListTicketAssignmentLogs :many
--- Start, assignment, transfers, return to the queue, pending and resuming, the
--- resuming from a new ticket (the merge), the merge of an attended one into
--- this ticket when it was pending or already closed (with the protocol of the
--- merged one and, in the pending, the reason of its cancellation), closing,
--- cancellation and corrections of the
--- ticket, oldest first, with the names of
--- the actor, of the previous and new assignees and of the target of a transfer between sectors. The
--- transfer between sectors that opened this ticket (written on the origin) comes too, with the sector
--- it came from, so the destination sees it among its messages.
 select
     a.id, a.action, a.created_at,
     coalesce(a.reason, a.changes -> 'transfer_reason' ->> 'to') as reason,
@@ -31,17 +22,12 @@ where (
 order by a.created_at, a.id;
 
 -- name: GetTicketCancellationReason :one
--- Motivo do cancelamento do chamado, que a mesclagem de um encerrado leva para o
--- pendente: o cancelamento guarda o motivo na auditoria do próprio chamado.
 select a.reason from audit_logs a
 where a.ticket_id = @ticket_id and a.action = 'ticket_cancelled'
 order by a.id desc
 limit 1;
 
 -- name: ListTicketCorrections :many
--- Corrections of the closed ticket in the order they were written (each one
--- holds the lock of the ticket, so the id follows that order), with the name
--- of the author.
 select a.id, a.created_at, a.reason, a.changes, a.actor_id, u.name as actor_name
 from audit_logs a
 left join users u on u.id = a.actor_id

@@ -29,7 +29,6 @@ type CountOrganizationsParams struct {
 	MunicipalityID int64
 }
 
-// Counts the organizations SearchOrganizations finds, with the same filter.
 func (q *Queries) CountOrganizations(ctx context.Context, arg CountOrganizationsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countOrganizations, arg.NamePatterns, arg.CnpjPatterns, arg.MunicipalityID)
 	var count int64
@@ -197,15 +196,6 @@ type SearchOrganizationsRow struct {
 	MunicipalityName string
 }
 
-// An empty query lists them all. name_patterns and cnpj_patterns hold one entry
-// per word of the query, in the same order: name_patterns are ILIKE patterns
-// compared without accents with the names of the organization and its
-// municipality, and cnpj_patterns are LIKE patterns, empty when the word cannot
-// be part of a CNPJ. Every word has to match in at least one of them, and the
-// order of the words doesn't matter. A zero municipality disables that filter.
-// Keep the filter equal to CountOrganizations. Sorts by the name (default), the
-// municipality or the CNPJ (organizations without one last), ignoring case and
-// accents, then by the name, the municipality and the id, in the same direction.
 func (q *Queries) SearchOrganizations(ctx context.Context, arg SearchOrganizationsParams) ([]SearchOrganizationsRow, error) {
 	rows, err := q.db.Query(ctx, searchOrganizations,
 		arg.NamePatterns,
