@@ -26,10 +26,6 @@ type contactPhotoRow struct {
 	CheckedAt        *time.Time
 }
 
-// serveProfilePictures starts the provider image server the fake points its
-// picture URLs to, serving the generated images of the contacts. The fake
-// builds the URLs from this base, so the backend downloads them as it would
-// download from WhatsApp.
 func (e *testEnv) serveProfilePictures() {
 	e.T.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,8 +74,6 @@ func (e *testEnv) contactIDByPhone(phone string) int64 {
 	return id
 }
 
-// backdatePhotoCheck moves the last picture attempt of the contact to more
-// than 24 hours ago, so the next ticket looks it up again.
 func (e *testEnv) backdatePhotoCheck(contactID int64) {
 	e.T.Helper()
 	if _, err := e.Pool.Exec(e.T.Context(),
@@ -88,7 +82,6 @@ func (e *testEnv) backdatePhotoCheck(contactID int64) {
 	}
 }
 
-// wantPhotoStored checks the contact and the two stored files of the picture.
 func (e *testEnv) wantPhotoStored(contactID int64, providerID string) {
 	e.T.Helper()
 	p := e.contactPhoto(contactID)
@@ -123,10 +116,6 @@ func (e *testEnv) wantNoPhoto(contactID int64) {
 	}
 }
 
-// TestReceivedMessageFetchingPicture proves the ticket opened by a received
-// message looks up the profile picture of the contact, stores the thumbnail
-// and the full image and records the references, the provider id and the
-// attempt (spec #482).
 func TestReceivedMessageFetchingPicture(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -144,15 +133,12 @@ func TestReceivedMessageFetchingPicture(t *testing.T) {
 	contactID := e.contactIDByPhone(phone)
 	e.wantPhotoStored(contactID, providerID)
 
-	// The ticket and its message are intact: the picture added no message.
 	tickets := e.tickets(contab.ID)
 	if len(tickets) != 1 || len(e.messages(tickets[0].ID)) != 1 {
 		t.Fatalf("tickets = %+v, messages = %+v", tickets, e.messages(tickets[0].ID))
 	}
 }
 
-// TestStartConversationFetchingPicture proves "Novo atendimento" also looks up
-// the picture (spec #482).
 func TestStartConversationFetchingPicture(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -181,8 +167,6 @@ func TestStartConversationFetchingPicture(t *testing.T) {
 	e.wantPhotoStored(contactID, providerID)
 }
 
-// TestStartResolvesPhoneBeforePicture proves a contact without a provider id
-// is resolved by its phone before the picture lookup (spec #482).
 func TestStartResolvesPhoneBeforePicture(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -196,7 +180,6 @@ func TestStartResolvesPhoneBeforePicture(t *testing.T) {
 	org := e.Organization(adminToken, "Prefeitura de Santos", "")
 	contactID := e.Contact(adminToken, "Carla Souza", "5513988881111", org, sector.ID)
 
-	// The fake resolves the phone to this provider contact id.
 	providerID := e.WhatsApp.SetProfilePicture("5513988881111@fake")
 
 	resp := e.startConversation(sector.ID, contactID, token, requestC, "Bom dia, Carla.")
@@ -208,9 +191,6 @@ func TestStartResolvesPhoneBeforePicture(t *testing.T) {
 	e.wantPhotoStored(contactID, providerID)
 }
 
-// TestResolveWithoutWhatsAppLeavesTheContactWithoutPicture proves a phone
-// without WhatsApp ends the lookup as "no picture", without failing the start
-// and still counting the attempt (spec #482).
 func TestResolveWithoutWhatsAppLeavesTheContactWithoutPicture(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -223,7 +203,6 @@ func TestResolveWithoutWhatsAppLeavesTheContactWithoutPicture(t *testing.T) {
 	org := e.Organization(adminToken, "Prefeitura de Santos", "")
 	contactID := e.Contact(adminToken, "Carla Souza", "5513988881111", org, sector.ID)
 
-	// The phone has no account in the provider.
 	e.WhatsApp.FailNextResolveContact(sector.ID, messaging.ErrContactNotFound)
 	resp := e.startConversation(sector.ID, contactID, token, requestC, "Bom dia, Carla.")
 	if resp.Status != http.StatusCreated {
@@ -243,9 +222,6 @@ func TestResolveWithoutWhatsAppLeavesTheContactWithoutPicture(t *testing.T) {
 	}
 }
 
-// TestResolveFailureLeavesTheContactWithoutPicture proves a failure to resolve
-// the phone changes nothing: no picture, no file, only the attempt; the start
-// is not affected (spec #482).
 func TestResolveFailureLeavesTheContactWithoutPicture(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -277,10 +253,6 @@ func TestResolveFailureLeavesTheContactWithoutPicture(t *testing.T) {
 	}
 }
 
-// TestContactWithoutPhoneIsSkipped proves a contact with neither a phone nor a
-// provider id ends the lookup without error and without asking the provider;
-// only the attempt is recorded (spec #482). The API does not create a contact
-// in that state, so the row is inserted directly.
 func TestContactWithoutPhoneIsSkipped(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -292,8 +264,6 @@ func TestContactWithoutPhoneIsSkipped(t *testing.T) {
 		"insert into contacts (name) values ('Sem telefone') returning id").Scan(&contactID); err != nil {
 		t.Fatal(err)
 	}
-	// Both provider calls fail if reached: finishing without error proves
-	// neither one ran.
 	e.WhatsApp.FailNextResolveContact(sector.ID, errors.New("resolve must not run"))
 	e.WhatsApp.FailNextProfilePicture(sector.ID, errors.New("picture must not run"))
 
@@ -309,10 +279,6 @@ func TestContactWithoutPhoneIsSkipped(t *testing.T) {
 	}
 }
 
-// TestPictureLookupAtMostOncePerDay proves a second ticket of the same contact
-// before 24 hours does not ask the provider again, even after the picture
-// changed; and a message entering an open ticket does not look it up either
-// (spec #482).
 func TestPictureLookupAtMostOncePerDay(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -331,8 +297,6 @@ func TestPictureLookupAtMostOncePerDay(t *testing.T) {
 	contactID := e.contactIDByPhone(phone)
 	e.wantPhotoStored(contactID, first)
 
-	// A new picture and less than 24 hours: neither a new ticket in another
-	// sector nor a message in the open ticket may look it up again.
 	second := e.WhatsApp.SetProfilePicture(contact)
 	if second == first {
 		t.Fatal("the fake reused the picture id")
@@ -349,9 +313,6 @@ func TestPictureLookupAtMostOncePerDay(t *testing.T) {
 	}
 }
 
-// TestPictureUnchangedKeepsTheStoredOne proves a lookup the provider reports
-// as unchanged keeps the stored picture and its files and only counts the new
-// attempt (spec #482).
 func TestPictureUnchangedKeepsTheStoredOne(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -372,7 +333,6 @@ func TestPictureUnchangedKeepsTheStoredOne(t *testing.T) {
 	stored := e.contactPhoto(contactID)
 	before := *stored.CheckedAt
 
-	// The same picture, with the interval over: the provider says unchanged.
 	e.backdatePhotoCheck(contactID)
 	e.receive(rh.ID, text("MSG-2", contact, phone, "Bom dia de novo"))
 	e.TicketService.Wait()
@@ -393,9 +353,6 @@ func TestPictureUnchangedKeepsTheStoredOne(t *testing.T) {
 	}
 }
 
-// TestPictureNoneClearsThePhoto proves a lookup without a picture clears the
-// three references and deletes the files, with the ticket untouched
-// (spec #482).
 func TestPictureNoneClearsThePhoto(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -438,9 +395,6 @@ func TestPictureNoneClearsThePhoto(t *testing.T) {
 	}
 }
 
-// TestPictureFailureKeepsThePreviousOne proves a failed lookup keeps the
-// previous picture, records the attempt and does not block the ticket; the
-// next lookup waits for the 24 hours (spec #482).
 func TestPictureFailureKeepsThePreviousOne(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -459,7 +413,6 @@ func TestPictureFailureKeepsThePreviousOne(t *testing.T) {
 	contactID := e.contactIDByPhone(phone)
 	before := *e.contactPhoto(contactID).CheckedAt
 
-	// The provider fails the next lookup of the sector: the picture stays.
 	e.WhatsApp.FailNextProfilePicture(rh.ID, fake.ErrProfilePictureUnreachable)
 	e.backdatePhotoCheck(contactID)
 	e.receive(rh.ID, text("MSG-2", contact, phone, "Bom dia de novo"))
@@ -475,9 +428,6 @@ func TestPictureFailureKeepsThePreviousOne(t *testing.T) {
 	}
 }
 
-// TestReceiveOverHTTPWithPictureFailureStays2xx proves the receive route of
-// the fake still answers 2xx when the picture lookup fails: the failure never
-// reaches the route (spec #482).
 func TestReceiveOverHTTPWithPictureFailureStays2xx(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -496,7 +446,6 @@ func TestReceiveOverHTTPWithPictureFailureStays2xx(t *testing.T) {
 	contactID := e.contactIDByPhone(phone)
 	e.wantPhotoStored(contactID, providerID)
 
-	// The next lookup fails, in a ticket opened through the HTTP route.
 	e.WhatsApp.FailNextProfilePicture(rh.ID, fake.ErrProfilePictureUnreachable)
 	e.backdatePhotoCheck(contactID)
 	body := fmt.Sprintf(`{"externalMessageId":"MSG-HTTP","phone":%q,"body":"Bom dia de novo"}`, phone)
@@ -516,8 +465,6 @@ func TestReceiveOverHTTPWithPictureFailureStays2xx(t *testing.T) {
 	}
 }
 
-// TestPictureDownloadFailureKeepsThePreviousOne proves a download that is not
-// an image, or fails, keeps the previous picture (spec #482).
 func TestPictureDownloadFailureKeepsThePreviousOne(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -536,7 +483,6 @@ func TestPictureDownloadFailureKeepsThePreviousOne(t *testing.T) {
 	contactID := e.contactIDByPhone(phone)
 	e.wantPhotoStored(contactID, providerID)
 
-	// A new picture whose link answers with a page, not an image.
 	e.WhatsApp.SetProfilePicture(contact)
 	notImage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -552,9 +498,6 @@ func TestPictureDownloadFailureKeepsThePreviousOne(t *testing.T) {
 	e.wantPhotoStored(contactID, providerID)
 }
 
-// TestPictureLookupDoesNotDelayTheTicket proves the lookup runs after the
-// commit, in the background: the start answers before the download ends
-// (spec #482).
 func TestPictureLookupDoesNotDelayTheTicket(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -568,7 +511,6 @@ func TestPictureLookupDoesNotDelayTheTicket(t *testing.T) {
 	contactID := e.Contact(adminToken, "Carla Souza", "5513988881111", org, sector.ID)
 	e.WhatsApp.SetProfilePicture("5513988881111@s.whatsapp.net")
 
-	// The provider link holds the download until the test releases it.
 	release := make(chan struct{})
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
@@ -578,7 +520,6 @@ func TestPictureLookupDoesNotDelayTheTicket(t *testing.T) {
 		_, _ = w.Write([]byte("\x89PNG\r\n\x1a\n"))
 	}))
 	e.T.Cleanup(srv.Close)
-	// Registered last, so it runs before the server closes on a failure.
 	e.T.Cleanup(unblock)
 	e.WhatsApp.SetProfilePictureBaseURL(srv.URL)
 
@@ -599,9 +540,6 @@ func TestPictureLookupDoesNotDelayTheTicket(t *testing.T) {
 	e.TicketService.Wait()
 }
 
-// TestMessageInOpenTicketDoesNotFetchPicture proves a message that enters an
-// already open ticket does not look up the picture, even after the interval
-// (spec #482).
 func TestMessageInOpenTicketDoesNotFetchPicture(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

@@ -12,16 +12,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// AssignmentLog is an assignment or a transfer shown in the conversation.
 type AssignmentLog = db.ListTicketAssignmentLogsRow
 
-// Transfer hands a ticket in progress to another active user of its sector.
-// The assignee transfers their own ticket; supervisors and admins transfer
-// anyone's (spec.md, Transferências). The ticket is locked, so the change
-// does not cross a message being sent or the ticket being closed, and the
-// target is locked for share, so it is not deactivated meanwhile.
-// Transferring again to the current assignee succeeds without a new record,
-// so a repeated click is harmless.
 func (s *Service) Transfer(ctx context.Context, actor auth.User, ticketID, targetID int64) (db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err
@@ -79,8 +71,6 @@ func (s *Service) Transfer(ctx context.Context, actor auth.User, ticketID, targe
 	return ticket, nil
 }
 
-// AssignmentLogs returns how the ticket got its first assignee (started or
-// assigned) and each transfer.
 func (s *Service) AssignmentLogs(ctx context.Context, actor auth.User, ticketID int64) ([]AssignmentLog, error) {
 	if _, err := s.viewable(ctx, actor, ticketID); err != nil {
 		return nil, err

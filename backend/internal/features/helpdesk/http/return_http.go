@@ -9,7 +9,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// returnTicket takes a ticket in progress back to the queue of its sector.
 func (h *Handler) returnTicket(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

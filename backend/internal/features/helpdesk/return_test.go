@@ -31,18 +31,15 @@ func TestReturnToQueueAndSomeoneElseAssigns(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["status"] != "queued" || resp.Body["assigneeId"] != nil {
 		t.Fatalf("return: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O setor é avisado depois do commit.
 	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 
-	// Volta à fila sem responsável, com o horário em que foi assumido.
 	after := e.assignment(c.ticket.ID)
 	if after.Status != "queued" || after.AssigneeID != nil || !after.AssignedAt.Equal(*before.AssignedAt) {
 		t.Fatalf("assignment after return = %+v (before %+v)", after, before)
 	}
 
-	// Quem devolveu não responde mais; a mensagem do cliente entra no mesmo chamado.
 	if resp := e.sendText(c.ticket.ID, c.anaToken, requestB, "Ainda estou aqui"); resp.Status != http.StatusForbidden {
 		t.Fatalf("previous assignee sending: status %d", resp.Status)
 	}
@@ -51,7 +48,6 @@ func TestReturnToQueueAndSomeoneElseAssigns(t *testing.T) {
 		t.Fatalf("tickets = %+v", tickets)
 	}
 
-	// Outra pessoa assume e responde; o horário da primeira vez não muda.
 	if resp := e.assign(c.ticket.ID, c.biaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign after return: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -63,7 +59,6 @@ func TestReturnToQueueAndSomeoneElseAssigns(t *testing.T) {
 		t.Fatalf("new assignee sending: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Auditoria com a situação e o responsável, e quem fez.
 	actions, changes := c.ticketActions()
 	if len(actions) != 3 || actions[0] != "ticket_assigned" || actions[1] != "ticket_returned" || actions[2] != "ticket_assigned" {
 		t.Fatalf("audit actions = %v", actions)
@@ -82,7 +77,6 @@ func TestReturnToQueueAndSomeoneElseAssigns(t *testing.T) {
 		t.Fatalf("return actor = %d", actor)
 	}
 
-	// A conversa mostra a devolução, com quem fez e de quem era o chamado.
 	logs := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/assignments", c.ticket.ID), c.supToken)
 	if len(logs) != 3 {
 		t.Fatalf("assignments = %v", logs)
@@ -104,7 +98,6 @@ func TestReturnToQueuePermissions(t *testing.T) {
 	e.User("suprh@exemplo.com", db.UserRoleSupervisor, rhSector)
 	supRHToken := e.Login("suprh@exemplo.com", testPassword)
 
-	// Chamado na fila é recusado, mesmo para a supervisão.
 	if resp := e.returnToQueue(c.ticket.ID, c.supToken); resp.Status != http.StatusConflict {
 		t.Fatalf("queued ticket: status %d", resp.Status)
 	}
@@ -113,7 +106,6 @@ func TestReturnToQueuePermissions(t *testing.T) {
 		t.Fatalf("audit actions = %v", actions)
 	}
 
-	// Atendente que não é o responsável é bloqueado; outro setor não acessa.
 	for name, token := range map[string]string{
 		"another agent": c.biaToken, "agent of another sector": c.rhToken, "supervisor of another sector": supRHToken,
 	} {
@@ -134,7 +126,6 @@ func TestReturnToQueuePermissions(t *testing.T) {
 		t.Fatalf("refused returns recorded audit: %v", actions)
 	}
 
-	// Supervisor e administrador devolvem o chamado de outro atendente.
 	if resp := e.returnToQueue(c.ticket.ID, c.supToken); resp.Status != http.StatusOK {
 		t.Fatalf("supervisor: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -143,7 +134,6 @@ func TestReturnToQueuePermissions(t *testing.T) {
 		t.Fatalf("admin: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Repetir a devolução é recusado e não grava de novo.
 	if resp := e.returnToQueue(c.ticket.ID, c.adminToken); resp.Status != http.StatusConflict {
 		t.Fatalf("repeated return: status %d", resp.Status)
 	}
@@ -152,7 +142,6 @@ func TestReturnToQueuePermissions(t *testing.T) {
 		t.Fatalf("audit actions = %v", actions)
 	}
 
-	// Chamado encerrado ou cancelado é recusado.
 	c.assign()
 	e.closeTicket(c.ticket.ID, c.ana.ID, e.Organization(c.supToken, "Prefeitura", ""))
 	if resp := e.returnToQueue(c.ticket.ID, c.anaToken); resp.Status != http.StatusConflict {
@@ -204,8 +193,6 @@ func TestOnlyOneConcurrentReturnWins(t *testing.T) {
 	}
 }
 
-// Devolver cruza com outra pessoa assumindo e com o encerramento por
-// cancelamento: o estado final e a auditoria seguem a ordem que o banco decidiu.
 func TestReturnDoesNotCrossAssignOrCancel(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -231,7 +218,6 @@ func TestReturnDoesNotCrossAssignOrCancel(t *testing.T) {
 	close(start)
 	wg.Wait()
 
-	// O registro segue a ordem da trava: cada linha da auditoria é uma mudança aplicada.
 	actions, _ := c.ticketActions()
 	state := "in_progress"
 	assignee := c.ana.ID

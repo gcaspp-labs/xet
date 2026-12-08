@@ -9,8 +9,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// Os municípios vêm da migração: os 645 de São Paulo, com o código AUDESP de 4
-// dígitos, e só supervisor e administrador os leem, para o formulário de órgão.
 func TestMunicipalitiesAreLoaded(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -38,7 +36,6 @@ func TestMunicipalitiesAreLoaded(t *testing.T) {
 	if len(byCode) != 645 {
 		t.Errorf("distinct codes = %d, want 645", len(byCode))
 	}
-	// Zero à esquerda preservado, grafia atual e códigos que não são municípios.
 	for code, want := range map[string]string{
 		"0790": "Arco-Íris", "0828": "Vitória Brasil", "6101": "Adamantina",
 		"6401": "Embu das Artes", "6423": "Florínea", "7101": "São Luiz do Paraitinga", "7087": "São João do Pau d'Alho",
@@ -58,14 +55,11 @@ func TestMunicipalitiesAreLoaded(t *testing.T) {
 	if resp := e.Do(http.MethodGet, "/api/municipalities", "", nil); resp.Status != http.StatusUnauthorized {
 		t.Errorf("no session: status %d, want 401", resp.Status)
 	}
-	// Sem cadastro: só leitura.
 	if resp := e.Do(http.MethodPost, "/api/municipalities", e.Login("admin@exemplo.com", testPassword), map[string]string{"name": "Nova"}); resp.Status != http.StatusMethodNotAllowed {
 		t.Errorf("create municipality: status %d, want 405", resp.Status)
 	}
 }
 
-// O município aparece ao lado do órgão na lista, na busca e no contato, e a busca
-// de órgãos o encontra pelo nome, sem diferenciar maiúsculas e acentos.
 func TestOrganizationShowsMunicipality(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -91,7 +85,6 @@ func TestOrganizationShowsMunicipality(t *testing.T) {
 		m, _ := item["municipality"].(map[string]any)
 		return m["name"]
 	}
-	// Mesmo nome: a cidade desempata a ordem e aparece para o atendente, que não lê a lista de municípios.
 	list := e.DoPageItems("/api/organizations?q="+url.QueryEscape("câmara"), agent)
 	if len(list) != 2 || municipalityOf(list[0]) != "Jaboticabal" || municipalityOf(list[1]) != "São José do Rio Preto" {
 		t.Fatalf("list: %v", list)

@@ -20,21 +20,17 @@ const (
 	requestQ6 = "16273849-5f60-4172-9384-95a6b7c8d9ea"
 )
 
-// sendQuoting posts a text that replies to a message of the ticket.
 func (e *testEnv) sendQuoting(ticketID int64, token, requestID, body string, quoted int64) response {
 	e.T.Helper()
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/messages", ticketID), token,
 		map[string]any{"clientRequestId": requestID, "body": body, "quotedMessageId": quoted})
 }
 
-// sendFileQuoting posts a file (or, with field "voice", a recording) that
-// replies to a message of the ticket.
 func (e *testEnv) sendFileQuoting(ticketID int64, token, requestID, field, name, mimeType string, data []byte, caption, quoted string) response {
 	e.T.Helper()
 	return e.sendForm(ticketID, token, requestID, field, name, mimeType, data, caption, map[string]string{"quotedMessageId": quoted})
 }
 
-// apiQuote returns the quote of the message as the messages API shows it; nil when null.
 func (e *testEnv) apiQuote(ticketID, messageID int64, token string) map[string]any {
 	e.T.Helper()
 	for _, m := range e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/messages", ticketID), token) {
@@ -47,7 +43,6 @@ func (e *testEnv) apiQuote(ticketID, messageID int64, token string) map[string]a
 	return nil
 }
 
-// lastSentQuote returns the quote of the last message handed to the provider.
 func (e *testEnv) lastSentQuote() *messaging.Quote {
 	e.T.Helper()
 	sent := e.WhatsApp.SentMessages()
@@ -83,10 +78,6 @@ func quoteSnippet(typ messaging.MessageType, text string) *messaging.QuoteSnippe
 	return &messaging.QuoteSnippet{Type: typ, Text: text}
 }
 
-// Texto, arquivo com legenda e áudio respondem citando uma mensagem do
-// chamado: o provedor recebe a citação (identificador, quem enviou a citada e
-// trecho), e a mensagem gravada traz a citação ligada, com o apelido como nas
-// demais.
 func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -107,7 +98,6 @@ func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 	}
 	greeting, docMsg, unavailableMsg := inbound[0], inbound[1], inbound[2]
 
-	// Texto citando a mensagem do cliente.
 	r := e.sendQuoting(c.ticket.ID, c.anaToken, requestQ1, "Bom dia, já vejo", greeting.ID)
 	if r.Status != http.StatusOK || r.Body["status"] != "sent" {
 		t.Fatalf("text quoting: status %d, body %v", r.Status, r.Body)
@@ -119,7 +109,6 @@ func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 	wantSentQuote(t, e.lastSentQuote(), messaging.Quote{ExternalMessageID: "MSG-1", Snippet: quoteSnippet(messaging.TypeText, "Olá")})
 	wantQuote(t, e.apiQuote(c.ticket.ID, reply, c.biaToken), float64(greeting.ID), "text", "Olá")
 
-	// Arquivo com legenda citando a mensagem que o próprio setor enviou.
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
 	r = e.sendFileQuoting(c.ticket.ID, c.anaToken, requestQ2, "file", "foto.png", "image/png", png, "Segue a foto", strconv.FormatInt(reply, 10))
 	if r.Status != http.StatusOK || r.Body["status"] != "sent" {
@@ -135,7 +124,6 @@ func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 	})
 	wantQuote(t, e.apiQuote(c.ticket.ID, image, c.anaToken), float64(reply), "text", "*ana@exemplo.com:*\nBom dia, já vejo")
 
-	// Áudio gravado citando um documento: sai sem apelido, e a citação mostra o nome do arquivo.
 	r = e.sendFileQuoting(c.ticket.ID, c.anaToken, requestQ3, "voice", "gravacao.webm", "audio/webm;codecs=opus", recordWebM(t, 1), "", strconv.FormatInt(docMsg.ID, 10))
 	if r.Status != http.StatusOK || r.Body["status"] != "sent" {
 		t.Fatalf("voice quoting: status %d, body %v", r.Status, r.Body)
@@ -147,7 +135,6 @@ func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 	wantSentQuote(t, e.lastSentQuote(), messaging.Quote{ExternalMessageID: "IN-DOC", Snippet: quoteSnippet(messaging.TypeDocument, "contrato.pdf")})
 	wantQuote(t, e.apiQuote(c.ticket.ID, voice, c.anaToken), float64(docMsg.ID), "document", "contrato.pdf")
 
-	// Citar um áudio não leva texto; citar o arquivo indisponível continua permitido.
 	r = e.sendQuoting(c.ticket.ID, c.anaToken, requestQ4, "Ouvi seu áudio", voice)
 	if r.Status != http.StatusOK {
 		t.Fatalf("quoting audio: status %d, body %v", r.Status, r.Body)
@@ -162,7 +149,6 @@ func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 	wantSentQuote(t, e.lastSentQuote(), messaging.Quote{ExternalMessageID: "IN-UNAV", Snippet: quoteSnippet(messaging.TypeMediaUnavailable, "planilha.xlsx")})
 	wantQuote(t, e.apiQuote(c.ticket.ID, id(r.Body), c.anaToken), float64(unavailableMsg.ID), "media_unavailable", "planilha.xlsx")
 
-	// O texto gravado é o mesmo enviado, com o apelido; o áudio fica sem texto.
 	got := e.outbound(c.ticket.ID)
 	want := []string{"*ana@exemplo.com:*\nBom dia, já vejo", "*ana@exemplo.com:*\nSegue a foto", "<nil>", "*ana@exemplo.com:*\nOuvi seu áudio", "*ana@exemplo.com:*\nPode reenviar a planilha?"}
 	if len(got) != len(want) {
@@ -174,7 +160,6 @@ func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 		}
 	}
 
-	// Mensagem sem citação continua saindo sem ela.
 	if r := e.sendText(c.ticket.ID, c.anaToken, "16273849-5f60-4172-9384-95a6b7c8d9ea", "Sem citação"); r.Status != http.StatusOK {
 		t.Fatalf("plain text: status %d", r.Status)
 	}
@@ -183,9 +168,6 @@ func TestAssigneeRepliesQuotingAMessageOfTheTicket(t *testing.T) {
 	}
 }
 
-// Só mensagens do chamado atual que o WhatsApp conhece, e que não são exibidas
-// como não suportadas, podem ser citadas; o resto é recusado sem gravar nem
-// enviar nada. Só o responsável cita, com o chamado aberto.
 func TestQuoteOutsideWhatCanBeQuotedIsRefused(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -199,7 +181,6 @@ func TestQuoteOutsideWhatCanBeQuotedIsRefused(t *testing.T) {
 	stickerMsg := e.messages(c.ticket.ID)[1]
 	greeting := e.messages(c.ticket.ID)[0]
 
-	// Mensagem com falha e mensagem ainda enviando.
 	if err := e.WhatsApp.Drop(t.Context(), c.sector.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +194,6 @@ func TestQuoteOutsideWhatCanBeQuotedIsRefused(t *testing.T) {
 	}
 	e.connectSector(c.sector.ID)
 
-	// Mensagem de outro chamado (outro contato do mesmo setor), já com identificador no WhatsApp.
 	other := e.queuedTicket(c.sector.ID, "OTHER-1", "5511977776666")
 	otherMsg := e.messages(other.ID)[0]
 
@@ -238,7 +218,6 @@ func TestQuoteOutsideWhatCanBeQuotedIsRefused(t *testing.T) {
 		t.Fatalf("invalid quoted id: status %d", r.Status)
 	}
 
-	// Quem não é o responsável não cita, nem mensagem válida.
 	for name, token := range map[string]string{
 		"agent of the sector": c.biaToken, "supervisor": c.supToken, "admin": c.adminToken, "other sector": c.rhToken,
 	} {
@@ -253,7 +232,6 @@ func TestQuoteOutsideWhatCanBeQuotedIsRefused(t *testing.T) {
 		t.Fatalf("refused quotes reached WhatsApp: %+v", sent)
 	}
 
-	// Encerrado, nem o responsável cita.
 	e.closeTicket(c.ticket.ID, c.ana.ID, e.Organization(c.supToken, "Prefeitura", ""))
 	if r := e.sendQuoting(c.ticket.ID, c.anaToken, requestC, "Citando", greeting.ID); r.Status != http.StatusConflict {
 		t.Fatalf("closed ticket: status %d", r.Status)
@@ -263,8 +241,6 @@ func TestQuoteOutsideWhatCanBeQuotedIsRefused(t *testing.T) {
 	}
 }
 
-// "Reenviar" repete a mesma citação, sem duplicar no WhatsApp, e o pedido
-// repetido devolve a mensagem gravada sem enviar de novo nem trocar a citação.
 func TestRetryAndRepeatedRequestKeepTheQuote(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -282,10 +258,8 @@ func TestRetryAndRepeatedRequestKeepTheQuote(t *testing.T) {
 		t.Fatalf("send while disconnected: status %d, body %v", r.Status, r.Body)
 	}
 	msgID := id(r.Body)
-	// A citação fica gravada mesmo com a falha.
 	wantQuote(t, e.apiQuote(c.ticket.ID, msgID, c.anaToken), float64(greeting.ID), "text", "Olá")
 
-	// Pedido repetido com outra citação devolve a mesma mensagem, sem trocar a citação.
 	if r := e.sendQuoting(c.ticket.ID, c.anaToken, requestA, "Segue a resposta", second.ID); r.Status != http.StatusOK || id(r.Body) != msgID {
 		t.Fatalf("repeated request: status %d, body %v", r.Status, r.Body)
 	}
@@ -306,7 +280,6 @@ func TestRetryAndRepeatedRequestKeepTheQuote(t *testing.T) {
 	}
 	wantSentQuote(t, m.Quote, messaging.Quote{ExternalMessageID: "MSG-1", Snippet: quoteSnippet(messaging.TypeText, "Olá")})
 
-	// Repetir depois do envio não reenvia.
 	if r := e.sendQuoting(c.ticket.ID, c.anaToken, requestA, "Segue a resposta", greeting.ID); r.Status != http.StatusOK || id(r.Body) != msgID {
 		t.Fatalf("repeated after sending: status %d, body %v", r.Status, r.Body)
 	}
@@ -321,9 +294,6 @@ func TestRetryAndRepeatedRequestKeepTheQuote(t *testing.T) {
 	}
 }
 
-// A figurinha recebida é citada como as outras mídias (#494): a citação vai
-// para o provedor com o tipo sticker e sem texto, e fica gravada ligada à
-// figurinha, também sem texto.
 func TestStickerIsQuotedWithoutText(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

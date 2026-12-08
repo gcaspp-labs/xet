@@ -18,15 +18,11 @@ func (e *testEnv) resume(ticketID int64, token string) response {
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/resume", ticketID), token, nil)
 }
 
-// pendingList lists the Pendentes tab of the sector, where the pending tickets
-// come from.
 func (e *testEnv) pendingList(sectorID int64, token string) []map[string]any {
 	e.T.Helper()
 	return e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/pending-tickets", sectorID), token)
 }
 
-// backdatePending moves the moment the ticket became pending to the past, to
-// fix the order of the list without depending on the clock between calls.
 func (e *testEnv) backdatePending(ticketID int64, ago time.Duration) {
 	e.T.Helper()
 	if _, err := e.Pool.Exec(e.T.Context(),
@@ -68,8 +64,6 @@ func TestPendingListShowsOnlyPendingOldestFirst(t *testing.T) {
 	e.backdatePending(third.ID, 2*time.Hour)
 	e.backdatePending(c.ticket.ID, time.Hour)
 
-	// Atendente, outro atendente e supervisor veem só o próprio setor, na
-	// ordem dos mais antigos pendentes primeiro.
 	want := []int64{third.ID, c.ticket.ID, second.ID}
 	for name, token := range map[string]string{"agent": c.anaToken, "another agent": c.biaToken, "supervisor": c.supToken} {
 		list := e.pendingList(c.sector.ID, token)
@@ -103,7 +97,6 @@ func TestPendingListShowsOnlyPendingOldestFirst(t *testing.T) {
 		t.Fatalf("without session: status %d", resp.Status)
 	}
 
-	// O administrador vê os pendentes de cada setor ativo, com o setor na linha.
 	for sectorID, count := range map[int64]int{c.sector.ID: 3, rh: 1} {
 		list := e.pendingList(sectorID, c.adminToken)
 		if len(list) != count {
@@ -132,13 +125,10 @@ func TestResumeFromTheListAssignsWhoResumed(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["status"] != "in_progress" || resp.Body["assigneeId"] != float64(bia) {
 		t.Fatalf("resume: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O setor é avisado depois do commit.
 	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 
-	// Em atendimento com quem retomou; o horário da primeira vez assumido e os
-	// campos do pendente não mudam.
 	got := e.pendingState(c.ticket.ID)
 	if got.Status != "in_progress" || got.AssigneeID == nil || *got.AssigneeID != bia ||
 		!got.AssignedAt.Equal(*before.AssignedAt) || got.Reason == nil || *got.Reason != "Aguardando ajuste no sistema de folha" ||
@@ -146,7 +136,6 @@ func TestResumeFromTheListAssignsWhoResumed(t *testing.T) {
 		t.Fatalf("resumed ticket = %+v (before %+v, marked %+v)", got, before, marked)
 	}
 
-	// Sai de Pendentes e entra em Meus chamados de quem retomou.
 	if list := e.pendingList(c.sector.ID, c.biaToken); len(list) != 0 {
 		t.Fatalf("pending after resume = %v", list)
 	}
@@ -158,7 +147,6 @@ func TestResumeFromTheListAssignsWhoResumed(t *testing.T) {
 		t.Fatalf("panel assignee = %v", panel[0]["assignee"])
 	}
 
-	// Auditoria de retomada, com quem retomou.
 	actions, changes := e.AuditChanges("ticket", c.ticket.ID)
 	if len(actions) != 3 || actions[0] != "ticket_assigned" || actions[1] != "ticket_pending" || actions[2] != "ticket_resumed" {
 		t.Fatalf("audit = %v", actions)
@@ -175,7 +163,6 @@ func TestResumeFromTheListAssignsWhoResumed(t *testing.T) {
 		t.Fatalf("audit actor = %v, want %d", last.ActorID, bia)
 	}
 
-	// Clique repetido de quem já retomou não muda nada.
 	if resp := e.resume(c.ticket.ID, c.biaToken); resp.Status != http.StatusOK || resp.Body["assigneeId"] != float64(bia) {
 		t.Fatalf("resume again: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -207,14 +194,11 @@ func TestResumePermissionsAndRefusals(t *testing.T) {
 		t.Fatalf("unknown ticket: status %d", resp.Status)
 	}
 
-	// Na fila não é pendente: assume-se pelo botão da Fila.
 	queued := e.queuedTicket(c.sector.ID, "MSG-2", "5511977776666")
 	if resp := e.resume(queued.ID, c.anaToken); resp.Status != http.StatusConflict || resp.Body["error"] != "Este chamado não está pendente." {
 		t.Fatalf("queued ticket: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Outro atendente do setor, não quem marcou, retoma; para quem marcou deixa
-	// de valer, porque o chamado agora é de outra pessoa.
 	if resp := e.resume(c.ticket.ID, c.biaToken); resp.Status != http.StatusOK {
 		t.Fatalf("another agent: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -227,7 +211,6 @@ func TestResumePermissionsAndRefusals(t *testing.T) {
 		t.Fatalf("closed ticket: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O supervisor do setor e o administrador retomam como qualquer atendente.
 	for _, tc := range []struct {
 		name     string
 		token    string
@@ -263,7 +246,6 @@ func TestResumeRefusedWhileTheContactHasAnOpenTicket(t *testing.T) {
 	}
 	before, n := e.pendingState(c.ticket.ID), audits(c.ticket.ID)
 
-	// O cliente volta a escrever: abre um chamado na fila.
 	e.receive(c.sector.ID, text("MSG-2", "5511988887777@s.whatsapp.net", "5511988887777", "Outro assunto"))
 	tickets := e.tickets(c.sector.ID)
 	if len(tickets) != 2 || tickets[1].Status != "queued" {
@@ -280,7 +262,6 @@ func TestResumeRefusedWhileTheContactHasAnOpenTicket(t *testing.T) {
 		t.Fatalf("refused resume changed the ticket: %+v (before %+v)", got, before)
 	}
 
-	// Em atendimento com outra pessoa: o aviso traz o protocolo e o responsável.
 	if resp := e.assign(queued.ID, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign: status %d", resp.Status)
 	}
@@ -293,7 +274,6 @@ func TestResumeRefusedWhileTheContactHasAnOpenTicket(t *testing.T) {
 		t.Fatalf("refused resume changed the ticket: %+v", got)
 	}
 
-	// Encerrado o outro, a retomada vale.
 	e.closeTicket(queued.ID, ana, org)
 	if resp := e.resume(c.ticket.ID, c.biaToken); resp.Status != http.StatusOK {
 		t.Fatalf("resume after the other was closed: status %d, body %v", resp.Status, resp.Body)
@@ -338,7 +318,6 @@ func TestOnlyOneAgentResumesConcurrently(t *testing.T) {
 			}
 			winner = ids[tokens[i]]
 		case http.StatusConflict:
-			// Quem perdeu recebe o aviso de que outro assumiu, não só o 409.
 			if resp.Body["error"] != "Este chamado já foi assumido por outro atendente." {
 				t.Fatalf("agent %d: conflict with %v", i, resp.Body)
 			}
@@ -359,10 +338,6 @@ func TestOnlyOneAgentResumesConcurrently(t *testing.T) {
 	}
 }
 
-// Uma mensagem do cliente bem na hora em que alguém retoma cai num único
-// chamado na fila ou em atendimento: ou a retomada vence e ele entra no
-// chamado retomado, ou a mensagem abre um chamado antes e a retomada é
-// recusada com o protocolo dele. Nunca duplica nem perde mensagem.
 func TestConcurrentMessagesAndResume(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -424,9 +399,6 @@ func TestConcurrentMessagesAndResume(t *testing.T) {
 	}
 }
 
-// Uma retomada recusada pelo índice único consulta o chamado vencedor. Se ele
-// foi encerrado antes dessa nova consulta — raro —, a resposta é o aviso de
-// tentar novamente, não um erro 500.
 func TestResumeNoticeWhenTheWinningTicketIsGone(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -435,8 +407,6 @@ func TestResumeNoticeWhenTheWinningTicketIsGone(t *testing.T) {
 	c.assign()
 	c.markPending("Aguardando ajuste")
 
-	// A mensagem do mesmo contato abre um chamado na fila, o que venceria a
-	// retomada.
 	e.receive(c.sector.ID, text("MSG-2", "5511988887777@s.whatsapp.net", "5511988887777", "Outro assunto"))
 	var queued ticketRow
 	for _, tk := range e.tickets(c.sector.ID) {
@@ -448,27 +418,22 @@ func TestResumeNoticeWhenTheWinningTicketIsGone(t *testing.T) {
 		t.Fatal("no queued ticket for the contact")
 	}
 
-	// Com o vencedor aberto, o aviso nomeia o protocolo dele.
 	err := helpdesk.OpenTicketOfContact(e.TicketService, t.Context(), c.ticket.ID)
 	var open *helpdesk.OpenTicketError
 	if !errors.As(err, &open) || open.Protocol != queued.Protocol {
 		t.Fatalf("open ticket of the contact = %v, want %s", err, queued.Protocol)
 	}
 
-	// Encerrado antes da nova consulta, não há chamado aberto para nomear: a
-	// retomada pede para tentar de novo.
 	e.closeTicket(queued.ID, c.ana.ID, org)
 	if err := helpdesk.OpenTicketOfContact(e.TicketService, t.Context(), c.ticket.ID); !errors.Is(err, helpdesk.ErrResumeRaced) {
 		t.Fatalf("open ticket of the contact after the closing = %v, want ErrResumeRaced", err)
 	}
 
-	// Fora do caminho o vencedor encerrado, a retomada pela API funciona.
 	if resp := e.resume(c.ticket.ID, c.biaToken); resp.Status != http.StatusOK {
 		t.Fatalf("resume after the winning ticket closed: status %d, body %v", resp.Status, resp.Body)
 	}
 }
 
-// Depois de retomar, a mensagem do cliente entra no chamado retomado.
 func TestMessageAfterResumeEntersTheResumedTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -504,7 +469,6 @@ func TestAfterResumeTheNewAssigneeActsOnTheMessages(t *testing.T) {
 		t.Fatalf("resume: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Quem retomou envia, edita, exclui e reage.
 	reply := e.sendText(c.ticket.ID, c.biaToken, requestB, "Assumi o atendimento")
 	if reply.Status != http.StatusOK {
 		t.Fatalf("send: status %d, body %v", reply.Status, reply.Body)
@@ -517,7 +481,6 @@ func TestAfterResumeTheNewAssigneeActsOnTheMessages(t *testing.T) {
 		t.Fatalf("react: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Quem marcou, se não for ele, é recusado.
 	for name, try := range map[string]func(string) response{
 		"send":   func(token string) response { return e.sendText(c.ticket.ID, token, requestE2, "Ainda estou aqui") },
 		"edit":   func(token string) response { return e.editMessage(replyID, token, requestE3, "Editado") },
@@ -542,8 +505,6 @@ func TestResumeLinksTheOrganizationRegisteredWhilePending(t *testing.T) {
 	c.assign()
 	c.markPending("Aguardando ajuste")
 
-	// Cadastro do contato enquanto o chamado está pendente: o setor é avisado,
-	// e o pendente continua sem órgão, que chega na retomada.
 	events := e.subscribe(c.biaToken)
 	resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", c.ticket.ContactID), c.anaToken, map[string]any{
 		"name": "Maria Oliveira", "phone": "5511988887777", "organizationId": org, "sectorIds": []int64{c.sector.ID},
@@ -561,7 +522,6 @@ func TestResumeLinksTheOrganizationRegisteredWhilePending(t *testing.T) {
 	if actions, _ := e.AuditChanges("ticket", c.ticket.ID); len(actions) != 2 {
 		t.Fatalf("audit after the registration = %v", actions)
 	}
-	// A lista Pendentes já traz o nome e o órgão novos do contato.
 	row := e.pendingList(c.sector.ID, c.biaToken)[0]
 	if row["organizationName"] != "Prefeitura de Campinas" || row["contact"].(map[string]any)["name"] != "Maria Oliveira" {
 		t.Fatalf("pending row = %v", row)
@@ -585,7 +545,6 @@ func TestResumeLinksTheOrganizationRegisteredWhilePending(t *testing.T) {
 		t.Fatalf("audit changes = %v", changes[3])
 	}
 
-	// Um chamado que já tinha órgão não muda de órgão ao retomar.
 	e.Contact(c.anaToken, "João Souza", "5511944443333", org, c.sector.ID)
 	second := e.queuedTicket(c.sector.ID, "MSG-2", "5511944443333")
 	if second.OrganizationID == nil || *second.OrganizationID != org {
@@ -612,8 +571,6 @@ func TestResumeLinksTheOrganizationRegisteredWhilePending(t *testing.T) {
 	}
 }
 
-// Salvar só o nome de um contato não cadastrado também avisa o chamado
-// pendente, que mostra o nome novo na lista.
 func TestContactNameSavesAnnounceThePendingTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -634,8 +591,6 @@ func TestContactNameSavesAnnounceThePendingTicket(t *testing.T) {
 	}
 }
 
-// A conversa mostra quando o chamado ficou pendente e quando foi retomado, na
-// ordem do tempo, junto das transferências.
 func TestAssignmentsShowPendingAndResume(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

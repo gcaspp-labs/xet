@@ -11,16 +11,12 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 )
 
-// mergeIntoPending merges the closed ticket into a pending one, as the screen of
-// the correction does.
 func (e *testEnv) mergeIntoPending(ticketID int64, token string, pendingID int64) response {
 	e.T.Helper()
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/merge-into-pending", ticketID), token,
 		map[string]any{"pendingTicketId": pendingID})
 }
 
-// closedByMerge reads what the pending ticket inherited from the closed one, and
-// what must not change.
 type closedByMerge struct {
 	Status         string
 	ClosureType    *string
@@ -51,7 +47,6 @@ func (e *testEnv) closedByMerge(ticketID int64) closedByMerge {
 	return c
 }
 
-// auditReason reads the free text recorded with the last action of the ticket.
 func (e *testEnv) auditReason(ticketID int64, action string) *string {
 	e.T.Helper()
 	var reason *string
@@ -63,7 +58,6 @@ func (e *testEnv) auditReason(ticketID int64, action string) *string {
 	return reason
 }
 
-// moduleOf creates a module of the sector.
 func (e *testEnv) moduleOf(sectorID int64, name string) int64 {
 	e.T.Helper()
 	m, err := e.Q.CreateModule(e.T.Context(), db.CreateModuleParams{SectorID: sectorID, Name: name})
@@ -73,8 +67,6 @@ func (e *testEnv) moduleOf(sectorID int64, name string) int64 {
 	return m.ID
 }
 
-// registerContact registers the contact of the conversation with the sector,
-// which the closing form needs for the organization.
 func (c conversation) registerContact(org int64, phone string) {
 	c.e.T.Helper()
 	resp := c.e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", c.ticket.ContactID), c.anaToken,
@@ -84,9 +76,6 @@ func (c conversation) registerContact(org int64, phone string) {
 	}
 }
 
-// pendingAndClosed prepares the pending A of the conversation's contact and, for
-// the same contact and sector, the ticket B closed with the form by Ana. It
-// returns A, B, the module and the organization of the closing.
 func (c conversation) pendingAndClosed() (a, b ticketRow, module, org int64) {
 	c.e.T.Helper()
 	b = c.pendingThenNewTicket()
@@ -109,8 +98,6 @@ func TestClosedTicketShowsThePendingsAndTheMergeAction(t *testing.T) {
 	c := newConversation(t)
 	e := c.e
 	a, b, _, _ := c.pendingAndClosed()
-	// Outro pendente do mesmo contato e setor não existe aqui: o B é de outro
-	// contato.
 	other := e.pendingOf(c.sector.ID, "MSG-9", "5511900000001", c.anaToken, "Aguardando nota fiscal")
 	rh := *e.userSector("rh@exemplo.com")
 	otherSector := e.pendingOf(rh, "MSG-10", "5511900000002", c.rhToken, "Aguardando laudo")
@@ -134,17 +121,14 @@ func TestClosedTicketShowsThePendingsAndTheMergeAction(t *testing.T) {
 		}
 	}
 
-	// Quem não pode corrigir B não recebe as escolhas nem a ação.
 	theirs := e.detailAs(b.ID, c.biaToken)
 	if theirs["canMergeIntoPending"] != nil || theirs["pendingTickets"] != nil {
 		t.Fatalf("detail of B for another agent = %v", theirs)
 	}
-	// O chamado em atendimento traz a lista de antes, sem a ação de mesclar.
 	if got := e.detailAs(c.ticket.ID, c.anaToken); got["canMergeIntoPending"] != nil {
 		t.Fatalf("pending ticket brought canMergeIntoPending: %v", got)
 	}
 
-	// Um transferido não é mesclado: não traz a ação.
 	moved := newConversation(t)
 	transferred := moved.pendingThenNewTicket()
 	rhSector := *moved.e.userSector("rh@exemplo.com")
@@ -168,8 +152,6 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 	c.registerContact(org, "5511988887777")
 	module := e.moduleOf(c.sector.ID, "Folha")
 
-	// B tem uma mensagem enviada com anexo, outra recebida, uma edição e uma
-	// exclusão do cliente, uma reação do cliente e uma edição do responsável.
 	if resp := e.sendText(b.ID, c.anaToken, requestA, "Vou verificar com o desenvolvimento"); resp.Status != http.StatusOK {
 		t.Fatalf("send: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -212,15 +194,12 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 		resp.Body["closureType"] != "resolved" || resp.Body["assigneeId"] != float64(ana) {
 		t.Fatalf("merge into pending: status %d, body %v", resp.Status, resp.Body)
 	}
-	// A e B avisam o setor depois do commit.
 	for _, want := range []helpdesk.Event{helpdesk.TicketChanged(c.sector.ID, a.ID), helpdesk.TicketChanged(c.sector.ID, b.ID)} {
 		if ev := e.nextEvent(events); ev != want {
 			t.Fatalf("event = %+v, want %+v", ev, want)
 		}
 	}
 
-	// A fica com a situação e os dados de encerramento de B; assigned_at e o
-	// início de A não mudam.
 	closed := e.closedByMerge(a.ID)
 	if closed.Status != "closed" || closed.ClosureType == nil || *closed.ClosureType != "resolved" ||
 		closed.Subject == nil || *closed.Subject != "Contracheque" ||
@@ -236,21 +215,17 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 	if closed.AssignedAt == nil || assignedAt == nil || !closed.AssignedAt.Equal(*assignedAt) {
 		t.Fatalf("assigned_at = %v, want %v", closed.AssignedAt, assignedAt)
 	}
-	// B fica mesclado em A, sem assunto, resolução nem módulos.
 	merged := e.mergedState(b.ID)
 	if merged.Status != "closed" || merged.ClosureType == nil || *merged.ClosureType != "merged" ||
 		merged.MergedInto == nil || *merged.MergedInto != a.ID ||
 		merged.Subject != nil || merged.Resolution != nil || merged.Modules != 0 {
 		t.Fatalf("merged ticket = %+v", merged)
 	}
-	// O encerramento de B fica como estava: o responsável e as datas.
 	if merged.ClosedByID == nil || *merged.ClosedByID != ana ||
 		merged.ClosedAt == nil || !merged.ClosedAt.Equal(*bClosed.ClosedAt) {
 		t.Fatalf("merged ticket closing data = %+v, B before = %+v", merged, bClosed)
 	}
 
-	// As mensagens de B passaram para A, com horários, anexos, versões e
-	// exclusão preservados, e B não tem mais nenhuma.
 	if got := e.messages(b.ID); len(got) != 0 {
 		t.Fatalf("messages of the merged ticket = %+v", got)
 	}
@@ -270,7 +245,6 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 			t.Fatalf("message %s changed in the merge: before %+v, after %+v", *old.ExternalMessageID, old, m)
 		}
 	}
-	// A conversa de A mostra as mensagens de B na ordem do tempo.
 	if len(moved) != 5 || *moved[len(moved)-1].ExternalMessageID != "MSG-3" {
 		t.Fatalf("conversation of A = %+v", moved)
 	}
@@ -301,8 +275,6 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 		t.Fatalf("message action of ticket %d, want %d", actionTicket, a.ID)
 	}
 
-	// Auditoria nos dois: B sabe em que chamado foi mesclado, quais mensagens
-	// passaram e os dados que deixou; A sabe o que herdou e de qual chamado.
 	actions, changes := e.AuditChanges("ticket", b.ID)
 	last := changes[len(changes)-1]
 	if actions[len(actions)-1] != "ticket_merged" || last["merged_into_ticket_id"]["to"] != float64(a.ID) ||
@@ -322,17 +294,10 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 		last["ended_at"]["to"] == nil || last["closed_at"]["to"] == nil {
 		t.Fatalf("audit of A = %v %v", actions[len(actions)-1], last)
 	}
-	// Um encerrado não tem motivo de cancelamento para herdar.
 	if r := e.auditReason(a.ID, "ticket_closed_by_merge"); r != nil {
 		t.Fatalf("reason recorded in the merge of a resolved ticket = %v", *r)
 	}
 
-	// A conversa de A terá o aviso da mesclagem com o protocolo de B quando a
-	// tela da #343 o mostrar; aqui a auditoria já guarda o vínculo e o
-	// protocolo (merged_ticket_id e merged_protocol).
-
-	// A sai de Pendentes e entra em Atendimentos com a situação e os dados de
-	// B.
 	for _, row := range e.pendingList(c.sector.ID, c.anaToken) {
 		if int64(row["id"].(float64)) == a.ID {
 			t.Fatalf("A still in Pendentes: %v", row)
@@ -352,7 +317,6 @@ func TestMergeClosedIntoPendingMovesTheMessagesAndClosesA(t *testing.T) {
 		t.Fatalf("modules of A in Atendimentos = %v", listRow["modules"])
 	}
 
-	// A continua corrigível pelas regras normais; B, mesclado, não.
 	correction := map[string]any{
 		"subject": "Contracheque", "resolution": "Enviada a segunda via pelo sistema.",
 		"moduleIds": []int64{module}, "organizationId": org,
@@ -383,7 +347,6 @@ func TestMergeCancelledTicketIntoPending(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["closureType"] != "cancelled" {
 		t.Fatalf("merge into pending: status %d, body %v", resp.Status, resp.Body)
 	}
-	// A fica cancelado, com os dados de cancelamento de B.
 	closed := e.closedByMerge(a.ID)
 	sameOrganization := (closed.OrganizationID == nil) == (cancelled.organization == nil) &&
 		(closed.OrganizationID == nil || *closed.OrganizationID == *cancelled.organization)
@@ -398,12 +361,9 @@ func TestMergeCancelledTicketIntoPending(t *testing.T) {
 	if got := e.mergedState(b.ID); got.ClosureType == nil || *got.ClosureType != "merged" || got.MergedInto == nil || *got.MergedInto != a.ID {
 		t.Fatalf("merged ticket = %+v", got)
 	}
-	// A herda também o motivo do cancelamento de B: ele ficava só na auditoria
-	// de B, que agora é um mesclado (spec #332, "os dados de cancelamento").
 	if got := e.auditReason(a.ID, "ticket_closed_by_merge"); got == nil || *got != "Cliente desistiu" {
 		t.Fatalf("reason of A = %v, want the cancellation reason of B", got)
 	}
-	// As mensagens de B passaram para A.
 	if n := len(e.messages(b.ID)); n != 0 {
 		t.Fatalf("messages of the merged ticket = %d", n)
 	}
@@ -412,8 +372,6 @@ func TestMergeCancelledTicketIntoPending(t *testing.T) {
 	}
 }
 
-// Só quem pode corrigir B mescla: quem o encerrou, o supervisor e o
-// administrador do setor; outro atendente do setor e o de outro setor não.
 func TestMergeClosedIntoPendingPermissions(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -440,7 +398,6 @@ func TestMergeClosedIntoPendingPermissions(t *testing.T) {
 			if tc.error != "" && resp.Body["error"] != tc.error {
 				t.Fatalf("error = %v, want %q", resp.Body["error"], tc.error)
 			}
-			// Nada muda na recusa.
 			if tc.status != http.StatusOK {
 				if got := c.e.pendingState(a.ID); got.Status != "pending" {
 					t.Fatalf("A after the refusal = %+v", got)
@@ -595,8 +552,6 @@ func TestMergeClosedIntoPendingRefusals(t *testing.T) {
 	})
 }
 
-// assertNothingMerged checks a refusal that found B open: A stays pending and B
-// keeps its state and messages.
 func assertNothingMerged(t *testing.T, c conversation, aID, bID int64, bStatus string) {
 	t.Helper()
 	if got := c.e.pendingState(aID); got.Status != "pending" {
@@ -610,8 +565,6 @@ func assertNothingMerged(t *testing.T, c conversation, aID, bID int64, bStatus s
 	}
 }
 
-// A retomada de A pela lista e a mesclagem de B encerrado em A ao mesmo tempo:
-// só uma vence; a outra recebe o erro e nada muda.
 func TestResumeByListLosesToTheMergeOfAClosedTicket(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -639,7 +592,6 @@ func TestResumeByListLosesToTheMergeOfAClosedTicket(t *testing.T) {
 
 			switch {
 			case merged.Status == http.StatusOK:
-				// A retomada chegou depois: encontra A encerrado.
 				if resumed.Status != http.StatusConflict {
 					t.Fatalf("resume by list: status %d, body %v (merge won)", resumed.Status, resumed.Body)
 				}
@@ -658,7 +610,6 @@ func TestResumeByListLosesToTheMergeOfAClosedTicket(t *testing.T) {
 					t.Fatalf("messages left in B = %d", n)
 				}
 			case resumed.Status == http.StatusOK:
-				// A mesclagem chegou depois: encontra A em atendimento.
 				if merged.Status != http.StatusConflict ||
 					merged.Body["error"] != "Este chamado pendente não está mais pendente. Atualize a lista e tente novamente." {
 					t.Fatalf("merge: status %d, body %v (resume won)", merged.Status, merged.Body)
@@ -680,9 +631,6 @@ func TestResumeByListLosesToTheMergeOfAClosedTicket(t *testing.T) {
 	}
 }
 
-// Dois atendimentos encerrados mesclados no mesmo pendente ao mesmo tempo: só
-// um vence; o outro recebe o erro e nada muda nele (spec #332, "ou mescla outro
-// chamado nele").
 func TestTwoClosedTicketsMergedIntoTheSamePendingAtOnce(t *testing.T) {
 	t.Parallel()
 	const notPending = "Este chamado pendente não está mais pendente. Atualize a lista e tente novamente."
@@ -692,8 +640,6 @@ func TestTwoClosedTicketsMergedIntoTheSamePendingAtOnce(t *testing.T) {
 			c := newConversation(t)
 			e := c.e
 			a, b1, module, org := c.pendingAndClosed()
-			// O contato volta a escrever e abre outro chamado, que Ana assume e
-			// encerra como o primeiro.
 			e.receive(c.sector.ID, text("MSG-7", "5511988887777@s.whatsapp.net", "5511988887777", "E as férias?"))
 			b2 := e.queuedTicketOf(c.sector.ID, a.ContactID)
 			if resp := e.assign(b2.ID, c.anaToken); resp.Status != http.StatusOK {
@@ -732,12 +678,10 @@ func TestTwoClosedTicketsMergedIntoTheSamePendingAtOnce(t *testing.T) {
 			if first.Status != http.StatusOK && second.Status != http.StatusOK {
 				t.Fatalf("neither won: merge B1 %d %v, merge B2 %d %v", first.Status, first.Body, second.Status, second.Body)
 			}
-			// O que chegou depois encontra A encerrado e não muda nada.
 			if loseStatus != http.StatusConflict || loseBody["error"] != notPending {
 				t.Fatalf("losing merge: status %d, body %v", loseStatus, loseBody)
 			}
 
-			// A fica com os dados e as mensagens do vencedor, e nada do perdedor.
 			closed := e.closedByMerge(a.ID)
 			if closed.Status != "closed" || closed.ClosureType == nil || *closed.ClosureType != "resolved" ||
 				closed.Subject == nil || *closed.Subject != wantSubject {
@@ -752,7 +696,6 @@ func TestTwoClosedTicketsMergedIntoTheSamePendingAtOnce(t *testing.T) {
 			if n := len(e.messages(won.ID)); n != 0 {
 				t.Fatalf("messages left in the winner = %d", n)
 			}
-			// O perdedor continua encerrado, com a mensagem dele e sem vínculo.
 			if m := e.mergedState(lost.ID); m.MergedInto != nil ||
 				m.ClosureType == nil || *m.ClosureType != "resolved" {
 				t.Fatalf("loser after the refusal = %+v", m)
@@ -760,7 +703,6 @@ func TestTwoClosedTicketsMergedIntoTheSamePendingAtOnce(t *testing.T) {
 			if n := len(e.messages(lost.ID)); n != 1 {
 				t.Fatalf("messages of the loser = %d, want its own", n)
 			}
-			// E A guarda uma mesclagem só.
 			actions, _ := e.AuditChanges("ticket", a.ID)
 			merges := 0
 			for _, action := range actions {
@@ -775,10 +717,6 @@ func TestTwoClosedTicketsMergedIntoTheSamePendingAtOnce(t *testing.T) {
 	}
 }
 
-// Números do Dashboard depois de mesclar B encerrado em A: B sai de Encerrados
-// e do tempo médio, A entra na data de encerramento de B, o responsável é o de
-// B e o tempo de espera de A não muda. O desconto do tempo pendente e dos
-// mesclados na média é a #336, e não entra aqui.
 func TestDashboardAfterMergingAClosedTicketIntoAPending(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -791,8 +729,6 @@ func TestDashboardAfterMergingAClosedTicketIntoAPending(t *testing.T) {
 	if resp := d.e.markPending(a.ID, d.anaToken, "Aguardando resposta do órgão"); resp.Status != http.StatusOK {
 		t.Fatalf("mark A pending: status %d, body %v", resp.Status, resp.Body)
 	}
-	// B nasce da mensagem seguinte do mesmo contato, é assumido e encerrado por
-	// Bia.
 	d.e.receive(d.contab.ID, text("IN-B", phone+"@s.whatsapp.net", phone, "Voltei, o problema continua"))
 	b := d.e.queuedTicketOf(d.contab.ID, contact)
 	if resp := d.e.assign(b.ID, d.biaToken); resp.Status != http.StatusOK {
@@ -800,8 +736,6 @@ func TestDashboardAfterMergingAClosedTicketIntoAPending(t *testing.T) {
 	}
 	d.close(b.ID, d.biaToken, d.form(d.orgA, d.modA))
 
-	// Tudo na data do dia do teste: A esperou 2 h antes de ser assumido e B
-	// chegou 2 h antes de ser assumido, e o atendimento de B acaba ao meio-dia.
 	aArrived := dashboardNoon.Add(-6 * time.Hour)
 	aAssigned := dashboardNoon.Add(-4 * time.Hour)
 	d.setTimes(a.ID, ticketTimes{arrived: &aArrived, assigned: &aAssigned})
@@ -815,7 +749,6 @@ func TestDashboardAfterMergingAClosedTicketIntoAPending(t *testing.T) {
 		t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// A aparece em Atendimentos na data de encerramento de B.
 	closed := d.e.closedByMerge(a.ID)
 	if closed.Status != "closed" || closed.ClosureType == nil || *closed.ClosureType != "resolved" ||
 		closed.ClosedAt == nil || bClosed.ClosedAt == nil || !closed.ClosedAt.Equal(*bClosed.ClosedAt) {
@@ -823,19 +756,15 @@ func TestDashboardAfterMergingAClosedTicketIntoAPending(t *testing.T) {
 	}
 
 	numbers := d.numbers(d.supToken, query)
-	// B saiu de Encerrados (o mesclado não conta) e A entrou no lugar.
 	if numbers["resolved"] != 1 || numbers["transferred"] != 0 || numbers["cancelled"] != 0 {
 		t.Fatalf("numbers = %v", numbers)
 	}
-	// B continua em Recebidos: o contato chegou de fato, nas duas vezes.
 	if numbers["received"] != 2 {
 		t.Fatalf("received = %v, want A and B", numbers["received"])
 	}
-	// O tempo de espera de A não muda.
 	if numbers["averageWaitSeconds"] != waitBefore {
 		t.Fatalf("average wait = %v, want %v", numbers["averageWaitSeconds"], waitBefore)
 	}
-	// O atendimento é de quem encerrou B, que é o responsável herdado por A.
 	_, rows := d.rows(d.supToken, query)
 	if row := rows[d.bia.Name+"/Contabilidade"]; row["resolved"] != 1 {
 		t.Fatalf("row of Bia = %v", row)
@@ -845,9 +774,6 @@ func TestDashboardAfterMergingAClosedTicketIntoAPending(t *testing.T) {
 	}
 }
 
-// O registro por telefone nasce encerrado como resolvido e a constraint
-// tickets_phone_closed não aceita mesclado: a ficha não oferece a mesclagem e a
-// API recusa com 4xx, nunca com 500 (#440).
 func TestPhoneTicketIsNotMergedIntoAPending(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -869,7 +795,6 @@ func TestPhoneTicketIsNotMergedIntoAPending(t *testing.T) {
 	}
 	bID := int64(resp.Body["id"].(float64))
 
-	// A ficha do registro por telefone não oferece "Mesclar em pendente".
 	if got := e.detailAs(bID, c.anaToken); got["canMergeIntoPending"] != nil || got["pendingTickets"] != nil {
 		t.Fatalf("phone ticket brought the merge action: %v", got)
 	}
@@ -887,9 +812,6 @@ func TestPhoneTicketIsNotMergedIntoAPending(t *testing.T) {
 	}
 }
 
-// B continua em A: um pendente que só começou depois do fim de B não é a
-// continuação dele. Não aparece na janela da mesclagem e é recusado pela API
-// com 4xx, em vez de estourar a constraint tickets_ended_after_started (#440).
 func TestPendingStartedAfterTheClosedTicketEndIsNotAMergeChoice(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -905,11 +827,8 @@ func TestPendingStartedAfterTheClosedTicketEndIsNotAMergeChoice(t *testing.T) {
 		t.Fatalf("close B: status %d, body %v", resp.Status, resp.Body)
 	}
 	b := c.ticket
-	// O contato volta a escrever depois do fim de B: o chamado novo nasce e é
-	// marcado pendente, então começa depois de B terminar.
 	a := e.pendingOf(c.sector.ID, "MSG-2", "5511988887777", c.anaToken, "Aguardando retorno")
 
-	// A ficha de B não lista A entre os pendentes da janela.
 	if got := e.detailAs(b.ID, c.anaToken); got["pendingTickets"] != nil {
 		t.Fatalf("pending started after the end of B in the choices: %v", got["pendingTickets"])
 	}

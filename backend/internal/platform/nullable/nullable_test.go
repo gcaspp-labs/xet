@@ -7,8 +7,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
-// Trimmed is the shared rule of the optional legacy texts: empty is absent,
-// spaces at the ends are dropped, and only whitespace is refused.
 func TestTrimmed(t *testing.T) {
 	t.Parallel()
 	blank := errors.New("blank")

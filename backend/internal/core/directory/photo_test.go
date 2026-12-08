@@ -19,8 +19,6 @@ func wantSQLState(t *testing.T, err error, code string) {
 	}
 }
 
-// A foto do contato é toda ou nada: os dois arquivos e o identificador nascem e
-// somem juntos, e o identificador não aceita texto em branco (spec #482).
 func TestContactPhotoColumns(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -64,8 +62,6 @@ func TestContactPhotoColumns(t *testing.T) {
 	}
 }
 
-// O contato devolvido pela API traz a versão da foto: vazia sem foto e igual ao
-// identificador no WhatsApp quando há foto, na ficha e na lista (spec #482).
 func TestContactPhotoVersion(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

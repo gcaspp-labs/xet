@@ -8,8 +8,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// CountBlockers is the answer the helpdesk gives the core:
-// only the tickets in progress of that assignee count (#538).
 func TestCountBlockers(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -30,7 +28,6 @@ func TestCountBlockers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The queued ticket has no assignee and does not count.
 	count, err := e.TicketService.CountBlockers(t.Context(), e.Pool, ana.ID)
 	if err != nil {
 		t.Fatalf("count ana: %v", err)
@@ -39,7 +36,6 @@ func TestCountBlockers(t *testing.T) {
 		t.Fatalf("ana has %d tickets in progress, want 1 (the queued %d does not count)", count, queued.ID)
 	}
 
-	// Each assignee counts only their own.
 	count, err = e.TicketService.CountBlockers(t.Context(), e.Pool, bia.ID)
 	if err != nil {
 		t.Fatalf("count bia: %v", err)
@@ -48,7 +44,6 @@ func TestCountBlockers(t *testing.T) {
 		t.Fatalf("bia has %d tickets in progress, want 1", count)
 	}
 
-	// A closed ticket stops counting.
 	if _, err := e.Pool.Exec(t.Context(), `update tickets set status = 'closed', ended_at = now(), closed_at = now(),
 		closed_by_id = $2, closure_type = 'cancelled' where id = $1`, anaTicket.ID, ana.ID); err != nil {
 		t.Fatal(err)
@@ -62,9 +57,6 @@ func TestCountBlockers(t *testing.T) {
 	}
 }
 
-// The count runs on the transaction the core passes in: a ticket still
-// uncommitted there counts through the transaction and not through the pool, so
-// the core keeps the count inside the transaction that locks the user (#538).
 func TestCountBlockersUsesTheGivenTransaction(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

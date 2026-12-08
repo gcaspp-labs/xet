@@ -18,7 +18,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/testapi/transcriberfake"
 )
 
-// transcriptionRow is the row of message_transcriptions as the test reads it.
 type transcriptionRow struct {
 	Status      string
 	Text        *string
@@ -43,13 +42,11 @@ func (e *testEnv) transcription(messageID int64) (transcriptionRow, bool) {
 	return row, true
 }
 
-// transcribe clicks Transcrever, or Tentar de novo, through the API.
 func (e *testEnv) transcribe(messageID int64, token string) response {
 	e.T.Helper()
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/messages/%d/transcribe", messageID), token, nil)
 }
 
-// waitTranscription waits until the transcription reaches one of the statuses.
 func (e *testEnv) waitTranscription(messageID int64, statuses ...string) transcriptionRow {
 	e.T.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -65,7 +62,6 @@ func (e *testEnv) waitTranscription(messageID int64, statuses ...string) transcr
 	return transcriptionRow{}
 }
 
-// transcriptionCount counts the transcriptions asked.
 func (e *testEnv) transcriptionCount() int {
 	e.T.Helper()
 	var n int
@@ -75,8 +71,6 @@ func (e *testEnv) transcriptionCount() int {
 	return n
 }
 
-// receiveAudio records an audio received from the contact and returns its
-// message ID.
 func (e *testEnv) receiveAudio(ticketID, sectorID int64, externalID, phone string, seconds int) int64 {
 	e.T.Helper()
 	audio := text(externalID, phone+"@s.whatsapp.net", phone, "")
@@ -88,8 +82,6 @@ func (e *testEnv) receiveAudio(ticketID, sectorID int64, externalID, phone strin
 
 const transcriptionPhone = "5511988887777"
 
-// Clicar em Transcrever cria o pedido em pending; a fila o leva a done com o
-// texto do serviço falso, registra quem pediu e avisa o chamado pelo hub.
 func TestTranscribeAudioSavesTheTextAndNotifiesTheTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -110,8 +102,6 @@ func TestTranscribeAudioSavesTheTextAndNotifiesTheTicket(t *testing.T) {
 		t.Fatalf("transcription = %+v", row)
 	}
 
-	// O pedido, o andamento e o fim: um aviso de chamado por mudança de estado,
-	// depois do commit, sem o texto.
 	want := fmt.Sprintf(`{"type":"ticket","sectorId":%d,"ticketId":%d}`, c.sector.ID, c.ticket.ID)
 	for i := 0; i < 3; i++ {
 		if got := e.nextFrame(events); got != want {
@@ -120,9 +110,6 @@ func TestTranscribeAudioSavesTheTextAndNotifiesTheTicket(t *testing.T) {
 	}
 }
 
-// A rota recusa áudio enviado, mídia indisponível, mensagem apagada, áudio
-// acima de 10 minutos, tipo diferente de áudio e usuário sem acesso ao
-// chamado. A recusa não cria transcrição.
 func TestTranscribeRefusesInvalidMessages(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -170,8 +157,6 @@ func TestTranscribeRefusesInvalidMessages(t *testing.T) {
 		}
 	}
 
-	// Um áudio recebido elegível é aceito, para provar que a recusa era da
-	// condição e não da rota.
 	ok := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-OK", transcriptionPhone, 7)
 	if resp := e.transcribe(ok, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("valid audio: status %d, body %v", resp.Status, resp.Body)
@@ -179,8 +164,6 @@ func TestTranscribeRefusesInvalidMessages(t *testing.T) {
 	e.waitTranscription(ok, "done")
 }
 
-// Clicar de novo, em sequência e em paralelo por duas pessoas, não cria uma
-// segunda transcrição nem uma segunda execução.
 func TestRepeatedTranscribeClicksDoNotCreateASecondTranscription(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -191,13 +174,11 @@ func TestRepeatedTranscribeClicksDoNotCreateASecondTranscription(t *testing.T) {
 	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("first click: status %d, body %v", resp.Status, resp.Body)
 	}
-	// A fila já pegou o pedido; o segundo clique devolve o estado atual.
 	if resp := e.transcribe(audio, c.biaToken); resp.Status != http.StatusOK ||
 		(resp.Body["status"] != "pending" && resp.Body["status"] != "processing") {
 		t.Fatalf("second click: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Duas pessoas clicando ao mesmo tempo, na API, sem o helper do teste.
 	const clicks = 8
 	statuses := make(chan int, clicks)
 	errs := make(chan error, clicks)
@@ -248,25 +229,16 @@ func TestRepeatedTranscribeClicksDoNotCreateASecondTranscription(t *testing.T) {
 	}
 }
 
-// Clicar de novo numa transcrição que não muda de estado não avisa o chamado
-// pelo hub: depois dos avisos do primeiro clique, o próximo aviso é o do
-// pedido seguinte, de outro chamado.
 func TestRepeatedTranscribeWithoutChangeDoesNotNotify(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
 	audio := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-1", transcriptionPhone, 7)
 
-	// Outro chamado do mesmo setor, já com áudio: o aviso dele é diferente do
-	// primeiro e prova o que veio depois.
 	const otherPhone = "5511977776666"
 	other := e.queuedTicket(c.sector.ID, "MSG-2", otherPhone)
 	otherAudio := e.receiveAudio(other.ID, c.sector.ID, "AUD-2", otherPhone, 7)
 
-	// A assinatura vem antes do primeiro clique e os três avisos dele (pending,
-	// processing e done) são consumidos aqui: o aviso de "done" sai logo depois
-	// do commit e, se atrasar, chegaria depois da assinatura e se confundiria
-	// com um aviso do clique repetido.
 	events := e.subscribe(c.anaToken)
 	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transcribe: status %d, body %v", resp.Status, resp.Body)
@@ -279,7 +251,6 @@ func TestRepeatedTranscribeWithoutChangeDoesNotNotify(t *testing.T) {
 		}
 	}
 
-	// Concluída: o clique repetido devolve o texto e não muda nada.
 	if resp := e.transcribe(audio, c.anaToken); resp.Status != http.StatusOK ||
 		resp.Body["status"] != "done" || resp.Body["text"] != transcriberfake.DefaultText {
 		t.Fatalf("repeated click: status %d, body %v", resp.Status, resp.Body)
@@ -294,8 +265,6 @@ func TestRepeatedTranscribeWithoutChangeDoesNotNotify(t *testing.T) {
 	}
 }
 
-// Serviço falso com erro, resposta inválida e demora levam a failed; Tentar de
-// novo volta a pending e uma nova execução conclui.
 func TestTranscribeFailureAndRetry(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -311,7 +280,6 @@ func TestTranscribeFailureAndRetry(t *testing.T) {
 		t.Fatalf("failed transcription = %+v", row)
 	}
 
-	// Tentar de novo reabre o mesmo pedido e uma nova execução conclui.
 	if resp := e.transcribe(failing, c.biaToken); resp.Status != http.StatusOK || resp.Body["status"] != "pending" {
 		t.Fatalf("retry: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -324,7 +292,6 @@ func TestTranscribeFailureAndRetry(t *testing.T) {
 		t.Fatalf("retry transcription = %+v, requested by %d", row, biaID)
 	}
 
-	// Resposta inválida do serviço também é falha.
 	invalid := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-INVALID", transcriptionPhone, 7)
 	e.Transcriber.InvalidNext()
 	if resp := e.transcribe(invalid, c.anaToken); resp.Status != http.StatusOK {
@@ -339,8 +306,6 @@ func TestTranscribeFailureAndRetry(t *testing.T) {
 	}
 }
 
-// O serviço ocupado com outro áudio responde 429: o pedido volta para pending
-// e é tentado de novo mais tarde, sem virar falha.
 func TestTranscribeBusyServiceIsRetried(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -356,7 +321,6 @@ func TestTranscribeBusyServiceIsRetried(t *testing.T) {
 	if row.Text == nil || *row.Text != transcriberfake.DefaultText || row.Reason != nil {
 		t.Fatalf("transcription = %+v", row)
 	}
-	// Duas respostas de ocupado e a que conclui: o 429 não foi contado como falha.
 	if calls := e.Transcriber.Calls(); calls != 3 {
 		t.Fatalf("transcriptions asked = %d, want 3", calls)
 	}
@@ -365,7 +329,6 @@ func TestTranscribeBusyServiceIsRetried(t *testing.T) {
 	}
 }
 
-// O áudio que passa do tempo limite vira failed, com um limite curto injetado.
 func TestTranscribeTimeoutFails(t *testing.T) {
 	t.Parallel()
 	e := newTestEnvWith(t, testapi.Options{TranscriptionTimeout: 200 * time.Millisecond})
@@ -387,8 +350,6 @@ func TestTranscribeTimeoutFails(t *testing.T) {
 	e.Transcriber.Release()
 }
 
-// Ao iniciar, o que ficou processing volta para pending e é processado sem um
-// clique novo.
 func TestProcessingTranscriptionIsResumedOnStart(t *testing.T) {
 	c := newConversation(t)
 	e := c.e
@@ -399,8 +360,6 @@ func TestProcessingTranscriptionIsResumedOnStart(t *testing.T) {
 	}
 	e.waitTranscription(audio, "processing")
 
-	// Reinício: o servidor fecha com o áudio em andamento, e outro começa no
-	// mesmo banco com um serviço falso novo.
 	e.Stop()
 	restarted := startServerWith(t, e.Pool, testapi.Options{Storage: e.Files})
 	row := restarted.waitTranscription(audio, "done")
@@ -409,7 +368,6 @@ func TestProcessingTranscriptionIsResumedOnStart(t *testing.T) {
 	}
 }
 
-// Só um áudio passa pela fila por vez, mesmo com vários pedidos.
 func TestOnlyOneTranscriptionRunsAtATime(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -444,8 +402,6 @@ func TestOnlyOneTranscriptionRunsAtATime(t *testing.T) {
 	}
 }
 
-// Com TRANSCRIBER_URL vazia, a rota responde que a função está desligada e
-// nada entra na fila.
 func TestTranscribeFeatureDisabled(t *testing.T) {
 	t.Parallel()
 	e := newTestEnvWith(t, testapi.Options{WithoutTranscriber: true})

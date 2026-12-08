@@ -20,7 +20,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
-// HandleEvent routes the events of the messaging provider.
 func (s *Service) HandleEvent(ctx context.Context, ev messaging.Event) error {
 	switch ev := ev.(type) {
 	case messaging.ConnectionChanged:
@@ -41,12 +40,8 @@ func (s *Service) HandleEvent(ctx context.Context, ev messaging.Event) error {
 	return nil
 }
 
-// Name of a contact known only by LID, without phone nor profile name.
 const unnamedContact = "Contato sem telefone"
 
-// Limits of the card of a link, applied when the message is recorded
-// (spec #511): the texts are cut without splitting a character, and a
-// thumbnail above the limit leaves the card without image.
 const (
 	maxPreviewTitleLength       = 200
 	maxPreviewDescriptionLength = 500
@@ -54,9 +49,6 @@ const (
 	previewThumbnailMimeType    = "image/jpeg"
 )
 
-// normalizePreview cuts the card to its limits and drops it when it has no
-// title or no address the panel may open as a link (http or https), as a
-// message without a card. nil means the message shows only the text.
 func normalizePreview(p *messaging.Preview) *messaging.Preview {
 	title := cutRunes(strings.TrimSpace(p.Title), maxPreviewTitleLength)
 	url := strings.TrimSpace(p.URL)
@@ -74,7 +66,6 @@ func normalizePreview(p *messaging.Preview) *messaging.Preview {
 	return preview
 }
 
-// cutRunes cuts a text at max characters, never splitting a character.
 func cutRunes(s string, max int) string {
 	runes := []rune(s)
 	if len(runes) <= max {
@@ -82,8 +73,6 @@ func cutRunes(s string, max int) string {
 	}
 	return string(runes[:max])
 }
-
-// Protocol years and the day of the closed tickets follow the office clock, not UTC.
 
 var protocolZone = mustLoadLocation("America/Sao_Paulo")
 
@@ -97,22 +86,14 @@ func mustLoadLocation(name string) *time.Location {
 	return loc
 }
 
-// HandleReceived records a message sent by a contact to the sector number.
 func (s *Service) HandleReceived(ctx context.Context, ev messaging.MessageReceived) error {
 	return s.record(ctx, ev.SectorID, ev.Message, db.MessageOriginCustomer)
 }
 
-// HandleSentOutside records a message sent from the phone of the sector,
-// outside the system, with no agent as author.
 func (s *Service) HandleSentOutside(ctx context.Context, ev messaging.MessageSentOutside) error {
 	return s.record(ctx, ev.SectorID, ev.Message, db.MessageOriginPhone)
 }
 
-// record adds a message from the provider to the open ticket of the contact
-// in the sector, opening a queued ticket when there is none. Group messages
-// are ignored, and a message already recorded (same external ID in the
-// sector) has no effect, so the provider may deliver it again. The panels
-// of the sector are notified after the commit.
 func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Message, origin db.MessageOrigin) error {
 	if msg.Group {
 		return nil
@@ -144,24 +125,16 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		}
 	}
 
-	// The card of a link is written only with a message received from the
-	// contact, within the limits of the spec (#511).
 	var preview *messaging.Preview
 	if origin == db.MessageOriginCustomer && msg.Preview != nil {
 		preview = normalizePreview(msg.Preview)
 	}
 
-	// The file is saved before the message is committed (docs/data-model.md). If
-	// the transaction fails or loses to a concurrent delivery, the file is
-	// left without a message.
 	media, err := s.saveMedia(ctx, msg, sentAt)
 	if err != nil {
 		return err
 	}
 
-	// The thumbnail of the card is a media file like the others, saved before
-	// the message is committed. A card without image is better than a message
-	// lost over the picture: a failure in the storage leaves it out.
 	var thumbnail *db.CreateMediaFileParams
 	if preview != nil && len(preview.Thumbnail) > 0 {
 		file, err := s.storeMedia(ctx, messaging.Media{Data: preview.Thumbnail, MimeType: previewThumbnailMimeType}, sentAt)
@@ -178,8 +151,6 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 	var opened bool
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		// Before any other lock, in the order of the changes received for
-		// this message, so one that arrives meanwhile is never left unlinked.
 		if err := q.LockMessageExternalID(ctx, db.LockMessageExternalIDParams{SectorID: sectorID, ExternalMessageID: msg.ExternalMessageID}); err != nil {
 			return fmt.Errorf("lock message: %w", err)
 		}
@@ -194,17 +165,11 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		contactID = contact.ID
 		opened = first
 		ticketID = ticket.ID
-		// The contact is written only after the ticket is locked, in the
-		// order of the closing (ticket, then contact), so the two never wait
-		// on each other.
 		if link {
 			if err := q.SetContactExternalID(ctx, db.SetContactExternalIDParams{ID: contact.ID, ExternalContactID: &msg.ExternalContactID}); err != nil {
 				return fmt.Errorf("set contact external id: %w", err)
 			}
 		}
-		// After the contact is written, so saving its registration, which
-		// writes the contact and then the links, never waits on this link
-		// while this transaction waits on the contact.
 		if err := directory.LinkSector(ctx, q, contact.ID, sectorID, nil); err != nil {
 			return err
 		}
@@ -277,20 +242,12 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		return err
 	}
 	s.hub.Publish(TicketChanged(sectorID, ticketID))
-	// The picture of the contact comes after the ticket opened by a received
-	// message, in the background (spec #482): it never delays the message nor
-	// fails the event.
 	if opened && origin == db.MessageOriginCustomer {
 		s.refreshContactPhoto(sectorID, contactID)
 	}
 	return nil
 }
 
-// setQuote records the quote of the message, when the provider identified
-// one. It links to the quoted message only when it is in the same ticket,
-// already locked by the caller: a message of another ticket, even of the same
-// contact, is never linked, so the quote cannot show its content. The snippet
-// is the one the provider delivered, if any.
 func setQuote(ctx context.Context, q *db.Queries, params *db.CreateProviderMessageParams, quote *messaging.Quote) error {
 	if quote == nil || quote.ExternalMessageID == "" {
 		return nil
@@ -318,7 +275,6 @@ func setQuote(ctx context.Context, q *db.Queries, params *db.CreateProviderMessa
 	return nil
 }
 
-// saveMedia writes the attachment to the storage and returns its record.
 func (s *Service) saveMedia(ctx context.Context, msg messaging.Message, now time.Time) (*db.CreateMediaFileParams, error) {
 	if !db.MessageType(msg.Type).Valid() {
 		return nil, fmt.Errorf("unknown message type %q", msg.Type)
@@ -335,8 +291,6 @@ func (s *Service) saveMedia(ctx context.Context, msg messaging.Message, now time
 	return s.storeMedia(ctx, *msg.Media, now)
 }
 
-// storeMedia writes a file to the storage and returns its record, to be
-// created in the transaction of the message.
 func (s *Service) storeMedia(ctx context.Context, media messaging.Media, now time.Time) (*db.CreateMediaFileParams, error) {
 	key := storage.NewKey(now)
 	if err := s.storage.Put(ctx, key, media.Data); err != nil {
@@ -361,11 +315,6 @@ func (s *Service) storeMedia(ctx context.Context, media messaging.Media, now tim
 	return m, nil
 }
 
-// findOrCreateContact matches the message to a contact by the provider
-// contact ID, then by phone, with or without the Brazilian ninth digit; a
-// contact registered before its first message keeps the ID from then on, and
-// link tells the caller to record it. Otherwise an unregistered contact is
-// created.
 func findOrCreateContact(ctx context.Context, q *db.Queries, msg messaging.Message) (contact db.Contact, link bool, err error) {
 	if msg.ExternalContactID == "" {
 		return db.Contact{}, false, errors.New("message without external contact id")
@@ -390,7 +339,6 @@ func findOrCreateContact(ctx context.Context, q *db.Queries, msg messaging.Messa
 			}
 			contact, err = q.GetContactByPhone(ctx, directory.PhoneVariants(phone))
 			if err == nil {
-				// A contact known by another provider ID (such as its LID) keeps it.
 				return contact, contact.ExternalContactID == nil, nil
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
@@ -417,15 +365,10 @@ func findOrCreateContact(ctx context.Context, q *db.Queries, msg messaging.Messa
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return db.Contact{}, false, fmt.Errorf("create contact: %w", err)
 		}
-		// A concurrent message created the contact first; look it up again.
 	}
 	return db.Contact{}, false, fmt.Errorf("contact %s could not be matched", msg.ExternalContactID)
 }
 
-// openTicket locks the open ticket of the contact in the sector, or opens a
-// queued one with the next protocol. The row lock keeps the message from
-// entering a ticket that is being closed or transferred. created tells the
-// caller the ticket is new, for the work that runs once per ticket.
 func openTicket(ctx context.Context, q *db.Queries, sectorID int64, contact db.Contact, arrivedAt time.Time) (ticket db.Ticket, created bool, err error) {
 	ticket, err = db.AsTicket(q.GetOpenTicketForUpdate(ctx, db.GetOpenTicketForUpdateParams{SectorID: sectorID, ContactID: contact.ID}))
 	if err == nil {
@@ -452,7 +395,6 @@ func openTicket(ctx context.Context, q *db.Queries, sectorID int64, contact db.C
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return db.Ticket{}, false, fmt.Errorf("create ticket: %w", err)
 	}
-	// A concurrent message opened the ticket first and committed.
 	ticket, err = db.AsTicket(q.GetOpenTicketForUpdate(ctx, db.GetOpenTicketForUpdateParams{SectorID: sectorID, ContactID: contact.ID}))
 	if err != nil {
 		return db.Ticket{}, false, fmt.Errorf("get open ticket: %w", err)
@@ -460,8 +402,6 @@ func openTicket(ctx context.Context, q *db.Queries, sectorID int64, contact db.C
 	return ticket, false, nil
 }
 
-// nextProtocol takes the next protocol of the year, locking the counter
-// until the transaction that creates the ticket ends.
 func nextProtocol(ctx context.Context, q *db.Queries) (string, error) {
 	year := time.Now().In(protocolZone).Year()
 	n, err := q.NextProtocolNumber(ctx, int32(year))

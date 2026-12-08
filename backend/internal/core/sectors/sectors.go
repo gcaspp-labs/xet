@@ -1,4 +1,3 @@
-// Package sectors manages sectors and the modules each sector serves.
 package sectors
 
 import (
@@ -17,7 +16,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
-// Provider of new sectors; the official API comes later (docs/architecture.md).
 const DefaultProvider = "whatsmeow"
 
 var (
@@ -33,8 +31,6 @@ var (
 	ErrInvalidModuleSector = errors.New("module legacy sector is blank")
 )
 
-// The email is optional and trimmed before validation, so it is checked here
-// and not by the request tags.
 var validate = validator.New()
 
 type Service struct {
@@ -46,7 +42,6 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool, q: db.New(pool)}
 }
 
-// SectorInput holds the editable fields of a sector.
 type SectorInput struct {
 	Name         string
 	Email        string
@@ -73,17 +68,14 @@ func (in SectorInput) normalize() (SectorInput, error) {
 	return in, nil
 }
 
-// email returns the value to store: an empty email is stored as null.
 func (in SectorInput) email() *string {
 	return nullable.String(in.Email)
 }
 
-// legacySector returns the value to store: empty is stored as null.
 func (in SectorInput) legacySector() *string {
 	return nullable.String(in.LegacySector)
 }
 
-// List returns the sectors ordered by name.
 func (s *Service) List(ctx context.Context) ([]db.Sector, error) {
 	sectors, err := s.q.ListSectors(ctx)
 	if err != nil {
@@ -92,7 +84,6 @@ func (s *Service) List(ctx context.Context) ([]db.Sector, error) {
 	return sectors, nil
 }
 
-// Get returns one sector.
 func (s *Service) Get(ctx context.Context, id int64) (db.Sector, error) {
 	sector, err := s.q.GetSector(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -104,7 +95,6 @@ func (s *Service) Get(ctx context.Context, id int64) (db.Sector, error) {
 	return sector, nil
 }
 
-// Create registers a sector and its audit log in one transaction.
 func (s *Service) Create(ctx context.Context, actorID int64, in SectorInput) (db.Sector, error) {
 	in, err := in.normalize()
 	if err != nil {
@@ -133,8 +123,6 @@ func (s *Service) Create(ctx context.Context, actorID int64, in SectorInput) (db
 	return sector, nil
 }
 
-// Update changes the name and the email of a sector, locking its row and
-// recording what changed in the same transaction.
 func (s *Service) Update(ctx context.Context, actorID, id int64, in SectorInput) (db.Sector, error) {
 	in, err := in.normalize()
 	if err != nil {
@@ -173,13 +161,11 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, in SectorInput)
 	return sector, nil
 }
 
-// ModuleInput holds the editable fields of a module.
 type ModuleInput struct {
 	Name   string
 	Active bool
 }
 
-// ListModules returns the modules of the sector, active ones first.
 func (s *Service) ListModules(ctx context.Context, sectorID int64) ([]db.Module, error) {
 	modules, err := s.q.ListModules(ctx, sectorID)
 	if err != nil {
@@ -188,7 +174,6 @@ func (s *Service) ListModules(ctx context.Context, sectorID int64) ([]db.Module,
 	return modules, nil
 }
 
-// ListActiveModules returns the modules of the sector that can still be chosen.
 func (s *Service) ListActiveModules(ctx context.Context, sectorID int64) ([]db.Module, error) {
 	modules, err := s.q.ListActiveModules(ctx, sectorID)
 	if err != nil {
@@ -197,7 +182,6 @@ func (s *Service) ListActiveModules(ctx context.Context, sectorID int64) ([]db.M
 	return modules, nil
 }
 
-// CreateModule adds an active module to the sector.
 func (s *Service) CreateModule(ctx context.Context, actorID, sectorID int64, name string) (db.Module, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -223,8 +207,6 @@ func (s *Service) CreateModule(ctx context.Context, actorID, sectorID int64, nam
 	return module, nil
 }
 
-// UpdateModule renames, deactivates or reactivates a module of the sector.
-// Modules are never deleted because closed tickets keep referencing them.
 func (s *Service) UpdateModule(ctx context.Context, actorID, sectorID, id int64, in ModuleInput) (db.Module, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
@@ -260,9 +242,6 @@ func (s *Service) UpdateModule(ctx context.Context, actorID, sectorID, id int64,
 	return module, nil
 }
 
-// moduleLegacyField tells the shared write path how to read and write one of
-// the module's legacy fields, so it never has to ask "which field is it?"
-// twice by comparing a string.
 type moduleLegacyField struct {
 	column   string
 	blank    error
@@ -293,14 +272,10 @@ var (
 	}
 )
 
-// SetModuleLegacySystem writes the module's legacy system, apart from the
-// supervisor's edit, and records it in the audit log.
 func (s *Service) SetModuleLegacySystem(ctx context.Context, actorID, sectorID, id int64, value string) (db.Module, error) {
 	return s.setModuleLegacy(ctx, actorID, sectorID, id, moduleLegacySystem, value)
 }
 
-// SetModuleLegacySector writes the module's legacy sector, which wins over the
-// ticket's sector, apart from the supervisor's edit.
 func (s *Service) SetModuleLegacySector(ctx context.Context, actorID, sectorID, id int64, value string) (db.Module, error) {
 	return s.setModuleLegacy(ctx, actorID, sectorID, id, moduleLegacySector, value)
 }
@@ -339,7 +314,6 @@ func (s *Service) setModuleLegacy(ctx context.Context, actorID, sectorID, id int
 	return module, nil
 }
 
-// record writes an audit log; a nil actor marks an action of the system.
 func record(ctx context.Context, q *db.Queries, entityType string, entityID int64, action string, actorID *int64, changes audit.Changes) error {
 	raw, err := changes.JSON()
 	if err != nil {
@@ -357,7 +331,6 @@ func record(ctx context.Context, q *db.Queries, entityType string, entityID int6
 	return nil
 }
 
-// sectorError converts constraint violations into domain errors.
 func sectorError(op string, err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -371,7 +344,6 @@ func sectorError(op string, err error) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// moduleError converts constraint violations into domain errors.
 func moduleError(op string, err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {

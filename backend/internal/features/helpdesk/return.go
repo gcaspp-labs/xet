@@ -11,12 +11,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// ReturnToQueue takes a ticket in progress back to the queue of its sector,
-// without an assignee. The assignee returns their own ticket; supervisors and
-// admins return anyone's (spec.md, Devolver à fila). The ticket is locked, so
-// the change does not cross a message being sent or the ticket being closed,
-// and the permission is checked on the state found under the lock. The first
-// assignment time stays.
 func (s *Service) ReturnToQueue(ctx context.Context, actor auth.User, ticketID int64) (db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err

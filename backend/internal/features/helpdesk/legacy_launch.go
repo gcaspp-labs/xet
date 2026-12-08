@@ -13,9 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// LaunchData is the neutral launch handed to the robot, with the de-para
-// already resolved (the contract of #411). It carries no id of the screen: the
-// robot translates it to the legacy form.
 type LaunchData struct {
 	Protocol    string    `json:"protocol"`
 	FinishedAt  time.Time `json:"finishedAt"`
@@ -28,10 +25,6 @@ type LaunchData struct {
 	Solution    string    `json:"solution"`
 }
 
-// MappingMissingError refuses a launch before it reaches the robot: the
-// cadastro does not map the ticket to the legacy yet. Reason is shown to the
-// supervisor or administrator, in Portuguese, who fixes the cadastro and asks
-// to try again.
 type MappingMissingError struct {
 	Reason string
 }
@@ -40,12 +33,6 @@ func (e *MappingMissingError) Error() string {
 	return e.Reason
 }
 
-// EnqueueLegacyLaunch puts the ticket in the legacy launch queue when it is
-// launchable: closed as resolved, including the phone registration. Cancelled,
-// transferred and merged tickets stay out. It runs inside the caller's
-// transaction, so the closing, the phone registration and the merge record the
-// launch together with the ticket (#418). Enqueueing the same ticket twice
-// changes nothing.
 func EnqueueLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) error {
 	if _, err := q.EnqueueLegacyLaunch(ctx, ticketID); err != nil {
 		return fmt.Errorf("enqueue legacy launch: %w", err)
@@ -53,28 +40,8 @@ func EnqueueLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) err
 	return nil
 }
 
-// ErrLegacyLaunchClaimLost says the claim of the launch no longer exists when
-// the missing mapping was about to be recorded: it expired and was released as
-// an unknown result before this write. The caller of PrepareLegacyLaunch (#417)
-// treats it as a lost claim and moves on, without delivering anything to the
-// robot.
 var ErrLegacyLaunchClaimLost = errors.New("legacy launch claim lost")
 
-// PrepareLegacyLaunch builds the neutral launch of a claimed ticket and checks
-// the de-para before the robot receives anything. Use it only with the claim of
-// the reserved launch (ClaimLegacyLaunch): the missing mapping is recorded on
-// that claim. For a preview that writes nothing, use PreviewLegacyLaunch.
-//
-// The module chosen for the Sistema is the first of the ticket by name,
-// ignoring case and breaking ties by the id, active or not; the Setor comes
-// from that module when it is set, and from the ticket's sector otherwise. With
-// one launch per ticket, the other modules go in the Solicitação.
-//
-// A missing mapping is recorded on the claimed row as failed with
-// mapping_missing and no automatic retry, and returned as
-// *MappingMissingError: the robot never sees it, and the Tentar de novo sends
-// it again after the cadastro is fixed. It does not count as a followed
-// failure, so it never pauses the queue.
 func PrepareLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64, claimID pgtype.UUID) (LaunchData, error) {
 	if !claimID.Valid {
 		return LaunchData{}, errors.New("prepare legacy launch: claim required; use PreviewLegacyLaunch to preview")
@@ -93,16 +60,10 @@ func PrepareLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64, cla
 	return LaunchData{}, err
 }
 
-// PreviewLegacyLaunch builds the neutral launch of the ticket without a claim
-// and writes nothing: a missing mapping comes back only as
-// *MappingMissingError. It is the preview of the data before queueing, with no
-// launch to mark as failed.
 func PreviewLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (LaunchData, error) {
 	return buildLegacyLaunch(ctx, q, ticketID)
 }
 
-// buildLegacyLaunch reads the ticket and mounts the neutral launch, refusing a
-// missing de-para with *MappingMissingError. It never writes.
 func buildLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (LaunchData, error) {
 	row, err := q.GetLegacyLaunchTicket(ctx, ticketID)
 	if err != nil {
@@ -155,10 +116,6 @@ func buildLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (Laun
 	}, nil
 }
 
-// recordLegacyMappingMissing marks the claimed launch as failed for a missing
-// mapping, without a next attempt: it waits for the Tentar de novo. A claim
-// that vanished before this write — expired and released as an unknown result
-// — comes back as ErrLegacyLaunchClaimLost.
 func recordLegacyMappingMissing(ctx context.Context, q *db.Queries, ticketID int64, claimID pgtype.UUID, reason string) error {
 	_, err := q.RecordLegacyLaunchFailed(ctx, db.RecordLegacyLaunchFailedParams{
 		ErrorKind:     db.NullLegacyLaunchError{LegacyLaunchError: db.LegacyLaunchErrorMappingMissing, Valid: true},
@@ -176,9 +133,6 @@ func recordLegacyMappingMissing(ctx context.Context, q *db.Queries, ticketID int
 	return nil
 }
 
-// legacyRequest mounts the Solicitação: the subject, a blank line and the
-// protocol line. No message from the conversation enters it, and the line
-// still lets the robot find the launch in the legacy before sending it again.
 func legacyRequest(subject string, protocol string) string {
 	return strings.Join([]string{subject, "", "Protocolo: " + protocol}, "\n")
 }

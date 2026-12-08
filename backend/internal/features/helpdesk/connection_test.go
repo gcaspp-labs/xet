@@ -13,7 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// getQR fetches the QR code image of the sector.
 func (e *testEnv) getQR(sectorID int64, token string) (int, []byte, string) {
 	e.T.Helper()
 	req, err := http.NewRequestWithContext(e.T.Context(), http.MethodGet, fmt.Sprintf("%s/api/sectors/%d/connection/qr.png", e.URL, sectorID), nil)
@@ -51,7 +50,6 @@ func (e *testEnv) accountID(sectorID int64) *string {
 	return s.ExternalAccountID
 }
 
-// connectionLogs returns the connection actions recorded for the sector.
 func (e *testEnv) connectionLogs(sectorID int64) []db.AuditLog {
 	e.T.Helper()
 	logs, err := e.Q.ListAuditLogsByEntity(e.T.Context(), db.ListAuditLogsByEntityParams{EntityType: "sector", EntityID: sectorID})
@@ -67,8 +65,6 @@ func (e *testEnv) connectionLogs(sectorID int64) []db.AuditLog {
 	return out
 }
 
-// connectionAudit returns the connection actions recorded for the sector,
-// checking they are actions of the system (no actor).
 func (e *testEnv) connectionAudit(sectorID int64) []string {
 	e.T.Helper()
 	var actions []string
@@ -81,7 +77,6 @@ func (e *testEnv) connectionAudit(sectorID int64) []string {
 	return actions
 }
 
-// pair connects the sector by QR code with the given account.
 func (e *testEnv) pair(sectorID int64, token, accountID string) {
 	e.T.Helper()
 	resp := e.Do(http.MethodPost, fmt.Sprintf("/api/sectors/%d/connection", sectorID), token, nil)
@@ -120,7 +115,6 @@ func TestConnectByQRCode(t *testing.T) {
 		t.Fatalf("qr is not a png: %v", err)
 	}
 
-	// O celular lê o QR code.
 	if err := e.WhatsApp.Pair(t.Context(), contab.ID, "5511999990000@s.whatsapp.net"); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +129,6 @@ func TestConnectByQRCode(t *testing.T) {
 		t.Fatalf("qr after pairing: status %d, want 404", status)
 	}
 
-	// Conectar de novo um número conectado não gera novo QR code.
 	resp = e.Do(http.MethodPost, path, token, nil)
 	if resp.Status != http.StatusOK || resp.Body["status"] != "connected" || resp.Body["pairing"] != false {
 		t.Fatalf("connect again: status %d, body %v", resp.Status, resp.Body)
@@ -164,7 +157,6 @@ func TestConnectionSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reinício: novo serviço no mesmo banco, sem nada em memória.
 	restarted := startServer(t, e.Pool, nil)
 	if err := restarted.TicketService.Reconnect(t.Context(), restarted.WhatsApp); err != nil {
 		t.Fatal(err)
@@ -177,7 +169,6 @@ func TestConnectionSurvivesRestart(t *testing.T) {
 	if acc := restarted.accountID(contab.ID); acc == nil || *acc != "contab-account" {
 		t.Fatalf("external account id after restart = %v", acc)
 	}
-	// Setor sem conta vinculada não é conectado nem pede QR code sozinho.
 	if c := restarted.connection(rh.ID, token); c["status"] != "disconnected" || c["pairing"] != false {
 		t.Fatalf("sector never linked after restart: %v", c)
 	}
@@ -204,7 +195,6 @@ func TestDisconnectionReachesSupervisors(t *testing.T) {
 		return list[0]["connectionStatus"]
 	}
 
-	// Queda da conexão: a conta continua vinculada.
 	if err := e.WhatsApp.Drop(t.Context(), contab.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -215,13 +205,11 @@ func TestDisconnectionReachesSupervisors(t *testing.T) {
 		t.Fatalf("drop must keep the account, got %v", acc)
 	}
 
-	// Reconectar com a conta vinculada não pede QR code.
 	resp := e.Do(http.MethodPost, path, token, nil)
 	if resp.Body["status"] != "connected" || resp.Body["pairing"] != false {
 		t.Fatalf("reconnect: %v", resp.Body)
 	}
 
-	// Desvinculado pelo celular: a conta é esquecida e a reconexão pede QR code.
 	if err := e.WhatsApp.LogOut(t.Context(), contab.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +258,6 @@ func TestConnectionPermissions(t *testing.T) {
 		t.Fatalf("refused requests must not connect, status %s", got)
 	}
 
-	// O administrador conecta qualquer setor.
 	admin := e.Login("admin@exemplo.com", testPassword)
 	if resp := e.Do(http.MethodPost, path, admin, nil); resp.Status != http.StatusOK || resp.Body["pairing"] != true {
 		t.Fatalf("admin connect: status %d, body %v", resp.Status, resp.Body)
@@ -296,7 +283,6 @@ func TestPhoneFollowsTheConnection(t *testing.T) {
 		t.Fatalf("list after pairing: %v", list)
 	}
 
-	// Queda temporária: o telefone continua.
 	if err := e.WhatsApp.Drop(t.Context(), contab.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +290,6 @@ func TestPhoneFollowsTheConnection(t *testing.T) {
 		t.Fatalf("after drop: %v", c)
 	}
 
-	// Desvinculado pelo celular: o telefone é apagado.
 	if err := e.WhatsApp.LogOut(t.Context(), contab.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +311,6 @@ func TestNumberOfAnotherSectorIsRefused(t *testing.T) {
 	e.pair(rh.ID, token, account)
 	e.TicketService.Wait()
 
-	// O aparelho é desvinculado e a tela mostra o motivo, sem erro 500.
 	c := e.connection(rh.ID, token)
 	if c["status"] != "logged_out" || c["phone"] != nil || c["linked"] != false || c["connectionError"] == nil {
 		t.Fatalf("refused sector: %v", c)
@@ -337,12 +321,10 @@ func TestNumberOfAnotherSectorIsRefused(t *testing.T) {
 	if got := e.connectionAudit(rh.ID); len(got) != 0 {
 		t.Fatalf("a refused number never connected, audit = %v", got)
 	}
-	// O setor dono do número não muda.
 	if c := e.connection(contab.ID, token); c["status"] != "connected" || c["phone"] != "5511999990000" || c["connectionError"] != nil {
 		t.Fatalf("owner sector: %v", c)
 	}
 
-	// A nova tentativa limpa o motivo e outro número conecta.
 	resp := e.Do(http.MethodPost, fmt.Sprintf("/api/sectors/%d/connection", rh.ID), token, nil)
 	if resp.Status != http.StatusOK || resp.Body["connectionError"] != nil || resp.Body["pairing"] != true {
 		t.Fatalf("connect after refusal: status %d, body %v", resp.Status, resp.Body)
@@ -354,7 +336,6 @@ func TestNumberOfAnotherSectorIsRefused(t *testing.T) {
 		t.Fatalf("after another number: %v", c)
 	}
 
-	// Liberado pelo primeiro setor, o número pode ser ligado a outro.
 	if err := e.WhatsApp.LogOut(t.Context(), contab.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +413,6 @@ func TestDisconnectFromTheScreen(t *testing.T) {
 		t.Fatalf("account must be cleared, got %q", *acc)
 	}
 
-	// Auditoria com quem desvinculou; o evento do adaptador e a repetição não geram outro registro.
 	check := func() {
 		t.Helper()
 		logs := e.connectionLogs(contab.ID)
@@ -446,7 +426,6 @@ func TestDisconnectFromTheScreen(t *testing.T) {
 	}
 	check()
 
-	// O setor volta a conectar pelo QR code.
 	resp = e.Do(http.MethodPost, path, token, nil)
 	if resp.Status != http.StatusOK || resp.Body["pairing"] != true {
 		t.Fatalf("connect after disconnect: status %d, body %v", resp.Status, resp.Body)

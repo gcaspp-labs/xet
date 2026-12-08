@@ -15,9 +15,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 )
 
-// phone is a closing conversation whose contact, Maria, is registered and
-// still has her WhatsApp ticket in progress with Ana, plus another registered
-// contact, Carla, and the times of a call.
 type phone struct {
 	closing
 	carla     int64
@@ -99,7 +96,6 @@ func TestPhoneRegistrationCreatesAClosedTicket(t *testing.T) {
 	}
 	id := int64(resp.Body["id"].(float64))
 
-	// O protocolo é o seguinte da mesma sequência dos chamados.
 	seq, err := strconv.Atoi(c.ticket.Protocol[5:])
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +130,6 @@ func TestPhoneRegistrationCreatesAClosedTicket(t *testing.T) {
 		t.Fatalf("messages = %+v", got)
 	}
 
-	// A auditoria guarda quem registrou, quando e os dados.
 	logs, err := e.Q.ListAuditLogsByEntity(t.Context(), db.ListAuditLogsByEntityParams{EntityType: "ticket", EntityID: id})
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +148,6 @@ func TestPhoneRegistrationCreatesAClosedTicket(t *testing.T) {
 		t.Fatalf("audit channel = %v", changes[0]["channel"])
 	}
 
-	// As telas recebem o aviso do chamado, depois do commit.
 	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, id) {
 		t.Fatalf("event = %+v", ev)
 	}
@@ -197,7 +191,6 @@ func TestPhoneRegistrationFollowsTheClosingRules(t *testing.T) {
 	if e.Count("tickets") != ticketsBefore || e.Count("ticket_modules") != modulesBefore || e.Count("audit_logs") != auditBefore {
 		t.Fatal("a refused registration recorded something")
 	}
-	// A chave da requisição recusada continua livre.
 	if resp := e.registerPhone(c.sector.ID, c.anaToken, form); resp.Status != http.StatusCreated {
 		t.Fatalf("valid after refusals: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -229,7 +222,6 @@ func TestPhoneRegistrationPermissions(t *testing.T) {
 	}
 	rhSector := *rh.SectorID
 
-	// Atendente e supervisor só registram no próprio setor.
 	if resp := e.registerPhone(c.sector.ID, c.rhToken, c.phoneForm(c.carla, requestA)); resp.Status != http.StatusForbidden {
 		t.Fatalf("agent of other sector: status %d", resp.Status)
 	}
@@ -244,7 +236,6 @@ func TestPhoneRegistrationPermissions(t *testing.T) {
 		t.Fatalf("refused registrations created %d", n)
 	}
 
-	// O supervisor registra no próprio setor e o administrador em qualquer setor ativo.
 	if resp := e.registerPhone(c.sector.ID, c.supToken, c.phoneForm(c.carla, requestA)); resp.Status != http.StatusCreated {
 		t.Fatalf("supervisor: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -272,7 +263,6 @@ func TestPhoneRegistrationNeedsNoNumberAndKeepsTheOpenTicket(t *testing.T) {
 	}
 	before := e.assignment(c.ticket.ID)
 
-	// Maria tem chamado em atendimento no WhatsApp no setor; a ligação é outro atendimento.
 	resp := e.registerPhone(c.sector.ID, c.anaToken, c.phoneForm(c.ticket.ContactID, requestA))
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("register: status %d, body %v", resp.Status, resp.Body)
@@ -294,7 +284,6 @@ func TestPhoneRegistrationIsIdempotent(t *testing.T) {
 	c := newPhone(t)
 	e := c.e
 
-	// Cliques repetidos e simultâneos com o mesmo identificador criam um único registro.
 	const attempts = 8
 	responses := make([]response, attempts)
 	var wg sync.WaitGroup
@@ -320,7 +309,6 @@ func TestPhoneRegistrationIsIdempotent(t *testing.T) {
 		t.Fatalf("later repetition: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O mesmo identificador usado por outra pessoa é recusado.
 	resp := e.registerPhone(c.sector.ID, c.biaToken, c.phoneForm(c.carla, requestA))
 	if resp.Status != http.StatusConflict {
 		t.Fatalf("other author: status %d, body %v", resp.Status, resp.Body)
@@ -334,7 +322,6 @@ func TestReadingsBringTheChannel(t *testing.T) {
 	t.Parallel()
 	c := newPhone(t)
 	e := c.e
-	// O chamado do WhatsApp de Maria é encerrado; depois, ela liga.
 	if resp := e.closeForm(c.ticket.ID, c.anaToken, c.form(c.org)); resp.Status != http.StatusOK {
 		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -385,11 +372,9 @@ func TestPhoneRegistrationIsCorrectedAsAnyClosedTicket(t *testing.T) {
 		}
 	}
 
-	// Outro atendente do setor é recusado.
 	if resp := e.correct(id, c.biaToken, correction("Pela Bia")); resp.Status != http.StatusForbidden {
 		t.Fatalf("other agent: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Quem registrou e o supervisor do setor corrigem.
 	for name, token := range map[string]string{"registrar": c.anaToken, "supervisor": c.supToken} {
 		if resp := e.correct(id, token, correction("Por "+name)); resp.Status != http.StatusOK {
 			t.Fatalf("%s: status %d, body %v", name, resp.Status, resp.Body)
@@ -411,8 +396,6 @@ func TestPhoneFormReturnsTheSectorDefaults(t *testing.T) {
 	subject := e.createSubject(c.sector.ID, c.supToken, "Contracheque")
 	contact := e.contactWithModule(c.supToken, "Fernanda Lima", "5513977772222", c.org, c.sector.ID, c.modules[0])
 
-	// O formulário começa com os módulos ativos do setor, o assunto na lista, o
-	// módulo do contato entre os ativos do setor e o órgão principal do contato.
 	resp := e.phoneFormFor(c.sector.ID, contact, c.anaToken)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("phone form: status %d, body %v", resp.Status, resp.Body)
@@ -440,14 +423,12 @@ func TestPhoneFormReturnsTheSectorDefaults(t *testing.T) {
 		t.Fatal("subject was not created")
 	}
 
-	// O atendente de outro setor é recusado; o administrador lê qualquer setor ativo.
 	if resp := e.phoneFormFor(c.sector.ID, contact, c.rhToken); resp.Status != http.StatusForbidden {
 		t.Fatalf("other sector: status %d, body %v", resp.Status, resp.Body)
 	}
 	if resp := e.phoneFormFor(c.sector.ID, contact, c.adminToken); resp.Status != http.StatusOK {
 		t.Fatalf("admin: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Contato desconhecido e contato faltando são recusados.
 	if resp := e.phoneFormFor(c.sector.ID, 999999, c.anaToken); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("unknown contact: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -456,8 +437,6 @@ func TestPhoneFormReturnsTheSectorDefaults(t *testing.T) {
 	}
 }
 
-// The phone registration checks the contact before the organization, as the
-// closing does: with both wrong, the contact refusal prevails (#452).
 func TestPhoneRegistrationChecksTheContactBeforeTheOrganization(t *testing.T) {
 	t.Parallel()
 	c := newPhone(t)

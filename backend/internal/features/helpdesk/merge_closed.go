@@ -12,15 +12,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// MergeRefusal tells why a closed ticket with this situation is not merged into
-// a pending one, or nil when it may be (#341, spec #332): only a resolved or a
-// cancelled one, and never a ticket registered by phone (#440) — it is born
-// closed and resolved, and the merge would write it as merged, which the
-// constraint `tickets_phone_closed` refuses. A transferred ticket — including
-// the old transfer made with the closing form (#243) — and an already merged
-// one are refused. The detail of the ticket and the merge both ask here, so a
-// new situation never shows the action and refuses the merge, or the other way
-// around.
 func MergeRefusal(channel db.TicketChannel, closureType db.ClosureType) error {
 	if channel == db.TicketChannelPhone {
 		return ErrPhoneNotMergeable
@@ -37,21 +28,6 @@ func MergeRefusal(channel db.TicketChannel, closureType db.ClosureType) error {
 	}
 }
 
-// MergeClosedIntoPending merges the closed ticket B into the pending ticket A
-// (#341, spec #332): the messages of B pass to A, A takes the situation and the
-// closing data of B, and B becomes merged into A. Whoever may correct B does it
-// — whoever closed it, supervisors and admins — and only a ticket closed as
-// resolved or cancelled: a transferred one (with or without the old form) or an
-// already merged one is refused. A must be pending, of the same contact and
-// sector as B, and must have started before B ended (#440): B continues in A,
-// so a pending opened after B ended is not its continuation. A ticket
-// registered by phone is refused too (#440). No reason is asked: the merge has
-// its own audit.
-//
-// A is locked first and B after it, the order of resuming a pending ticket from
-// a new one (#335), and the contact at the end, as in the closing. So a merge
-// never crosses the resume of A from the list (one of them wins, the other finds
-// A taken) nor the correction of B.
 func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, ticketID, pendingTicketID int64) (db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err
@@ -61,8 +37,6 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 	var launch automaticLegacyLaunch
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		// A first, then B, always in this order: the merge of a new ticket into
-		// a pending one (#335) is the only other two-ticket action.
 		a, err := db.AsTicket(q.GetTicketForUpdate(ctx, pendingTicketID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -95,23 +69,13 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		if b.EndedAt == nil || b.ClosedAt == nil || b.ClosedByID == nil || b.AssigneeID == nil {
 			return fmt.Errorf("closed ticket %d without the closing data", b.ID)
 		}
-		// B continues in A: a pending that only started after B ended is not
-		// its continuation (#440), and its closing would end before it started.
 		if a.StartedAt.After(*b.EndedAt) {
 			return ErrPendingAfterClosed
 		}
-		// The contact is locked after the tickets, in the order of the closing,
-		// so the registration of the contact never waits on this one.
 		if _, err := q.GetContactForShare(ctx, b.ContactID); err != nil {
 			return fmt.Errorf("lock contact: %w", err)
 		}
 
-		// B deixa de ser lançável: se ele já tinha entrado na fila do legado
-		// (chave do automático ligada quando foi encerrado), o lançamento que
-		// ainda não chegou ao legado sai dela. O já lançado fica registrado,
-		// porque o legado o recebeu; A, que recebe a mesclagem, é quem entra.
-		// A linha é travada até o fim da transação: a conferência da reserva e o
-		// apagamento não podem ter uma janela em que o robô reserve B.
 		queued, lookupErr := q.GetLegacyLaunchForUpdate(ctx, b.ID)
 		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
 			return fmt.Errorf("lock legacy launch of the merged ticket: %w", lookupErr)
@@ -123,8 +87,6 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 			return fmt.Errorf("delete unlaunched legacy launch of the merged ticket: %w", err)
 		}
 
-		// O motivo do cancelamento ficou só na auditoria de B, que passa a ser
-		// mesclado: A o herda como dado de cancelamento (spec #332).
 		var cancelReason *string
 		if b.ClosureType.ClosureType == db.ClosureTypeCancelled {
 			cancelReason, err = q.GetTicketCancellationReason(ctx, &b.ID)
@@ -133,8 +95,6 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 			}
 		}
 
-		// Os módulos são lidos antes de mudar: a auditoria de B guarda os que
-		// ele deixou, e a de A os que ela herdou.
 		modules, err := q.ListTicketModuleIDs(ctx, b.ID)
 		if err != nil {
 			return fmt.Errorf("list ticket modules: %w", err)
@@ -174,8 +134,6 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 			return fmt.Errorf("merge ticket: %w", err)
 		}
 
-		// B tells how it went: A, the messages that passed and the closing data
-		// it left (#336 reads them here).
 		mergedChanges := audit.Changes{}
 		mergedChanges.Set("closure_type", string(b.ClosureType.ClosureType), string(merged.ClosureType.ClosureType))
 		mergedChanges.Set("merged_into_ticket_id", nil, a.ID)
@@ -188,8 +146,6 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		if err := recordTicket(ctx, q, b.ID, "ticket_merged", actor.ID, mergedChanges); err != nil {
 			return err
 		}
-		// A tells what it inherited, and from which ticket: the notice of the
-		// conversation names B's protocol.
 		closedChanges := audit.Changes{}
 		closedChanges.Set("status", string(a.Status), string(closed.Status))
 		closedChanges.Set("closure_type", nil, string(closed.ClosureType.ClosureType))
@@ -208,15 +164,11 @@ func (s *Service) MergeClosedIntoPending(ctx context.Context, actor auth.User, t
 		if err := recordTicketReason(ctx, q, a.ID, "ticket_closed_by_merge", actor.ID, cancelReason, closedChanges); err != nil {
 			return err
 		}
-		// A, que recebeu a mesclagem, entra na fila do legado na mesma
-		// transação, quando a chave do automático está ligada (#418). B, o
-		// mesclado, nunca é lançável.
 		return launch.enqueue(ctx, q, closed.ID)
 	})
 	if err != nil {
 		return db.Ticket{}, err
 	}
-	// Both lists change: B leaves the attendance and A leaves the pending ones.
 	s.hub.Publish(TicketChanged(closed.SectorID, closed.ID))
 	s.hub.Publish(TicketChanged(merged.SectorID, merged.ID))
 	launch.wake(s)

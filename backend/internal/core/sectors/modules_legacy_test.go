@@ -19,8 +19,6 @@ func wantPgCode(t *testing.T, err error, code string) {
 	}
 }
 
-// O de-para do módulo com o legado grava, limpa (nulo) e lê o sistema e o
-// setor; recusa texto em branco e não é único entre módulos.
 func TestModuleLegacyFields(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -35,7 +33,6 @@ func TestModuleLegacyFields(t *testing.T) {
 		id(e.Do(http.MethodPost, base, token, map[string]string{"name": "Ponto"}).Body),
 	}
 
-	// Dois módulos podem apontar para o mesmo sistema e o mesmo setor.
 	system, sector := "SISTEMA", "SETOR"
 	for _, moduleID := range moduleIDs {
 		if _, err := e.Q.SetModuleLegacySystem(ctx, db.SetModuleLegacySystemParams{
@@ -65,7 +62,6 @@ func TestModuleLegacyFields(t *testing.T) {
 		}
 	}
 
-	// Limpar grava nulo, sem tocar no outro campo.
 	cleared, err := e.Q.SetModuleLegacySystem(ctx, db.SetModuleLegacySystemParams{
 		LegacySystem: nil, ID: moduleIDs[0], SectorID: contab.ID,
 	})
@@ -76,7 +72,6 @@ func TestModuleLegacyFields(t *testing.T) {
 		t.Fatalf("cleared module = %v/%v", cleared.LegacySystem, cleared.LegacySector)
 	}
 
-	// Texto em branco é recusado, pelo de-para e por um update direto.
 	blank := "  "
 	if _, err := e.Q.SetModuleLegacySystem(ctx, db.SetModuleLegacySystemParams{
 		LegacySystem: &blank, ID: moduleIDs[0], SectorID: contab.ID,
@@ -92,8 +87,6 @@ func TestModuleLegacyFields(t *testing.T) {
 	}
 }
 
-// Salvar o módulo pelo supervisor (nome e situação) preserva o sistema e o
-// setor do legado, mesmo desativando o módulo.
 func TestSupervisorSaveKeepsModuleLegacyFields(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

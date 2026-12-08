@@ -14,8 +14,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 )
 
-// legacyLaunchSetup is a ticket closed with the closing form, the organization
-// of the contact and the modules of the sector.
 type legacyLaunchSetup struct {
 	closing
 }
@@ -107,8 +105,6 @@ func (e *testEnv) setModuleLegacy(moduleID, sectorID int64, system, sector *stri
 	}
 }
 
-// configureLegacyMappings sets every mapping the launch needs: the organization
-// code, the sector, Ana (who closes) and the systems of the ticket modules.
 func (c legacyLaunchSetup) configureLegacyMappings() {
 	c.e.T.Helper()
 	c.e.setLegacyOrganization(c.org, "CLI-1")
@@ -155,9 +151,6 @@ func (e *testEnv) assertMappingMissing(t *testing.T, launch db.LegacyLaunch, rea
 	}
 }
 
-// TestLegacyLaunchEnqueueLaunchableTickets proves the launchable tickets enter
-// the queue — the closed with the form, the phone registration and the ticket
-// that received a merge — and that enqueueing twice does not duplicate.
 func TestLegacyLaunchEnqueueLaunchableTickets(t *testing.T) {
 	t.Parallel()
 
@@ -167,7 +160,6 @@ func TestLegacyLaunchEnqueueLaunchableTickets(t *testing.T) {
 		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
 			t.Fatal(err)
 		}
-		// Enfileirar de novo não duplica nem muda a situação.
 		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -214,8 +206,6 @@ func TestLegacyLaunchEnqueueLaunchableTickets(t *testing.T) {
 	})
 }
 
-// TestLegacyLaunchEnqueueSkipsCancelledTransferredAndMerged proves the tickets
-// that are not a finished service stay out of the queue.
 func TestLegacyLaunchEnqueueSkipsCancelledTransferredAndMerged(t *testing.T) {
 	t.Parallel()
 
@@ -267,8 +257,6 @@ func TestLegacyLaunchEnqueueSkipsCancelledTransferredAndMerged(t *testing.T) {
 	})
 }
 
-// TestLegacyLaunchEnqueueUsesTheCallerTransaction proves the enqueue joins the
-// closing transaction instead of committing on its own.
 func TestLegacyLaunchEnqueueUsesTheCallerTransaction(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -288,9 +276,6 @@ func TestLegacyLaunchEnqueueUsesTheCallerTransaction(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchPrepareLeavesTheChatMessagesOut proves the Solicitação
-// carries only the subject and the protocol line: neither the first message
-// from the contact nor a sector message sent before it enters.
 func TestLegacyLaunchPrepareLeavesTheChatMessagesOut(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -303,7 +288,6 @@ func TestLegacyLaunchPrepareLeavesTheChatMessagesOut(t *testing.T) {
 	system := "SIS-FOLHA"
 	e.setModuleLegacy(module, c.sector.ID, &system, nil)
 
-	// O setor fala primeiro; a resposta do cliente vem depois.
 	carla := e.Contact(c.anaToken, "Carla Souza", "5513988881111", org, c.sector.ID)
 	resp := e.startConversation(c.sector.ID, carla, c.anaToken, requestA, "Bom dia, Carla. Sua guia está pronta.")
 	if resp.Status != http.StatusCreated {
@@ -340,15 +324,11 @@ func TestLegacyLaunchPrepareLeavesTheChatMessagesOut(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchPrepareReadsTheTicket proves the neutral launch carries the
-// contact, the client code, the sector, the user who closed, the system, the
-// end and the resolution of the ticket.
 func TestLegacyLaunchPrepareReadsTheTicket(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
 	e := c.e
 	c.configureLegacyMappings()
-	// O módulo Folha tem o setor próprio; ele vence o setor do chamado.
 	moduleSector := "GED"
 	e.setModuleLegacy(c.modules[0], c.sector.ID, ptr("SIS-FOLHA"), &moduleSector)
 	e.setModuleLegacy(c.modules[1], c.sector.ID, ptr("SIS-PATRIMONIO"), nil)
@@ -385,8 +365,6 @@ func TestLegacyLaunchPrepareReadsTheTicket(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchSectorFallsBackToTheTicketSector proves the module sector has
-// priority and the ticket sector is the fallback.
 func TestLegacyLaunchSectorFallsBackToTheTicketSector(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -405,9 +383,6 @@ func TestLegacyLaunchSectorFallsBackToTheTicketSector(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchChoosesTheFirstModuleByName proves the Sistema comes from the
-// first module in alphabetical order, ignoring case, and that the ticket with
-// two modules has one launch only.
 func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -417,8 +392,6 @@ func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	e.setLegacySector(c.sector.ID, "SOCIAL")
 	e.setLegacyUser(c.ana.ID, "ANA")
 
-	// O módulo criado primeiro perde na ordem alfabética, que não diferencia
-	// maiúsculas.
 	zeta := e.moduleOf(c.sector.ID, "zeta")
 	alfa := e.moduleOf(c.sector.ID, "Alfa")
 	e.setModuleLegacy(zeta, c.sector.ID, ptr("SIS-ZETA"), nil)
@@ -456,8 +429,6 @@ func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchPreparePhoneHasNoMessageLine proves the phone registration,
-// with two modules, has only the subject and the protocol line.
 func TestLegacyLaunchPreparePhoneHasNoMessageLine(t *testing.T) {
 	t.Parallel()
 	p := newPhone(t)
@@ -526,8 +497,6 @@ func TestLegacyLaunchPreparePhoneWithOneModule(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchPreviewWritesNothing proves the preview returns the missing
-// mapping without touching the queue: nothing is claimed, failed or retried.
 func TestLegacyLaunchPreviewWritesNothing(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -553,10 +522,6 @@ func TestLegacyLaunchPreviewWritesNothing(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchMappingMissing proves each missing mapping refuses the launch
-// before the robot sees it, with the exact reason, and leaves the launch failed
-// with mapping_missing, without a next attempt and without counting as a
-// followed failure.
 func TestLegacyLaunchMappingMissing(t *testing.T) {
 	t.Parallel()
 
@@ -630,8 +595,6 @@ func TestLegacyLaunchMappingMissing(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchCorrectionAfterLaunchDoesNotQueueAgain proves a corrected
-// launched ticket neither creates a new launch nor goes back to the queue.
 func TestLegacyLaunchCorrectionAfterLaunchDoesNotQueueAgain(t *testing.T) {
 	t.Parallel()
 	c := newCorrection(t)
@@ -674,8 +637,6 @@ func ptr(value string) *string {
 	return &value
 }
 
-// detailOf reads the detail of the ticket as the token and returns the whole
-// body: the situation of the launch is inside legacyLaunch (#421).
 func (e *testEnv) detailOf(ticketID int64, token string) map[string]any {
 	e.T.Helper()
 	resp := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", ticketID), token, nil)
@@ -685,15 +646,11 @@ func (e *testEnv) detailOf(ticketID int64, token string) map[string]any {
 	return resp.Body
 }
 
-// TestLegacyLaunchInTicketDetail proves the situation of the launch in the
-// details of the ticket: the supervisor and the administrator receive the
-// block, the attendant does not, and a ticket without launch comes null (#421).
 func TestLegacyLaunchInTicketDetail(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
 	e := c.e
 
-	// Sem lançamento, o bloco vem nulo para todos.
 	for name, token := range map[string]string{"supervisor": c.supToken, "administrator": c.adminToken, "attendant": c.anaToken} {
 		if got := e.detailOf(c.ticket.ID, token)["legacyLaunch"]; got != nil {
 			t.Fatalf("%s without launch: legacyLaunch = %v, want null", name, got)
@@ -704,7 +661,6 @@ func TestLegacyLaunchInTicketDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A lançar: o supervisor e o administrador recebem o bloco; o atendente, nulo.
 	for name, token := range map[string]string{"supervisor": c.supToken, "administrator": c.adminToken} {
 		block, ok := e.detailOf(c.ticket.ID, token)["legacyLaunch"].(map[string]any)
 		if !ok {
@@ -718,7 +674,6 @@ func TestLegacyLaunchInTicketDetail(t *testing.T) {
 		t.Fatalf("attendant: legacyLaunch = %v, want null", got)
 	}
 
-	// Lançado: o número do legado e a data, sem motivo de erro.
 	claim := e.claimLegacyLaunch()
 	launchedAt := time.Now().UTC().Truncate(time.Second)
 	if _, err := e.Q.RecordLegacyLaunchLaunched(t.Context(), db.RecordLegacyLaunchLaunchedParams{
@@ -736,47 +691,33 @@ func TestLegacyLaunchInTicketDetail(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchHiddenFromDestinationSupervisor proves the situation of the
-// launch in the details follows the same permission as the Tentar de novo: a
-// supervisor who only sees the ticket through the chain of transfers does not
-// receive the block, so the screen never offers a button the API refuses with
-// 403 (#421).
 func TestLegacyLaunchHiddenFromDestinationSupervisor(t *testing.T) {
 	t.Parallel()
 	c := newSectorTransfer(t)
 	e := c.e
 	e.connectSector(c.rh)
 
-	// O setor de destino tem um supervisor, que passa a ver a origem pela
-	// cadeia de transferências.
 	sup := e.User("sup-rh@exemplo.com", db.UserRoleSupervisor, &c.rh)
 	supToken := e.Login(sup.Email, testPassword)
 
 	if resp := e.sectorTransfer(c.ticket.ID, c.anaToken, map[string]any{"sectorId": c.rh}); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
-	// A linha é gravada à mão: um chamado transferido não entra na fila, mas o
-	// detalhe não pode entregar o bloco a quem não pode tentar de novo.
 	if _, err := e.Pool.Exec(t.Context(), `insert into legacy_launches (ticket_id) values ($1)`, c.ticket.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	// O destino vê o chamado, mas não a situação do lançamento, e continua sem
-	// poder tentar de novo.
 	if detail := e.detailOf(c.ticket.ID, supToken); detail["legacyLaunch"] != nil {
 		t.Fatalf("destination supervisor: legacyLaunch = %v, want null", detail["legacyLaunch"])
 	}
 	if resp := e.retryLegacyLaunch(c.ticket.ID, supToken); resp.Status != http.StatusForbidden {
 		t.Fatalf("destination supervisor retry: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O supervisor do setor do chamado continua recebendo o bloco.
 	if block, ok := e.detailOf(c.ticket.ID, c.supToken)["legacyLaunch"].(map[string]any); !ok || block["status"] != "pending" {
 		t.Fatalf("sector supervisor: legacyLaunch = %v, want the block", block)
 	}
 }
 
-// TestLegacyLaunchErrorReasonInTicketDetail proves the reason of a failed
-// launch comes in Portuguese in the block of the details (#421).
 func TestLegacyLaunchErrorReasonInTicketDetail(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -799,10 +740,6 @@ func TestLegacyLaunchErrorReasonInTicketDetail(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchRetryPermissions proves who may try a failed launch again
-// (#421): the supervisor of the ticket's sector and the administrator; the
-// attendant and the supervisor of another sector get 403. The rest of
-// /legacy-launch stays with the administrator only.
 func TestLegacyLaunchRetryPermissions(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -812,7 +749,6 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// O robô reserva e devolve um erro fixo que não pausa a fila.
 	fail := func() {
 		claim := e.claimLegacyLaunch()
 		reason := "Campo recusado."
@@ -829,7 +765,6 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 	e.User("sup-financeiro@exemplo.com", db.UserRoleSupervisor, &other.ID)
 	otherSupToken := e.Login("sup-financeiro@exemplo.com", testPassword)
 
-	// O atendente e o supervisor de outro setor não tentam de novo.
 	for name, token := range map[string]string{"attendant": c.anaToken, "supervisor of another sector": otherSupToken} {
 		if resp := e.retryLegacyLaunch(c.ticket.ID, token); resp.Status != http.StatusForbidden {
 			t.Fatalf("%s retry: status %d, body %v", name, resp.Status, resp.Body)
@@ -839,7 +774,6 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 		t.Fatalf("launch after the refused retries = %+v, want still failed", launch)
 	}
 
-	// O supervisor do setor do chamado devolve para A lançar.
 	if resp := e.retryLegacyLaunch(c.ticket.ID, c.supToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("supervisor retry: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -847,13 +781,11 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 		t.Fatalf("launch after the supervisor retry = %+v, want pending", launch)
 	}
 
-	// O administrador também.
 	fail()
 	if resp := e.retryLegacyLaunch(c.ticket.ID, c.adminToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("administrator retry: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O resto de /legacy-launch continua só do administrador.
 	for name, resp := range map[string]response{
 		"preview":  e.legacyLaunchBatchPreview(c.supToken, batchSince(1)),
 		"batch":    e.legacyLaunchBatch(c.supToken, batchSince(1)),

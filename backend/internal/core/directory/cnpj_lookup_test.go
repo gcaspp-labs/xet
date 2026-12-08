@@ -163,7 +163,6 @@ func TestCNPJLookupFailureKeepsManualRegistration(t *testing.T) {
 		"00000000000191": {http.StatusServiceUnavailable, unavailable},
 		"12ABC34501DE35": {http.StatusServiceUnavailable, unavailable},
 		"ABCDEFGH000195": {http.StatusServiceUnavailable, unavailable},
-		// Sem resposta definida, a API falsa devolve 404.
 		"11222333000262": {http.StatusNotFound, "CNPJ não encontrado na consulta. Preencha os dados manualmente."},
 	}
 	i := 0
@@ -172,7 +171,6 @@ func TestCNPJLookupFailureKeepsManualRegistration(t *testing.T) {
 		if resp.Status != want.status || resp.Body["error"] != want.message {
 			t.Errorf("%s: status %d: %v, want %d", cnpj, resp.Status, resp.Body, want.status)
 		}
-		// O cadastro manual do mesmo CNPJ continua funcionando.
 		body := map[string]any{"name": fmt.Sprintf("Órgão %d", i), "municipalityId": e.Municipality("Itu"), "cnpj": cnpj}
 		if created := e.Do(http.MethodPost, "/api/organizations", token, body); created.Status != http.StatusCreated {
 			raw, _ := json.Marshal(created.Body)

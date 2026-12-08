@@ -8,7 +8,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// Setores e módulos do contato (spec.md): o filtro da busca e os vínculos do cadastro.
 func TestContactSectorsAndModules(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -40,7 +39,6 @@ func TestContactSectorsAndModules(t *testing.T) {
 	}
 	ponto := module(supRH, rh.ID, "Ponto")
 
-	// Módulos ativos: todos os papéis do setor; a rota de gestão continua restrita.
 	if list := e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/active-modules", contab.ID), ana); fmt.Sprint(names(list)) != "[Folha Patrimônio]" {
 		t.Errorf("active modules: %v", list)
 	}
@@ -58,7 +56,6 @@ func TestContactSectorsAndModules(t *testing.T) {
 		t.Helper()
 		return e.Do(http.MethodPost, "/api/contacts", token, form(sectors, modules)).Status
 	}
-	// Recusas não deixam contato nem vínculo gravado.
 	for _, tc := range []struct {
 		name             string
 		token            string
@@ -82,7 +79,6 @@ func TestContactSectorsAndModules(t *testing.T) {
 		t.Fatalf("contacts = %d, want 0: refused requests must not write", got)
 	}
 
-	// O administrador escolhe vários setores e módulos de qualquer um deles.
 	resp := e.Do(http.MethodPost, "/api/contacts", admin, form([]int64{contab.ID, rh.ID}, []int64{folha, ponto}))
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("create: status %d, body %v", resp.Status, resp.Body)
@@ -114,19 +110,15 @@ func TestContactSectorsAndModules(t *testing.T) {
 		t.Helper()
 		return e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", maria), token, form(sectors, modules)).Status
 	}
-	// A atendente troca os módulos do próprio setor; os do RH são preservados,
-	// mesmo que o formulário não os traga.
 	if got := put(ana, []int64{contab.ID}, []int64{patrimonio}); got != http.StatusOK {
 		t.Fatalf("agent update: status %d", got)
 	}
 	if got := links(); got != "[Contabilidade RH] [Patrimônio Ponto]" {
 		t.Fatalf("after agent update: %s", got)
 	}
-	// Não entra em outro setor nem marca módulo de setor alheio.
 	if got := put(ana, []int64{contab.ID, ged.ID}, nil); got != http.StatusForbidden {
 		t.Errorf("agent adds another sector: status %d, want 403", got)
 	}
-	// Tirar o RH é do RH: a atendente tira só o próprio setor, com os módulos dele.
 	if got := put(ana, []int64{rh.ID}, []int64{patrimonio}); got != http.StatusUnprocessableEntity {
 		t.Errorf("module of the sector removed: status %d, want 422", got)
 	}
@@ -136,33 +128,28 @@ func TestContactSectorsAndModules(t *testing.T) {
 	if got := links(); got != "[RH] [Ponto]" {
 		t.Fatalf("after agent leaves: %s", got)
 	}
-	// Sem setor algum, é recusado.
 	if got := put(supRH, nil, nil); got != http.StatusUnprocessableEntity {
 		t.Errorf("no sector left: status %d, want 422", got)
 	}
 	if got := links(); got != "[RH] [Ponto]" {
 		t.Fatalf("refused update wrote: %s", got)
 	}
-	// A atendente volta o contato ao próprio setor e não pode marcar módulo do RH que ele não tem.
 	second := module(supRH, rh.ID, "Férias")
 	if got := put(ana, []int64{contab.ID}, []int64{folha, second}); got != http.StatusForbidden {
 		t.Errorf("agent marks module of another sector: status %d, want 403", got)
 	}
-	// O administrador tira um setor, e os módulos dele saem junto.
 	if got := put(admin, []int64{contab.ID}, []int64{folha}); got != http.StatusOK {
 		t.Fatalf("admin update: status %d", got)
 	}
 	if got := links(); got != "[Contabilidade] [Folha]" {
 		t.Fatalf("after admin update: %s", got)
 	}
-	// Trocar o módulo substitui o do setor; dois no mesmo setor são recusados.
 	if got := put(ana, []int64{contab.ID}, []int64{folha, patrimonio}); got != http.StatusUnprocessableEntity {
 		t.Errorf("two modules in one sector: status %d, want 422", got)
 	}
 	if got := links(); got != "[Contabilidade] [Folha]" {
 		t.Fatalf("after refused update: %s", got)
 	}
-	// O banco é a última barreira: um módulo por setor e só de setor do contato.
 	for _, tc := range []struct {
 		name string
 		sql  string
@@ -176,7 +163,6 @@ func TestContactSectorsAndModules(t *testing.T) {
 			t.Errorf("%s: accepted by the database", tc.name)
 		}
 	}
-	// Módulo já vinculado continua depois de desativado; a atendente pode mantê-lo ao salvar.
 	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/sectors/%d/modules/%d", contab.ID, folha), sup, map[string]any{"name": "Folha", "active": false}); resp.Status != http.StatusOK {
 		t.Fatalf("deactivate module: status %d", resp.Status)
 	}
@@ -188,8 +174,6 @@ func TestContactSectorsAndModules(t *testing.T) {
 	}
 }
 
-// Alterações de setores e módulos ficam na auditoria, só com o que mudou, e
-// uma recusa não deixa registro.
 func TestContactLinksAreAudited(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -213,7 +197,6 @@ func TestContactLinksAreAudited(t *testing.T) {
 	}
 	maria := id(resp.Body)
 	path := fmt.Sprintf("/api/contacts/%d", maria)
-	// Sem mudança nos vínculos e com recusa, nada é registrado.
 	if resp := e.Do(http.MethodPut, path, anaToken, form([]int64{contab.ID}, []int64{folha.ID})); resp.Status != http.StatusOK {
 		t.Fatalf("update without changes: status %d", resp.Status)
 	}

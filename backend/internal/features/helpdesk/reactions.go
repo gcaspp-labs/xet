@@ -13,15 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// HandleReaction records the reaction of the contact, or the one made from the
-// phone of the sector, as the current reaction of its side of the message. A
-// reaction is not a message: one to a message of a closed ticket, or that the
-// system does not have, is discarded without opening a ticket or recording
-// anything. A removal keeps the time of the event, so an older event than the
-// last change of the side, reaction or removal, changes nothing even when it
-// is delivered again, and the same event delivered again neither. The panels of the sector are notified
-// after the commit, only when something changed; the last message of the
-// ticket is not touched.
 func (s *Service) HandleReaction(ctx context.Context, ev messaging.ReactionReceived) error {
 	if ev.Group {
 		return nil
@@ -43,8 +34,6 @@ func (s *Service) HandleReaction(ctx context.Context, ev messaging.ReactionRecei
 	if at.IsZero() {
 		at = time.Now()
 	}
-	// A reaction made from the phone of the sector takes the place of the
-	// sector's, whoever set it before.
 	side, viaPhone := db.ReactionSideCustomer, false
 	if ev.FromSectorPhone {
 		side, viaPhone = db.ReactionSideSector, true
@@ -58,8 +47,6 @@ func (s *Service) HandleReaction(ctx context.Context, ev messaging.ReactionRecei
 		if ticket.Status == db.TicketStatusClosed {
 			return nil
 		}
-		// Only what the side shows counts as a change: a removal with nothing
-		// to remove is recorded for the order of events, but notifies no one.
 		shown := false
 		if cur, err := q.GetMessageReactionEmoji(ctx, db.GetMessageReactionEmojiParams{MessageID: target.ID, Side: side}); err == nil {
 			shown = cur != nil

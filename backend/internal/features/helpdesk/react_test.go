@@ -13,13 +13,11 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// reactTo asks for the reaction of the sector to the message, as the panel does.
 func (e *testEnv) reactTo(messageID int64, token, emoji string) response {
 	e.T.Helper()
 	return e.Do(http.MethodPut, fmt.Sprintf("/api/messages/%d/reaction", messageID), token, map[string]string{"emoji": emoji})
 }
 
-// sentReactions returns the reactions handed to the provider, in order.
 func (e *testEnv) sentReactions() []messaging.Reaction {
 	e.T.Helper()
 	var out []messaging.Reaction
@@ -42,8 +40,6 @@ func (e *testEnv) messageID(ticketID int64, externalID string) int64 {
 	return 0
 }
 
-// sectorReaction returns the emoji and the agent the sector side shows for
-// the message, as the messages API of the ticket shows them.
 func (c conversation) sectorReaction(externalID string) (emoji, by string, viaPhone bool) {
 	c.e.T.Helper()
 	side, ok := c.e.reactionsOf(c.ticket.ID, c.anaToken, externalID)["sector"].(map[string]any)
@@ -56,9 +52,6 @@ func (c conversation) sectorReaction(externalID string) (emoji, by string, viaPh
 	return side["emoji"].(string), by, side["viaPhone"].(bool)
 }
 
-// reactionConversation is an assigned conversation with a received message
-// (MSG-1), one sent from the panel and one sent from the phone of the sector
-// (OUT-1), all known to WhatsApp.
 type reactionConversation struct {
 	conversation
 	sentID string
@@ -99,7 +92,6 @@ func TestAssigneeReactsToReceivedAndSentMessages(t *testing.T) {
 		}
 	}
 
-	// A reação sai sem apelido, para o contato do chamado, apontando a mensagem pelo identificador do WhatsApp.
 	want := make([]messaging.Reaction, len(cases))
 	for i, tc := range cases {
 		want[i] = messaging.Reaction{
@@ -110,11 +102,9 @@ func TestAssigneeReactsToReceivedAndSentMessages(t *testing.T) {
 	if got := e.sentReactions(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("reactions sent to WhatsApp:\ngot  %+v\nwant %+v", got, want)
 	}
-	// A reação não é mensagem: nada novo na conversa.
 	if got := e.messages(c.ticket.ID); len(got) != 3 {
 		t.Fatalf("messages = %+v", got)
 	}
-	// Quem vê a conversa vê a reação e quem reagiu.
 	side := e.reactionsOf(c.ticket.ID, c.biaToken, "MSG-1")["sector"].(map[string]any)
 	if side["emoji"] != "👍" || side["by"].(map[string]any)["name"] != "ana@exemplo.com" {
 		t.Fatalf("reaction seen by another agent = %v", side)
@@ -131,9 +121,9 @@ func TestSectorReactionIsReplacedAndTheSameEmojiRemovesIt(t *testing.T) {
 		emoji, want string
 	}{
 		{"👍", "👍"},
-		{"😂", "😂"}, // outro emoji substitui
-		{"😂", ""},  // o mesmo emoji remove
-		{"🙏", "🙏"}, // depois de removida, reage de novo
+		{"😂", "😂"},
+		{"😂", ""},
+		{"🙏", "🙏"},
 	} {
 		resp := e.reactTo(msg, c.anaToken, step.emoji)
 		if resp.Status != http.StatusOK {
@@ -150,7 +140,6 @@ func TestSectorReactionIsReplacedAndTheSameEmojiRemovesIt(t *testing.T) {
 	for _, r := range e.sentReactions() {
 		sent = append(sent, r.Emoji)
 	}
-	// A remoção vai ao WhatsApp como reação vazia.
 	if want := []string{"👍", "😂", "", "🙏"}; !reflect.DeepEqual(sent, want) {
 		t.Fatalf("sent to WhatsApp = %q, want %q", sent, want)
 	}
@@ -165,7 +154,6 @@ func TestReactionOfThePhoneOrOfAnotherAgentIsReplaced(t *testing.T) {
 	e := c.e
 	msg := e.messageID(c.ticket.ID, "MSG-1")
 
-	// Reação feita pelo celular do setor, com o relógio do aparelho adiantado.
 	e.reactFromPhone(c.sector.ID, "MSG-1", "😮", time.Now().Add(time.Hour))
 	if emoji, by, viaPhone := c.sectorReaction("MSG-1"); emoji != "😮" || by != "" || !viaPhone {
 		t.Fatalf("phone reaction = %q by %q (via phone %v)", emoji, by, viaPhone)
@@ -177,7 +165,6 @@ func TestReactionOfThePhoneOrOfAnotherAgentIsReplaced(t *testing.T) {
 		t.Fatalf("after the agent = %q by %q (via phone %v)", emoji, by, viaPhone)
 	}
 
-	// Outra atendente recebe o chamado e troca a reação de Ana.
 	bia := e.userID("bia@exemplo.com")
 	if resp := e.transfer(c.ticket.ID, bia, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
@@ -191,7 +178,6 @@ func TestReactionOfThePhoneOrOfAnotherAgentIsReplaced(t *testing.T) {
 	if emoji, by, _ := c.sectorReaction("MSG-1"); emoji != "😢" || by != "bia@exemplo.com" {
 		t.Fatalf("after another agent = %q by %q", emoji, by)
 	}
-	// O mesmo emoji de outra pessoa também é a reação do setor: tocar nele remove.
 	e.reactFromPhone(c.sector.ID, "MSG-1", "🙏", time.Now().Add(2*time.Hour))
 	if resp := e.reactTo(msg, c.biaToken, "🙏"); resp.Status != http.StatusOK || resp.Body["emoji"] != nil {
 		t.Fatalf("remove the phone reaction: status %d, body %v", resp.Status, resp.Body)
@@ -210,7 +196,6 @@ func TestOnlyTheAssigneeReactsToAnOpenTicket(t *testing.T) {
 	e := c.e
 	msg := e.messageID(c.ticket.ID, "MSG-1")
 
-	// Na fila, sem responsável, ninguém reage.
 	if resp := e.reactTo(msg, c.anaToken, "👍"); resp.Status != http.StatusForbidden {
 		t.Fatalf("queued ticket: status %d", resp.Status)
 	}
@@ -226,7 +211,6 @@ func TestOnlyTheAssigneeReactsToAnOpenTicket(t *testing.T) {
 		t.Fatalf("without session: status %d", resp.Status)
 	}
 
-	// Chamado encerrado: nem o responsável reage.
 	org, err := e.Q.CreateOrganization(t.Context(), db.CreateOrganizationParams{Name: "Prefeitura", MunicipalityID: e.Municipality("Itu")})
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +232,6 @@ func TestReactionNeedsAMessageKnownToWhatsAppAndASingleEmoji(t *testing.T) {
 	c := newReactionConversation(t)
 	e := c.e
 
-	// Falhou no envio: sem identificador no WhatsApp.
 	if err := e.WhatsApp.Drop(t.Context(), c.sector.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -258,12 +241,10 @@ func TestReactionNeedsAMessageKnownToWhatsAppAndASingleEmoji(t *testing.T) {
 	}
 	failed := int64(resp.Body["id"].(float64))
 	e.connectSector(c.sector.ID)
-	// Enviada e depois recusada pelo WhatsApp: tem identificador, mas falhou.
 	if err := e.WhatsApp.UpdateStatus(t.Context(), c.sector.ID, messaging.DeliveryFailed, c.sentID); err != nil {
 		t.Fatal(err)
 	}
 	failedAfterSent := e.messageID(c.ticket.ID, c.sentID)
-	// Enviando: gravada, ainda sem resposta do WhatsApp.
 	var pending int64
 	err := e.Pool.QueryRow(t.Context(), `
 		insert into messages (ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, client_request_id, status, sent_at)
@@ -277,18 +258,14 @@ func TestReactionNeedsAMessageKnownToWhatsAppAndASingleEmoji(t *testing.T) {
 			t.Fatalf("%s: status %d, body %v", name, resp.Status, resp.Body)
 		}
 	}
-	// Notas internas e avisos do sistema não são mensagens: não há o que reagir.
 	if resp := e.reactTo(pending+1000, c.anaToken, "👍"); resp.Status != http.StatusNotFound {
 		t.Fatalf("unknown message: status %d", resp.Status)
 	}
 
 	msg := e.messageID(c.ticket.ID, "MSG-1")
 	for _, emoji := range []string{"", " ", "ok", "👍👍", "👍 ", "a👍", "👍a", "🏽", "🇧", "1", "\u200d👍", "👍\u200d", "<b>👍</b>", "👍\n",
-		// Símbolos que não são emoji, emojis colados por junção e marcas repetidas.
 		"■", "⌘", "🀀", "🦰", "👍\u200d👍\u200d👍", "👍\u200d👍", "❤\ufe0f\ufe0f", "👍🏽🏽", "🏴\U000e0067", "🏴\U000e007f",
 		"👨\u200d👩\u200d👧\u200d👦\u200d👦",
-		// Sequência inteira: peças válidas que o catálogo não tem, símbolo sem o seletor de variação
-		// (☺ para ☺️), par de indicadores sem bandeira, junção solta, dois emojis e uma peça a mais ou a menos.
 		"👍\u200d👨", "☺", "🇽🇽", "\u200d", "\u200d👩\u200d💻", "👩\u200d💻\u200d", "👍❤️", "🇧🇷🇧🇷", "1️⃣1️⃣",
 		"👩\u200d💻\u200d💻", "👩\u200d", "👨\u200d👩\u200d👧\u200d👦\u200d👧", "👨\u200d👩\u200d👧\u200d", "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074",
 		"🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e0074\U000e007f", "1\ufe0f", "#", "*⃣"} {
@@ -303,7 +280,6 @@ func TestReactionNeedsAMessageKnownToWhatsAppAndASingleEmoji(t *testing.T) {
 		t.Fatalf("refused reactions recorded: %d", n)
 	}
 
-	// Emojis com variação, tom de pele, junções, bandeiras e teclas valem.
 	for _, emoji := range []string{"❤️", "👍🏾", "👨\u200d👩\u200d👧", "🇧🇷", "1️⃣", "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f", "☺️",
 		"#️⃣", "*️⃣", "👩\u200d💻", "🏳️\u200d🌈", "❤️\u200d🔥", "🕵🏽\u200d♂️", "👨\u200d👩\u200d👧\u200d👦", "↔️"} {
 		if resp := e.reactTo(msg, c.anaToken, emoji); resp.Status != http.StatusOK || resp.Body["emoji"] != emoji {
@@ -322,7 +298,6 @@ func TestRefusedReactionKeepsTheOneBefore(t *testing.T) {
 	}
 	events := e.subscribe(c.anaToken)
 
-	// O WhatsApp recusa a troca: a reação anterior fica, com aviso para a tela.
 	e.WhatsApp.FailNextReaction(c.sector.ID)
 	resp := e.reactTo(msg, c.anaToken, "😂")
 	if resp.Status != http.StatusBadGateway || resp.Body["error"] != "O WhatsApp não aceitou a reação. Tente novamente." {
@@ -331,7 +306,6 @@ func TestRefusedReactionKeepsTheOneBefore(t *testing.T) {
 	if emoji, by, _ := c.sectorReaction("MSG-1"); emoji != "👍" || by != "ana@exemplo.com" {
 		t.Fatalf("after the refusal the sector shows %q by %q", emoji, by)
 	}
-	// A remoção recusada também mantém a reação.
 	e.WhatsApp.FailNextReaction(c.sector.ID)
 	if resp := e.reactTo(msg, c.anaToken, "👍"); resp.Status != http.StatusBadGateway {
 		t.Fatalf("refused removal: status %d", resp.Status)
@@ -339,10 +313,8 @@ func TestRefusedReactionKeepsTheOneBefore(t *testing.T) {
 	if emoji, _, _ := c.sectorReaction("MSG-1"); emoji != "👍" {
 		t.Fatalf("after the refused removal the sector shows %q", emoji)
 	}
-	// A recusa não avisa o painel: nada mudou.
 	reactionCase{testEnv: e}.noMoreEvents(events)
 
-	// Número desconectado: nada sai e nada muda.
 	if err := e.WhatsApp.Drop(t.Context(), c.sector.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +325,6 @@ func TestRefusedReactionKeepsTheOneBefore(t *testing.T) {
 	if emoji, _, _ := c.sectorReaction("MSG-1"); emoji != "👍" {
 		t.Fatalf("after the disconnected try the sector shows %q", emoji)
 	}
-	// Sem nova tentativa automática: só a primeira reação chegou ao WhatsApp.
 	if sent := e.sentReactions(); len(sent) != 1 || sent[0].Emoji != "👍" {
 		t.Fatalf("sent to WhatsApp = %+v", sent)
 	}
@@ -372,7 +343,7 @@ func TestSectorReactionNotifiesThePanelAndKeepsTheLists(t *testing.T) {
 
 	events := e.subscribe(c.supToken)
 	msg := e.messageID(c.ticket.ID, "MSG-1")
-	for _, emoji := range []string{"👍", "👍"} { // reage e remove
+	for _, emoji := range []string{"👍", "👍"} {
 		if resp := e.reactTo(msg, c.anaToken, emoji); resp.Status != http.StatusOK {
 			t.Fatalf("react %s: status %d", emoji, resp.Status)
 		}
@@ -380,7 +351,6 @@ func TestSectorReactionNotifiesThePanelAndKeepsTheLists(t *testing.T) {
 			t.Fatalf("event = %+v", ev)
 		}
 	}
-	// A última mensagem e a ordem das listas continuam as mesmas.
 	if after := e.DoList(http.MethodGet, list, c.anaToken); !reflect.DeepEqual(before, after) {
 		t.Fatalf("lists changed with the reaction:\nbefore %v\nafter  %v", before, after)
 	}
@@ -392,7 +362,6 @@ func TestConcurrentReactionRequestsDoNotDuplicate(t *testing.T) {
 	e := c.e
 	msg := e.messageID(c.ticket.ID, "MSG-1")
 
-	// Dois pedidos iguais ao mesmo tempo (duplo clique): nenhum quebra, e fica uma reação só.
 	var wg sync.WaitGroup
 	statuses := make([]int, 2)
 	for i := range statuses {
@@ -407,9 +376,6 @@ func TestConcurrentReactionRequestsDoNotDuplicate(t *testing.T) {
 	if n := e.reactionRows(); n != 1 {
 		t.Fatalf("reaction rows = %d", n)
 	}
-	// O mesmo emoji remove (spec #196): conforme a ordem, os dois pedidos põem
-	// 👍, ou o segundo remove. Cada um vai ao WhatsApp uma vez, e o painel
-	// mostra o que foi enviado por último.
 	sent := e.sentReactions()
 	if len(sent) != 2 || sent[0].Emoji != "👍" || (sent[1].Emoji != "👍" && sent[1].Emoji != "") {
 		t.Fatalf("sent reactions = %+v", sent)

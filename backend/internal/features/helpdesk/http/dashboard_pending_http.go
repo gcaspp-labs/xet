@@ -10,16 +10,11 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// dashboardPendingContact is the contact of a pending row: only who the board
-// shows on the line, without the rest of the contact record.
 type dashboardPendingContact struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 }
 
-// dashboardPendingTicketResponse is a pending ticket of the Dashboard board: the
-// contact, the reason and since when it waits, and the sector, for the admin who
-// sees every sector (#342, spec #332).
 type dashboardPendingTicketResponse struct {
 	ID        int64                   `json:"id"`
 	Protocol  string                  `json:"protocol"`
@@ -29,10 +24,6 @@ type dashboardPendingTicketResponse struct {
 	Sector    httpx.Ref               `json:"sector"`
 }
 
-// dashboardPending is the Pendentes board of the Dashboard: how many tickets are
-// pending now and the 10 waiting for longer, oldest first. The period of the
-// numbers does not change it; the sector does, as in the rest of the Dashboard
-// (dashboard.md, rules 1 and 2).
 func (h *Handler) dashboardPending(w http.ResponseWriter, r *http.Request) {
 	sector, ok := dashboardFilterID(r, "sectorId")
 	if !ok {

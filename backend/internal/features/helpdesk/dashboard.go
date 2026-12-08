@@ -14,7 +14,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// DashboardPeriod names a period that follows the current day.
 type DashboardPeriod string
 
 const (
@@ -23,8 +22,6 @@ const (
 	Dashboard30Days DashboardPeriod = "30d"
 )
 
-// Days returns how many days the period covers, today included, or false for
-// an unknown name.
 func (p DashboardPeriod) Days() (int, bool) {
 	switch p {
 	case DashboardToday:
@@ -37,10 +34,6 @@ func (p DashboardPeriod) Days() (int, bool) {
 	return 0, false
 }
 
-// DashboardFilter holds the filters of the dashboard. From and To are the
-// first and last days of the period, both at midnight of the office clock.
-// Channel is the way the service happened, WhatsApp or phone; nil is every
-// channel.
 type DashboardFilter struct {
 	From, To       time.Time
 	SectorID       *int64
@@ -50,7 +43,6 @@ type DashboardFilter struct {
 	Channel        *db.TicketChannel
 }
 
-// DashboardDays returns the first and last days of a named period.
 func DashboardDays(period DashboardPeriod) (from, to time.Time, ok bool) {
 	days, ok := period.Days()
 	if !ok {
@@ -61,7 +53,6 @@ func DashboardDays(period DashboardPeriod) (from, to time.Time, ok bool) {
 	return to.AddDate(0, 0, 1-days), to, true
 }
 
-// ParseDashboardDay reads a day of the office clock in the format YYYY-MM-DD.
 func ParseDashboardDay(raw string) (time.Time, error) {
 	day, err := time.ParseInLocation(time.DateOnly, raw, protocolZone)
 	if err != nil {
@@ -70,9 +61,6 @@ func ParseDashboardDay(raw string) (time.Time, error) {
 	return day, nil
 }
 
-// DashboardNumber is a number of the dashboard. Without Applicable the active
-// filter does not apply to it; with Applicable and without Value, an average
-// has no ticket to compute from.
 type DashboardNumber struct {
 	Applicable bool
 	Value      *int64
@@ -96,13 +84,11 @@ func dashboardAverage(applicable bool, count int64, seconds float64) DashboardNu
 	return DashboardNumber{Applicable: true, Value: &average}
 }
 
-// DashboardNumbers holds the nine numbers of the dashboard.
 type DashboardNumbers struct {
 	Queued, InProgress, Received, Started, Resolved, Transferred, Cancelled DashboardNumber
 	AverageWait, AverageHandling                                            DashboardNumber
 }
 
-// DashboardAssigneeRow is a person in a sector, in the table of the dashboard.
 type DashboardAssigneeRow struct {
 	SectorID                                              int64
 	SectorName                                            string
@@ -112,15 +98,12 @@ type DashboardAssigneeRow struct {
 	AverageHandling                                       DashboardNumber
 }
 
-// DashboardResult is what the dashboard shows for a filter.
 type DashboardResult struct {
 	Filter    DashboardFilter
 	Numbers   DashboardNumbers
 	Assignees []DashboardAssigneeRow
 }
 
-// Dashboard computes the numbers for the user, within the sectors they may
-// see: a supervisor always stays in their own sector, whatever the filter.
 func (s *Service) Dashboard(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardResult, error) {
 	filter, err := s.CheckDashboardFilter(ctx, actor, filter)
 	if err != nil {
@@ -164,7 +147,6 @@ func (s *Service) Dashboard(ctx context.Context, actor auth.User, filter Dashboa
 		return DashboardResult{}, fmt.Errorf("dashboard by assignee: %w", err)
 	}
 
-	// Which number each filter applies to: spec.md, Dashboard do atendimento.
 	noAssignee, noModule := filter.AssigneeID == nil, filter.ModuleID == nil
 	noChannel := filter.Channel == nil
 	result := DashboardResult{
@@ -196,7 +178,6 @@ func (s *Service) Dashboard(ctx context.Context, actor auth.User, filter Dashboa
 	return result, nil
 }
 
-// dashboardChannel is the channel of the query, which may be absent.
 func dashboardChannel(channel *db.TicketChannel) db.NullTicketChannel {
 	if channel == nil {
 		return db.NullTicketChannel{}
@@ -204,8 +185,6 @@ func dashboardChannel(channel *db.TicketChannel) db.NullTicketChannel {
 	return db.NullTicketChannel{TicketChannel: *channel, Valid: true}
 }
 
-// CheckDashboardFilter settles the sector of the filter and confirms that the
-// other filters belong to it.
 func (s *Service) CheckDashboardFilter(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardFilter, error) {
 	if !actor.HasRole(db.UserRoleAdmin) {
 		if filter.SectorID != nil && !actor.CanAccessSector(*filter.SectorID) {
@@ -253,8 +232,6 @@ func (s *Service) CheckDashboardFilter(ctx context.Context, actor auth.User, fil
 	return filter, nil
 }
 
-// DashboardAssignees returns the options of the assignee filter of the sector.
-// The caller checks the access to the sector.
 func (s *Service) DashboardAssignees(ctx context.Context, sectorID int64) ([]db.ListDashboardAssigneesRow, error) {
 	if _, err := s.q.GetSector(ctx, sectorID); errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrSectorNotFound
@@ -268,8 +245,6 @@ func (s *Service) DashboardAssignees(ctx context.Context, sectorID int64) ([]db.
 	return rows, nil
 }
 
-// DashboardTickets lists the tickets of the Dashboard lists, open and in
-// progress, for a filter already checked.
 func (s *Service) DashboardTickets(ctx context.Context, filter DashboardFilter) ([]db.ListDashboardTicketsRow, error) {
 	rows, err := s.q.ListDashboardTickets(ctx, db.ListDashboardTicketsParams{
 		SectorID:       filter.SectorID,
@@ -282,8 +257,6 @@ func (s *Service) DashboardTickets(ctx context.Context, filter DashboardFilter) 
 	return rows, nil
 }
 
-// DashboardPendingTickets counts the pending tickets of the board and lists the
-// ones waiting for longer, for the sector of the filter.
 func (s *Service) DashboardPendingTickets(ctx context.Context, sectorID *int64) (int64, []db.ListDashboardPendingTicketsRow, error) {
 	count, err := s.q.CountDashboardPendingTickets(ctx, sectorID)
 	if err != nil {

@@ -55,7 +55,6 @@ func TestAdminCreatesAndEditsSectors(t *testing.T) {
 	if resp := e.Do(http.MethodPut, "/api/sectors/999999", token, map[string]string{"name": "X"}); resp.Status != http.StatusNotFound {
 		t.Fatalf("update unknown sector: status %d", resp.Status)
 	}
-	// Saving without changes does not record an audit log.
 	if resp := e.Do(http.MethodPut, path, token, map[string]string{"name": "Contabilidade Pública"}); resp.Status != http.StatusOK {
 		t.Fatalf("update without changes: status %d", resp.Status)
 	}
@@ -87,14 +86,12 @@ func TestSectorEmail(t *testing.T) {
 	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
 	token := e.Login("admin@exemplo.com", testPassword)
 
-	// Sem espaços nas pontas e como foi digitado.
 	resp := e.Do(http.MethodPost, "/api/sectors", token, map[string]string{"name": "Contabilidade", "email": "  Contab@Exemplo.com "})
 	if resp.Status != http.StatusCreated || resp.Body["email"] != "Contab@Exemplo.com" {
 		t.Fatalf("create with email: status %d, body %v", resp.Status, resp.Body)
 	}
 	contabID := id(resp.Body)
 
-	// Sem e-mail, com o campo vazio ou só com espaços: grava nulo, e os setores convivem.
 	for name, body := range map[string]map[string]string{
 		"Sem campo": {"name": "Sem campo"},
 		"Vazio":     {"name": "Vazio", "email": ""},
@@ -139,7 +136,6 @@ func TestSectorEmail(t *testing.T) {
 		t.Fatalf("refused updates must not be audited: %v", actions)
 	}
 
-	// Preencher, trocar e limpar.
 	steps := []struct {
 		name  string
 		email string
@@ -156,13 +152,11 @@ func TestSectorEmail(t *testing.T) {
 		}
 	}
 
-	// O próprio setor pode salvar o mesmo e-mail, e salvar sem mudança não gera auditoria.
 	contabPath := fmt.Sprintf("/api/sectors/%d", contabID)
 	resp = e.Do(http.MethodPut, contabPath, token, map[string]string{"name": "Contabilidade", "email": "Contab@Exemplo.com"})
 	if resp.Status != http.StatusOK || resp.Body["email"] != "Contab@Exemplo.com" {
 		t.Fatalf("save without changes: status %d, body %v", resp.Status, resp.Body)
 	}
-	// E-mail liberado ao limpar pode ser usado por outro setor.
 	resp = e.Do(http.MethodPost, "/api/sectors", token, map[string]string{"name": "Pessoas", "email": "pessoas@exemplo.com"})
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("reuse cleared email: status %d, body %v", resp.Status, resp.Body)
@@ -319,7 +313,6 @@ func TestModulePermissions(t *testing.T) {
 	}
 
 	rhModule := e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/modules", rh.ID), tokens["admin"])[0]
-	// A module of another sector is not reachable through the supervisor's own sector.
 	path := fmt.Sprintf("/api/sectors/%d/modules/%d", contab.ID, id(rhModule))
 	if resp := e.Do(http.MethodPut, path, tokens["supervisor"], map[string]any{"name": "Invadido", "active": false}); resp.Status != http.StatusNotFound {
 		t.Fatalf("update module of other sector: status %d", resp.Status)
@@ -355,7 +348,6 @@ func TestSupervisorManagesModules(t *testing.T) {
 	if resp := e.Do(http.MethodPost, base, token, map[string]string{"name": "  "}); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("blank name: status %d", resp.Status)
 	}
-	// The same name is allowed in another sector.
 	adminToken := e.Login("admin@exemplo.com", testPassword)
 	if resp := e.Do(http.MethodPost, fmt.Sprintf("/api/sectors/%d/modules", rh.ID), adminToken, map[string]string{"name": "Folha de pagamento"}); resp.Status != http.StatusCreated {
 		t.Fatalf("same name in other sector: status %d", resp.Status)
@@ -376,7 +368,6 @@ func TestSupervisorManagesModules(t *testing.T) {
 		t.Fatalf("unknown module: status %d", resp.Status)
 	}
 
-	// Active modules first, then by name; inactive ones remain listed.
 	list := e.DoList(http.MethodGet, base, token)
 	if len(list) != 2 || list[0]["name"] != "Contabilidade geral" || list[1]["name"] != "Folha" || list[1]["active"] != false {
 		t.Fatalf("list: %v", list)

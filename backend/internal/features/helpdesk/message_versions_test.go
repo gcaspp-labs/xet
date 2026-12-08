@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// changesAPI reads the versions and the deletion of a message as the history
-// shows them.
 func (e *testEnv) changesAPI(messageID int64, token string) []map[string]any {
 	e.T.Helper()
 	return e.DoList(http.MethodGet, fmt.Sprintf("/api/messages/%d/changes", messageID), token)
@@ -19,8 +17,6 @@ func (e *testEnv) changesStatus(messageID int64, token string) int {
 	return e.Do(http.MethodGet, fmt.Sprintf("/api/messages/%d/changes", messageID), token, nil).Status
 }
 
-// A mensagem editada pelo XET, depois pelo celular, e por fim excluída: o histórico devolve a
-// original, cada versão e a exclusão, na ordem em que aconteceram, com origem, quem fez e alcance.
 func TestMessageChangesListEveryVersionAndTheDeletionInOrder(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -36,7 +32,6 @@ func TestMessageChangesListEveryVersionAndTheDeletionInOrder(t *testing.T) {
 		t.Fatalf("delete: status %d, body %v", r.Status, r.Body)
 	}
 
-	// Quem é do setor, responsável ou não, vê o mesmo histórico.
 	for name, token := range map[string]string{"assignee": c.anaToken, "colleague": c.biaToken, "supervisor": c.supToken, "admin": c.adminToken} {
 		got := e.changesAPI(c.sent, token)
 		if len(got) != 4 {
@@ -71,8 +66,6 @@ func TestMessageChangesListEveryVersionAndTheDeletionInOrder(t *testing.T) {
 	}
 }
 
-// Sem alteração, nada é inventado: a lista é vazia. A exclusão de uma mensagem nunca editada traz só
-// a exclusão, sem versão original.
 func TestMessageChangesDoNotInventVersions(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -90,8 +83,6 @@ func TestMessageChangesDoNotInventVersions(t *testing.T) {
 	}
 }
 
-// O histórico segue o acesso ao chamado: outro setor, quem não entrou e mensagem inexistente não
-// leem nada; com o chamado encerrado, o setor continua lendo.
 func TestMessageChangesFollowTheAccessToTheTicket(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -122,7 +113,6 @@ func TestMessageChangesFollowTheAccessToTheTicket(t *testing.T) {
 	if s := e.changesStatus(c.sent, c.rhToken); s != http.StatusForbidden {
 		t.Fatalf("other sector after closing: status %d", s)
 	}
-	// Só leitura: a rota não aceita alterar.
 	if s := e.Do(http.MethodPost, fmt.Sprintf("/api/messages/%d/changes", c.sent), c.anaToken, nil).Status; s != http.StatusMethodNotAllowed {
 		t.Fatalf("POST on the history: status %d", s)
 	}

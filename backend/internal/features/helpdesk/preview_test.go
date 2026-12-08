@@ -13,11 +13,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// linkThumbnail is a JPEG as the provider delivers it: the bytes are kept as
-// they came (spec #511).
 var linkThumbnail = []byte{0xFF, 0xD8, 0xFF, 0xE0, 'j', 'p', 'e', 'g', 0xFF, 0xD9}
 
-// linkMessage is a text received from a contact with the card of a link.
 func linkMessage(id, phone, body string, preview *messaging.Preview) messaging.Message {
 	return messaging.Message{
 		ExternalMessageID: id,
@@ -29,7 +26,6 @@ func linkMessage(id, phone, body string, preview *messaging.Preview) messaging.M
 	}
 }
 
-// previewTicket is the ticket of the message with the provider ID.
 func previewTicket(t *testing.T, e *testEnv, externalID string) int64 {
 	t.Helper()
 	var id int64
@@ -39,7 +35,6 @@ func previewTicket(t *testing.T, e *testEnv, externalID string) int64 {
 	return id
 }
 
-// previewColumns reads the four preview columns of the message.
 type previewColumns struct {
 	URL, Title string
 	Desc       *string
@@ -65,7 +60,6 @@ func storedPreview(t *testing.T, e *testEnv, externalID string) previewColumns {
 	return p
 }
 
-// messageWith finds the message with the body in the API of the ticket.
 func messageWith(t *testing.T, e *testEnv, ticketID int64, body string, token string) map[string]any {
 	t.Helper()
 	for _, m := range e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/messages", ticketID), token) {
@@ -77,10 +71,6 @@ func messageWith(t *testing.T, e *testEnv, ticketID int64, body string, token st
 	return nil
 }
 
-// The card of a received link is recorded with the message and the thumbnail
-// as a media file, and the conversation API returns it after a reload. The
-// thumbnail opens for whoever may see the ticket and is denied to another
-// sector. A redelivery changes nothing.
 func TestLinkPreviewIsRecordedAndServed(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -100,7 +90,6 @@ func TestLinkPreviewIsRecordedAndServed(t *testing.T) {
 	if n := c.e.Count("media_files"); n != 1 {
 		t.Fatalf("media files = %d, want 1 (redelivery must not duplicate)", n)
 	}
-	// The file is a JPEG of its own, with the bytes the provider sent.
 	var mime string
 	if err := c.e.Pool.QueryRow(c.e.T.Context(), "select mime_type from media_files where id = $1", *stored.MediaID).Scan(&mime); err != nil {
 		t.Fatal(err)
@@ -113,14 +102,13 @@ func TestLinkPreviewIsRecordedAndServed(t *testing.T) {
 		"url": preview.URL, "title": preview.Title, "description": preview.Description,
 		"thumbnailMediaId": float64(*stored.MediaID),
 	}
-	for range 2 { // reabrir a conversa devolve a mesma prévia
+	for range 2 {
 		m := messageWith(t, c.e, ticket, msg.Body, c.anaToken)
 		if m["type"] != "text" || !reflect.DeepEqual(m["preview"], want) {
 			t.Fatalf("preview in the API = %v", m["preview"])
 		}
 	}
 
-	// The ticket list keeps only the text of the last message: no card there.
 	for _, row := range c.e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", c.sector.ID), c.anaToken) {
 		if row["id"] != float64(ticket) {
 			continue
@@ -140,9 +128,6 @@ func TestLinkPreviewIsRecordedAndServed(t *testing.T) {
 	}
 }
 
-// The card is cut to its limits, never splitting a character; a thumbnail
-// above the limit leaves the card without image; a card without title, with
-// an address that is not http(s), or in a sent message does not exist.
 func TestLinkPreviewLimitsAndWhenThereIsNoCard(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -165,7 +150,6 @@ func TestLinkPreviewLimitsAndWhenThereIsNoCard(t *testing.T) {
 		t.Fatalf("preview in the API = %v", p)
 	}
 
-	// Without description and without thumbnail the card keeps only what came.
 	c.e.receive(c.sector.ID, linkMessage("PV-TEXT", "5511977776666", "Só o cartão", &messaging.Preview{
 		URL: "https://exemplo.com", Title: "Título",
 	}))
@@ -178,7 +162,6 @@ func TestLinkPreviewLimitsAndWhenThereIsNoCard(t *testing.T) {
 		t.Fatalf("preview in the API = %v", p)
 	}
 
-	// Without title, with an address that is not http(s), there is no card.
 	for id, preview := range map[string]*messaging.Preview{
 		"PV-NOTITLE": {URL: "https://exemplo.com", Title: "  "},
 		"PV-NOHTTP":  {URL: "ftp://exemplo.com/arquivo", Title: "Título"},
@@ -193,7 +176,6 @@ func TestLinkPreviewLimitsAndWhenThereIsNoCard(t *testing.T) {
 		}
 	}
 
-	// A message sent from the phone of the sector, even carrying a card, has none.
 	c.e.sendOutside(c.sector.ID, linkMessage("PV-PHONE", "5511977776666", "Do celular", &messaging.Preview{
 		URL: "https://exemplo.com", Title: "Título", Thumbnail: linkThumbnail,
 	}))
@@ -201,7 +183,6 @@ func TestLinkPreviewLimitsAndWhenThereIsNoCard(t *testing.T) {
 		t.Fatalf("card from the phone = %+v", stored)
 	}
 
-	// Nor has a message sent by the agent through the system.
 	c.assign()
 	if resp := c.e.sendText(c.ticket.ID, c.anaToken, requestA, "Oi"); resp.Status != http.StatusOK {
 		t.Fatalf("send: %d %v", resp.Status, resp.Body)
@@ -216,8 +197,6 @@ func TestLinkPreviewLimitsAndWhenThereIsNoCard(t *testing.T) {
 	}
 }
 
-// The fake takes the card through its HTTP API, in base64, which is the seam
-// for the end-to-end test of the screen.
 func TestFakeReceivesLinkPreviewOverHTTP(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

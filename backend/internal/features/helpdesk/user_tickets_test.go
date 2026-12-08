@@ -49,7 +49,6 @@ func TestUserWithTicketsInProgressKeepsSectorAndStaysActive(t *testing.T) {
 		t.Fatalf("session after refused deactivation: status %d", resp.Status)
 	}
 
-	// O que não tira a pessoa do setor continua livre.
 	free := []struct {
 		name string
 		body map[string]any
@@ -64,7 +63,6 @@ func TestUserWithTicketsInProgressKeepsSectorAndStaysActive(t *testing.T) {
 	}
 	email = "ana.souza@exemplo.com"
 
-	// Com um chamado só, a mensagem fica no singular.
 	bia := e.userID("bia@exemplo.com")
 	if resp := e.transfer(c.ticket.ID, bia, c.adminToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer first: status %d", resp.Status)
@@ -74,7 +72,6 @@ func TestUserWithTicketsInProgressKeepsSectorAndStaysActive(t *testing.T) {
 		t.Fatalf("one ticket left: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Depois de transferir, as duas mudanças passam.
 	if resp := e.transfer(second.ID, bia, c.adminToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer second: status %d", resp.Status)
 	}
@@ -86,8 +83,6 @@ func TestUserWithTicketsInProgressKeepsSectorAndStaysActive(t *testing.T) {
 	}
 }
 
-// Só os chamados em atendimento impedem: o encerrado continua com a pessoa
-// como responsável, e o devolvido à fila deixa de ter responsável.
 func TestClosedAndReturnedTicketsDoNotHoldTheUser(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -113,8 +108,6 @@ func TestClosedAndReturnedTicketsDoNotHoldTheUser(t *testing.T) {
 	}
 }
 
-// A transferência para a pessoa trava o usuário de destino: ou a desativação
-// vê o chamado e é recusada, ou a transferência vê a pessoa inativa e é recusada.
 func TestDeactivationAndConcurrentTransferDoNotLeaveInactiveAssignee(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

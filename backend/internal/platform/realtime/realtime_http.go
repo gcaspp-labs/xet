@@ -11,26 +11,15 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// Session is what an open connection needs from authentication: the sectors
-// the user of the request can see and the periodic check of the session. The
-// platform has no login rule; the caller passes the authentication of the
-// core.
 type Session interface {
-	// CanAccessSector returns the filter of the sectors the user of the request
-	// may see.
 	CanAccessSector(r *http.Request) func(sectorID int64) bool
-	// CheckSession reports ended when the session of the request is no longer
-	// valid, or an error when the check itself failed.
 	CheckSession(ctx context.Context, r *http.Request) (ended bool, err error)
 }
 
-// Handler serves the realtime connection.
 type Handler struct {
-	logger  *slog.Logger
-	session Session
-	hub     *Hub
-	// sessionCheckInterval is how often an open connection checks its session;
-	// one minute when zero.
+	logger               *slog.Logger
+	session              Session
+	hub                  *Hub
 	sessionCheckInterval time.Duration
 }
 
@@ -38,24 +27,17 @@ func NewHandler(logger *slog.Logger, session Session, hub *Hub, sessionCheckInte
 	return &Handler{logger: logger, session: session, hub: hub, sessionCheckInterval: sessionCheckInterval}
 }
 
-// Routes registers the realtime route, behind the session middleware.
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/ws", h.events)
 }
 
-// Default interval between session checks and pings of an open connection.
 const eventsCheckInterval = time.Minute
 
 const eventsWriteTimeout = 10 * time.Second
 
-// events streams the realtime events of the sectors the user can access
-// (docs/architecture.md, Tempo real). The client sends nothing; the session is
-// checked periodically without renewing it, and the connection closes when
-// the session ends.
 func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
-		// Accept already wrote the response.
 		return
 	}
 	defer func() { _ = conn.CloseNow() }()
@@ -63,7 +45,6 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 	sub := h.hub.Subscribe(h.session.CanAccessSector(r))
 	defer h.hub.Unsubscribe(sub)
 
-	// CloseRead ends the context when the client closes the connection.
 	ctx := conn.CloseRead(r.Context())
 	interval := h.sessionCheckInterval
 	if interval <= 0 {

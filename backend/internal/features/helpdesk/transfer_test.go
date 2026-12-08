@@ -25,7 +25,6 @@ func (e *testEnv) userID(email string) int64 {
 	return u.ID
 }
 
-// ticketActions returns the audit actions of the ticket, oldest first.
 func (c conversation) ticketActions() ([]string, []map[string]map[string]any) {
 	c.e.T.Helper()
 	return c.e.AuditChanges("ticket", c.ticket.ID)
@@ -48,12 +47,10 @@ func TestTransferMovesTheReplyToTheNewAssignee(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["assigneeId"] != float64(bia) || resp.Body["status"] != "in_progress" {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O setor é avisado depois do commit; outro setor não recebe nada.
 	if ev := e.nextEvent(supEvents); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 
-	// O novo responsável responde; o anterior não, mesmo chamando a API.
 	if resp := e.sendText(c.ticket.ID, c.anaToken, requestB, "Ainda estou aqui"); resp.Status != http.StatusForbidden {
 		t.Fatalf("previous assignee sending: status %d", resp.Status)
 	}
@@ -61,7 +58,6 @@ func TestTransferMovesTheReplyToTheNewAssignee(t *testing.T) {
 		t.Fatalf("new assignee sending: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// A transferência preserva mensagens e o horário em que o chamado foi assumido.
 	after := e.assignment(c.ticket.ID)
 	if after.Status != "in_progress" || *after.AssigneeID != bia || !after.AssignedAt.Equal(*before.AssignedAt) {
 		t.Fatalf("assignment after transfer = %+v (before %+v)", after, before)
@@ -71,7 +67,6 @@ func TestTransferMovesTheReplyToTheNewAssignee(t *testing.T) {
 		t.Fatalf("messages = %+v", msgs)
 	}
 
-	// Auditoria com quem fez e o responsável anterior e o novo.
 	actions, changes := c.ticketActions()
 	if len(actions) != 2 || actions[0] != "ticket_assigned" || actions[1] != "ticket_transferred_user" {
 		t.Fatalf("audit actions = %v", actions)
@@ -88,7 +83,6 @@ func TestTransferMovesTheReplyToTheNewAssignee(t *testing.T) {
 		t.Fatalf("transfer actor = %d", actor)
 	}
 
-	// A conversa mostra quando foi assumido e a transferência, com os nomes.
 	logs := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/assignments", c.ticket.ID), c.supToken)
 	if len(logs) != 2 {
 		t.Fatalf("assignments = %v", logs)
@@ -104,8 +98,6 @@ func TestTransferMovesTheReplyToTheNewAssignee(t *testing.T) {
 		t.Fatalf("assignments from another sector: status %d", status)
 	}
 
-	// O atendente do RH recebe primeiro o evento do próprio setor: nada do
-	// chamado transferido chegou antes.
 	rh, err := e.Q.GetUserByEmail(t.Context(), "rh@exemplo.com")
 	if err != nil {
 		t.Fatal(err)
@@ -125,13 +117,11 @@ func TestTransferPermissions(t *testing.T) {
 	admin := e.userID("admin@exemplo.com")
 	rh := e.userID("rh@exemplo.com")
 
-	// Chamado na fila é assumido, não transferido.
 	if resp := e.transfer(c.ticket.ID, bia, c.supToken); resp.Status != http.StatusConflict {
 		t.Fatalf("queued ticket: status %d", resp.Status)
 	}
 	c.assign()
 
-	// Atendente que não é o responsável é bloqueado; outro setor não acessa.
 	if resp := e.transfer(c.ticket.ID, bia, c.biaToken); resp.Status != http.StatusForbidden {
 		t.Fatalf("agent taking a colleague's ticket: status %d", resp.Status)
 	}
@@ -142,7 +132,6 @@ func TestTransferPermissions(t *testing.T) {
 		t.Fatalf("without session: status %d", resp.Status)
 	}
 
-	// O destino é um usuário ativo do setor do chamado.
 	inactive := e.User("inativa@exemplo.com", db.UserRoleAgent, &c.sector.ID)
 	if _, err := e.Pool.Exec(t.Context(), "update users set active = false where id = $1", inactive.ID); err != nil {
 		t.Fatal(err)
@@ -161,14 +150,12 @@ func TestTransferPermissions(t *testing.T) {
 		t.Fatalf("refused transfers changed the assignee: %+v", got)
 	}
 
-	// Supervisor e administrador transferem chamados de outros atendentes.
 	if resp := e.transfer(c.ticket.ID, sup, c.supToken); resp.Status != http.StatusOK {
 		t.Fatalf("supervisor taking the ticket: status %d", resp.Status)
 	}
 	if resp := e.transfer(c.ticket.ID, bia, c.adminToken); resp.Status != http.StatusOK {
 		t.Fatalf("admin transferring: status %d", resp.Status)
 	}
-	// Repetir para quem já é o responsável não grava de novo.
 	if resp := e.transfer(c.ticket.ID, bia, c.adminToken); resp.Status != http.StatusOK || resp.Body["assigneeId"] != float64(bia) {
 		t.Fatalf("repeated transfer: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -177,7 +164,6 @@ func TestTransferPermissions(t *testing.T) {
 		t.Fatalf("audit actions = %v", actions)
 	}
 
-	// Chamado encerrado não é transferido.
 	e.closeTicket(c.ticket.ID, bia, e.Organization(c.supToken, "Prefeitura", ""))
 	if resp := e.transfer(c.ticket.ID, sup, c.supToken); resp.Status != http.StatusConflict {
 		t.Fatalf("closed ticket: status %d", resp.Status)
@@ -190,8 +176,6 @@ func TestOnlyOneConcurrentTransferWins(t *testing.T) {
 	e := c.e
 	c.assign()
 
-	// O responsável dispara várias transferências ao mesmo tempo para destinos
-	// diferentes: a primeira tira dele o chamado, e as demais são recusadas.
 	const targets = 8
 	ids := make([]int64, targets)
 	for i := range ids {
