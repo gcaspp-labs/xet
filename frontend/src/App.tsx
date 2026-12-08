@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype725 from '@/pages/Prototype725'
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
@@ -41,6 +42,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #725: nome do atendente no balão do chat de Chamados.
+  if (new URLSearchParams(window.location.search).get('prototype') === '725') {
+    return <Prototype725 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
