@@ -12,6 +12,14 @@ const silentLogger = {
   error: () => undefined,
 }
 
+/** O adaptador nasce com as credenciais da tela falsa e o mesmo logger silencioso. */
+const adapterFor = (site: { baseUrl: string }, options: Record<string, unknown> = {}) =>
+  new FourRAdapter(
+    { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+    silentLogger,
+    { headless: true, ...options },
+  )
+
 /**
  * Prova a navegação do adaptador real contra a tela falsa: login, aviso do
  * aniversariante, menu Movimento → Atendimentos → Técnicos, o "+" e a lista
@@ -105,13 +113,6 @@ describe('FourRAdapter contra a tela falsa', () => {
  * dois erros de entrada (login recusado e legado fora do ar).
  */
 describe('FourRAdapter: erros e listas do legado', () => {
-  const adapterFor = (site: { baseUrl: string }, options: Record<string, unknown> = {}) =>
-    new FourRAdapter(
-      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
-      silentLogger,
-      { headless: true, ...options },
-    )
-
   it('acha a chave do cliente numa página depois da primeira', async () => {
     const site = await startFakeLegacySite()
     const adapter = adapterFor(site)
@@ -364,13 +365,6 @@ describe('FourRAdapter: erros e listas do legado', () => {
  * não mudava e terminava em tela desconhecida.
  */
 describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
-  const adapterFor = (site: { baseUrl: string }, options: Record<string, unknown> = {}) =>
-    new FourRAdapter(
-      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
-      silentLogger,
-      { headless: true, ...options },
-    )
-
   it('procura um protocolo não lançado e lança o mesmo chamado na mesma sessão, com o filtro já preenchido', async () => {
     const site = await startFakeLegacySite()
     const adapter = adapterFor(site)
@@ -690,14 +684,7 @@ describe('FourRAdapter: passo, hora e nomes da lista no log', () => {
  * reconhecer o formato antigo.
  */
 describe('FourRAdapter: formatos da linha do protocolo', () => {
-  const adapterFor = (site: { baseUrl: string }) =>
-    new FourRAdapter(
-      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
-      silentLogger,
-      { headless: true },
-    )
-
-  const seededLaunch = (protocol: string, request: string) => ({
+  const seededLaunch = (request: string) => ({
     status: 'A',
     finishedAt: '02/12/2026 14:30',
     contactName: sampleData.contactName,
@@ -712,7 +699,7 @@ describe('FourRAdapter: formatos da linha do protocolo', () => {
   it('acha um chamado lançado no formato novo', async () => {
     const site = await startFakeLegacySite({
       seedLaunches: [
-        seededLaunch(sampleData.protocol, `Assunto de teste\n\nProtocolo: ${sampleData.protocol}`),
+        seededLaunch(`Assunto de teste\n\nProtocolo: ${sampleData.protocol}`),
       ],
     })
     const adapter = adapterFor(site)
@@ -727,7 +714,7 @@ describe('FourRAdapter: formatos da linha do protocolo', () => {
   it('acha um chamado lançado no formato antigo, com "XET" na linha', async () => {
     const site = await startFakeLegacySite({
       seedLaunches: [
-        seededLaunch(sampleData.protocol, `Assunto de teste\n\nProtocolo XET: ${sampleData.protocol}`),
+        seededLaunch(`Assunto de teste\n\nProtocolo XET: ${sampleData.protocol}`),
       ],
     })
     const adapter = adapterFor(site)
@@ -748,8 +735,8 @@ describe('FourRAdapter: formatos da linha do protocolo', () => {
     const other = 'XET-2026-999999'
     const site = await startFakeLegacySite({
       seedLaunches: [
-        seededLaunch(longer, `Assunto de teste\n\nProtocolo: ${longer}`),
-        seededLaunch(other, `Outro assunto\n\nProtocolo: ${other}`),
+        seededLaunch(`Assunto de teste\n\nProtocolo: ${longer}`),
+        seededLaunch(`Outro assunto\n\nProtocolo: ${other}`),
       ],
     })
     const adapter = adapterFor(site)
