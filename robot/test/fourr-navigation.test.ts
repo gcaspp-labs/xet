@@ -375,7 +375,7 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
     const site = await startFakeLegacySite()
     const adapter = adapterFor(site)
     try {
-      // A procura deixa "Protocolo XET: <protocolo>" no filtro SOLICITAÇÃO.
+      // A procura deixa o protocolo no filtro SOLICITAÇÃO.
       assert.equal(await adapter.find(sampleData.protocol), null)
       // O lançamento do mesmo chamado usa essa sessão; o retorno para a lista
       // abre filtrado, e o robô precisa limpar o campo antes de procurar.
@@ -543,7 +543,7 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
     const other = {
       ...sampleData,
       protocol: 'XET-2026-000999',
-      request: 'Assunto de teste\nPrimeira mensagem\nProtocolo XET: XET-2026-000999',
+      request: 'Assunto de teste\n\nProtocolo: XET-2026-000999',
     }
     try {
       assert.equal(await adapter.find(sampleData.protocol), null)
@@ -676,6 +676,85 @@ describe('FourRAdapter: passo, hora e nomes da lista no log', () => {
       assert.equal(error.step, 'cliente')
       assert.equal(error.cause, undefined)
       assert.match(String(error.message), /Cliente não encontrado na lista do legado/)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+})
+
+/**
+ * A linha do protocolo na Solicitação mudou de "Protocolo XET: <protocolo>"
+ * para "Protocolo: <protocolo>". Os chamados lançados antes da mudança
+ * continuam na lista do 4R, e um reenvio não pode lançar de novo por não
+ * reconhecer o formato antigo.
+ */
+describe('FourRAdapter: formatos da linha do protocolo', () => {
+  const adapterFor = (site: { baseUrl: string }) =>
+    new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+      silentLogger,
+      { headless: true },
+    )
+
+  const seededLaunch = (protocol: string, request: string) => ({
+    status: 'A',
+    finishedAt: '02/12/2026 14:30',
+    contactName: sampleData.contactName,
+    clientCode: sampleData.clientCode,
+    sector: sampleData.sector,
+    user: sampleData.user,
+    system: sampleData.system,
+    request,
+    solution: sampleData.solution,
+  })
+
+  it('acha um chamado lançado no formato novo', async () => {
+    const site = await startFakeLegacySite({
+      seedLaunches: [
+        seededLaunch(sampleData.protocol, `Assunto de teste\n\nProtocolo: ${sampleData.protocol}`),
+      ],
+    })
+    const adapter = adapterFor(site)
+    try {
+      assert.deepEqual(await adapter.find(sampleData.protocol), { legacyNumber: '700001' })
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('acha um chamado lançado no formato antigo, com "XET" na linha', async () => {
+    const site = await startFakeLegacySite({
+      seedLaunches: [
+        seededLaunch(sampleData.protocol, `Assunto de teste\n\nProtocolo XET: ${sampleData.protocol}`),
+      ],
+    })
+    const adapter = adapterFor(site)
+    try {
+      assert.deepEqual(await adapter.find(sampleData.protocol), { legacyNumber: '700001' })
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('não confunde um protocolo que só começa igual', async () => {
+    // A busca da tela é por trecho e traz a linha do protocolo maior; a
+    // conferência da linha precisa recusá-la, senão um reenvio acharia que o
+    // chamado já foi lançado. O outro lançamento sai da lista quando o filtro
+    // é aplicado, então a grade muda — como na lista real, com mais linhas.
+    const longer = `${sampleData.protocol}4`
+    const other = 'XET-2026-999999'
+    const site = await startFakeLegacySite({
+      seedLaunches: [
+        seededLaunch(longer, `Assunto de teste\n\nProtocolo: ${longer}`),
+        seededLaunch(other, `Outro assunto\n\nProtocolo: ${other}`),
+      ],
+    })
+    const adapter = adapterFor(site)
+    try {
+      assert.equal(await adapter.find(sampleData.protocol), null)
     } finally {
       await adapter.close()
       await site.close()

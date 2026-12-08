@@ -368,7 +368,7 @@ atendimentos, conferidos no legado e **cancelados lá** depois.
   [`research/legacy-4r-screen.md`](research/legacy-4r-screen.md).
 - Monte `robot/.pilot/launch-1.json` (e os demais) com valores que o legado aceita:
   contato, cliente, setor, usuário e sistema reais, e a Solicitação começando com
-  **TESTE** e terminando na linha `Protocolo XET: <protocolo do teste>`. O arquivo
+  **TESTE** e terminando na linha `Protocolo: <protocolo do teste>`. O arquivo
   fica fora do git; nada dele é copiado para cá.
 - Registre em cada linha a **data**, a **versão** (commit do XET em teste) e o
   **resultado** (OK, Falhou, com uma frase do que apareceu). Nomes de atendente,

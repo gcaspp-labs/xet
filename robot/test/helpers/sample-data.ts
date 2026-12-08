@@ -9,6 +9,6 @@ export const sampleData: LaunchData = {
   sector: 'Setor de Teste',
   user: 'Atendente de Teste',
   system: 'Sistema de Teste',
-  request: 'Assunto de teste\nPrimeira mensagem\nProtocolo XET: XET-2026-000123',
+  request: 'Assunto de teste\n\nProtocolo: XET-2026-000123',
   solution: 'Resolução de teste',
 }
