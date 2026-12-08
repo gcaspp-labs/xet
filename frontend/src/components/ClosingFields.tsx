@@ -30,6 +30,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { closingSchema, type FormSubject, sameText } from '@/lib/closing'
 import type { Organization } from '@/lib/directory'
 import { normalizeSearch } from '@/lib/format'
+import { MAX_TEXT_LENGTH } from '@/lib/limits'
 
 type ClosingValues = z.input<typeof closingSchema>
 
@@ -172,7 +173,7 @@ export function ClosingFields({
         <FieldLabel htmlFor={`${idPrefix}-resolution`}>Resolução</FieldLabel>
         <Textarea
           id={`${idPrefix}-resolution`}
-          maxLength={10000}
+          maxLength={MAX_TEXT_LENGTH}
           aria-invalid={!!errors.resolution}
           {...register('resolution')}
         />
