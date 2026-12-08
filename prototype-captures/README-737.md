@@ -39,6 +39,14 @@ Em todas:
   indisponível continua só com o aviso.
 - Nada de botão direito nem menu: a ação aparece na tela, inclusive no celular.
 
+## Conferência no celular
+
+O desenho responde em 320, 360 e 390 px de largura, sem rolagem horizontal (a largura do
+documento fica igual à da janela). A ação aparece sempre junto da miniatura, sem menu nem botão
+direito: A e B com 44 px de altura, C com alvo de 44x44 px. O nome acessível é "Baixar {nome}" —
+o `fileName` na imagem enviada e `imagem.<extensão>` na recebida. As capturas do repositório
+seguem em 1440x1000, conforme a regra de só desktop.
+
 ## Por que a B é a recomendada
 
 A palavra deixa a ação óbvia (diferente da C, que exige reconhecer o ícone), e ficar **sobre** a
