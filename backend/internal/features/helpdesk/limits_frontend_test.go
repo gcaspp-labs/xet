@@ -1,9 +1,8 @@
 package helpdesk_test
 
 import (
-	"flag"
 	"os"
-	"path/filepath"
+	"regexp"
 	"strconv"
 	"testing"
 
@@ -12,43 +11,35 @@ import (
 
 // The limit of the resolution and the solution is written in two languages: it
 // is helpdesk.MaxTextLength in the backend and MAX_TEXT_LENGTH in
-// frontend/src/lib/limits.ts, which is generated from it. Rewrite the file with:
+// frontend/src/lib/limits.ts, which is generated from it by
+// backend/cmd/frontendlimits. Rewrite the file from backend/ with:
 //
-//	go test ./internal/features/helpdesk -run TestFrontendLimitsFollowTheBackend -update-frontend-limits
-var updateFrontendLimits = flag.Bool("update-frontend-limits", false, "rewrite frontend/src/lib/limits.ts from helpdesk.MaxTextLength")
-
+//	go generate ./internal/features/helpdesk
 const frontendLimitsPath = "../../../../frontend/src/lib/limits.ts"
 
-// frontendLimitsFile is the whole content of frontend/src/lib/limits.ts: the
-// header that says where the value comes from and the constant with the value
-// of helpdesk.MaxTextLength.
-func frontendLimitsFile() string {
-	return "// Gerado a partir de helpdesk.MaxTextLength, em backend/internal/features/helpdesk/limits.go:\n" +
-		"// não edite à mão. Para mudar o limite, mude a constante de lá e rode, de backend/:\n" +
-		"//\n" +
-		"//   go test ./internal/features/helpdesk -run TestFrontendLimitsFollowTheBackend -update-frontend-limits\n" +
-		"//\n" +
-		"// O mesmo teste falha quando este arquivo diverge da constante.\n" +
-		"export const MAX_TEXT_LENGTH = " + strconv.Itoa(helpdesk.MaxTextLength) + "\n"
-}
+var frontendLimitsConstant = regexp.MustCompile(`(?m)^export const MAX_TEXT_LENGTH = (\d+)$`)
 
 // The constant of the frontend cannot diverge from the one of the backend: the
 // backend is the one that refuses, so it is the source and the frontend file is
 // generated from it. Runs with the backend suite, no database.
 func TestFrontendLimitsFollowTheBackend(t *testing.T) {
-	want := frontendLimitsFile()
-	if *updateFrontendLimits {
-		if err := os.WriteFile(frontendLimitsPath, []byte(want), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := os.ReadFile(frontendLimitsPath)
+	raw, err := os.ReadFile(frontendLimitsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != want {
-		t.Fatalf("%s is out of date with helpdesk.MaxTextLength: from backend/, run\n"+
-			"  go test ./internal/features/helpdesk -run TestFrontendLimitsFollowTheBackend -update-frontend-limits\n"+
-			"and commit the result", filepath.Clean(frontendLimitsPath))
+	match := frontendLimitsConstant.FindSubmatch(raw)
+	if match == nil {
+		t.Fatalf("%s has no MAX_TEXT_LENGTH constant: from backend/, run\n"+
+			"  go generate ./internal/features/helpdesk\n"+
+			"and commit the result", frontendLimitsPath)
+	}
+	got, err := strconv.Atoi(string(match[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != helpdesk.MaxTextLength {
+		t.Fatalf("%s has MAX_TEXT_LENGTH = %d, helpdesk.MaxTextLength is %d: from backend/, run\n"+
+			"  go generate ./internal/features/helpdesk\n"+
+			"and commit the result", frontendLimitsPath, got, helpdesk.MaxTextLength)
 	}
 }

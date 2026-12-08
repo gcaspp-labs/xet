@@ -102,7 +102,7 @@ define run-e2e
 	cd ../frontend && DATABASE_URL="$(E2E_DATABASE_URL)" $(1)
 endef
 
-.PHONY: frontend-deps robot-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog check-frontend-limits test test-backend test-transcriber test-robot test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
+.PHONY: frontend-deps robot-deps dev dev-db dev-db-stop dev-restart dev-backend dev-frontend sqlc check-generated check-emoji-catalog generate-frontend-limits check-frontend-limits test test-backend test-transcriber test-robot test-e2e test-e2e-stress lint lint-backend lint-frontend lint-verify check-sensitive-paths ci-ffmpeg up down logs create-admin dev-create-admin
 
 ## Desenvolvimento: banco em :5440, backend em :8090 e frontend em :5173 (com proxy para o backend),
 ## somadas ao XET_PORT_OFFSET do .env.ports da pasta, se houver.
@@ -181,12 +181,14 @@ check-emoji-catalog: frontend-deps
 	@git diff --exit-code -- backend/internal/features/helpdesk/emoji_catalog.txt || \
 		(echo "Tabela de emojis desatualizada: com npm ci no frontend, rode em backend/ go test ./internal/features/helpdesk -run TestEmojiCatalogFollowsThePicker -update-emoji-catalog e commite o resultado." && exit 1)
 
-## Regera o limite do frontend (frontend/src/lib/limits.ts) a partir de helpdesk.MaxTextLength e falha
-## se ele mudar. Roda só o teste do limite, sem -race nem banco.
-check-frontend-limits:
-	cd backend && go test ./internal/features/helpdesk -count=1 -run '^TestFrontendLimitsFollowTheBackend$$' -update-frontend-limits
+## Gera o limite do frontend (frontend/src/lib/limits.ts) a partir de helpdesk.MaxTextLength.
+generate-frontend-limits:
+	cd backend && go generate ./internal/features/helpdesk
+
+## Regera o limite do frontend e falha se o arquivo commitado mudar.
+check-frontend-limits: generate-frontend-limits
 	@git diff --exit-code -- frontend/src/lib/limits.ts || \
-		(echo "Limite do frontend desatualizado: rode em backend/ go test ./internal/features/helpdesk -run TestFrontendLimitsFollowTheBackend -update-frontend-limits e commite o resultado." && exit 1)
+		(echo "Limite do frontend desatualizado: rode make generate-frontend-limits e commite o resultado." && exit 1)
 
 ## Testes: integração do backend e ponta a ponta com Playwright.
 test: test-backend test-e2e

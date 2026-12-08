@@ -11,7 +11,7 @@ Os comandos do xet que as skills rodam, a partir da raiz do repositório. Este a
 | Estresse dos testes ponta a ponta | `make test-e2e-stress` (roda só os arquivos afetados pela #528 — os que usam o `queuedTicketId`/`openQueued` e o `conversas-nova.spec.ts`, que não usa o helper —, 10 vezes por padrão com 6 navegadores ao mesmo tempo e sem retries; `E2E_STRESS_REPEAT`, `E2E_STRESS_WORKERS` e `E2E_STRESS_SPECS` mudam a carga; não é para o CI, e ele e o `make test-e2e` não rodam juntos na mesma máquina) |
 | Lint e formatação | `make lint` |
 | Caminhos sensíveis do merge-gate | `make check-sensitive-paths` (roda no `make lint`; falha se uma expressão do bloco `sensitive-paths` não casar com arquivo versionado ou tiver sintaxe inválida) |
-| Conferência do código gerado | `make check-generated` (sqlc, `go.mod`, a tabela de emojis das reações, que pede `npm ci` no frontend e o roda sozinho, e o limite do frontend, gerado de `helpdesk.MaxTextLength`; depois de mudar `backend/db/queries`, rode `make sqlc` antes) |
+| Conferência do código gerado | `make check-generated` (sqlc, `go.mod`, a tabela de emojis das reações, que pede `npm ci` no frontend e o roda sozinho, e o limite do frontend, gerado de `helpdesk.MaxTextLength` por `go generate ./internal/features/helpdesk`; depois de mudar `backend/db/queries`, rode `make sqlc` antes) |
 | Protótipo de interface | `make dev-restart` na branch `prototype/*`, com a tela aberta na porta de frontend da pasta (`http://localhost:5173` mais o `XET_PORT_OFFSET`; o comando imprime o endereço), depois do preparo isolado descrito abaixo |
 
 ## Antes do PR
