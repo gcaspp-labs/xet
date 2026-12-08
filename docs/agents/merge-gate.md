@@ -70,11 +70,13 @@ Os riscos que entram sem a pessoa **só enquanto o modo comando estiver ligado**
 risk:high
 ```
 
-As áreas que o modo comando **nunca** libera, uma expressão regular por linha. Estas duas são fixas: as regras dos agentes e da trava, e o CI. Um PR que toca uma delas sempre espera a pessoa, com a janela aberta ou não. Este bloco só acrescenta caminhos às duas de cima; ele não consegue tirá-las.
+As áreas que o modo comando **nunca** libera, uma expressão regular por linha. As duas primeiras são fixas: as regras dos agentes e da trava (`docs/agents/`) e o CI (`.github/`). As duas seguintes são os arquivos de regra da raiz, `AGENTS.md` e `CLAUDE.md`, que valem para os agentes tanto quanto `docs/agents/`. Um PR que toca qualquer uma delas sempre espera a pessoa, com a janela aberta ou não. Este bloco só acrescenta caminhos às duas fixas; ele não consegue tirá-las.
 
 ```command-mode-locked-paths
 ^docs/agents/
 ^\.github/
+^AGENTS\.md$
+^CLAUDE\.md$
 ```
 
 Método de merge (`merge`, `squash` ou `rebase`):
