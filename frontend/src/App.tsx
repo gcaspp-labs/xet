@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype737 from '@/pages/Prototype737'
 
 // Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
@@ -43,6 +44,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #737: Baixar junto da miniatura da imagem na conversa.
+  if (new URLSearchParams(window.location.search).get('prototype') === '737') {
+    return <Prototype737 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

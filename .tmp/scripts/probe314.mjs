@@ -1,0 +1,10 @@
+import { chromium } from '/home/thiagocalazans/code/xet-designer/frontend/node_modules/playwright/index.mjs'
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+page.on('console', (m) => console.log('CONSOLE', m.type(), m.text()))
+page.on('pageerror', (e) => console.log('PAGEERROR', e.message))
+await page.goto('http://127.0.0.1:5314/chamados?prototype=314&estado=nao-lidas&tema=claro')
+await page.waitForTimeout(1500)
+console.log('TITLE', await page.title())
+console.log((await page.locator('body').innerText()).slice(0, 500))
+await browser.close()
