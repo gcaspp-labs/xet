@@ -12,7 +12,6 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
 // legacyLaunchSetup is a ticket closed with the closing form, the organization
@@ -289,10 +288,10 @@ func TestLegacyLaunchEnqueueUsesTheCallerTransaction(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchPrepareUsesTheFirstMessageFromTheContact proves the
-// Solicitação carries the subject, the first received message and the protocol
-// line, and that a sector message sent before it does not take its place.
-func TestLegacyLaunchPrepareUsesTheFirstMessageFromTheContact(t *testing.T) {
+// TestLegacyLaunchPrepareLeavesTheChatMessagesOut proves the Solicitação
+// carries only the subject and the protocol line: neither the first message
+// from the contact nor a sector message sent before it enters.
+func TestLegacyLaunchPrepareLeavesTheChatMessagesOut(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
@@ -330,13 +329,14 @@ func TestLegacyLaunchPrepareUsesTheFirstMessageFromTheContact(t *testing.T) {
 	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
 		t.Fatal(err)
 	}
-	want := "Segunda via\n\nQual o horário de atendimento?\nProtocolo XET: " + protocol
+	want := "Segunda via\n\nProtocolo: " + protocol
 	if data.Request != want {
 		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
-	const agentMessage = "Bom dia, Carla. Sua guia está pronta."
-	if strings.Contains(data.Request, agentMessage) {
-		t.Fatalf("request brought the sector message: %q", data.Request)
+	for _, message := range []string{"Bom dia, Carla. Sua guia está pronta.", "Qual o horário de atendimento?"} {
+		if strings.Contains(data.Request, message) {
+			t.Fatalf("request brought a chat message %q: %q", message, data.Request)
+		}
 	}
 }
 
@@ -379,7 +379,7 @@ func TestLegacyLaunchPrepareReadsTheTicket(t *testing.T) {
 	if !data.FinishedAt.Equal(endedAt) {
 		t.Fatalf("finished at = %v, want %v", data.FinishedAt, endedAt)
 	}
-	wantRequest := subject + "\n\nOlá\nProtocolo XET: " + protocol + "\nOutros módulos: Patrimônio"
+	wantRequest := subject + "\n\nProtocolo: " + protocol
 	if data.Request != wantRequest {
 		t.Fatalf("request = %q, want %q", data.Request, wantRequest)
 	}
@@ -446,14 +446,20 @@ func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	if data.System != "SIS-ALFA" {
 		t.Fatalf("system = %q, want SIS-ALFA", data.System)
 	}
-	if !strings.HasSuffix(data.Request, "\nOutros módulos: zeta") {
-		t.Fatalf("request = %q, want the other module line", data.Request)
+	var protocol string
+	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", c.ticket.ID).Scan(&protocol); err != nil {
+		t.Fatal(err)
+	}
+	// Um lançamento só, com os dois módulos: a Solicitação não ganha a linha
+	// dos outros módulos.
+	want := "Contracheque\n\nProtocolo: " + protocol
+	if data.Request != want {
+		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
 }
 
-// TestLegacyLaunchPreparePhoneHasNoMessageLine proves the phone registration
-// keeps the two-module line and has no message between the subject and the
-// protocol.
+// TestLegacyLaunchPreparePhoneHasNoMessageLine proves the phone registration,
+// with two modules, has only the subject and the protocol line.
 func TestLegacyLaunchPreparePhoneHasNoMessageLine(t *testing.T) {
 	t.Parallel()
 	p := newPhone(t)
@@ -482,82 +488,45 @@ func TestLegacyLaunchPreparePhoneHasNoMessageLine(t *testing.T) {
 	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
 		t.Fatal(err)
 	}
-	want := "Contracheque\n\nProtocolo XET: " + protocol + "\nOutros módulos: Patrimônio"
+	want := "Contracheque\n\nProtocolo: " + protocol
 	if data.Request != want {
 		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
 }
 
-// TestLegacyLaunchPrepareSkipsFirstMessageWithMediaOnly proves the first
-// received message without text (an image without caption or with a blank
-// caption) leaves no line in the Solicitação, as in the phone registration.
-func TestLegacyLaunchPrepareSkipsFirstMessageWithMediaOnly(t *testing.T) {
+// TestLegacyLaunchPreparePhoneWithOneModule proves the phone registration with
+// a single module also has only the subject and the protocol line.
+func TestLegacyLaunchPreparePhoneWithOneModule(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name       string
-		externalID string
-		body       string
-	}{
-		{name: "image without caption", externalID: "IMG-1"},
-		{name: "image with a blank caption", externalID: "IMG-2", body: "   "},
+	p := newPhone(t)
+	e := p.e
+	e.setLegacyOrganization(p.org, "CLI-1")
+	e.setLegacySector(p.sector.ID, "SOCIAL")
+	e.setLegacyUser(p.ana.ID, "ANA")
+	system := "SIS-FOLHA"
+	e.setModuleLegacy(p.modules[0], p.sector.ID, &system, nil)
+	form := p.phoneForm(p.carla, requestA)
+	form["moduleIds"] = []int64{p.modules[0]}
+	resp := e.registerPhone(p.sector.ID, p.anaToken, form)
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("phone registration: status %d, body %v", resp.Status, resp.Body)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			c := newClosing(t)
-			e := c.e
-			const phone = "5513977776666"
-			e.receive(c.sector.ID, messaging.Message{
-				ExternalMessageID: tt.externalID,
-				ExternalContactID: phone + "@s.whatsapp.net",
-				Phone:             phone,
-				Type:              messaging.TypeImage,
-				Body:              tt.body,
-				Media:             &messaging.Media{Data: []byte("png"), MimeType: "image/png"},
-				SentAt:            time.Now().Truncate(time.Microsecond),
-			})
-
-			var ticketID, contactID int64
-			if err := e.Pool.QueryRow(t.Context(), `
-				select t.id, t.contact_id from tickets t join contacts c on c.id = t.contact_id
-				where c.phone = $1 and t.sector_id = $2`, phone, c.sector.ID).Scan(&ticketID, &contactID); err != nil {
-				t.Fatal(err)
-			}
-			if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", contactID), c.anaToken, map[string]any{
-				"name": "Maria", "phone": phone, "organizationId": c.org, "sectorIds": []int64{c.sector.ID},
-			}); resp.Status != http.StatusOK {
-				t.Fatalf("register contact: status %d, body %v", resp.Status, resp.Body)
-			}
-			e.assign(ticketID, c.anaToken)
-			e.setLegacyOrganization(c.org, "CLI-1")
-			e.setLegacySector(c.sector.ID, "SOCIAL")
-			e.setLegacyUser(c.ana.ID, "ANA")
-			system := "SIS-FOLHA"
-			e.setModuleLegacy(c.modules[0], c.sector.ID, &system, nil)
-			if resp := e.closeForm(ticketID, c.anaToken, map[string]any{
-				"subject": "Boleto", "resolution": "Resolvido.",
-				"moduleIds": []int64{c.modules[0]}, "organizationId": c.org,
-			}); resp.Status != http.StatusOK {
-				t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
-			}
-			if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, ticketID); err != nil {
-				t.Fatal(err)
-			}
-			claim := e.claimLegacyLaunch()
-			data, err := helpdesk.PrepareLegacyLaunch(t.Context(), e.Q, claim.TicketID, claim.ClaimID)
-			if err != nil {
-				t.Fatalf("prepare: %v", err)
-			}
-			var protocol string
-			if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
-				t.Fatal(err)
-			}
-			want := "Boleto\n\nProtocolo XET: " + protocol
-			if data.Request != want {
-				t.Fatalf("request = %q, want %q", data.Request, want)
-			}
-		})
+	ticketID := id(resp.Body)
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, ticketID); err != nil {
+		t.Fatal(err)
+	}
+	claim := e.claimLegacyLaunch()
+	data, err := helpdesk.PrepareLegacyLaunch(t.Context(), e.Q, claim.TicketID, claim.ClaimID)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	var protocol string
+	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
+		t.Fatal(err)
+	}
+	want := "Contracheque\n\nProtocolo: " + protocol
+	if data.Request != want {
+		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
 }
 

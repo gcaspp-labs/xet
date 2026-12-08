@@ -138,10 +138,6 @@ func buildLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (Laun
 		return refuse("Órgão sem Código no legado: " + row.OrganizationName)
 	}
 
-	first, err := firstInboundBody(ctx, q, ticketID)
-	if err != nil {
-		return LaunchData{}, err
-	}
 	var finishedAt time.Time
 	if row.EndedAt != nil {
 		finishedAt = *row.EndedAt
@@ -154,7 +150,7 @@ func buildLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (Laun
 		Sector:      *sector,
 		User:        *row.LegacyUser,
 		System:      *chosen.LegacySystem,
-		Request:     legacyRequest(optional(row.Subject), first, row.Protocol, modules),
+		Request:     legacyRequest(optional(row.Subject), row.Protocol),
 		Solution:    optional(row.Resolution),
 	}, nil
 }
@@ -180,38 +176,11 @@ func recordLegacyMappingMissing(ctx context.Context, q *db.Queries, ticketID int
 	return nil
 }
 
-// firstInboundBody returns the body of the first received message of the
-// ticket, or nil when the ticket has no conversation (the phone registration).
-func firstInboundBody(ctx context.Context, q *db.Queries, ticketID int64) (*string, error) {
-	body, err := q.GetFirstInboundMessageBody(ctx, ticketID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get first inbound message: %w", err)
-	}
-	return body, nil
-}
-
-// legacyRequest mounts the Solicitação: the subject, a blank line, the first
-// message received from the contact when there is one, the protocol line and,
-// with more than one module, the line of the others in the same alphabetical
-// order. The agent messages never enter it, and the phone registration has no
-// message line.
-func legacyRequest(subject string, first *string, protocol string, modules []db.ListTicketModulesForLegacyRow) string {
-	lines := []string{subject, ""}
-	if first != nil && strings.TrimSpace(*first) != "" {
-		lines = append(lines, *first)
-	}
-	lines = append(lines, "Protocolo XET: "+protocol)
-	if len(modules) > 1 {
-		names := make([]string, 0, len(modules)-1)
-		for _, module := range modules[1:] {
-			names = append(names, module.Name)
-		}
-		lines = append(lines, "Outros módulos: "+strings.Join(names, ", "))
-	}
-	return strings.Join(lines, "\n")
+// legacyRequest mounts the Solicitação: the subject, a blank line and the
+// protocol line. No message from the conversation enters it, and the line
+// still lets the robot find the launch in the legacy before sending it again.
+func legacyRequest(subject string, protocol string) string {
+	return strings.Join([]string{subject, "", "Protocolo: " + protocol}, "\n")
 }
 
 func optional(value *string) string {

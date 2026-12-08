@@ -340,8 +340,7 @@ type GetLegacyLaunchTicketRow struct {
 
 // O que o lançamento tira do chamado, do contato, do órgão, do setor e do
 // atendente que encerrou, numa leitura só. Os módulos vêm de
-// ListTicketModulesForLegacy e a primeira mensagem recebida, de
-// GetFirstInboundMessageBody.
+// ListTicketModulesForLegacy.
 func (q *Queries) GetLegacyLaunchTicket(ctx context.Context, ticketID int64) (GetLegacyLaunchTicketRow, error) {
 	row := q.db.QueryRow(ctx, getLegacyLaunchTicket, ticketID)
 	var i GetLegacyLaunchTicketRow

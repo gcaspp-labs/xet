@@ -201,10 +201,13 @@ func TestLegacyInternalAPINext(t *testing.T) {
 			t.Fatalf("contactName = %v", body["contactName"])
 		}
 		request, _ := body["request"].(string)
-		for _, want := range []string{"Contracheque", "Protocolo XET: " + c.ticket.Protocol, "Outros módulos: Patrimônio"} {
+		for _, want := range []string{"Contracheque", "Protocolo: " + c.ticket.Protocol} {
 			if !strings.Contains(request, want) {
 				t.Fatalf("request %q does not contain %q", request, want)
 			}
+		}
+		if strings.Contains(request, "Outros módulos") {
+			t.Fatalf("request %q brought the other modules line", request)
 		}
 		if body["solution"] != "Enviada a segunda via." {
 			t.Fatalf("solution = %v", body["solution"])
