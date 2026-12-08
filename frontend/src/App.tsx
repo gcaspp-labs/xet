@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype728 from '@/pages/Prototype728'
 
 // Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
@@ -43,6 +44,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #728: coluna Status no legado e envio individual na lista de Atendimentos.
+  if (new URLSearchParams(window.location.search).get('prototype') === '728') {
+    return <Prototype728 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
