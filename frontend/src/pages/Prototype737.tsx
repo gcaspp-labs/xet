@@ -17,6 +17,7 @@ import {
   Clock3,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Landmark,
   LayoutDashboard,
@@ -58,6 +59,9 @@ const varianteInicial = (params.get('variant') ?? 'B') as Variante
 const telaInicial = (params.get('tela') ?? 'chamados') as Tela
 const temaInicial = (params.get('tema') ?? 'claro') as Tema
 const captura = params.get('captura') === '1'
+
+// O protótipo manda no tema, para a captura não depender do tema do sistema.
+document.documentElement.dataset.theme = temaInicial === 'escuro' ? 'dark' : 'light'
 
 function trocarParam(mudancas: Record<string, string>) {
   const url = new URL(window.location.href)
@@ -554,9 +558,11 @@ function Bolha({
             </div>
             <div className="flex items-stretch border-t border-line-soft">
               <span className="flex flex-1 items-center justify-center gap-[5px] py-2 text-[calc(12.5px*var(--text-scale))] text-muted-foreground">
+                <Eye strokeWidth={1.7} className="size-[15px]" aria-hidden />
                 Visualizar
               </span>
               <span className="flex flex-1 items-center justify-center gap-[5px] border-l border-line-soft py-2 text-[calc(12.5px*var(--text-scale))] text-muted-foreground">
+                <Download strokeWidth={1.7} className="size-[15px]" aria-hidden />
                 Baixar
               </span>
             </div>
@@ -644,7 +650,15 @@ function Conversa({
 
 // --- moldura ----------------------------------------------------------------
 
-function Sidebar({ tema, usuario }: { tema: Tema; usuario: string }) {
+function Sidebar({
+  tema,
+  usuario,
+  ativo,
+}: {
+  tema: Tema
+  usuario: string
+  ativo: 'atendimentos' | 'chamados'
+}) {
   const item = (label: string, Icon: typeof MessagesSquare, ativo = false) => (
     <p
       key={label}
@@ -661,8 +675,8 @@ function Sidebar({ tema, usuario }: { tema: Tema; usuario: string }) {
     <aside className="hidden w-(--sidebar-width) shrink-0 flex-col gap-1 border-r border-line bg-sidebar px-2 py-3 md:flex">
       {item('Dashboard', LayoutDashboard)}
       <p className="overline px-2 pt-3 pb-1 text-ink-faint">Helpdesk</p>
-      {item('Atendimentos', ClipboardCheck)}
-      {item('Chamados', MessagesSquare, true)}
+      {item('Atendimentos', ClipboardCheck, ativo === 'atendimentos')}
+      {item('Chamados', MessagesSquare, ativo === 'chamados')}
       {item('Contatos', BookUser)}
       {item('Conexão', QrCode)}
       <p className="overline px-2 pt-5 pb-1 text-ink-faint">Cadastro</p>
@@ -684,10 +698,12 @@ function Sidebar({ tema, usuario }: { tema: Tema; usuario: string }) {
 function Shell({
   tema,
   usuario,
+  ativo,
   children,
 }: {
   tema: Tema
   usuario: string
+  ativo: 'atendimentos' | 'chamados'
   children: ReactNode
 }) {
   return (
@@ -709,7 +725,7 @@ function Shell({
         </Button>
       </header>
       <div className="flex min-h-0 flex-1">
-        <Sidebar tema={tema} usuario={usuario} />
+        <Sidebar tema={tema} usuario={usuario} ativo={ativo} />
         {/* A Topbar é sticky dentro do main; aqui o main já começa abaixo da barra do app. */}
         <main
           className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
@@ -750,7 +766,7 @@ export default function Prototype737() {
   }
 
   return (
-    <Shell tema={tema} usuario={usuario}>
+    <Shell tema={tema} usuario={usuario} ativo={encerrado ? 'atendimentos' : 'chamados'}>
       <Topbar
         back={
           encerrado
