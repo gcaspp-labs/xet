@@ -654,8 +654,10 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 		t.Fatalf("wait = %v", got)
 	}
 
+	// O iniciado pelo celular do setor, agora assumido pela Ana, também credita Iniciados
+	// a ela (#711).
 	ana := url.Values{"assigneeId": {fmt.Sprint(d.ana.ID)}}
-	if got := d.number(d.supToken, ana, "started"); got != 1 {
+	if got := d.number(d.supToken, ana, "started"); got != 2 {
 		t.Fatalf("started by Ana = %v", got)
 	}
 
@@ -676,6 +678,134 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 	}
 	if got := d.number(d.rhSupToken, url.Values{}, "averageWaitSeconds"); got == nil {
 		t.Fatal("the destination has no wait")
+	}
+}
+
+func TestDashboardCreditsThePhoneStartedTicketToTheFirstAssignee(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	query := filtered("sectorId", d.contab.ID)
+	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
+
+	ticket := d.phoneTicket(d.contab.ID, d.orgA)
+	d.setTimes(ticket.ID, ticketTimes{arrived: &dashboardNoon})
+
+	// Antes da primeira assunção, conta no Total e em ninguém.
+	if got := d.number(d.supToken, query, "started"); got != 1 {
+		t.Fatalf("started before the assignment = %v", got)
+	}
+	if order, rows := d.rows(d.supToken, query); len(order) != 0 || len(rows) != 0 {
+		t.Fatalf("rows before the assignment = %v %v", order, rows)
+	}
+
+	if resp := d.e.assign(ticket.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
+	}
+	if order, rows := d.rows(d.supToken, query); len(order) != 1 || order[0] != ana || rows[ana]["started"] != 1 {
+		t.Fatalf("rows after the first assignment = %v %v", order, rows)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID), "started"); got != 1 {
+		t.Fatalf("started by Ana = %v", got)
+	}
+
+	// A transferência não muda nem duplica o crédito.
+	if resp := d.e.transfer(ticket.ID, d.bia.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
+	}
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 || rows[bia]["started"] != 0 {
+		t.Fatalf("rows after the transfer = %v", rows)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.bia.ID), "started"); got != 0 {
+		t.Fatalf("started by Bia = %v", got)
+	}
+
+	// Devolver à fila e ser assumido por outra pessoa também não move o crédito.
+	if resp := d.e.returnToQueue(ticket.ID, d.biaToken); resp.Status != http.StatusOK {
+		t.Fatalf("return: status %d", resp.Status)
+	}
+	if resp := d.e.assign(ticket.ID, d.biaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign by Bia: status %d", resp.Status)
+	}
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 || rows[bia]["started"] != 0 {
+		t.Fatalf("rows after the return = %v", rows)
+	}
+
+	// Encerrar não duplica a contagem.
+	d.close(ticket.ID, d.biaToken, d.form(d.orgA, d.modA))
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 {
+		t.Fatalf("rows after the closing = %v", rows)
+	}
+	if got := d.number(d.supToken, query, "started"); got != 1 {
+		t.Fatalf("started after the closing = %v", got)
+	}
+}
+
+func TestDashboardCountsThePhoneStartedTicketOnTheArrivalPeriod(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	ticket := d.phoneTicket(d.contab.ID, d.orgA)
+	if resp := d.e.assign(ticket.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
+	}
+	// Assumido fora do período escolhido: Iniciados segue a data da abertura.
+	d.setTimes(ticket.ID, ticketTimes{arrived: &dashboardNoon})
+
+	ana := d.ana.Name + "/Contabilidade"
+	byAna := filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID)
+	if got := d.number(d.supToken, dashboardQuery, "started"); got != 1 {
+		t.Fatalf("started on the arrival day = %v", got)
+	}
+	if _, rows := d.rows(d.supToken, dashboardQuery); rows[ana]["started"] != 1 {
+		t.Fatalf("rows on the arrival day = %v", rows)
+	}
+	if got := d.number(d.supToken, byAna, "started"); got != 1 {
+		t.Fatalf("started by Ana on the arrival day = %v", got)
+	}
+	nextDay := url.Values{
+		"from": {dashboardDay.AddDate(0, 0, 1).Format(time.DateOnly)},
+		"to":   {dashboardDay.AddDate(0, 0, 1).Format(time.DateOnly)},
+	}
+	if got := d.number(d.supToken, nextDay, "started"); got != 0 {
+		t.Fatalf("started on the assignment day = %v", got)
+	}
+	if _, rows := d.rows(d.supToken, nextDay); rows[ana]["started"] != 0 {
+		t.Fatalf("rows on the assignment day = %v", rows)
+	}
+}
+
+func TestDashboardCreditsOldPhoneStartedTicketsOnlyWithARecordOfTheFirstAssignee(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	query := filtered("sectorId", d.contab.ID)
+	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
+
+	// Chamado antigo sem o histórico de quem assumiu: o responsável atual não inventa autoria.
+	unrecorded := d.phoneTicket(d.contab.ID, d.orgA)
+	if _, err := d.e.Pool.Exec(t.Context(), `
+		update tickets set status = 'in_progress', assignee_id = $2, assigned_at = $3 where id = $1`,
+		unrecorded.ID, d.ana.ID, dashboardNoon); err != nil {
+		t.Fatal(err)
+	}
+	// Chamado antigo com o primeiro atendente no histórico: o crédito vai para ele, mesmo
+	// depois da transferência para outra pessoa.
+	recorded := d.phoneTicket(d.contab.ID, d.orgB)
+	if resp := d.e.assign(recorded.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := d.e.transfer(recorded.ID, d.bia.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
+	}
+	d.setTimes(unrecorded.ID, ticketTimes{arrived: &dashboardNoon})
+	d.setTimes(recorded.ID, ticketTimes{arrived: &dashboardNoon})
+
+	if got := d.number(d.supToken, query, "started"); got != 2 {
+		t.Fatalf("started = %v", got)
+	}
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 || rows[bia]["started"] != 0 {
+		t.Fatalf("rows = %v", rows)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID), "started"); got != 1 {
+		t.Fatalf("started by Ana = %v", got)
 	}
 }
 

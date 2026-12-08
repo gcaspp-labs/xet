@@ -1032,7 +1032,7 @@ async function sendOutside(baseURL: string, sectorId: number, contactName: strin
   await api.dispose()
 }
 
-test('iniciados pelo celular do setor, sem pessoa, ficam em "Sem atendente" e o Total bate', async ({
+test('iniciados pelo celular do setor ficam em "Sem atendente" até alguém assumir, e o Total bate', async ({
   page,
   baseURL,
 }) => {
@@ -1067,8 +1067,21 @@ test('iniciados pelo celular do setor, sem pessoa, ficam em "Sem atendente" e o 
   await expect(withoutPerson.getByRole('cell').nth(6)).toHaveText('—')
   await expectTotal(page, 'Iniciados', '2')
   await expect(table).toContainText(
-    'Sem atendente: chamados iniciados pelo celular do setor, sem pessoa atribuída.',
+    'Sem atendente: chamados iniciados pelo celular do setor, ainda sem registro de quem assumiu primeiro.',
   )
+
+  // Depois da primeira assunção, o crédito vai para quem assumiu e a linha sem pessoa some.
+  const assigned = await assignNext(baseURL!, sector.id, agent)
+  await assigned.api.dispose()
+  await expect(
+    table
+      .getByRole('row', { name: new RegExp(`^${nameOf(agent)}`) })
+      .getByRole('cell')
+      .nth(2),
+  ).toHaveText('2')
+  await expect(table.getByRole('row', { name: /^Sem atendente/ })).toHaveCount(0)
+  await expectTotal(page, 'Iniciados', '2')
+  await expect(table).not.toContainText('Sem atendente:')
 })
 
 for (const viewport of [

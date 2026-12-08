@@ -31,10 +31,18 @@ const dashboardArrivals = `-- name: DashboardArrivals :one
 select
     count(*) filter (where a.came_in) as received,
     count(*) filter (where not a.came_in
-        and ($1::bigint is null or a.created_by_id = $1)) as started
+        and ($1::bigint is null or a.started_by = $1)) as started
 from (
     select
         t.created_by_id,
+        coalesce(t.created_by_id,
+            (select (al.changes -> 'assignee_id' ->> 'to')::bigint
+             from audit_logs al
+             where al.ticket_id = t.id
+               and al.changes -> 'assignee_id' ->> 'from' is null
+               and al.changes -> 'assignee_id' ->> 'to' is not null
+             order by al.id
+             limit 1)) as started_by,
         -- A merged ticket (#335, #341) left its messages in the pending one, so
         -- the first message that opened it comes from the ticket_merged audit.
         t.previous_ticket_id is not null or (t.created_by_id is null
@@ -70,7 +78,10 @@ type DashboardArrivalsRow struct {
 }
 
 // Tickets that arrived in the period, received or started by the team. The
-// assignee filter is who started the ticket in the system.
+// assignee filter is who started the ticket in the system or, when the
+// sector's phone opened it without an author (#711), the first one who assumed
+// it. That first assignment is the first audit row that took the ticket from
+// no one to someone: later transfers only change the current assignee.
 func (q *Queries) DashboardArrivals(ctx context.Context, arg DashboardArrivalsParams) (DashboardArrivalsRow, error) {
 	row := q.db.QueryRow(ctx, dashboardArrivals,
 		arg.AssigneeID,
@@ -104,14 +115,37 @@ from (
       and ($4::bigint is null or t.assignee_id = $4)
       and ($5::bigint is null or t.organization_id = $5)
     union all
-    select t.sector_id, t.created_by_id,
+    -- Iniciados: o autor da abertura ou, no chamado que o celular do setor
+    -- abriu sem autor (#711), o primeiro que assumiu. Sem esse registro, o
+    -- chamado não faz linha e fica só na diferença da linha "Sem atendente".
+    select t.sector_id, coalesce(t.created_by_id, first_assignment.user_id),
         0, 1, 0, 0, 0, 0, 0::float8
     from tickets t
-    where t.created_by_id is not null and t.channel <> 'phone'
+    left join lateral (
+        select (a.changes -> 'assignee_id' ->> 'to')::bigint as user_id
+        from audit_logs a
+        where a.ticket_id = t.id
+          and a.changes -> 'assignee_id' ->> 'from' is null
+          and a.changes -> 'assignee_id' ->> 'to' is not null
+        order by a.id
+        limit 1
+    ) first_assignment on true
+    where t.channel <> 'phone'
+      and coalesce(t.created_by_id, first_assignment.user_id) is not null
+      and (t.created_by_id is not null or (t.previous_ticket_id is null and coalesce(
+          (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
+          (select m.origin
+           from audit_logs a
+           cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
+           join messages m on m.id = mid.id::bigint
+           where a.ticket_id = t.id and a.action = 'ticket_merged'
+           order by m.id
+           limit 1)) = 'phone'))
       and $1::bigint is null and $2::ticket_channel is null
       and t.arrived_at >= $6::timestamptz and t.arrived_at < $7::timestamptz
       and ($3::bigint is null or t.sector_id = $3)
-      and ($4::bigint is null or t.created_by_id = $4)
+      and ($4::bigint is null
+          or coalesce(t.created_by_id, first_assignment.user_id) = $4)
       and ($5::bigint is null or t.organization_id = $5)
     union all
     select c.sector_id, c.assignee_id,
@@ -173,7 +207,10 @@ type DashboardByAssigneeRow struct {
 // One row per person and sector, with the rules of the numbers above. Only
 // what counts makes a row, so nobody appears with everything at zero. A merged
 // ticket counts nowhere in the closings, so its assignee does not make a row
-// with it either. With a module, only the closings that apply to it count. With
+// with it either. A started ticket opened by the sector's phone without an
+// author credits the first one who assumed it (#711); without that record it
+// makes no row and stays only in the "Sem atendente" difference. With a module,
+// only the closings that apply to it count. With
 // a channel, the tickets in progress and the started ones do not make a row:
 // the channel does not apply to those numbers, and the closings are the numbers
 // of the channel.
