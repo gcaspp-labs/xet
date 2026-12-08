@@ -31,13 +31,7 @@ import {
   Tags,
   X,
 } from 'lucide-react'
-import {
-  type CSSProperties,
-  type ReactNode,
-  type WheelEvent,
-  useRef,
-  useState,
-} from 'react'
+import { type CSSProperties, type ReactNode, type WheelEvent, useRef, useState } from 'react'
 import symbol from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo.svg'
 import symbolDark from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo-escuro.svg'
 import { Topbar } from '@/components/Topbar'
@@ -204,15 +198,7 @@ const conversaEncerrado: Mensagem[] = [
 const baixarFoco =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
-function LinkBaixar({
-  href,
-  nome,
-  className,
-}: {
-  href: string
-  nome: string
-  className?: string
-}) {
+function LinkBaixar({ href, nome, className }: { href: string; nome: string; className?: string }) {
   // Sobre a miniatura, canto inferior direito, sempre visível e com a palavra. O fundo escuro
   // translúcido mantém o contraste sobre qualquer imagem, clara ou escura, e no celular o alvo
   // cresce para 44 px de altura.
@@ -259,8 +245,7 @@ function Visualizador({
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null)
 
-  const zoomBy = (delta: number) =>
-    setView((atual) => zoomTo(atual, atual.scale + delta))
+  const zoomBy = (delta: number) => setView((atual) => zoomTo(atual, atual.scale + delta))
   const fit = () => setView(initialView)
   const fechar = () => {
     drag.current = null
@@ -268,8 +253,7 @@ function Visualizador({
     setView(initialView)
     aoFechar()
   }
-  const onWheel = (event: WheelEvent) =>
-    zoomBy(event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP)
+  const onWheel = (event: WheelEvent) => zoomBy(event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP)
 
   return (
     <Dialog open={aberto} onOpenChange={(proximo) => !proximo && fechar()}>
@@ -379,9 +363,7 @@ function Visualizador({
               className={cn(
                 'max-h-full max-w-full object-contain select-none',
                 !dragging && 'transition-transform duration-150',
-                view.scale > MIN_ZOOM
-                  ? 'cursor-grab active:cursor-grabbing'
-                  : 'cursor-zoom-in',
+                view.scale > MIN_ZOOM ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in',
               )}
             />
           </div>
@@ -419,10 +401,7 @@ function ImagemComBaixar({
         type="button"
         aria-label="Ampliar imagem"
         onClick={aoAmpliar}
-        className={cn(
-          'block max-w-full cursor-zoom-in rounded-(--radius-8)',
-          baixarFoco,
-        )}
+        className={cn('block max-w-full cursor-zoom-in rounded-(--radius-8)', baixarFoco)}
       >
         <img
           src={src}
@@ -437,13 +416,7 @@ function ImagemComBaixar({
 
 // --- a conversa -------------------------------------------------------------
 
-function Bolha({
-  mensagem,
-  aoAmpliar,
-}: {
-  mensagem: Mensagem
-  aoAmpliar: (src: string) => void
-}) {
+function Bolha({ mensagem, aoAmpliar }: { mensagem: Mensagem; aoAmpliar: (src: string) => void }) {
   const minha = mensagem.de === 'agente'
   // Imagem recebida do WhatsApp não traz nome: imagem.<extensão> a partir do mimeType.
   const nomeImagem = mensagem.imagem
@@ -476,11 +449,7 @@ function Bolha({
           />
         )}
         {mensagem.figurinha && (
-          <img
-            src={figurinha}
-            alt="Figurinha"
-            className="size-40 max-w-full object-contain"
-          />
+          <img src={figurinha} alt="Figurinha" className="size-40 max-w-full object-contain" />
         )}
         {mensagem.documento && (
           <div className="flex w-[19rem] max-w-full flex-col overflow-hidden rounded-(--radius-7) border border-line-soft bg-card text-foreground">
@@ -514,10 +483,7 @@ function Bolha({
         {mensagem.texto && <p className="break-words whitespace-pre-wrap">{mensagem.texto}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span
-            className={cn(
-              'mono-num caption',
-              minha ? 'text-primary-foreground' : 'text-ink-soft',
-            )}
+            className={cn('mono-num caption', minha ? 'text-primary-foreground' : 'text-ink-soft')}
           >
             {mensagem.hora}
           </span>
@@ -562,8 +528,8 @@ function Conversa({
         >
           <Lock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
           <span>
-            <span className="font-medium text-foreground">Só leitura.</span> Encerrado em
-            05/12/2026 19:52 por Ana Paula Souza.
+            <span className="font-medium text-foreground">Só leitura.</span> Encerrado em 05/12/2026
+            19:52 por Ana Paula Souza.
           </span>
         </div>
       ) : (
@@ -574,9 +540,7 @@ function Conversa({
           </Button>
         </div>
       )}
-      {ampliada && (
-        <Visualizador src={ampliada} aberto aoFechar={() => setAmpliada(null)} />
-      )}
+      {ampliada && <Visualizador src={ampliada} aberto aoFechar={() => setAmpliada(null)} />}
     </Card>
   )
 }
@@ -699,9 +663,7 @@ export default function Prototype737() {
             : { to: '/chamados', label: 'Voltar aos chamados' }
         }
         breadcrumb={
-          encerrado
-            ? `Atendimentos · ${setor} · 2026-000498`
-            : `Chamados · ${setor} · ${protocolo}`
+          encerrado ? `Atendimentos · ${setor} · 2026-000498` : `Chamados · ${setor} · ${protocolo}`
         }
         title={contato}
         subtitle={<p className="caption text-ink-soft">{organizacao}</p>}
@@ -723,7 +685,11 @@ export default function Prototype737() {
           </CardHeader>
           <CardContent className="flex flex-col gap-3 overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
-              {encerrado ? <Badge tone="neutral">Encerrado</Badge> : <Badge tone="success">Em atendimento</Badge>}
+              {encerrado ? (
+                <Badge tone="neutral">Encerrado</Badge>
+              ) : (
+                <Badge tone="success">Em atendimento</Badge>
+              )}
               <span className="caption text-ink-faint">
                 {encerrado ? '05/12/2026 19:52' : 'Assumido às 19:41'}
               </span>
@@ -754,8 +720,8 @@ export default function Prototype737() {
             <div className="rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
               <p className="body-strong">Baixar junto da miniatura</p>
               <p className="caption text-ink-soft">
-                A ação usa a mesma permissão de ver a imagem e o mesmo link do documento
-                (<span className="mono-num">/api/media/{'{id}'}?download=1</span>). Fica só na
+                A ação usa a mesma permissão de ver a imagem e o mesmo link do documento (
+                <span className="mono-num">/api/media/{'{id}'}?download=1</span>). Fica só na
                 imagem: figurinha, vídeo, áudio, documento, foto de contato e prévia de link não
                 mudam. O visualizador ampliado continua sem Baixar.
               </p>
