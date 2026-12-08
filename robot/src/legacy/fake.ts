@@ -12,6 +12,8 @@ export type FakeCall =
 export class FakeLegacyAdapter implements LegacyAdapter {
   readonly calls: FakeCall[] = []
   readonly launches: LaunchData[] = []
+  /** Quantas vezes o laço fechou os recursos do chamado. */
+  closeCount = 0
 
   private readonly launched = new Map<string, string>()
   private readonly queuedErrors: LegacyError[] = []
@@ -37,6 +39,10 @@ export class FakeLegacyAdapter implements LegacyAdapter {
     this.throwIfScripted()
     const legacyNumber = this.launched.get(protocol)
     return legacyNumber === undefined ? null : { legacyNumber }
+  }
+
+  async close(): Promise<void> {
+    this.closeCount += 1
   }
 
   /** A próxima chamada (lançamento ou procura) falha com este erro. */

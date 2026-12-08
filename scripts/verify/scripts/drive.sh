@@ -44,7 +44,7 @@ for file in "${journeys[@]}"; do
     source "$STATE_DIR/secrets.env"
     set +a
     export VERIFY_APP_RUN_ID="$RUN_ID" VERIFY_APP_ROOT="$ROOT" VERIFY_APP_EVIDENCE_DIR="$EVIDENCE_DIR" \
-      VERIFY_APP_BASE_URL="$FRONTEND_URL" VERIFY_APP_CONTAINER="$CONTAINER_ID" VERIFY_APP_ADMIN_EMAIL="$ADMIN_EMAIL" \
+      VERIFY_APP_BASE_URL="$FRONTEND_URL" VERIFY_APP_BACKEND_URL="$BACKEND_URL" VERIFY_APP_CONTAINER="$CONTAINER_ID" VERIFY_APP_ADMIN_EMAIL="$ADMIN_EMAIL" \
       VERIFY_APP_COMMIT="$COMMIT" VERIFY_APP_VIDEO="$video" VERIFY_APP_LIB="$SCRIPTS_DIR/journey-lib.mjs"
     # Limite para não deixar uma jornada travada segurando a máquina.
     timeout --kill-after=15 600 node "$file"

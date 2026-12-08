@@ -15,12 +15,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
-// maxSubjectLength is the longest subject the list of a sector takes, and
-// maxSolutionLength the longest solution the list of a subject takes.
-const (
-	maxSubjectLength  = 500
-	maxSolutionLength = 10000
-)
+// maxSubjectLength is the longest subject the list of a sector takes.
+const maxSubjectLength = 500
 
 // Subject is a subject of the list of the sector with its solutions. Solutions
 // holds the solutions shown, which in a search by a solution are only the ones
@@ -381,7 +377,7 @@ func addFormSubject(ctx context.Context, q *db.Queries, actorID, sectorID, modul
 // soluções).
 func addFormSolution(ctx context.Context, q *db.Queries, actorID, sectorID, moduleID int64, subject, body string) error {
 	subject, body = strings.TrimSpace(subject), strings.TrimSpace(body)
-	if subject == "" || body == "" || utf8.RuneCountInString(body) > maxSolutionLength {
+	if subject == "" || body == "" || utf8.RuneCountInString(body) > MaxTextLength {
 		return nil
 	}
 	held, err := q.GetSubjectByNameForShare(ctx, db.GetSubjectByNameForShareParams{SectorID: sectorID, ModuleID: &moduleID, Name: subject})
@@ -457,7 +453,7 @@ func normalizeSolution(body string) (string, error) {
 	if body == "" {
 		return "", ErrInvalidSolution
 	}
-	if utf8.RuneCountInString(body) > maxSolutionLength {
+	if utf8.RuneCountInString(body) > MaxTextLength {
 		return "", ErrSolutionTooLong
 	}
 	return body, nil

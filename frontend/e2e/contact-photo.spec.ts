@@ -8,6 +8,7 @@ import {
 } from '@playwright/test'
 import {
   admin,
+  e2eDbContainer,
   json,
   ok,
   seedDirectory,
@@ -17,9 +18,8 @@ import {
   userPassword,
 } from './fixtures'
 
-// Banco dos testes ponta a ponta criado pelo make test-e2e; um nome próprio permite rodar o
-// arquivo sozinho sem o contêiner de outra execução.
-const dbContainer = process.env.XET_E2E_DB_CONTAINER ?? 'xet-e2e-db'
+// Banco dos testes ponta a ponta criado pelo make test-e2e (o nome muda com a pasta).
+const dbContainer = e2eDbContainer
 
 type ListTicket = {
   id: number

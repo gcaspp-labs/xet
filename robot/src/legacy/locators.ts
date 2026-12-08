@@ -82,17 +82,57 @@ export async function isVisible(locator: Locator): Promise<boolean> {
   return locator.isVisible().catch(() => false)
 }
 
-export async function waitUntil(check: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
+/**
+ * Repete `check` até ela devolver `true` ou o tempo acabar. Com um `signal`, a
+ * espera para na hora quando o sinal é abortado (devolve `false`), sem
+ * continuar consultando até o tempo limite.
+ */
+export async function waitUntil(
+  check: () => Promise<boolean>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
+    if (signal?.aborted === true) {
+      return false
+    }
     if (await check()) {
       return true
+    }
+    // `check` pode demorar: reavalia o abort antes de dormir de novo.
+    if (Boolean(signal?.aborted)) {
+      return false
     }
     if (Date.now() >= deadline) {
       return false
     }
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    await delay(150, signal)
   }
+}
+
+/** Espera `ms`, voltando mais cedo se o sinal for abortado. */
+export function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted === true) {
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const done = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+      }
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+    // Abortou entre a checagem de cima e o registro do ouvinte: o evento não
+    // seria disparado de novo, então fecha agora.
+    if (Boolean(signal?.aborted)) {
+      done()
+    }
+  })
 }
 
 /** Repete a checagem até ela devolver um valor ou o tempo acabar. */

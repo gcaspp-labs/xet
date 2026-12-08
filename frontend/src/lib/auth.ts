@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { api, ApiError } from '@/lib/api'
 import { clearUserDrafts } from '@/lib/message-draft'
+import { clearUserOutbox } from '@/lib/message-outbox'
 import { clearTicketViews } from '@/pages/ticket/useTicketView'
 
 export type Role = 'agent' | 'supervisor' | 'admin'
@@ -53,6 +54,7 @@ export function useLogout() {
       const user = queryClient.getQueryData<User | null>(meKey)
       if (user) {
         clearUserDrafts(user.id)
+        clearUserOutbox(user.id)
       }
       clearTicketViews()
       queryClient.clear()

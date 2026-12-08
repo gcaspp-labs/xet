@@ -659,7 +659,7 @@ test('filtros mudam os números, indicam o que não se aplica e sobrevivem ao re
   await expect(page).not.toHaveURL(/organizationId/)
 })
 
-test('o filtro Canal separa WhatsApp de Telefone e não se aplica aos números da fila', async ({
+test('o filtro Canal separa WhatsApp de Avulso e não se aplica aos números da fila', async ({
   page,
   baseURL,
 }) => {
@@ -701,7 +701,7 @@ test('o filtro Canal separa WhatsApp de Telefone e não se aplica aos números d
   await expectListCount(page, 'Fila', '1')
 
   // Telefone: só o registro por telefone conta, do início ao fim da ligação.
-  await choose(page, 'Canal', 'Telefone')
+  await choose(page, 'Canal', 'Avulso')
   await expect(page).toHaveURL(/channel=phone/)
   await expectTotal(page, 'Encerrados', '1')
   await expectTotal(page, 'Transferidos', '0')
@@ -1184,7 +1184,7 @@ for (const viewport of [
   })
 }
 
-test('o X da lista Fila do Dashboard pede confirmação no item e cancela sem abrir o chamado', async ({
+test('o X da lista Fila do Dashboard abre a janela e cancela sem abrir o chamado', async ({
   page,
   baseURL,
 }) => {
@@ -1197,23 +1197,27 @@ test('o X da lista Fila do Dashboard pede confirmação no item e cancela sem ab
   const x = queue.getByRole('button', { name: `Cancelar chamado de ${name}` })
   await expect(x).toBeVisible()
 
-  // O clique no X não abre o chamado: a linha troca pela confirmação, com o Voltar em foco.
+  // O clique no X não abre o chamado: abre a janela do × no centro, sem destino elegível.
   await x.click()
   await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(queue).toContainText(`Cancelar o chamado de ${name}? Ele não é reaberto.`)
-  await expect(queue.getByRole('button', { name: 'Voltar' })).toBeFocused()
-  await expect(page.getByRole('dialog', { name: 'Cancelar chamado' })).toHaveCount(0)
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet).toContainText('Nenhum atendimento encerrado para mesclar')
+  await expect(sheet.getByRole('button', { name: 'Mesclar com este atendimento' })).toHaveCount(0)
 
   // A linha fora do X continua abrindo o chamado.
-  await page.keyboard.press('Escape')
+  await sheet.getByRole('button', { name: 'Fechar', exact: true }).click()
+  await expect(sheet).toBeHidden()
   await queue.getByRole('link', { name }).click()
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   await page.goBack()
   await expect(page).toHaveURL(/\/dashboard$/)
 
-  // "Cancelar chamado" cancela direto, sem janela e sem motivo, e a linha sai da lista.
+  // "Cancelar chamado", na janela, cancela sem motivo e a linha sai da lista.
   await x.click()
-  await queue.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: 'Cancelar chamado' })
+  await confirm.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
   await expect(page.getByText('Chamado cancelado', { exact: true })).toBeVisible()
   await expect(queue.getByText(name)).toHaveCount(0)
 

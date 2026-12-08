@@ -63,12 +63,14 @@ export const closedTicketColumns: Record<string, ClosedTicketSort> = {
 // Abre pelo encerramento mais recente.
 export const defaultClosedTicketColumn = 'data'
 
-// Canal no endereço (?canal=): "telefone" é o registro por telefone, "phone" na API.
-export type ChannelChoice = 'whatsapp' | 'telefone'
+// Canal no endereço (?canal=): "avulso" é o atendimento avulso, "phone" na API.
+// "telefone" é o valor antigo, aceito para link guardado; a tela escreve "avulso".
+export type ChannelChoice = 'whatsapp' | 'avulso'
 const channelParams: Record<ChannelChoice, TicketChannel> = {
   whatsapp: 'whatsapp',
-  telefone: 'phone',
+  avulso: 'phone',
 }
+const legacyChannelParams: Record<string, ChannelChoice> = { telefone: 'avulso' }
 
 export type PeriodChoice = 'all' | 'today' | '7d' | '30d' | 'custom'
 
@@ -105,9 +107,12 @@ export function useClosedTicketsFilter() {
   const query = params.get('busca') ?? ''
   const subject = params.get('assunto') ?? ''
 
-  const channel = (Object.keys(channelParams) as ChannelChoice[]).find(
-    (value) => value === params.get('canal'),
-  )
+  const canalParam = params.get('canal') ?? ''
+  // Só os canais conhecidos valem: um valor digitado à mão (ou herdado do protótipo do
+  // objeto, como "constructor") é ignorado, e a lista abre com todos.
+  const channel =
+    (Object.keys(channelParams) as ChannelChoice[]).find((value) => value === canalParam) ??
+    (Object.hasOwn(legacyChannelParams, canalParam) ? legacyChannelParams[canalParam] : undefined)
 
   const periodParam = params.get('periodo')
   const period: PeriodChoice =

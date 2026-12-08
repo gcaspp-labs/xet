@@ -435,6 +435,51 @@ set closure_type = 'merged', merged_into_ticket_id = @merged_into_ticket_id::big
 where id = @id
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at;
 
+-- name: ListMergeTargets :many
+-- Os atendimentos encerrados que podem receber a mesclagem de um chamado novo
+-- (#682, spec #681): encerrados normalmente, do mesmo contato e setor, no canal
+-- WhatsApp, do encerramento mais recente para o mais antigo. Cada um vem com a
+-- situação do lançamento no legado, inclusive a reserva do robô.
+select
+    t.id, t.protocol, t.closed_at, t.subject, t.resolution,
+    u.name as assignee_name,
+    coalesce((select array_agg(md.name order by lower(md.name), md.id)
+        from ticket_modules tm join modules md on md.id = tm.module_id
+        where tm.ticket_id = t.id), '{}')::text[] as module_names,
+    l.status as launch_status, l.legacy_number, l.launched_at, l.error_reason,
+    (l.claimed_at is not null)::boolean as sending
+from tickets t
+left join users u on u.id = t.assignee_id
+left join legacy_launches l on l.ticket_id = t.id
+where t.contact_id = @contact_id
+  and t.sector_id = @sector_id
+  and t.status = 'closed'
+  and t.closure_type = 'resolved'
+  and t.channel = 'whatsapp'
+order by t.closed_at desc, t.id desc;
+
+-- name: MergeNewTicketIntoClosed :one
+-- O chamado novo vira mesclado no atendimento já encerrado (#682, spec #681):
+-- fica sem assunto, resolução nem módulos, encerra com quem mesclou como
+-- responsável (o chamado fechado precisa de um) e o vínculo não se desfaz. O
+-- início continua; o fim é o instante da mesclagem, como no cancelamento.
+update tickets
+set status = 'closed', closure_type = 'merged', merged_into_ticket_id = @merged_into_ticket_id::bigint,
+    closed_at = now(), ended_at = greatest(now(), started_at),
+    closed_by_id = @closed_by_id::bigint,
+    assignee_id = coalesce(assignee_id, @closed_by_id::bigint),
+    subject = null, resolution = null
+where id = @id
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at;
+
+-- name: EndClosedTicketAtMerge :one
+-- O atendimento encerrado que recebe a mesclagem continua com tudo como estava;
+-- só o fim passa ao instante da mesclagem (#682, spec #681).
+update tickets
+set ended_at = greatest(now(), started_at)
+where id = @id
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at;
+
 -- name: MoveTicketModulesToTicket :exec
 -- The modules of B pass to A in the merge of a closed ticket into a pending
 -- one (#341). A has none, but the conflict keeps a module the two already
@@ -527,6 +572,15 @@ order by module_id;
 -- name: RemoveTicketModules :exec
 delete from ticket_modules
 where ticket_id = @ticket_id and module_id = any(@module_ids::bigint[]);
+
+-- name: SetTicketResolution :one
+-- A resolução do atendimento encerrado muda na mesclagem de um chamado novo
+-- (#685, spec #681): só ela, sem tocar no resto do encerramento. O chamador
+-- segura a trava do chamado e grava a auditoria na mesma transação.
+update tickets
+set resolution = @resolution::text
+where id = @id
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at;
 
 -- name: CorrectTicket :one
 -- Correction of a closed ticket. The caller holds the lock of the ticket and

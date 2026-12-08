@@ -66,11 +66,23 @@ export type NavigationConfig = {
 
 type Log = Pick<Logger, 'info'>
 
+/** Os passos da navegação; o adaptador acrescenta os do preenchimento. */
+export type NavigationStep = 'login' | 'aviso' | 'menu' | 'lista'
+
+/** Avisa o adaptador em que passo da tela o robô está, para o log de erro. */
+export type StepReporter = (step: NavigationStep) => void
+
 /**
  * Entra pela página inicial do legado. O login só é feito quando a tela pede
- * a senha: a sessão do contexto continua valendo entre lançamentos.
+ * a senha: dentro da sessão do mesmo chamado ele continua valendo.
  */
-export async function enterLegacy(page: Page, config: NavigationConfig, log?: Log): Promise<void> {
+export async function enterLegacy(
+  page: Page,
+  config: NavigationConfig,
+  log?: Log,
+  reportStep?: StepReporter,
+): Promise<void> {
+  reportStep?.('login')
   log?.info('legacy entry', {})
   await page.goto(config.baseUrl, { waitUntil: 'domcontentloaded' })
   const state = await waitForEntryState(page, ENTRY_TIMEOUT_MS)
@@ -81,6 +93,7 @@ export async function enterLegacy(page: Page, config: NavigationConfig, log?: Lo
       cause: new Error('a página inicial não mostrou nem o login nem o menu'),
     })
   }
+  reportStep?.('aviso')
   await dismissNotice(page, log)
 }
 
@@ -158,7 +171,8 @@ async function noticeCloseControl(page: Page): Promise<Locator | undefined> {
 }
 
 /** Percorre Movimento → Atendimentos → Técnicos e espera a lista abrir. */
-export async function openTechniciansList(page: Page): Promise<void> {
+export async function openTechniciansList(page: Page, reportStep?: StepReporter): Promise<void> {
+  reportStep?.('menu')
   await revealMenu(page, NAV.menu.movement, NAV.menu.tickets)
   await revealMenu(page, NAV.menu.tickets, NAV.menu.technicians)
   const technicians = await findVisibleTextControl(page, NAV.menu.technicians)
@@ -167,6 +181,7 @@ export async function openTechniciansList(page: Page): Promise<void> {
       cause: new Error('item "Técnicos" do menu não encontrado'),
     })
   }
+  reportStep?.('lista')
   await technicians.click()
   const ready = await waitUntil(async () => (await addControl(page)) !== undefined, NAVIGATION_TIMEOUT_MS)
   if (!ready) {
@@ -175,7 +190,8 @@ export async function openTechniciansList(page: Page): Promise<void> {
 }
 
 /** Clica no "+" da lista, que abre o Cadastro de Atendimentos. */
-export async function openRegistration(page: Page): Promise<void> {
+export async function openRegistration(page: Page, reportStep?: StepReporter): Promise<void> {
+  reportStep?.('lista')
   const add = await addControl(page)
   if (add === undefined) {
     throw new LegacyError('screenUnknown', {
@@ -199,10 +215,11 @@ export async function openRegistrationScreen(
   page: Page,
   config: NavigationConfig,
   log?: Log,
+  reportStep?: StepReporter,
 ): Promise<void> {
-  await enterLegacy(page, config, log)
-  await openTechniciansList(page)
-  await openRegistration(page)
+  await enterLegacy(page, config, log, reportStep)
+  await openTechniciansList(page, reportStep)
+  await openRegistration(page, reportStep)
 }
 
 /**

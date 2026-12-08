@@ -195,10 +195,13 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await page.getByRole('textbox', { name: 'Mensagem' }).fill(sentBlockText)
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   expect(((await sendingBlock).postDataJSON() as { body: string }).body).toBe(sentBlockText)
-  const sentBlockCode = conversation
+  const sentBlock = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'bloco' })
-    .locator('code')
+  // Espera a mensagem do servidor substituir o balão local: o elemento que a tela mede não pode
+  // ser o que está saindo da caixa de saída.
+  await expect(sentBlock).not.toHaveAttribute('data-outbox')
+  const sentBlockCode = sentBlock.locator('code')
   await expect(sentBlockCode).toHaveText('bloco\nenviado')
   expect(await sentBlockCode.evaluate((element) => getComputedStyle(element).display)).toBe('block')
 

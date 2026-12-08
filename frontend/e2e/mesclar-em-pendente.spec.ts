@@ -306,7 +306,7 @@ test('a ação não aparece para quem não pode corrigir, no transferido, no mes
 // O registro por telefone nasce encerrado como resolvido e o banco não aceita marcá-lo como
 // mesclado: a ficha não oferece "Mesclar em pendente" e a API recusa com 409, nunca com 500
 // (#440).
-test('registro por telefone não é mesclado em pendente', async ({ page, baseURL }) => {
+test('atendimento avulso não é mesclado em pendente', async ({ page, baseURL }) => {
   const seed = await seedTicketToMergeIntoPending(baseURL!)
   await signIn(page, seed.agent, userPassword)
   const closed = (await (await page.request.get(`/api/tickets/${seed.ticketId}`)).json()) as {

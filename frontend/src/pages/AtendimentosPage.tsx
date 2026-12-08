@@ -176,10 +176,10 @@ function ModuleField({
 
 const channelChoices: { value: ChannelChoice; label: string }[] = [
   { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'telefone', label: 'Telefone' },
+  { value: 'avulso', label: 'Avulso' },
 ]
 
-// Canal do atendimento: todos, só WhatsApp ou só os registros por telefone. Vale
+// Canal do atendimento: todos, só WhatsApp ou só os atendimentos avulsos. Vale
 // para o servidor, então a paginação também conta só o canal escolhido.
 function ChannelFilter({
   value,

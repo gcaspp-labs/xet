@@ -1,10 +1,10 @@
 // Lançamento no legado pelo lote: ver features/lancamento-em-lote.md.
 import { expect, journey } from '../scripts/journey-lib.mjs'
 
-// Backend da execução isolada (docs/agents/commands.md, seção Evidência) e o token
-// fixo do robô (scripts/verify/scripts/launch.sh e internal/testapi): a jornada
-// faz o papel dele, como o teste ponta a ponta.
-const backendURL = 'http://127.0.0.1:28090'
+// Backend da execução isolada (docs/agents/commands.md, seção Evidência; a porta muda
+// com a pasta, e o drive.sh a passa) e o token fixo do robô (scripts/verify/scripts/launch.sh
+// e internal/testapi): a jornada faz o papel dele, como o teste ponta a ponta.
+const backendURL = process.env.VERIFY_APP_BACKEND_URL ?? 'http://127.0.0.1:28090'
 const robotToken = 'xet-e2e-robot-token'
 
 // Hoje no fuso de Brasília, o mesmo corte do lote; o input de data espera AAAA-MM-DD.

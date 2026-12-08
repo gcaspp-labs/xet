@@ -152,15 +152,29 @@ atendimento. Diálogo só serve para reconhecer a recusa de um campo.
 
 ## Como procurar pelo protocolo
 
-`find(protocolo)` usa a própria lista (Atendimentos Cadastrados): preenche o filtro
-**SOLICITAÇÃO** com `Protocolo XET: <protocolo>` e pressiona Enter; a lista passa a
-mostrar só as linhas que contêm o texto (busca por trecho). Se o filtro foi aplicado
-e a grade fica sem a linha e igual por **2,5 s**, com uma segunda leitura depois
-disso, o lançamento nunca foi feito e o resultado é `null`. A janela é longa porque
-a recarga da GeneXus mostra a grade vazia enquanto busca: uma grade vazia por 800 ms
-não prova nada. Se a lista não termina de responder, o resultado é erro
-(`screenUnknown`), nunca `null` — senão um "não achei" falso levaria a lançar duas
-vezes.
+`find(protocolo)` usa a própria lista (Atendimentos Cadastrados): limpa o filtro de
+**Status** (a lista abre em PENDENTE), limpa o filtro de texto **SOLICITAÇÃO** se ele
+veio preenchido da busca anterior (o 4R guarda o último filtro e a lista abre
+filtrada mesmo sem o parâmetro no endereço) e só então preenche o filtro com
+`Protocolo XET: <protocolo>` e pressiona Enter; a lista passa a mostrar só as linhas
+que contêm o texto (busca por trecho). Se o filtro foi aplicado e a grade fica sem a
+linha e igual por **2,5 s**, com uma segunda leitura depois disso, o lançamento nunca
+foi feito e o resultado é `null` — vale mesmo que a lista já estivesse vazia antes da
+busca. A janela é longa porque a recarga da GeneXus mostra a grade vazia enquanto
+busca: uma grade vazia por 800 ms não prova nada. Se a lista não termina de responder,
+o resultado é erro (`screenUnknown`), nunca `null` — senão um "não achei" falso levaria
+a lançar duas vezes. As linhas de dado são só as da grade
+(`#GridContainerTbl tr[id^="GridContainerRow_"]`); tabela de layout, cabeçalho e
+paginação ficam de fora.
+
+A submissão do filtro (Status ou Solicitação) só conta como respondida quando o
+documento troca **ou**, se a GeneXus responder no mesmo documento, quando o campo
+fica com o valor pedido e a grade para de mudar por 2,5 s. Troca de documento é a
+página nova, não a navegação no mesmo documento: o robô marca o documento antes
+da ação e só conta quando a marca some, porque hash e `pushState` também disparam
+o evento de navegação sem recarregar a grade. Não basta esperar o `load` depois da
+ação: o documento atual já está carregado e o robô leria a grade velha. Sem
+nenhuma das duas respostas, o resultado é `screenUnknown`.
 
 | Item | Valor |
 | --- | --- |
@@ -174,11 +188,23 @@ Conferido na tela real em 02/12/2026: `find` de um protocolo nunca lançado devo
 
 ## Sessão
 
-**Decisão deste ticket:** a sessão é **reaproveitada entre lançamentos**. O
-adaptador abre um navegador e um contexto por processo e faz login só quando o
-legado volta a pedir a senha; assim cada lançamento não paga um login novo. Um
-lançamento por vez, sem paralelismo. O tempo de sessão do legado ainda não foi
-medido; se ele derrubar, o adaptador entra de novo antes do próximo lançamento.
+**Decisão da tarefa [#657](https://github.com/gcaspp-labs/xet/issues/657):** a
+sessão é **de um chamado só**. Cada `find()` abre um navegador, um contexto e um
+login próprios; o `launch()` do mesmo chamado usa a sessão que o `find()` abriu
+(é nela que o `confirm` lê a lista) e a descarta no fim. Se um chamado começar por
+`find()` com uma sessão sobrando do anterior, o robô fecha a que sobrou antes de
+abrir a nova; um `launch()` sem `find()` antes abre e fecha a própria sessão. A
+sessão guarda de qual protocolo é e recusa servir o `launch` de outro: nesse caso
+a sessão anterior é fechada e uma nova é aberta. O `close()` encerra o que
+estiver aberto no desligamento, e o laço do robô fecha a sessão ao fim de cada
+chamado — inclusive quando o `find` acha o lançamento e não há `launch` para
+descartá-la. Nenhum estado do legado — filtro, tela aberta, login — atravessa
+chamados. Um chamado por vez, sem paralelismo.
+
+O motivo é o filtro guardado pelo 4R: na sessão reaproveitada, a segunda procura
+abria a lista já filtrada pela busca anterior, a grade não mudava e o robô
+terminava em `screenUnknown`. O custo de um login por chamado é o preço de não
+herdar esse estado.
 
 ## Decisão do adaptador
 
