@@ -6,7 +6,7 @@ Finaliza um chamado sem lançar o atendimento, para spam, golpes e engano.
 
 1. Cancelar finaliza o chamado sem lançar o atendimento. Dispensa o formulário de encerramento, o cadastro do contato e o órgão.
 2. Na fila, qualquer pessoa do setor cancela, sem assumir. Em atendimento, cancelam o responsável, os supervisores do setor e os administradores.
-3. O motivo é um texto livre opcional. A conversa mostra quem cancelou e quando e, quando houver motivo, o motivo. Na fila, o X do chamado abre a janela de mesclar no último encerrado ou cancelar; o Cancelar chamado leva à confirmação com o motivo opcional de hoje, e a janela do menu ⋯ também salva com o motivo vazio (spec [#681](https://github.com/gcaspp-labs/xet/issues/681), ticket [#683](https://github.com/gcaspp-labs/xet/issues/683); antes, o X cancelava direto, ticket [#395](https://github.com/gcaspp-labs/xet/issues/395)).
+3. O motivo é um texto livre opcional. A conversa mostra quem cancelou e quando e, quando houver motivo, o motivo. Na fila, o X do chamado abre a janela de mesclar no último encerrado ou cancelar; o Cancelar chamado leva à confirmação com o motivo opcional de hoje, e a janela do menu ⋯ também salva com o motivo vazio (spec [#681](https://github.com/gcaspp-labs/xet/issues/681), ticket [#683](https://github.com/gcaspp-labs/xet/issues/683), PR [#690](https://github.com/gcaspp-labs/xet/pull/690); antes, o X cancelava direto, ticket [#395](https://github.com/gcaspp-labs/xet/issues/395)).
 4. O chamado cancelado fica no histórico, identificado como cancelado, e não é corrigido nem reaberto.
 5. Uma nova mensagem do mesmo número abre outro chamado, como após um encerramento.
 
