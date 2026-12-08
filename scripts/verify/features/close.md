@@ -31,7 +31,7 @@ Encerrar não depende do WhatsApp real: a matriz de `docs/pilot-validation.md` m
 
 **Cancelar:**
 
-1. Na Fila, clica no X do chamado (sempre visível no fim da linha de ações, à direita do Assumir). Desde a #683, o X abre a janela **Mesclar com o último encerrado**: com um atendimento encerrado do mesmo contato, setor e origem, o cartão do destino e a ação **Mesclar com este atendimento**; sem nenhum, o aviso "Nenhum atendimento encerrado para mesclar". Em qualquer caso, **Cancelar chamado** no rodapé leva ao passo do cancelamento, na mesma janela, com **Motivo (opcional)** vazio; confirmar em **Cancelar chamado** cancela sem motivo. **Fechar** devolve o chamado à fila, e o Esc não fecha a janela.
+1. Na Fila, clica no X do chamado (sempre visível no fim da linha de ações, à direita do Assumir). Desde a #683, o X abre a janela **Mesclar com o último encerrado**: com um atendimento encerrado do mesmo contato, setor e canal WhatsApp, o cartão do destino e a ação **Mesclar com este atendimento**; sem nenhum, o aviso "Nenhum atendimento encerrado para mesclar". Em qualquer caso, **Cancelar chamado** no rodapé leva ao passo do cancelamento, na mesma janela, com **Motivo (opcional)** vazio; confirmar em **Cancelar chamado** cancela sem motivo. **Fechar** devolve o chamado à fila, e o Esc não fecha a janela.
 2. Ou, no chamado aberto, abre o menu "Mais ações", escolhe "Cancelar chamado" e confirma na janela — o campo **Motivo (opcional)** pode ficar vazio.
 3. A tela volta a `/chamados`, e o histórico de Atendimentos tem a linha marcada "Cancelado". Sem motivo, a conversa mostra só quem cancelou e quando.
 
