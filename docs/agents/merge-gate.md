@@ -105,7 +105,7 @@ O revisor depende de quem implementou o ticket:
 | Franco (@franco) | bugs e `risk:high` | Ciely (@vera) |
 | Jorge (@dev) | `risk:low` e `risk:medium` | Gean (@dev-reviewer) |
 
-Os dois usam o mesmo marcador e o mesmo formato, e o parecer de um vale tanto quanto o do outro no PR que é dele. O script não confere quem escreveu o comentário (todos os agentes comentam pela mesma conta); quem manda o PR ao revisor certo é o Chief. O resto da trava não muda: CI verde, nenhum teste removido, um único ticket, áreas sensíveis e a regra do `risk:high` (sem a pessoa só no modo comando, e nunca em `docs/agents/` ou `.github/`).
+Os dois usam o mesmo marcador e o mesmo formato, e o parecer de um vale tanto quanto o do outro no PR que é dele. O script não confere quem escreveu o comentário (todos os agentes comentam pela mesma conta); quem manda o PR ao revisor certo é o Chief. O resto da trava não muda: CI verde, nenhum teste removido, um único ticket, áreas sensíveis e a regra do `risk:high` (sem a pessoa só no modo comando, e nunca em `docs/agents/`, `.github/`, `AGENTS.md` nem `CLAUDE.md`).
 
 ```marker
 <!-- REVIEWER-VERDICT -->
