@@ -28,6 +28,7 @@ Cadastro de usuários, setores e módulos. O administrador cadastra usuários e 
 22. O cadastro do órgão tem o campo opcional **Código no legado**, editado por supervisores e administradores, que preenche o campo Cliente do lançamento (ver [directory.md](directory.md)).
 23. Os quatro campos de de-para são gravados sem espaços nas pontas; vazio grava nulo e só espaço é recusado. O valor não é único nem é validado contra o legado.
 24. As listas de órgãos, setores e módulos mostram a linha "No legado: <valor>" embaixo do nome, só quando há valor. Em Módulos, a linha aparece só para o administrador e junta os dois valores preenchidos numa linha só ("Sistema X · Setor Y").
+25. O módulo é salvo antes do de-para, que usa rotas próprias e exige o módulo já criado. Se o de-para falhar, o módulo continua salvo, o formulário avisa e salvar de novo completa o de-para no mesmo módulo, sem criar outro.
 
 ## Fora do escopo / limites conhecidos
 
@@ -42,3 +43,4 @@ Cadastro de usuários, setores e módulos. O administrador cadastra usuários e 
 - 2026-11-11: regras migradas do `spec.md` (Usuários e acesso › Administração).
 - 2026-11-22: regras 17 e 18 acrescentadas (lista de usuários paginada, ordenável e com busca por nome, apelido ou e-mail); spec [#125](https://github.com/gcaspp-labs/xet/issues/125), ticket [#130](https://github.com/gcaspp-labs/xet/issues/130), PR [#330](https://github.com/gcaspp-labs/xet/pull/330).
 - 2026-12-03: regras 19 a 24 acrescentadas (Setor no legado do setor, Sistema e Setor no legado do módulo, Código no legado do órgão e a linha "No legado" nas listas); spec [#410](https://github.com/gcaspp-labs/xet/issues/410), ticket [#414](https://github.com/gcaspp-labs/xet/issues/414).
+- 2026-12-08: regra 25 acrescentada (módulo salvo antes do de-para, que se completa no mesmo módulo depois de uma falha), que estava só num comentário do código; ticket [#695](https://github.com/gcaspp-labs/xet/issues/695), pela [#663](https://github.com/gcaspp-labs/xet/issues/663).
