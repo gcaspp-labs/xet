@@ -60,6 +60,7 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 - Toda tela segue o `design.md`: cores somente por tokens (nunca cores fixas ou a paleta padrão do Tailwind), componentes do shadcn adaptados ao design system e textos no tom do brand book.
 - Usar somente as bibliotecas listadas em `docs/architecture.md`. Uma nova biblioteca exige justificativa registrada lá antes do uso.
 - As regras de negócio nunca importam o Whatsmeow diretamente; passam pela interface de mensageria.
+- O código é a fonte da verdade: não se acrescentam comentários que expliquem o código, e o que for regra do projeto vai para `docs/features/`, o `spec.md` ou uma ADR (ver `docs/adr/0009-codigo-e-a-fonte-da-verdade.md`).
 - Toda validação de permissão acontece no backend. A interface apenas reflete as regras.
 - SQL escrito em `backend/db/queries` e gerado com `make sqlc` (o código gerado em `internal/db` não é editado à mão); mudanças de esquema somente por nova migração goose em `backend/db/migrations`, nunca alterando uma migração já mergeada.
 - Alterações relevantes de chamados (transferência, correção, horários, troca de empresa) sempre gravam auditoria.
