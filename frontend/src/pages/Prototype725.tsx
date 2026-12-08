@@ -1,8 +1,9 @@
 // PROTÓTIPO #725 — descartável, não vai para a main.
 // Uma proposta (ajuste de tela existente): no balão do chat de Chamados, sai a linha com o
-// nome do atendente acima do conteúdo. Fica a identificação que o cliente vê, o apelido no
-// início do texto ("*Ana:*"), e não mudam envio, edição, exclusão, citação, reações, horário,
-// status nem as mensagens recebidas. "Enviada fora do sistema" continua.
+// nome do atendente acima do conteúdo — menos no áudio enviado, que não leva apelido e por isso
+// mantém a linha. Fica a identificação que o cliente vê, o apelido no início do texto ("*Ana:*"),
+// e não mudam envio, edição, exclusão, citação, reações, horário, status nem as recebidas.
+// "Enviada fora do sistema" continua.
 //   ?prototype=725&estado=conversa|hoje|midia|hoje-midia&tema=claro|escuro&captura=1
 // Dados fictícios (o repositório é público).
 import {
@@ -195,10 +196,15 @@ const chipReacao =
 
 function Bolha({ mensagem, comAutor }: { mensagem: Mensagem; comAutor: boolean }) {
   const minha = mensagem.de !== 'contato'
-  // Antes: linha com o nome do atendente. Depois: só "Enviada fora do sistema" (que não é
-  // identificação do atendente) e o apelido que vai no conteúdo.
+  // Antes: linha com o nome do atendente em todo balão enviado. Depois: a linha sai, menos no
+  // áudio (que não leva apelido no conteúdo e ficaria sem identificação). "Enviada fora do
+  // sistema" continua: não é identificação do atendente.
   const rotulo =
-    mensagem.de === 'fora' ? 'Enviada fora do sistema' : minha && comAutor ? atendente : null
+    mensagem.de === 'fora'
+      ? 'Enviada fora do sistema'
+      : minha && (comAutor || Boolean(mensagem.audio))
+        ? atendente
+        : null
   const larga = Boolean(mensagem.imagem || mensagem.documento || mensagem.audio)
 
   return (
@@ -339,13 +345,26 @@ function Bolha({ mensagem, comAutor }: { mensagem: Mensagem; comAutor: boolean }
 
 // --- a conversa -------------------------------------------------------------
 
-function Conversa({ mensagens, comAutor }: { mensagens: Mensagem[]; comAutor: boolean }) {
+function Conversa({
+  mensagens,
+  comAutor,
+  nota,
+}: {
+  mensagens: Mensagem[]
+  comAutor: boolean
+  nota?: string
+}) {
   return (
     <Card role="region" aria-label="Conversa" className="flex min-h-0 flex-col">
       {comAutor && (
         <div className="caption flex shrink-0 items-center gap-2 border-b border-dashed border-line bg-muted px-4 py-2 text-ink-soft">
           Referência: como está hoje, antes da mudança — o nome do atendente aparece uma segunda
           vez, acima do texto.
+        </div>
+      )}
+      {nota && (
+        <div className="caption flex shrink-0 items-center gap-2 border-b border-dashed border-line bg-muted px-4 py-2 text-ink-soft">
+          {nota}
         </div>
       )}
       <div className="flex-1 overflow-y-auto px-4 py-4">
@@ -586,7 +605,15 @@ export default function Prototype725() {
       <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-3 md:px-[30px] md:py-[30px]">
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-4 xl:grid-cols-[260px_minmax(0,1fr)_320px]">
           {listaChamados()}
-          <Conversa mensagens={mensagensPorEstado[estado]} comAutor={comAutor} />
+          <Conversa
+            mensagens={mensagensPorEstado[estado]}
+            comAutor={comAutor}
+            nota={
+              estado === 'midia'
+                ? 'Proposta: no áudio, a linha com o nome do atendente permanece — o áudio não leva apelido, então seria o único balão enviado sem identificação.'
+                : undefined
+            }
+          />
           <PainelDireita />
         </div>
       </div>
