@@ -12,7 +12,6 @@ const silentLogger = {
   error: () => undefined,
 }
 
-/** O adaptador nasce com as credenciais da tela falsa e o mesmo logger silencioso. */
 const adapterFor = (site: { baseUrl: string }, options: Record<string, unknown> = {}) =>
   new FourRAdapter(
     { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
