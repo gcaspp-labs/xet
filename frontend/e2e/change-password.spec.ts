@@ -9,12 +9,9 @@ import {
   userPassword,
 } from './fixtures'
 
-// Troca da própria senha pelo menu Configurações (access.md, regra 2).
-
 async function openChangePassword(page: Page) {
   await page.getByRole('button', { name: 'Configurações' }).click()
   const items = page.getByRole('menuitem')
-  // O item fica logo antes de "Sair".
   await expect(items.last()).toHaveText('Sair')
   await expect(items.nth((await items.count()) - 2)).toHaveText('Alterar senha')
   await page.getByRole('menuitem', { name: 'Alterar senha' }).click()
@@ -60,7 +57,6 @@ test('o atendente troca a própria senha e continua conectado', async ({ page, b
   const submit = dialog.getByRole('button', { name: 'Alterar senha' })
   await expect(dialog).toContainText('No mínimo 8 caracteres')
 
-  // Senha atual vazia e confirmação diferente: erros do formulário, sem chamar a API.
   await next.fill('Nova#Senha26')
   await confirm.fill('Nova#Senha62')
   await submit.click()
@@ -68,7 +64,6 @@ test('o atendente troca a própria senha e continua conectado', async ({ page, b
   await expect(dialog).toContainText('A confirmação está diferente da nova senha.')
   expect(calls).toEqual([])
 
-  // Senha atual errada: o erro fica no campo e a sessão continua.
   await current.fill('Errada#Azul47')
   await confirm.fill('Nova#Senha26')
   await submit.click()
@@ -77,7 +72,6 @@ test('o atendente troca a própria senha e continua conectado', async ({ page, b
   await expect(page).not.toHaveURL(/\/login$/)
   expect(calls).toEqual(['PUT'])
 
-  // Nova igual à atual: o erro fica em "Nova senha", no lugar da dica.
   await current.fill(userPassword)
   await next.fill(userPassword)
   await confirm.fill(userPassword)
@@ -92,11 +86,9 @@ test('o atendente troca a própria senha e continua conectado', async ({ page, b
   await expect(dialog).toBeHidden()
   await expect.poll(toasts).toContain('Senha alterada')
 
-  // A sessão continua: recarregar mantém o usuário em Chamados.
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
 
-  // A senha antiga não entra mais; a nova, sim.
   await clearSession(page)
   await login(page, agent, userPassword)
   await expect(page.getByRole('alert')).toHaveText('E-mail ou senha incorretos.')

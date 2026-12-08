@@ -5,8 +5,6 @@ import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
-// Janela central (design.md): largura drawer-width (até 92vw), altura limitada à
-// tela, sombra shadow, véu overlay e título title-drawer.
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />

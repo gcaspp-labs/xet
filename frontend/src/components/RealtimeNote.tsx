@@ -2,11 +2,6 @@ import { CircleAlert } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
-// Aviso enquanto a conexão de tempo real está caída: a tela pode estar
-// desatualizada até a reconexão, que é automática.
-//
-// Enquanto aparece, publica a própria altura em --realtime-note-height, para as telas que ocupam
-// a altura da janela (Chamados) descontarem o aviso e a página não ganhar rolagem.
 export function RealtimeNote() {
   const ref = useRef<HTMLDivElement>(null)
 

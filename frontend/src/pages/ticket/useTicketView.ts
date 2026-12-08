@@ -13,7 +13,6 @@ export function clearTicketViews() {
   listeners.forEach((listener) => listener())
 }
 
-// As escolhas vivem somente na memória da página, separadas por chamado.
 export function useTicketView(ticketId: number) {
   const view = useSyncExternalStore(
     (callback) => {
@@ -29,8 +28,6 @@ export function useTicketView(ticketId: number) {
   return [view, setView] as const
 }
 
-// Na tela Chamados só a busca de Assuntos é lembrada, por chamado e apenas na memória da página.
-// A aba volta a ser a Fila a cada troca de conversa.
 export function useConversasSearch(ticketId: number) {
   const query = useSyncExternalStore(
     (callback) => {

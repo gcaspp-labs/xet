@@ -5,8 +5,6 @@ import { FormDialog } from '@/components/FormDialog'
 import { type TicketDetail, useReturnTicket } from '@/lib/conversation'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
-// Janela de confirmação para devolver à fila o chamado em atendimento
-// (spec.md, Devolver à fila). O backend confere de novo.
 export function ReturnSheet({
   ticket,
   open,
@@ -36,10 +34,8 @@ export function ReturnSheet({
     returnTicket.mutate(undefined, {
       onSuccess: () => {
         toast.success('Chamado devolvido à fila')
-        // O chamado voltou para a fila: o que ficou com falha aqui não fica guardado no navegador.
         clearTicketOutbox(ticket.id)
         changeOpen(false)
-        // A próxima ação depois de devolver está no painel.
         void navigate(successTo)
       },
     })

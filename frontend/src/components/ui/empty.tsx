@@ -1,7 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
-// EmptyState do design system (design.md): ícone de 30px a 50% e uma frase em ink-faint.
 
 function Empty({ className, ...props }: React.ComponentProps<"div">) {
   return (

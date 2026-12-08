@@ -78,7 +78,6 @@ function FilterSelect({
   onChange: (value: number | undefined) => void
 }) {
   const items = [{ value: all, label: allLabel }, ...options]
-  // Enquanto a lista carrega, o valor ainda não tem nome para mostrar.
   const selected = items.some((item) => item.value === value?.toString()) ? value!.toString() : all
   return (
     <Field className="w-full sm:w-[calc(200px*var(--text-scale))]">
@@ -113,8 +112,6 @@ const channelChoices: { value: DashboardChannel; label: string }[] = [
   { value: 'phone', label: 'Avulso' },
 ]
 
-// O canal vale para os encerramentos e a tabela por atendente; nos demais
-// números, a API diz que ele não se aplica (regra 13 de dashboard.md).
 function ChannelFilter({
   value,
   onChange,
@@ -166,7 +163,6 @@ function Filters({
         aria-label="Período"
         value={[filter.period]}
         onValueChange={(values: string[]) => {
-          // Seleção única: clicar no chip ativo não o desliga.
           const [value] = values
           if (value) {
             filter.setPeriod(value as PeriodChoice, shownPeriod)
@@ -257,8 +253,6 @@ function Filters({
   )
 }
 
-// A seção recolhe o que estiver dentro dela (as listas, em "Agora", e a tabela, em
-// "No período"), com a escolha guardada no navegador (regra 6 de dashboard.md).
 function Section({
   section,
   title,
@@ -309,7 +303,6 @@ const listFormat = new Intl.ListFormat('pt-BR')
 type Numbers = Dashboard['numbers']
 type AssigneeNumberKey = keyof Omit<DashboardAssignee, 'user' | 'sector'>
 
-// Colunas por atendente. O "Em atendimento" é a carga atual da pessoa.
 const assigneeColumns: { key: AssigneeNumberKey; label: string; format: Format }[] = [
   { key: 'inProgress', label: 'Em atendimento', format: asCount },
   { key: 'started', label: 'Iniciados', format: asCount },
@@ -319,7 +312,6 @@ const assigneeColumns: { key: AssigneeNumberKey; label: string; format: Format }
   { key: 'averageHandlingSeconds', label: 'Tempo médio de atendimento', format: formatAverageTime },
 ]
 
-// O Total soma estas colunas; o tempo médio fica de fora porque é a média geral.
 const countKeys: AssigneeNumberKey[] = [
   'inProgress',
   'started',
@@ -328,7 +320,6 @@ const countKeys: AssigneeNumberKey[] = [
   'cancelled',
 ]
 
-// Os números do setor que não pertencem a uma pessoa (linha "Do setor").
 const sectorNumbers: { key: keyof Numbers; label: string; format: Format }[] = [
   { key: 'received', label: 'Recebidos', format: asCount },
   { key: 'averageWaitSeconds', label: 'Tempo médio de espera', format: formatAverageTime },
@@ -351,8 +342,6 @@ function NumberCell({
   )
 }
 
-// A tabela por atendente com a linha TOTAL (a média de atendimento é a média geral, não
-// a soma das médias) e a linha "Do setor", ambas seguindo os filtros (regra 13).
 function PeriodTable({
   assignees,
   numbers,
@@ -362,13 +351,9 @@ function PeriodTable({
   numbers: Numbers
   allSectors: boolean
 }) {
-  // Com "—" na célula, a nota diz quais números o filtro deixou de fora.
   const excluded = [...assigneeColumns, ...sectorNumbers].filter(
     (column) => !numbers[column.key].applicable,
   )
-  // O que o Total conta e nenhuma linha por atendente: os iniciados pelo celular do
-  // setor não têm pessoa. A linha "Sem atendente" mostra a diferença, para a soma das
-  // linhas bater com o Total (regra 15).
   const withoutPerson: Partial<Record<AssigneeNumberKey, number>> = {}
   for (const key of countKeys) {
     if (!numbers[key].applicable || assignees.some((row) => !row[key].applicable)) {
@@ -514,7 +499,7 @@ export default function DashboardPage() {
               organizationId={filter.organization?.id}
               showSector={filter.isAdmin && filter.sectorId === undefined}
             />
-            {/* Abaixo das listas: os pendentes são de agora e não seguem período, atendente, módulo nem órgão. */}
+
             <DashboardPending
               sectorId={filter.sectorId}
               showSector={filter.isAdmin && filter.sectorId === undefined}

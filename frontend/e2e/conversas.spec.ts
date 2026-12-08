@@ -22,7 +22,6 @@ import {
   chooseAction,
 } from './fixtures'
 
-// Mensagem de texto de um contato, simulada pelo adaptador falso do backend.
 async function receiveText(
   request: APIRequestContext,
   sectorId: number,
@@ -34,15 +33,11 @@ async function receiveText(
   expect(response.ok()).toBeTruthy()
 }
 
-// Fila da tela Chamados e o item de cada contato nela.
 const queueOf = (page: Page) =>
   page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
 const queuedItems = (page: Page, contactName: string) =>
   queueOf(page).getByRole('listitem').filter({ hasText: contactName })
 
-// Intermedia o WebSocket do app. `drop()` fecha a conexão atual e segura as tentativas de
-// reconexão, que ficam pendentes (sem abrir nem fechar) até `restore()`. Assim a queda dura o
-// que o teste quiser, e o que chega nesse intervalo só alcança a tela depois da reconexão.
 async function holdableRealtime(page: Page) {
   const sockets: WebSocketRoute[] = []
   let gate: Promise<void> | null = null
@@ -132,7 +127,6 @@ test('assumir pela fila abre o chamado e permite consultar assuntos', async ({
   for (const name of ['Detalhes', 'Notas', 'Falou com']) {
     await expect(page.getByRole('tab', { name })).toHaveCount(0)
   }
-  // Histórico é a aba nova do painel da direita (#582), não a antiga aba da conversa.
   await expect(page.getByRole('tab', { name: 'Histórico' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Chamados', exact: true })).toHaveAttribute(
     'aria-current',
@@ -198,12 +192,10 @@ test('segunda mensagem de chamado ainda na fila atualiza a prévia nas duas sess
   for (const session of [page, other]) {
     const item = queuedItems(session, 'Maria Cliente')
     await expect(item).toContainText('Bom dia')
-    // A linha mostra o protocolo do chamado.
     await expect(item).toContainText(ticket.protocol)
     await expect(item).toHaveCount(1)
   }
 
-  // Nova mensagem do mesmo contato: a prévia muda nas duas telas, e continua um único item.
   await receiveText(request, sector.id, {
     phone,
     contactName: 'Maria Cliente',
@@ -237,8 +229,6 @@ test('queda do tempo real: o aviso aparece, e ao reconectar some e a fila mostra
   await expect(note).toBeHidden()
   const opened = realtime.sockets.length
 
-  // Queda: o aviso aparece e continua, porque a reconexão fica pendente. A mensagem que chega
-  // nesse intervalo não alcança a tela.
   await realtime.drop()
   await expect(note).toBeVisible()
   await receiveText(request, sector.id, {
@@ -249,7 +239,6 @@ test('queda do tempo real: o aviso aparece, e ao reconectar some e a fila mostra
   await expect(queuedItems(page, 'Contato na queda')).toHaveCount(0)
   await expect(note).toBeVisible()
 
-  // Reconexão: o aviso some e a fila recarrega, com o chamado recebido durante a queda.
   realtime.restore()
   await expect.poll(() => realtime.sockets.length, { timeout: 15_000 }).toBeGreaterThan(opened)
   await expect(note).toBeHidden()
@@ -369,8 +358,6 @@ test('supervisor e administrador assumem na fila dos setores permitidos', async 
   const adminContext = await browser.newContext()
   const adminPage = await adminContext.newPage()
   await signIn(adminPage, admin.email, admin.password)
-  // O administrador é um só para todos os testes: seus chamados ativos de outros testes não
-  // dizem nada sobre este, então a tela vazia não é conferida; o chamado assumido é.
   await adminPage.getByRole('button', { name: 'Assumir chamado de Cliente de outro setor' }).click()
   await expect(adminPage.getByRole('navigation', { name: 'Meus chamados' })).toContainText(
     'Cliente de outro setor',
@@ -473,7 +460,6 @@ for (const action of ['Encerrar', 'Outro setor', 'Transferir'] as const) {
         name: action === 'Encerrar' ? 'Encerrar chamado' : 'Transferir para outro setor',
       })
       if (action === 'Outro setor') {
-        // Sem formulário: só o setor de destino.
         await sheet.getByLabel('Setor de destino').click()
         await page.getByRole('option', { name: destination.sector.name }).click()
         await sheet.getByRole('button', { name: 'Transferir' }).click()
@@ -518,14 +504,12 @@ test('fila do administrador ignora setores inativos e preserva os demais perfis'
   await receive(inactive.sector.id, inactiveName)
   await receive(active.sector.id, activeName)
 
-  // Quem atende no setor inativo assume antes de ele ser desativado: o chamado próprio segue na lista.
   await signIn(page, inactive.agent, userPassword)
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await page.getByRole('button', { name: `Assumir chamado de ${ownName}` }).click()
   await expect(page.getByRole('navigation', { name: 'Meus chamados' })).toContainText(ownName)
   await clearSession(page)
 
-  // A API não desativa setores; usa o banco isolado criado por make test-e2e.
   expect(Number.isSafeInteger(inactive.sector.id)).toBeTruthy()
   execFileSync('docker', [
     'exec',
@@ -547,10 +531,7 @@ test('fila do administrador ignora setores inativos e preserva os demais perfis'
   await adminPage.getByRole('link', { name: 'Chamados', exact: true }).click()
   await expect(assumeIn(adminPage, activeName)).toBeVisible()
   await expect(assumeIn(adminPage, inactiveName)).toHaveCount(0)
-  // O contador do administrador não conta o chamado do setor inativo: a aba mostra só os ativos
-  // (o banco é compartilhado, então confere a contagem pelo que a lista exibe).
   const queue = adminPage.getByRole('tab', { name: /^Fila/ })
-  // Outros testes mexem na fila em paralelo: compara de novo até a aba e a lista concordarem.
   await expect
     .poll(async () => {
       const shown = await adminPage.getByRole('button', { name: /^Assumir chamado de/ }).count()
@@ -558,7 +539,6 @@ test('fila do administrador ignora setores inativos e preserva os demais perfis'
     })
     .toBe(true)
 
-  // Atendente do setor inativo mantém a fila e a lista própria como hoje.
   await clearSession(page)
   await signIn(page, inactive.agent, userPassword)
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
@@ -610,7 +590,6 @@ test('a busca de Assuntos é lembrada por chamado e a Fila abre ao trocar', asyn
   await expect(vacation).toBeVisible()
   await expect(timeclock).toHaveCount(0)
 
-  // B ainda não visitado: busca vazia, sem vazar a de A.
   await fila.click()
   await assumeIn(page, 'Cliente B').click()
   await expect(mine.getByRole('link', { name: /Cliente B/ })).toHaveAttribute(
@@ -626,7 +605,6 @@ test('a busca de Assuntos é lembrada por chamado e a Fila abre ao trocar', asyn
   await expect(timeclock).toBeVisible()
   await expect(vacation).toHaveCount(0)
 
-  // De volta a A: Fila por padrão, e a busca de A restaurada ao abrir Assuntos.
   await mine.getByRole('link', { name: /Cliente A/ }).click()
   await expect(fila).toHaveAttribute('aria-selected', 'true')
   await openSubjects()
@@ -634,13 +612,11 @@ test('a busca de Assuntos é lembrada por chamado e a Fila abre ao trocar', asyn
   await expect(vacation).toBeVisible()
   await expect(timeclock).toHaveCount(0)
 
-  // E B mantém a própria.
   await mine.getByRole('link', { name: /Cliente B/ }).click()
   await expect(fila).toHaveAttribute('aria-selected', 'true')
   await openSubjects()
   await expect(search).toHaveValue('ponto')
 
-  // Recarregar apaga as buscas.
   await page.reload()
   await expect(fila).toHaveAttribute('aria-selected', 'true')
   await openSubjects()
@@ -650,7 +626,6 @@ test('a busca de Assuntos é lembrada por chamado e a Fila abre ao trocar', asyn
   await openSubjects()
   await expect(search).toHaveValue('')
 
-  // Sair do sistema também apaga: a mesma pessoa entra de novo e a busca começa vazia.
   await mine.getByRole('link', { name: /Cliente B/ }).click()
   await openSubjects()
   await expect(search).toHaveValue('ponto')
@@ -665,7 +640,6 @@ test('a busca de Assuntos é lembrada por chamado e a Fila abre ao trocar', asyn
   await expect(search).toHaveValue('')
 })
 
-// Cabeçalho do chamado aberto: o órgão do contato depois do nome, na mesma linha (#578).
 test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadastro', async ({
   page,
   request,
@@ -678,7 +652,6 @@ test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadas
     })
   const heading = (name: string) => page.getByRole('heading', { name, exact: true })
 
-  // Contato cadastrado com órgão: o título é o nome e o órgão com o município, na mesma linha.
   const registered = unique()
   const organization = `Prefeitura Municipal de São José do Rio Preto ${registered.id}`
   const contact = `Maria Aparecida dos Santos ${registered.id}`
@@ -698,7 +671,6 @@ test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadas
   const fullTitle = `${contact} · ${organization} — ${defaultMunicipality}`
   await expect(heading(fullTitle)).toBeVisible()
 
-  // No celular, nome e órgão longos quebram dentro do cabeçalho, sem empurrar as ações.
   await page.setViewportSize({ width: 390, height: 800 })
   const title = heading(fullTitle)
   await expect(title).toBeVisible()
@@ -709,8 +681,6 @@ test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadas
   await expect(page.getByRole('button', { name: 'Encerrar', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 1280, height: 720 })
 
-  // Contato ainda não cadastrado: só o nome, sem o separador. Cadastrado com órgão durante o
-  // atendimento, o órgão aparece no cabeçalho sem recarregar a página.
   const unknown = unique()
   const name = `Bruno ${unknown.id}`
   expect(

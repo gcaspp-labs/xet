@@ -1,7 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { Card } from '@/components/ui/card'
 
-// KpiCard do design system: rótulo overline, valor kpi-value e subtexto caption.
 export function KpiCard({
   label,
   value,

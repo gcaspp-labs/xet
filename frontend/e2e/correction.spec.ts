@@ -20,7 +20,6 @@ test('correção do atendimento encerrado exige motivo e fica na auditoria', asy
   const { ticketId, agent, otherAgent, supervisor } = await seedClosedTicket(baseURL!)
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
 
-  // O atendente que não encerrou não vê a correção, e a API o bloqueia.
   await signIn(page, otherAgent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
   await expect(details).toContainText('Contracheque')
@@ -39,7 +38,6 @@ test('correção do atendimento encerrado exige motivo e fica na auditoria', asy
   expect(blocked.status()).toBe(403)
   await clearSession(page)
 
-  // Quem encerrou corrige; sem motivo, a correção é recusada.
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
   await page.getByRole('button', { name: 'Corrigir' }).click()
@@ -54,12 +52,10 @@ test('correção do atendimento encerrado exige motivo e fica na auditoria', asy
 
   await sheet.getByLabel('Motivo da correção').fill('Assunto registrado errado.')
   await sheet.getByRole('button', { name: 'Salvar correção' }).click()
-  // O assunto alterado não está na lista do setor: a janela pergunta antes de gravar.
   await sheet.getByRole('button', { name: 'Não adicionar' }).click()
   await expect(page.getByText('Atendimento corrigido')).toBeVisible()
   await expect(sheet).toHaveCount(0)
 
-  // Os detalhes mostram os dados corrigidos e o histórico de alterações.
   await expect(details).not.toContainText('Falou com')
   const history = details.getByRole('list', { name: 'Histórico de alterações' })
   const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
@@ -75,23 +71,17 @@ test('correção do atendimento encerrado exige motivo e fica na auditoria', asy
     }),
   ).toBeVisible()
 
-  // Sem nenhuma alteração, o backend recusa.
   await page.getByRole('button', { name: 'Corrigir' }).click()
   await sheet.getByLabel('Motivo da correção').fill('Conferência.')
   await sheet.getByRole('button', { name: 'Salvar correção' }).click()
   await expect(sheet).toContainText('Nenhum dado foi alterado.')
   await clearSession(page)
 
-  // O supervisor do setor também corrige.
   await signIn(page, supervisor, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
   await expect(page.getByRole('button', { name: 'Corrigir' })).toBeVisible()
 })
 
-// Até a migração que apaga os dados, a API ainda devolve o "falou com" de correções
-// antigas: a tela esconde essas mudanças e a correção que só mudou isso. Os registros
-// antigos (dados fictícios) entram no banco isolado criado por make test-e2e, e a página
-// consulta a API real.
 test('o histórico de alterações esconde o "falou com" de correções antigas', async ({
   page,
   baseURL,
@@ -131,7 +121,6 @@ test('o histórico de alterações esconde o "falou com" de correções antigas'
     ),
   ])
 
-  // A API real ainda devolve as duas correções antigas, com o "falou com".
   const api = await apiRequest.newContext({ baseURL })
   ok(await api.post('/api/auth/login', { data: { email: agent, password: userPassword } }))
   const corrections = await json<{ reason: string; changes: { field: string }[] }[]>(
@@ -206,8 +195,6 @@ test('a janela de correção tem bloqueio', async ({ page, baseURL }) => {
   })
 })
 
-// A etapa transferida para outro setor não tem correção: o botão some para quem encerrou e para
-// a supervisão, e a API recusa. O resolvido continua com o botão (testes acima).
 test('etapa transferida sem formulário não tem correção', async ({ page, baseURL }) => {
   const { ticketId, origin } = await seedTransferredTicket(baseURL!)
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })

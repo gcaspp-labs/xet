@@ -2,8 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { VERSION_CHECK_INTERVAL_MS } from '../src/lib/app-version'
 
-// O app confere /version.json para saber se saiu uma versão nova (#623). O service worker não
-// guarda nada, mas bloqueá-lo garante que o page.route() veja a requisição.
 test.use({ serviceWorkers: 'block' })
 
 declare global {
@@ -18,7 +16,6 @@ function builtVersion(): { id: string } {
   return JSON.parse(readFileSync(new URL('version.json', distDir), 'utf8')) as { id: string }
 }
 
-// Conta as cargas do documento na mesma aba: a recarga automática incrementa o contador.
 async function countLoads(page: Page) {
   await page.addInitScript(() => {
     const key = 'e2e:loads'
@@ -29,7 +26,6 @@ async function countLoads(page: Page) {
 const loads = (page: Page) =>
   page.evaluate(() => Number(sessionStorage.getItem('e2e:loads') ?? '0'))
 
-// Guarda só o temporizador da conferência de versão (5 minutos) em vez de esperar por ele.
 async function captureVersionCheckInterval(page: Page) {
   await page.addInitScript((interval) => {
     const original = window.setInterval.bind(window)
@@ -48,7 +44,6 @@ async function captureVersionCheckInterval(page: Page) {
   }, VERSION_CHECK_INTERVAL_MS)
 }
 
-// Volta à janela como o app percebe: fica visível e recebe o foco.
 async function returnToWindow(page: Page) {
   await page.evaluate(() => {
     document.dispatchEvent(new Event('visibilitychange'))
@@ -94,7 +89,6 @@ test('id do servidor igual ao do bundle não recarrega ao abrir nem ao voltar à
   await captureVersionCheckInterval(page)
   await page.goto('/login')
   await expect.poll(() => requests).toBeGreaterThan(0)
-  // Deixa a conferência da abertura terminar antes de disparar outra.
   await page.waitForTimeout(300)
   await expect.poll(() => loads(page)).toBe(1)
 
@@ -103,7 +97,6 @@ test('id do servidor igual ao do bundle não recarrega ao abrir nem ao voltar à
   await page.waitForTimeout(300)
   expect(await loads(page)).toBe(1)
 
-  // A conferência periódica de 5 minutos roda a mesma checagem.
   await expect
     .poll(() => page.evaluate(() => window.__versionCheckInterval?.delay))
     .toBe(VERSION_CHECK_INTERVAL_MS)
@@ -141,8 +134,6 @@ test('id diferente recarrega uma vez, sem laço de recargas', async ({ page }) =
     'versao-nova-do-deploy',
   )
 
-  // Depois da recarga o servidor insiste no mesmo id: a abertura e uma nova volta à janela não
-  // recarregam de novo.
   await expect.poll(() => requests).toBeGreaterThan(before)
   await page.waitForTimeout(300)
   await returnToWindow(page)

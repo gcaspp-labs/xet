@@ -21,17 +21,14 @@ export type Organization = {
   name: string
   cnpj: string | null
   municipality: MunicipalityRef
-  // Código do órgão no legado, que preenche o campo Cliente do lançamento.
   legacyCode: string | null
 }
 
 export type Contact = {
   id: number
   name: string
-  // Vazio só em contato criado por mensagem sem telefone conhecido.
   phone: string | null
   registered: boolean
-  // Versão da foto do WhatsApp; nula quando o contato não tem foto (spec #482).
   photoVersion: string | null
   organization: Organization | null
   sectors: { id: number; name: string }[]
@@ -40,7 +37,6 @@ export type Contact = {
 
 export type ContactModule = { id: number; sectorId: number; name: string }
 
-// Sugestão da consulta de CNPJ; sem município, ele fica para escolher à mão.
 export type CnpjSuggestion = { name: string; municipality: MunicipalityRef | null }
 
 export type OrganizationInput = {
@@ -58,7 +54,6 @@ export type ContactInput = {
   moduleIds: number[]
 }
 
-// Sem setor, módulo, município ou órgão, a busca vale para todos.
 export type ContactFilter = {
   sectorId?: number
   moduleId?: number
@@ -88,7 +83,6 @@ function searchPath(
   return search === '' ? path : `${path}?${search}`
 }
 
-// Os municípios não têm cadastro: a lista não muda enquanto a tela está aberta.
 export function useMunicipalities(enabled: boolean) {
   return useQuery({
     queryKey: ['municipalities'],
@@ -98,7 +92,6 @@ export function useMunicipalities(enabled: boolean) {
   })
 }
 
-// Municípios que têm órgão, para o filtro de contatos; salvar um órgão atualiza a lista.
 export function useOrganizationMunicipalities() {
   return useQuery({
     queryKey: [...organizationsKey, 'municipalities'],
@@ -106,7 +99,6 @@ export function useOrganizationMunicipalities() {
   })
 }
 
-// Colunas pelas quais a lista de órgãos ordena, com o nome no endereço da tela.
 export type OrganizationSort = 'name' | 'municipality' | 'cnpj'
 export const organizationColumns: Record<string, OrganizationSort> = {
   nome: 'name',
@@ -115,9 +107,6 @@ export const organizationColumns: Record<string, OrganizationSort> = {
 }
 export const defaultOrganizationColumn = 'nome'
 
-// Busca por nome, município ou CNPJ, só nos órgãos do município, se informado, em
-// páginas de 20 feitas no servidor; sem termo, lista todos; sem página nem ordem, a
-// primeira página por nome.
 export function useOrganizations(
   query: string,
   municipalityId?: number,
@@ -140,12 +129,6 @@ export function useOrganizations(
   })
 }
 
-// Os mesmos órgãos da busca, em consulta contínua para os seletores: cada página de 20
-// vem do servidor quando a lista chega ao fim. Mudar o termo ou o município volta à
-// página 1, também ao digitar de novo o mesmo termo. A chave difere da de
-// useOrganizations porque o formato do dado é outro, e leva o id do seletor: dois
-// seletores abertos ao mesmo tempo (filtro e cadastro) não dividem as páginas, então
-// limpar a busca de um nunca devolve as páginas que o outro já carregou.
 export function useOrganizationOptions(query: string, municipalityId?: number) {
   const picker = useId()
   return useInfiniteQuery({
@@ -169,12 +152,10 @@ export function useOrganizationOptions(query: string, municipalityId?: number) {
       return loaded < last.total && last.items.length > 0 ? last.page + 1 : undefined
     },
     placeholderData: keepPreviousData,
-    // Sair de uma busca joga fora as páginas dela: voltar a ela recomeça na página 1.
     gcTime: 0,
   })
 }
 
-// Um órgão pelo id, para o filtro de contatos guardado no endereço.
 export function useOrganization(id: number | undefined) {
   return useQuery({
     queryKey: [...organizationsKey, 'detail', id],
@@ -183,7 +164,6 @@ export function useOrganization(id: number | undefined) {
   })
 }
 
-// Parte de um clique e não salva nada: é uma mutação só para não repetir a chamada à API externa.
 export function useLookupCnpj() {
   return useMutation({
     mutationFn: (cnpj: string) => api<CnpjSuggestion>(`/cnpj/${cnpj}`),
@@ -197,7 +177,6 @@ export function useSaveOrganization() {
       id === undefined
         ? api<Organization>('/organizations', { method: 'POST', body })
         : api<Organization>(`/organizations/${id}`, { method: 'PUT', body }),
-    // A busca de contatos mostra o nome, o município e o CNPJ do órgão.
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: organizationsKey }),
@@ -206,7 +185,6 @@ export function useSaveOrganization() {
   })
 }
 
-// O que os filtros de contatos mostram e mudam (ver ContactFilters).
 export type ContactFilterState = {
   ownSector: number | undefined
   sector: string
@@ -220,14 +198,10 @@ export type ContactFilterState = {
   setOrganization: (value: Organization | null) => void
 }
 
-// Colunas pelas quais a lista de contatos ordena, com o nome no endereço da tela.
 export type ContactSort = 'name' | 'organization'
 export const contactColumns: Record<string, ContactSort> = { nome: 'name', orgao: 'organization' }
 export const defaultContactColumn = 'nome'
 
-// Busca por nome do contato, do órgão ou do município, telefone ou CNPJ, dentro do
-// filtro, em páginas de 20 feitas no servidor; sem página nem ordem, a primeira
-// página por nome.
 export function useContacts(
   query: string,
   filter: ContactFilter = {},
@@ -250,11 +224,6 @@ export function useContacts(
   })
 }
 
-// A mesma busca de contatos em consulta contínua para o "Novo chamado": cada página de
-// 20 vem do servidor quando a lista chega ao fim, respeitando a busca e os filtros.
-// Mudar o termo ou um filtro volta à página 1, também ao repetir o mesmo termo. A chave
-// leva o id da lista, como em useOrganizationOptions, e fica sob contactsKey para salvar
-// um contato ou um órgão atualizar a lista.
 export function useContactOptions(query: string, filter: ContactFilter = {}) {
   const picker = useId()
   return useInfiniteQuery({
@@ -283,16 +252,10 @@ export function useContactOptions(query: string, filter: ContactFilter = {}) {
       return loaded < last.total && last.items.length > 0 ? last.page + 1 : undefined
     },
     placeholderData: keepPreviousData,
-    // Sair de uma busca joga fora as páginas dela: voltar a ela recomeça na página 1.
     gcTime: 0,
   })
 }
 
-// A rolagem da lista em consulta contínua das janelas: mudar a busca ou um filtro recomeça a
-// lista na página 1, com a rolagem de volta ao topo; a próxima página vem quando o fim da lista
-// aparece na rolagem, também quando a lista cabe na janela e não há o que rolar. O ref do fim da
-// lista continua no componente. O corpo rolável é o da janela que contém a lista, e não outro
-// corpo aberto na página.
 export function useContactPagination({
   query,
   filter = {},
@@ -317,7 +280,6 @@ export function useContactPagination({
     filter.organizationId,
   ].join('\u0000')
 
-  // Nova busca ou outro filtro: a lista recomeça na página 1, e a rolagem volta ao topo.
   useEffect(() => {
     end.current?.closest('[data-slot="dialog-body"]')?.scrollTo({ top: 0 })
   }, [resetKey])
@@ -347,12 +309,8 @@ export function useContact(id: number, enabled: boolean) {
   })
 }
 
-// Valor do filtro que mostra todos os setores ou módulos.
 export const allContacts = 'all'
 
-// Filtro da busca de contatos (spec.md, Setores e módulos do contato): abre em
-// "Meu setor", com opção de ver todos; o administrador abre em todos e escolhe
-// entre os setores.
 export function useContactFilter(): ContactFilterState {
   const { data: user } = useCurrentUser()
   const ownSector = user?.role === 'admin' ? undefined : (user?.sectorId ?? undefined)
@@ -379,7 +337,6 @@ export function useContactFilter(): ContactFilterState {
       setChosenModule(allContacts)
     },
     setModule: setChosenModule,
-    // O órgão acompanha o município: o de outra cidade sai do filtro.
     setMunicipality: (value: MunicipalityRef | null) => {
       setChosenMunicipality(value)
       if (value && organization?.municipality.id !== value.id) {
@@ -395,10 +352,6 @@ function idParam(value: string | null) {
   return Number.isInteger(id) && id > 0 ? id : undefined
 }
 
-// O mesmo filtro e a busca, guardados no endereço da tela (?busca=, ?setor=, ?modulo=,
-// ?municipio=, ?orgao=) para voltar ao mesmo lugar; mudar a busca ou um filtro volta
-// à página 1. O órgão vem do endereço só pelo id: o escolhido nesta tela já está à
-// mão; ao reabrir o endereço, é lido da API, com ou sem contatos encontrados.
 export function useContactFilterInAddress() {
   const { data: user } = useCurrentUser()
   const ownSector = user?.role === 'admin' ? undefined : (user?.sectorId ?? undefined)
@@ -437,7 +390,6 @@ export function useContactFilterInAddress() {
     setSector: (value: string) => update({ setor: value, modulo: null, pagina: null }),
     setModule: (value: string) =>
       update({ modulo: value === allContacts ? null : value, pagina: null }),
-    // O órgão acompanha o município: o de outra cidade sai do filtro.
     setMunicipality: (value: MunicipalityRef | null) => {
       const keepOrganization = !value || organization?.municipality.id === value.id
       update({
@@ -455,12 +407,10 @@ const activeModulesQuery = (sectorId: number) => ({
   queryFn: () => api<Module[]>(`/sectors/${sectorId}/active-modules`),
 })
 
-// Módulos ativos de um setor, para o filtro da busca.
 export function useActiveModules(sectorId: number | undefined) {
   return useQuery({ ...activeModulesQuery(sectorId ?? 0), enabled: sectorId !== undefined })
 }
 
-// Módulos ativos de vários setores, para o cadastro do contato.
 export function useActiveModulesOf(sectorIds: number[]) {
   return useQueries({
     queries: sectorIds.map(activeModulesQuery),
@@ -472,7 +422,6 @@ export type SavedContact = { name: string; phone: string; exists: boolean }
 
 export type ImportResult = { created: number; existing: number; unavailable: number }
 
-// Agenda do número do setor. Sem nova tentativa: número desconectado é um aviso, não uma falha passageira.
 export function useSavedContacts(sectorId: number | undefined) {
   return useQuery({
     queryKey: ['sectors', sectorId, 'saved-contacts'],
@@ -482,7 +431,6 @@ export function useSavedContacts(sectorId: number | undefined) {
   })
 }
 
-// Envia só os telefones escolhidos; o servidor lê os nomes de novo.
 export function useImportContacts() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -509,7 +457,6 @@ export function useSaveContact() {
   })
 }
 
-// Salva só o nome de um contato não cadastrado, que continua não cadastrado.
 export function useSaveContactName() {
   const queryClient = useQueryClient()
   return useMutation({

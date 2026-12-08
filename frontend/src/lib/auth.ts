@@ -17,7 +17,6 @@ export type User = {
 
 const meKey = ['auth', 'me']
 
-// Usuário da sessão atual; null quando não há sessão válida.
 export function useCurrentUser() {
   return useQuery({
     queryKey: meKey,
@@ -50,7 +49,6 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
     onSuccess: () => {
-      // O computador pode ser compartilhado: o que a pessoa escreveu e não enviou não fica no navegador.
       const user = queryClient.getQueryData<User | null>(meKey)
       if (user) {
         clearUserDrafts(user.id)
@@ -63,8 +61,6 @@ export function useLogout() {
   })
 }
 
-// O próprio usuário troca a senha; as outras sessões dele são encerradas e esta continua.
-// Senha atual errada volta 422 (não 401, que é sessão expirada).
 export function useChangeOwnPassword() {
   return useMutation({
     mutationFn: (body: { current_password: string; new_password: string }) =>
@@ -72,8 +68,6 @@ export function useChangeOwnPassword() {
   })
 }
 
-// Mesma regra de senha do backend (spec.md): mínimo de 8 caracteres, com
-// maiúscula, minúscula, número e caractere especial; até 72 bytes (bcrypt).
 export const passwordSchema = z
   .string()
   .refine(

@@ -13,7 +13,6 @@ import {
   userPassword,
 } from './fixtures'
 
-// Mensagem de texto de um contato novo no setor, pelo adaptador falso: cria o chamado na fila.
 async function receive(api: APIRequestContext, sectorId: number, contactName: string) {
   const { id, phone } = unique()
   ok(
@@ -28,7 +27,6 @@ async function receive(api: APIRequestContext, sectorId: number, contactName: st
   )
 }
 
-// Chamado aberto (na fila ou em atendimento) do contato no setor.
 async function ticketOf(api: APIRequestContext, sectorId: number, contactName: string) {
   const tickets = await json<{ id: number; status: string; contact: { name: string } }[]>(
     await api.get(`/api/sectors/${sectorId}/tickets`),
@@ -38,7 +36,6 @@ async function ticketOf(api: APIRequestContext, sectorId: number, contactName: s
   return found!
 }
 
-// Um chamado na fila, um pendente e um em atendimento com o administrador, no setor.
 async function seedSectorTickets(api: APIRequestContext, sectorId: number) {
   const { id } = unique()
   const queued = `Fila ${id}`
@@ -76,10 +73,7 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
 }) => {
   const first = await seedSector(baseURL!)
   const second = await seedSector(baseURL!)
-  // Um terceiro setor, desativado no fim do teste, para o "+" Novo chamado com o filtro nele.
   const inactive = await seedSector(baseURL!)
-  // Considera só os setores do teste: a fila, os pendentes e Meus chamados do administrador
-  // compartilhado ficam exatos.
   await onlySectors(first.sector.id, second.sector.id, inactive.sector.id)
 
   const api = await adminApi(baseURL!)
@@ -89,7 +83,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
 
   await signIn(page, admin.email, admin.password)
   const picker = pickerOf(page)
-  // A tela abre em Todos os setores, com Fila, Pendentes e Meus chamados de todos.
   await expect(picker).toContainText('Todos os setores')
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByText('Meus chamados (2)')).toBeVisible()
@@ -105,7 +98,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page.getByRole('tab', { name: 'Fila, 2 a assumir' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Pendentes, 2 para retomar' })).toBeVisible()
 
-  // Escolher um setor filtra a página inteira e fica no endereço.
   await picker.click()
   await page.getByRole('option', { name: first.sector.name, exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
@@ -122,32 +114,26 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   ).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Fila, 1 a assumir' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Pendentes, 1 para retomar' })).toBeVisible()
-  // O pendente da lista é só o do setor escolhido.
   await page.getByRole('tab', { name: /^Pendentes/ }).click()
   await expect(panelOf(page).getByText(inFirst.pending)).toBeVisible()
   await expect(panelOf(page).getByText(inSecond.pending)).toHaveCount(0)
   await page.getByRole('tab', { name: /^Fila/ }).click()
 
-  // No celular, as abas mostram os mesmos números do setor escolhido.
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /^Meus \(1\)$/ })).toBeVisible()
   await page.setViewportSize({ width: 1280, height: 720 })
 
-  // Recarregar mantém a escolha.
   await page.reload()
   await expect(pickerOf(page)).toContainText(first.sector.name)
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
   await expect(page.getByText('Meus chamados (1)')).toBeVisible()
 
-  // ?aba=pendentes continua valendo junto com o setor escolhido.
   await page.goto(`/chamados?setor=${first.sector.id}&aba=pendentes`)
   await expect(page.getByText('Meus chamados (1)')).toBeVisible()
   await expect(panelOf(page).getByText(inFirst.pending)).toBeVisible()
 
-  // Abrir um chamado do outro setor troca o filtro para o setor dele, sem entrada nova no
-  // histórico do navegador.
   const historyBefore = await page.evaluate(() => history.length)
   await page.goto(`/chamados/${inSecond.mineTicketId}?setor=${first.sector.id}`)
   await expect(page.getByRole('heading', { name: inSecond.mine })).toBeVisible()
@@ -157,19 +143,16 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   expect(await page.evaluate(() => history.length)).toBe(historyBefore + 1)
   await expect(pickerOf(page)).toContainText(second.sector.name)
 
-  // Sair do chamado pelo Esc volta para /chamados com o setor, sem o ?aba.
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${second.sector.id}$`))
   await expect(pickerOf(page)).toContainText(second.sector.name)
 
-  // De volta a Todos os setores: o ?setor sai e as listas voltam a mostrar os dois setores.
   await pickerOf(page).click()
   await page.getByRole('option', { name: 'Todos os setores', exact: true }).click()
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByText('Meus chamados (2)')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Fila, 2 a assumir' })).toBeVisible()
 
-  // Em Todos os setores, abrir um chamado não muda o filtro.
   await page.goto(`/chamados/${inFirst.mineTicketId}`)
   await expect(page.getByRole('heading', { name: inFirst.mine })).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/chamados/${inFirst.mineTicketId}$`))
@@ -177,7 +160,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/chamados$/)
 
-  // Em Todos os setores, o "+" Novo chamado pede o setor e só libera o resto depois da escolha.
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   await expect(sheet.getByRole('combobox', { name: 'Setor', exact: true })).toBeVisible()
@@ -190,7 +172,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await sheet.getByRole('button', { name: 'Cancelar' }).click()
   await expect(sheet).toHaveCount(0)
 
-  // Com um setor escolhido, o "+" usa esse setor, sem pedir de novo.
   await pickerOf(page).click()
   await page.getByRole('option', { name: first.sector.name, exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
@@ -202,9 +183,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await filteredSheet.getByRole('button', { name: 'Cancelar' }).click()
   await expect(filteredSheet).toHaveCount(0)
 
-  // Enquanto a lista de setores não chega, o "+" fica desabilitado: com um setor no endereço, a
-  // janela ainda não sabe se ele está ativo e não pode pedir setor à toa. A busca é segurada e
-  // depois segue para a interceptação do onlySectors, que filtra os setores do teste.
   const holdSectors = async (route: Route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500))
     await route.fallback()
@@ -217,16 +195,13 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page.getByRole('button', { name: 'Novo chamado' })).toBeDisabled()
   await sectorsResponse
   await expect(page.getByRole('button', { name: 'Novo chamado' })).toBeEnabled()
-  // Desliga só a espera daqui; a interceptação do onlySectors continua até o fim do teste.
   await page.unroute('**/api/sectors', holdSectors)
 
-  // ?setor inválido cai em Todos os setores, e o endereço é corrigido.
   await page.goto('/chamados?setor=999999999')
   await expect(pickerOf(page)).toContainText('Todos os setores')
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByText('Meus chamados (2)')).toBeVisible()
 
-  // Devolver à fila volta para Chamados com o setor escolhido.
   await page.goto(`/chamados?setor=${second.sector.id}`)
   await expect(pickerOf(page)).toContainText(second.sector.name)
   await myTicketsOf(page)
@@ -242,7 +217,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${second.sector.id}$`))
   await expect(pickerOf(page)).toContainText(second.sector.name)
 
-  // Cancelar também volta para Chamados com o setor escolhido.
   await page.goto(`/chamados?setor=${first.sector.id}`)
   await expect(pickerOf(page)).toContainText(first.sector.name)
   await myTicketsOf(page)
@@ -258,7 +232,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
   await expect(pickerOf(page)).toContainText(first.sector.name)
 
-  // Transferir com o setor escolhido volta para Chamados no mesmo setor.
   const transferName = `Transferido ${unique().id}`
   const transferApi = await adminApi(baseURL!)
   await receive(transferApi, first.sector.id, transferName)
@@ -284,8 +257,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
   await expect(pickerOf(page)).toContainText(first.sector.name)
 
-  // Com um setor desativado escolhido no topo, o "+" Novo chamado ignora o setor do filtro e pede
-  // um ativo. A API não desativa setores; usa o banco isolado criado por make test-e2e.
   expect(Number.isSafeInteger(inactive.sector.id)).toBeTruthy()
   execFileSync('docker', [
     'exec',
@@ -307,7 +278,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(inactiveSheet.getByRole('combobox', { name: 'Setor', exact: true })).toBeVisible()
   await expect(inactiveSheet.getByRole('searchbox', { name: 'Buscar contato' })).toHaveCount(0)
   await expect(inactiveSheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
-  // A lista do seletor da janela só tem os setores ativos.
   await inactiveSheet.getByRole('combobox', { name: 'Setor', exact: true }).click()
   await expect(page.getByRole('option', { name: inactive.sector.name, exact: true })).toHaveCount(0)
   await page.getByRole('option', { name: first.sector.name, exact: true }).click()
@@ -315,7 +285,6 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await inactiveSheet.getByRole('button', { name: 'Cancelar' }).click()
   await expect(inactiveSheet).toHaveCount(0)
 
-  // Atendente do setor continua sem o seletor, preso ao próprio setor.
   const agentContext = await browser.newContext()
   const agentPage = await agentContext.newPage()
   await signIn(agentPage, first.agent, userPassword)

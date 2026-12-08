@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 
 export type Theme = 'light' | 'dark' | 'system'
 
-// A mesma chave é lida pelo script de index.html, que aplica o tema antes de pintar a tela.
 const storageKey = 'theme'
 const listeners = new Set<() => void>()
 
@@ -17,7 +16,6 @@ function readTheme(): Theme {
 
 let current = readTheme()
 
-// Em "Sistema" não há data-theme: os tokens seguem o sistema operacional.
 function applyTheme(theme: Theme) {
   current = theme
   if (theme === 'system') {
@@ -35,13 +33,10 @@ function setTheme(theme: Theme) {
     } else {
       localStorage.setItem(storageKey, theme)
     }
-  } catch {
-    // Sem acesso ao armazenamento do navegador, a escolha vale até recarregar a página.
-  }
+  } catch {}
   applyTheme(theme)
 }
 
-// Mantém as outras abas do navegador na mesma escolha.
 function onStorage(event: StorageEvent) {
   if (event.key === storageKey || event.key === null) {
     applyTheme(readTheme())

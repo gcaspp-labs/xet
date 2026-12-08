@@ -17,14 +17,12 @@ import {
   userPassword,
 } from './fixtures'
 
-// Liga o número do setor pelo adaptador falso.
 async function connectSector(baseURL: string, sectorId: number) {
   const api = await adminApi(baseURL)
   ok(await api.post(`/api/sectors/${sectorId}/connection`))
   await api.dispose()
 }
 
-// Contexto de requisição autenticado como o atendente, que o chamador encerra com `dispose()`.
 async function agentApi(baseURL: string, agent: string) {
   const api = await apiRequest.newContext({ baseURL })
   ok(await api.post('/api/auth/login', { data: { email: agent, password: userPassword } }))
@@ -39,7 +37,6 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
   )
 }
 
-// Chamado assumido pelo atendente a partir de uma mensagem recebida do contato.
 async function assignTicket(baseURL: string, sectorId: number, agent: string, contact: string) {
   const api = await agentApi(baseURL, agent)
   const tickets = await json<{ id: number; contact: { name: string } }[]>(
@@ -51,7 +48,6 @@ async function assignTicket(baseURL: string, sectorId: number, agent: string, co
   return ticket.id
 }
 
-// Envia um cartão do cadastro pela API, como a janela "Enviar contato" da fatia seguinte faz.
 async function sendCard(
   baseURL: string,
   agent: string,
@@ -76,7 +72,6 @@ const conversation = (page: Page) => page.getByRole('region', { name: 'Conversa'
 type CardPhone = { phone: string; whatsAppId: string | null }
 type ContactCard = { name: string; organization: string | null; phones: CardPhone[] }
 
-// O cartão de João Silva dos cenários de recebimento; o cenário de cópia acrescenta um fixo.
 const joaoCard = (overrides: Partial<ContactCard> = {}): ContactCard => ({
   name: 'João Silva',
   organization: 'Prefeitura de Itu',
@@ -84,7 +79,6 @@ const joaoCard = (overrides: Partial<ContactCard> = {}): ContactCard => ({
   ...overrides,
 })
 
-// O balão que tem um cartão de contato.
 const cardBubble = (page: Page, direction: 'Mensagem recebida' | 'Mensagem enviada') =>
   conversation(page)
     .getByRole('listitem', { name: direction })
@@ -108,7 +102,6 @@ test('contato recebido aparece como cartão, com vários no mesmo balão e a pr�
     contactName: 'Clara Cliente',
     body: 'Segue o contato do setor.',
   })
-  // O cliente manda três contatos de uma vez: cada um no seu cartão, no mesmo balão.
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${id}-cartoes`,
     phone: sender,
@@ -138,7 +131,6 @@ test('contato recebido aparece como cartão, com vários no mesmo balão e a pr�
 
   await signIn(page, agent, userPassword)
 
-  // A Fila mostra a prévia com o nome do primeiro cartão.
   const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await expect(queue).toContainText('👤 Ana Beatriz Nunes')
 
@@ -156,7 +148,6 @@ test('contato recebido aparece como cartão, com vários no mesmo balão e a pr�
   await expect(card(page, 'Fernanda Souza')).toContainText('+55 (19) 98555-3344')
   await expect(card(page, 'Fernanda Souza')).not.toContainText('—')
 
-  // Assumido, o chamado vai para "Meus chamados", com a mesma prévia.
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   const mine = page
@@ -182,7 +173,6 @@ test('cartão recebido copia o telefone pelo teclado e tem nome acessível', asy
     contactName: 'Clara Cliente',
     type: 'contact',
     contactCards: [
-      // Este cenário acrescenta o telefone fixo, sem WhatsApp, para conferir os dois botões de copiar.
       joaoCard({
         phones: [
           { phone: '5511988881234', whatsAppId: '5511988881234' },
@@ -200,7 +190,6 @@ test('cartão recebido copia o telefone pelo teclado e tem nome acessível', asy
   })
   await expect(joao).toContainText('Prefeitura de Itu')
 
-  // O botão de cada telefone tem o número no nome acessível e funciona só pelo teclado.
   const copy = joao.getByRole('button', { name: 'Copiar telefone +55 (11) 98888-1234' })
   await copy.focus()
   await expect(copy).toBeFocused()
@@ -208,7 +197,6 @@ test('cartão recebido copia o telefone pelo teclado e tem nome acessível', asy
   await expect(page.getByText('Telefone copiado')).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('44011988881234')
 
-  // O fixo do Brasil, com 8 dígitos, também ganha o 44 na frente do zero do DDD.
   await joao.getByRole('button', { name: 'Copiar telefone +55 (11) 3333-4444' }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('4401133334444')
 })
@@ -234,7 +222,6 @@ test('cartão enviado mostra a situação de entrega, falha com o número descon
   })
   const ticketId = await assignTicket(baseURL!, sector.id, agent, contactName)
 
-  // O cartão enviado aparece como o cliente recebeu: nome, telefone e órgão, sem apelido.
   const alineRequest = crypto.randomUUID()
   await sendCard(baseURL!, agent, ticketId, aline.id, alineRequest)
   await signIn(page, agent, userPassword)
@@ -245,7 +232,6 @@ test('cartão enviado mostra a situação de entrega, falha com o número descon
   await expect(alineCard).toContainText('— Itu')
   const alineBubble = cardBubble(page, 'Mensagem enviada').filter({ has: alineCard })
   await expect(alineBubble).toContainText('Enviada')
-  // O cartão sai sem legenda: o nome acima do balão é autoria interna, não texto enviado.
   const messages = (await (await page.request.get(`/api/tickets/${ticketId}/messages`)).json()) as {
     direction: string
     body: string | null
@@ -261,14 +247,12 @@ test('cartão enviado mostra a situação de entrega, falha com o número descon
     },
   ])
 
-  // A situação de entrega avança com a confirmação do celular do cliente.
   await phone(request, sector.id, 'status', {
     status: 'read',
     externalMessageIds: [`fake-msg-${alineRequest}`],
   })
   await expect(alineBubble).toContainText('Lida')
 
-  // Número desconectado: o cartão fica com falha e "Reenviar", como as outras mensagens.
   await phone(request, sector.id, 'drop')
   const failed = await sendCard(baseURL!, agent, ticketId, bruno.id)
   expect(failed.status).toBe('failed')
@@ -369,7 +353,6 @@ test('contato recebido antes da mudança continua com o aviso de não suportado'
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const { id, phone: sender } = unique()
-  // Cartão sem nome, como os gravados antes como não suportado: nada é convertido.
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${id}`,
     phone: sender,

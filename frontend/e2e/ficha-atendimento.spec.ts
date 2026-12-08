@@ -16,15 +16,12 @@ import {
   userPassword,
 } from './fixtures'
 
-// O teste do registro por telefone intercepta o detalhe do chamado com `page.route()`.
 unrouteAfterEach()
 
 const sidebar = '[data-slot=sidebar-inner]'
 const conversation = (page: Page) => page.getByRole('region', { name: 'Conversa', exact: true })
 const details = (page: Page) => page.getByRole('region', { name: 'Atendimento', exact: true })
 
-// Tudo o que a ficha de um atendimento encerrado não oferece: escrever, gravar, anexar, agir no
-// chamado e as telas que só servem ao atendimento ativo.
 async function expectReadOnly(page: Page) {
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
   for (const name of [
@@ -46,11 +43,9 @@ async function expectReadOnly(page: Page) {
   await expect(page.getByRole('region', { name: 'Fila do setor' })).toHaveCount(0)
   await expect(page.getByText('Conversas do setor')).toHaveCount(0)
   await expect(page.getByRole('status', { name: 'Só leitura' })).toBeVisible()
-  // Só as abas Detalhes e Histórico.
   await expect(details(page).getByRole('tab')).toHaveText(['Detalhes', 'Histórico'])
 }
 
-// Chamado ativo de um setor novo, assumido pelo atendente, que vira cancelado pela API.
 async function seedCancelledTicket(baseURL: string) {
   const { sector, agent, supervisor } = await seedSector(baseURL)
   const admins = await apiRequest.newContext({ baseURL })
@@ -95,7 +90,6 @@ test('a ficha do atendimento encerrado é só leitura e o Corrigir fica visível
   const { ticketId, agent, otherAgent, supervisor } = await seedClosedTicket(baseURL!)
   const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
 
-  // Quem encerrou lê a conversa completa e corrige, sem menu ⋯.
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
   await expect(
@@ -118,7 +112,6 @@ test('a ficha do atendimento encerrado é só leitura e o Corrigir fica visível
   await expect(details(page).getByRole('list', { name: 'Chamados do contato' })).toBeVisible()
   await details(page).getByRole('tab', { name: 'Detalhes' }).click()
 
-  // A correção abre na própria ficha, sem trocar de endereço, e a ficha continua só leitura.
   const correctButton = page.getByRole('button', { name: 'Corrigir', exact: true })
   await expect(correctButton).toBeVisible()
   await correctButton.click()
@@ -140,7 +133,6 @@ test('a ficha do atendimento encerrado é só leitura e o Corrigir fica visível
   await expectReadOnly(page)
   await clearSession(page)
 
-  // Outro atendente do setor lê, mas não vê o Corrigir.
   await signIn(page, otherAgent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
   await expect(details(page)).toContainText('Contracheque')
@@ -148,7 +140,6 @@ test('a ficha do atendimento encerrado é só leitura e o Corrigir fica visível
   await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toHaveCount(0)
   await clearSession(page)
 
-  // Supervisor do setor e administrador veem o Corrigir.
   for (const [email, password] of [
     [supervisor, userPassword],
     [admin.email, admin.password],
@@ -237,7 +228,6 @@ test('a ficha mostra a cadeia de transferências e o destino lê o chamado anter
   await originApi.dispose()
   const originName = origin.agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
 
-  // A origem lê a ficha: o desfecho, o destino na cadeia e a conversa só para leitura.
   await signIn(page, origin.agent, userPassword)
   await page.goto(`/atendimentos/${originTicket.id}`)
   await expect(page.getByRole('status', { name: 'Só leitura' })).toContainText(
@@ -251,7 +241,6 @@ test('a ficha mostra a cadeia de transferências e o destino lê o chamado anter
   await expectReadOnly(page)
   await clearSession(page)
 
-  // O destino cancela o chamado novo; a ficha dele traz a origem e o link abre /atendimentos/:id.
   const destinationApi = await apiRequest.newContext({ baseURL })
   ok(
     await destinationApi.post('/api/auth/login', {
@@ -272,11 +261,9 @@ test('a ficha mostra a cadeia de transferências e o destino lê o chamado anter
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${originTicket.id}$`))
   await expect(conversation(page)).toContainText('Folha de março')
   await expectReadOnly(page)
-  // O destino só lê o chamado de outro setor: sem Corrigir.
   await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toHaveCount(0)
 })
 
-// O mesclado num pendente: as mensagens foram para o original, e a ficha só avisa e leva a ele.
 test('o mesclado só avisa a mesclagem com o link, sem conversa e sem Corrigir', async ({
   page,
   baseURL,
@@ -293,24 +280,17 @@ test('o mesclado só avisa a mesclagem com o link, sem conversa e sem Corrigir',
   const link = conversation.getByRole('link', { name: `Ver chamado ${m.original.protocol}` })
   await expect(link).toBeVisible()
 
-  // Sem conversa (as mensagens estão no original), sem Corrigir, e a situação nos Detalhes.
   await expect(page.getByText('Preciso da segunda via do contracheque')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
   await expect(details(page)).toContainText('Mesclado')
-  // A data é a da mesclagem, como o badge da situação.
   await expect(details(page)).toContainText('Mesclado em')
   await expect(details(page)).not.toContainText('Encerrado em')
 
-  // O pendente ficou encerrado com os dados do mesclado, então o link abre em Atendimentos.
   await link.click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${m.original.id}$`))
 })
 
-// O aviso de mesclado vem antes do ramo do registro por telefone: a ficha do mesclado mostra o
-// aviso, e não a ficha do atendimento por telefone. Hoje o banco só aceita registro por telefone
-// encerrado como resolvido (constraint tickets_phone_closed), então a API ainda não cria esse
-// estado; o teste troca o canal na resposta do detalhe para cobrir a ordem dos ramos da ficha.
 test('o atendimento avulso mesclado mostra o aviso da mesclagem, e não a ficha do avulso', async ({
   page,
   baseURL,
@@ -326,31 +306,25 @@ test('o atendimento avulso mesclado mostra o aviso da mesclagem, e não a ficha 
   await page.goto(`/atendimentos/${m.merged.id}`)
 
   const card = page.getByRole('region', { name: 'Conversa', exact: true })
-  // O primeiro carregamento da ficha depois do login pode passar dos 5 s padrão do expect.
   await expect(card).toBeVisible({ timeout: 15_000 })
   await expect(card).toContainText('Atendimento avulso mesclado')
   await expect(card).toContainText('Os dados deste atendimento foram para o chamado original.')
   await expect(card.getByRole('link', { name: `Ver chamado ${m.original.protocol}` })).toBeVisible()
   await expect(card).toContainText('os dados do atendimento foram para o chamado original')
 
-  // Sem Correção nem a ficha do telefone.
   await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toHaveCount(0)
 })
 
-// Cabeçalho da ficha do atendimento: o órgão do chamado depois do nome, na mesma linha (#578).
 test('o cabeçalho da ficha mostra o órgão do chamado e, sem órgão, só o nome', async ({
   page,
   baseURL,
 }) => {
-  // Encerrado: o órgão do encerramento aparece com o município, na mesma linha do nome.
   const { ticketId, agent } = await seedClosedTicket(baseURL!)
   const title = new RegExp(`^Rita \\d+ · Prefeitura \\d+ — ${defaultMunicipality}$`)
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
 
-  // No celular, o título trunca dentro do cabeçalho, sem estourar a largura da tela e sem
-  // empurrar as ações da ficha para fora.
   await page.setViewportSize({ width: 390, height: 800 })
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
@@ -359,7 +333,6 @@ test('o cabeçalho da ficha mostra o órgão do chamado e, sem órgão, só o no
   await expect(page.getByRole('button', { name: 'Corrigir', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 1280, height: 720 })
 
-  // Cancelado dispensa órgão: o cabeçalho mostra só o nome, sem o separador.
   const cancelled = await seedCancelledTicket(baseURL!)
   await clearSession(page)
   await signIn(page, cancelled.agent, userPassword)

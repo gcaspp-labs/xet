@@ -7,8 +7,6 @@ import { useCurrentUser } from '@/lib/auth'
 import type { Organization } from '@/lib/directory'
 import { positiveId } from '@/lib/paging'
 
-// Sem applicable, o filtro ativo não vale para o número. Com applicable e sem
-// value, uma média não tem chamados para calcular.
 export type DashboardNumber = { applicable: boolean; value: number | null }
 
 type Ref = { id: number; name: string }
@@ -50,7 +48,6 @@ export const dashboardAssigneesKey = (sectorId: number) => [
   'dashboard-assignees',
 ]
 
-// Números do dashboard, recarregados pelos avisos de chamado do WebSocket.
 export function useDashboard(search: string, enabled: boolean) {
   return useQuery({
     queryKey: [...dashboardKey, search],
@@ -60,8 +57,6 @@ export function useDashboard(search: string, enabled: boolean) {
   })
 }
 
-// Um chamado parado no quadro Pendentes do Dashboard: o contato, o motivo, desde quando e o
-// setor, para o administrador que vê todos (spec #332, #342).
 export type DashboardPendingTicket = {
   id: number
   protocol: string
@@ -73,8 +68,6 @@ export type DashboardPendingTicket = {
 
 export type DashboardPendingBoard = { count: number; tickets: DashboardPendingTicket[] }
 
-// O quadro Pendentes: os de agora, os que estão parados há mais tempo primeiro. O período dos
-// números não o muda, e o recorte de setor é o mesmo do resto do Dashboard.
 export function useDashboardPending(sectorId: number | undefined) {
   const search = sectorId === undefined ? '' : `?sectorId=${sectorId}`
   return useQuery({
@@ -84,7 +77,6 @@ export function useDashboardPending(sectorId: number | undefined) {
   })
 }
 
-// Quem é do setor, ativo ou não, e quem já foi responsável por chamado dele.
 export function useDashboardAssignees(sectorId: number | undefined) {
   return useQuery({
     queryKey: dashboardAssigneesKey(sectorId ?? 0),
@@ -96,20 +88,15 @@ export function useDashboardAssignees(sectorId: number | undefined) {
 const namedPeriods = ['today', '7d', '30d'] as const
 export type PeriodChoice = (typeof namedPeriods)[number] | 'custom'
 
-// Canal do atendimento: por onde ele aconteceu. Sem escolha, todos os canais.
 const dashboardChannels = ['whatsapp', 'phone'] as const
 export type DashboardChannel = (typeof dashboardChannels)[number]
 
-// Filtros guardados no endereço da página, para sobreviver ao recarregar. Sem nada no
-// endereço, abre em "Hoje" e, para o administrador, em todos os setores.
 export function useDashboardFilter() {
   const { data: user } = useCurrentUser()
   const [params, setParams] = useSearchParams()
   const isAdmin = user?.role === 'admin'
 
-  // O supervisor fica sempre no próprio setor, seja o que for que o endereço diga.
   const sectorId = isAdmin ? positiveId(params.get('sectorId')) : (user?.sectorId ?? undefined)
-  // Atendente e módulo pertencem a um setor: sem ele, a API recusaria.
   const assigneeId = sectorId === undefined ? undefined : positiveId(params.get('assigneeId'))
   const moduleId = sectorId === undefined ? undefined : positiveId(params.get('moduleId'))
   const organizationId = positiveId(params.get('organizationId'))
@@ -121,7 +108,6 @@ export function useDashboardFilter() {
   const to = params.get('to') ?? ''
   const named = namedPeriods.find((period) => period === params.get('period')) ?? 'today'
   const period: PeriodChoice = custom ? 'custom' : named
-  // Datas no formato do campo (AAAA-MM-DD) comparam certo como texto.
   const datesValid = !custom || (from !== '' && to !== '' && from <= to)
 
   const search = useMemo(() => {
@@ -141,8 +127,6 @@ export function useDashboardFilter() {
     return query.toString()
   }, [custom, from, to, named, sectorId, channel, assigneeId, moduleId, organizationId])
 
-  // A busca de órgãos não acha um órgão pelo id: o nome vem do endereço, só para mostrar no
-  // campo. Os números seguem o id.
   const organization = useMemo(
     () =>
       organizationId === undefined
@@ -157,9 +141,6 @@ export function useDashboardFilter() {
     [organizationId, organizationLabel],
   )
 
-  // Toda mudança aqui é de um filtro, e mudar um filtro volta as duas listas à primeira
-  // página (regra 22 de dashboard.md). A limpeza fica neste ponto, que continua montado
-  // com a seção "Agora" recolhida, e não nas listas, que desmontam com ela.
   const update = (change: (next: URLSearchParams) => void) =>
     setParams(
       (current) => {
@@ -191,7 +172,6 @@ export function useDashboardFilter() {
     to,
     datesValid,
     search,
-    // Atendente e módulo são de um setor: trocar de setor limpa os dois.
     setSector: (value: number | undefined) =>
       update((next) => {
         setOrDelete(next, 'sectorId', value?.toString())
@@ -209,7 +189,6 @@ export function useDashboardFilter() {
         setOrDelete(next, 'organizationId', value?.id.toString())
         setOrDelete(next, 'organization', value ? label : undefined)
       }),
-    // "Datas" parte do período em tela, que a pessoa ajusta.
     setPeriod: (value: PeriodChoice, shown: Dashboard['period'] | undefined) =>
       update((next) => {
         next.delete('period')
@@ -242,7 +221,6 @@ function readCollapsed(section: DashboardSection) {
   }
 }
 
-// Mantém a escolha ao trocar de tela mesmo sem acesso ao armazenamento do navegador.
 const collapsedSections: Record<DashboardSection, boolean> = {
   now: readCollapsed('now'),
   period: readCollapsed('period'),
@@ -255,9 +233,7 @@ function writeCollapsed(section: DashboardSection, collapsed: boolean) {
     } else {
       localStorage.removeItem(collapsedKeys[section])
     }
-  } catch {
-    // Sem acesso ao armazenamento do navegador, a escolha vale até recarregar a página.
-  }
+  } catch {}
 }
 
 export function useSectionCollapsed(section: DashboardSection) {

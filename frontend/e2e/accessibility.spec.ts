@@ -13,7 +13,6 @@ import {
 
 type Preferences = { theme?: 'light' | 'dark'; size?: 'large' | 'larger'; contrast?: boolean }
 
-// Grava a escolha antes de abrir a página, como quem já escolheu antes.
 async function prefer(page: Page, { theme, size, contrast }: Preferences) {
   await page.addInitScript(
     (stored) => {
@@ -41,7 +40,6 @@ async function connectedSector(baseURL: string) {
   return seed
 }
 
-// Chamado na fila do setor, com um contato de nome único.
 async function receive(baseURL: string, sectorId: number) {
   const { id, phone } = unique()
   const contact = `Cliente ${id}`
@@ -59,7 +57,6 @@ async function receive(baseURL: string, sectorId: number) {
   return { name: contact, phone }
 }
 
-// Abre a conversa e assume: a tela de maior densidade, com o formulário de encerramento a um clique.
 async function openAssignedTicket(page: Page, contact: string, phone: string) {
   await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
@@ -72,7 +69,6 @@ const fontSize = (page: Page, selector: string) =>
     .first()
     .evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
 
-// Tamanho de fonte de cada texto visível, na ordem da tela.
 const textSizes = (page: Page) =>
   page.evaluate(() => {
     const sizes: { text: string; size: number }[] = []
@@ -88,8 +84,6 @@ const textSizes = (page: Page) =>
     return sizes
   })
 
-// Compara o tamanho do mesmo texto em "Padrão" e em "Maior": cada ocorrência
-// conta, na ordem da tela, e todas crescem pela escala de 1.3.
 function expectScaled(
   standard: { text: string; size: number }[],
   larger: { text: string; size: number }[],
@@ -112,11 +106,8 @@ function expectScaled(
   expect(unscaled).toEqual([])
 }
 
-// Mede o contraste de todo texto visível, somando as transparências até o fundo da página.
-// Devolve o que ficou abaixo do mínimo e quantos textos foram medidos.
 const auditContrast = (page: Page, minimum: number) =>
   page.evaluate((min) => {
-    // Mede o estado final, sem pegar uma cor ou opacidade no meio da animação de abertura.
     document.getAnimations().forEach((animation) => animation.finish())
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
@@ -206,8 +197,6 @@ async function expectContrast(page: Page, screen: string) {
   expect(failures, `${screen}: textos abaixo de 7:1`).toEqual([])
 }
 
-// Contraste entre a cor do texto do elemento e o fundo dele; sem `backgroundSelector`, o fundo é
-// o do próprio elemento (a faixa de confirmação pinta o fundo e o texto dos botões fica por cima).
 const contrastOf = (page: Page, selector: string, backgroundSelector = selector) =>
   page
     .locator(selector)
@@ -319,7 +308,6 @@ test('em "Maior", na largura do celular, o aviso com ação cabe na tela', async
   const page = await context.newPage()
   await prefer(page, { size: 'larger' })
   await signIn(page, agent, userPassword)
-  // No painel, assumir leva à conversa e o aviso vem sem ação; pelo sino, ele traz "Abrir chamado".
   await page
     .getByRole('banner')
     .getByRole('button', { name: /^Notificações/ })
@@ -488,7 +476,6 @@ test('tamanho e contraste são aplicados antes de o aplicativo carregar', async 
     localStorage.setItem('contrast', 'high')
   })
 
-  // Sem o JavaScript do aplicativo, só o script de index.html pode aplicar a escolha.
   await page.route(/\.(js|tsx?)(\?.*)?$/, (route) => route.abort())
   await page.reload({ waitUntil: 'commit' })
   await expect(page.locator('html')).toHaveAttribute('data-text-size', 'larger')
@@ -515,7 +502,6 @@ test('alto contraste muda as cores nos temas claro e escuro e combina com o tama
   await expect(body).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   await expect(body).toHaveCSS('color', 'rgb(255, 255, 255)')
 
-  // Tema Sistema com o sistema operacional no escuro, e o claro forçado sobre ele.
   await chooseInMenu(page, 'menuitemradio', 'Sistema')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(body).toHaveCSS('background-color', 'rgb(0, 0, 0)')
@@ -551,11 +537,9 @@ for (const theme of ['light', 'dark'] as const) {
     await prefer(page, { theme, contrast: true })
     await signIn(page, agent, userPassword)
 
-    // Painel, com barra lateral e status.
     await expect(page.getByRole('button', { name: `Assumir chamado de ${queued}` })).toBeVisible()
     await expectContrast(page, 'painel')
 
-    // Janela do X da fila (#683): o cartão do destino, o aviso e os botões, com o foco dentro.
     await page.getByRole('button', { name: `Cancelar chamado de ${queued}` }).click()
     const queueSheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
     await expect(queueSheet).toBeVisible()
@@ -565,7 +549,6 @@ for (const theme of ['light', 'dark'] as const) {
     await queueSheet.getByRole('button', { name: 'Fechar', exact: true }).click()
     await expect(page.getByRole('button', { name: `Cancelar chamado de ${queued}` })).toBeVisible()
 
-    // Sino aberto, com a fila.
     await page
       .getByRole('banner')
       .getByRole('button', { name: /^Notificações/ })
@@ -574,7 +557,6 @@ for (const theme of ['light', 'dark'] as const) {
     await expectContrast(page, 'sino')
     await page.keyboard.press('Escape')
 
-    // Conversa assumida, com o responsável e o campo de resposta.
     await openAssignedTicket(page, contact, contactPhone)
     await expect(
       page.getByRole('listitem').filter({ hasText: 'Preciso do contracheque' }).last(),
@@ -583,14 +565,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
     await expect(page.getByRole('listitem', { name: 'Mensagem enviada' })).toBeVisible()
     await expectContrast(page, 'conversa')
-    // Seletor de emojis aberto: busca, abas, grade e nome do emoji em foco.
     await page.getByRole('button', { name: 'Inserir emoji' }).click()
     await expect(page.getByRole('searchbox', { name: 'Buscar emoji' })).toBeFocused()
     await expect(page.getByLabel('Emojis').getByRole('button').first()).toBeVisible()
     await expectContrast(page, 'seletor de emojis')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeFocused()
-    // Reações: a barra aberta ao lado do balão e as etiquetas embaixo dele, com quem reagiu.
     const reacted = page
       .getByRole('listitem', { name: 'Mensagem recebida' })
       .filter({ hasText: 'Preciso do contracheque' })
@@ -603,7 +583,6 @@ for (const theme of ['light', 'dark'] as const) {
       reacted.getByRole('listitem', { name: /^Setor reagiu com 👍, agent \d+$/ }),
     ).toBeVisible()
     await expectContrast(page, 'reação com quem reagiu')
-    // Resposta citando: a faixa em preparo acima do campo e a citação dentro do balão enviado.
     await reacted.hover()
     await reacted.getByRole('button', { name: 'Responder', exact: true }).click()
     await expect(page.getByRole('group', { name: 'Respondendo a Cliente' })).toBeVisible()
@@ -651,7 +630,6 @@ for (const theme of ['light', 'dark'] as const) {
       await contrastOf(page, '[aria-label="Mensagem enviada"] [data-slot="message-bubble"]'),
     ).toBeGreaterThanOrEqual(7)
 
-    // Formulário de encerramento, com os erros de validação em cor de perigo.
     await page.getByRole('button', { name: 'Encerrar' }).click()
     const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
     const submit = sheet.getByRole('button', { name: 'Encerrar' })
@@ -663,7 +641,6 @@ for (const theme of ['light', 'dark'] as const) {
       await contrastOf(page, '[role="dialog"] [data-slot="button"].bg-primary'),
     ).toBeGreaterThanOrEqual(7)
 
-    // Janela do registro por telefone, em Atendimentos.
     await sheet.getByRole('button', { name: 'Cancelar', exact: true }).click()
     await page.goto('/atendimentos')
     await page.getByRole('button', { name: 'Novo atendimento' }).click()
@@ -684,7 +661,6 @@ for (const theme of ['light', 'dark'] as const) {
     await signIn(page, supervisor, userPassword)
     await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
 
-    // Foco em 3px, com contraste medido contra o fundo; vale até para os campos de texto.
     const bell = page.getByRole('banner').getByRole('button', { name: /^Notificações/ })
     await bell.focus()
     await page.keyboard.press('Shift+Tab')
@@ -724,8 +700,6 @@ for (const theme of ['light', 'dark'] as const) {
     const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
     await expect(sheet).toBeVisible()
 
-    // O texto do aviso e o vermelho do "Cancelar chamado" sobre o fundo da janela (mínimo do
-    // texto no tema normal).
     expect(
       await contrastOf(
         page,
@@ -775,7 +749,6 @@ test('na largura do celular, em "Maior", a página não rola para o lado', async
     await expectNoPageScroll(adminPage, path)
   }
 
-  // Menu de configurações cabe na tela e chega ao último item.
   await adminPage.getByRole('button', { name: 'Abrir menu' }).click()
   await adminPage.getByRole('button', { name: 'Configurações' }).click()
   const leave = adminPage.getByRole('menuitem', { name: 'Sair' })

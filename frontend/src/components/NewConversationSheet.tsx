@@ -21,15 +21,11 @@ import { openTicketOf, useStartConversation } from '@/lib/tickets'
 
 const existingNotice = 'O contato já tem um chamado aberto no setor.'
 
-// Janela de nova conversa: escolhe o contato e escreve a primeira mensagem,
-// enviada pelo número do setor.
 export function NewConversationSheet({
   sectorId: fixedSectorId,
   open,
   onOpenChange,
 }: {
-  // O setor de onde a conversa sai. Sem ele (o administrador em Todos os setores), a própria
-  // janela pede o setor, como o registro por telefone, e só libera o resto depois da escolha.
   sectorId?: number
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -45,7 +41,6 @@ export function NewConversationSheet({
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string>()
   const [registering, setRegistering] = useState(false)
-  // O mesmo identificador numa nova tentativa evita chamado e mensagem duplicados.
   const requestId = useRef<string | null>(null)
 
   const goTo = (ticketId: number) => {
@@ -185,7 +180,6 @@ export function NewConversationSheet({
               </Field>
             </>
           ) : (
-            // Busca do contato: escolher um contato com chamado aberto no setor leva ao chamado.
             <ContactSearch
               variant="new-conversation"
               checking={checking}

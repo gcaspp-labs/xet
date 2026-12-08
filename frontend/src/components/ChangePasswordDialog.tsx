@@ -24,10 +24,6 @@ type Values = z.infer<typeof schema>
 
 const empty: Values = { current: '', next: '', confirm: '' }
 
-// Troca da própria senha, aberta pelo menu Configurações (access.md, regra 2).
-// Os erros ficam embaixo de cada campo: a senha atual errada em "Senha atual",
-// os da regra da senha e "igual à atual" em "Nova senha". Só um erro inesperado
-// (rede, servidor) vai para o aviso do topo.
 export function ChangePasswordDialog({
   open,
   onOpenChange,

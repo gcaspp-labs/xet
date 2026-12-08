@@ -6,7 +6,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import type { Message } from '@/lib/conversation'
 import { cn } from '@/lib/utils'
 
-// Os 6 emojis rápidos da barra; qualquer outro vem do seletor completo, pelo "+".
 const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
 function QuickBar({
@@ -41,8 +40,6 @@ function QuickBar({
   )
 }
 
-// Ícone ao lado do balão, que aparece ao passar o mouse ou focar; abre a barra de reações. Só o
-// responsável vê, e só nas mensagens que aceitam reação.
 export function ReactButton({
   current,
   onReact,
@@ -81,8 +78,6 @@ export function ReactButton({
   )
 }
 
-// Reações em etiquetas embaixo do balão, com quem reagiu: "Cliente", o apelido de quem do setor
-// reagiu por último, ou "Setor, pelo celular". Todos que veem a conversa as veem.
 export function ReactionChips({
   reactions,
   outbound,

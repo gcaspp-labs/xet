@@ -27,8 +27,6 @@ import { formatDateTime } from '@/lib/format'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
-// Uma linha da escolha: protocolo, encerramento, assunto, módulos, situação do lançamento e
-// responsável, como o protótipo A revisado (653-36/653-37).
 function TargetLine({
   target,
   selected,
@@ -89,7 +87,6 @@ function TargetLine({
   )
 }
 
-// O aviso de cada situação do lançamento com a resolução editada (#685, spec #681).
 function resolutionNote(launch: MergeTargetLaunch): string {
   switch (launch.status) {
     case 'launched':
@@ -105,12 +102,6 @@ function resolutionNote(launch: MergeTargetLaunch): string {
   }
 }
 
-// Janela "Mesclar em encerrado" do chamado em atendimento (#684, spec #681): o responsável escolhe
-// um atendimento encerrado do mesmo contato, setor e canal WhatsApp, com o último já marcado, e a
-// conversa deste chamado passa para ele. Depois da escolha, a janela pergunta se a resolução do
-// destino será editada (#685): sem edição ela segue como está; com edição, o campo traz a resolução
-// atual e a situação do lançamento do destino, e só a resolução muda, com auditoria. O backend
-// confere de novo quem pode mesclar, se o destino continua elegível e se o robô não o reservou.
 export function MergeIntoClosedSheet({
   ticket,
   open,
@@ -126,18 +117,12 @@ export function MergeIntoClosedSheet({
   const [step, setStep] = useState<'target' | 'question' | 'edit'>('target')
   const [chosen, setChosen] = useState<number | null>(null)
   const [resolution, setResolution] = useState('')
-  // O destino a que o texto digitado pertence: ao trocar de destino, o campo traz a resolução do
-  // novo; na recusa da mesma mesclagem, o texto digitado continua no campo (#685).
   const [resolutionFor, setResolutionFor] = useState<number | null>(null)
   const [missing, setMissing] = useState(false)
   const targetList = targets.data ?? []
-  // O último encerrado (o primeiro da API) vem marcado; uma escolha que sumiu da lista dá lugar a
-  // ele de novo.
   const selected = targetList.find((item) => item.id === chosen) ?? targetList[0] ?? null
   const sending = selected?.launch.status === 'sending'
 
-  // O destino escolhido pode sair da lista com a janela aberta (enviado ao 4R, mesclado): a
-  // pergunta e a edição voltam para a escolha em vez de mostrar outro atendimento no lugar.
   if (open && step !== 'target' && chosen !== null && targets.data && selected?.id !== chosen) {
     setStep('target')
     setChosen(null)
@@ -157,21 +142,15 @@ export function MergeIntoClosedSheet({
 
   const succeeded = (merged: { id: number }) => {
     toast.success('Chamado mesclado')
-    // A conversa foi para o atendimento encerrado: o que ficou com falha no chamado não volta.
     clearTicketOutbox(ticket.id)
     changeOpen(false)
-    // A ficha do atendimento que recebeu a conversa abre no lugar do chamado.
     void navigate(`/atendimentos/${merged.id}`)
   }
 
-  // A recusa pode ser o destino que deixou de valer (enviado ao 4R, corrigido, mesclado): a lista
-  // recarrega e a escolha mostra o estado de agora, como a janela do pendente. A etapa e o texto
-  // digitado ficam como estão, para a pessoa não perder o que escreveu ao tentar de novo (#685).
   const refused = () => {
     void targets.refetch()
   }
 
-  // Mesclar sem editar: a resolução do destino não vai no corpo e não muda nem é auditada.
   const mergeWithoutEditing = () => {
     if (merge.isPending || selected === null || sending) {
       return
@@ -192,7 +171,6 @@ export function MergeIntoClosedSheet({
       return
     }
     setMissing(false)
-    // Igual à atual, o backend conta como sem edição e não audita.
     merge.mutate(
       { targetTicketId: selected.id, via: 'assigned', resolution },
       { onSuccess: succeeded, onError: refused },
@@ -206,7 +184,6 @@ export function MergeIntoClosedSheet({
       open={open}
       disablePointerDismissal
       onOpenChange={(next, details) => {
-        // Janela de ação: o Esc não fecha (interface.md, regra 4). A saída é Cancelar.
         if (details.reason === 'escape-key') {
           details.cancel()
           return
@@ -233,8 +210,6 @@ export function MergeIntoClosedSheet({
               onSubmit={(event) => {
                 event.preventDefault()
                 if (selected === null || sending) return
-                // A escolha fica fixa ao continuar, para a pergunta e a edição não trocarem de
-                // atendimento se a lista recarregar.
                 setChosen(selected.id)
                 setStep('question')
               }}
@@ -352,8 +327,6 @@ export function MergeIntoClosedSheet({
               <Button
                 disabled={sending || merge.isPending}
                 onClick={() => {
-                  // A resolução atual do destino entra só quando ele muda; numa recusa, o texto
-                  // digitado continua no campo (#685).
                   if (resolutionFor !== selected.id) {
                     setResolution(selected.resolution ?? '')
                     setResolutionFor(selected.id)

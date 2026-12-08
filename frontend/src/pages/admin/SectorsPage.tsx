@@ -97,7 +97,7 @@ function SectorSheet({
         <FieldDescription>Opcional. E-mail universal do setor.</FieldDescription>
         <FieldError errors={[errors.email]} />
       </Field>
-      {/* Depois do e-mail, com o mesmo peso dos outros campos opcionais. */}
+
       <Field data-invalid={!!errors.legacySector}>
         <FieldLabel htmlFor="sector-legacy">Setor no legado</FieldLabel>
         <Input
@@ -119,7 +119,6 @@ export default function SectorsPage() {
   const { data: sectors, isPending } = useSectors()
   const [editing, setEditing] = useState<Sector | null>(null)
   const [open, setOpen] = useState(false)
-  // Nova chave a cada abertura: o formulário começa sempre limpo.
   const [sheetKey, setSheetKey] = useState(0)
 
   const openSheet = (sector: Sector | null) => {

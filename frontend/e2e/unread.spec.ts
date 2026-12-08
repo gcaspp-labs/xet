@@ -1,7 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { seedSector, signIn, test, trackSocket, unique, userPassword } from './fixtures'
 
-// Mensagem de texto de um contato, simulada pelo adaptador falso do backend.
 async function receive(
   request: APIRequestContext,
   sectorId: number,
@@ -13,7 +12,6 @@ async function receive(
   expect(response.ok()).toBeTruthy()
 }
 
-// Item de um contato em "Meus chamados".
 function mineItem(page: Page, contactName: string) {
   return page
     .getByRole('navigation', { name: 'Meus chamados' })
@@ -32,8 +30,6 @@ async function backToList(page: Page) {
   await expect(page).toHaveURL(/\/chamados$/)
 }
 
-// O Playwright mantém as abas sempre visíveis. O teste diz se a aba está em segundo plano, como
-// os testes de alerta já fazem: o getter lê o sessionStorage e o evento avisa a tela.
 async function spyOnVisibility(page: Page) {
   await page.addInitScript(() => {
     Object.defineProperty(document, 'visibilityState', {
@@ -184,8 +180,6 @@ test('supervisor abrindo o chamado não zera o contador da atendente', async ({
   const context = await browser.newContext()
   const supervisorPage = await context.newPage()
   await signIn(supervisorPage, supervisor, userPassword)
-  // A supervisão chama a leitura ao abrir o chamado e o servidor responde sucesso sem mudar nada;
-  // esperar a resposta prova que a chamada aconteceu, sem o sono fixo que deixava o teste instável.
   const ignoredRead = readCall(supervisorPage, ticketId)
   await supervisorPage.goto(`/chamados/${ticketId}`)
   await expect(supervisorPage.getByRole('heading', { name: contactName })).toBeVisible()

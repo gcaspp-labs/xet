@@ -28,7 +28,6 @@ const emojis = emojiData.filter((emoji) =>
   categories.some((category) => category.group === emoji.group),
 )
 
-// O mesmo seletor serve ao campo de mensagem e ao "+" da barra de reações: só o gatilho muda.
 export function EmojiPicker({
   onSelect,
   returnFocus,

@@ -3,8 +3,6 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
 import { cn } from "cn"
 
-// Campo de busca com lista, com a mesma aparência do Input e do Select
-// (FormField do design system). Só as partes usadas pelo sistema.
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react"
 
 const Combobox = ComboboxPrimitive.Root

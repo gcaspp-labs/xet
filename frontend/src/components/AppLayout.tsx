@@ -72,7 +72,6 @@ const homeItems: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['supervisor', 'admin'] },
 ]
 
-// A interface só reflete as permissões; o backend recusa o acesso de quem não pode.
 const helpdeskItems: NavItem[] = [
   {
     to: '/atendimentos',
@@ -90,7 +89,6 @@ const helpdeskItems: NavItem[] = [
   { to: '/conexao', label: 'Conexão', icon: QrCode, roles: ['supervisor', 'admin'] },
 ]
 
-// Cadastro único de clientes: todos consultam; o backend restringe a edição de órgãos.
 const registryItems: NavItem[] = [
   { to: '/orgaos', label: 'Órgãos', icon: Landmark, roles: ['agent', 'supervisor', 'admin'] },
   { to: '/modulos', label: 'Módulos', icon: Boxes, roles: ['supervisor', 'admin'] },
@@ -257,7 +255,7 @@ function SettingsMenu({ role }: { role: Role }) {
               Sistema legado
             </DropdownMenuItem>
           )}
-          {/* A barra lateral fica aberta no celular: fechá-la desmontaria a janela. */}
+
           <DropdownMenuItem onClick={() => setChangingPassword(true)}>
             <KeyRound strokeWidth={1.7} aria-hidden />
             Alterar senha
@@ -279,7 +277,6 @@ function SettingsMenu({ role }: { role: Role }) {
   )
 }
 
-// Cabeçalho fixo: a marca e as notificações não mudam de lugar ao recolher a barra lateral.
 function AppHeader({ user }: { user: User }) {
   return (
     <header className="sticky top-0 z-20 flex h-(--header-height) shrink-0 items-center gap-2.5 border-b border-line bg-card px-2 md:px-4">

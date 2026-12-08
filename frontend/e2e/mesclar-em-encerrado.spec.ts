@@ -11,11 +11,6 @@ import {
   userPassword,
 } from './fixtures'
 
-// A ação Mesclar em encerrado do chamado em atendimento (#684, spec #681): o responsável escolhe
-// um atendimento encerrado do mesmo contato, setor e canal WhatsApp, com o último marcado, e a
-// conversa do chamado novo passa para ele. Depois da escolha, a janela pergunta se a resolução do
-// destino será editada (#685). Nada é reenviado ao 4R e a mesclagem não se desfaz.
-
 type ListTicket = {
   id: number
   protocol: string
@@ -23,16 +18,13 @@ type ListTicket = {
   contact: { name: string }
 }
 
-// Nome de exibição criado por seedSector: agent.<id>@e2e.test → "agent <id>".
 const agentNameOf = (email: string) => {
   const match = /^(agent2?)\.(\d+)@/.exec(email)
   return match ? `${match[1]} ${match[2]}` : email
 }
 
-// A janela troca de título a cada etapa (#685): a escolha, a pergunta da edição e a edição.
 const sheetOf = (page: Page) => page.getByRole('dialog')
 
-// Mesclar sem editar: depois da escolha, a pergunta da edição mantém a resolução do destino.
 async function mergeWithoutEditing(page: Page) {
   const sheet = sheetOf(page)
   await sheet.getByRole('button', { name: 'Continuar' }).click()
@@ -40,9 +32,6 @@ async function mergeWithoutEditing(page: Page) {
   await sheet.getByRole('button', { name: 'Mesclar sem editar' }).click()
 }
 
-// Um contato com dois atendimentos encerrados no WhatsApp, um registro por telefone e o chamado
-// novo assume pelo atendente do teste: é o caso da janela depois de assumir. O registro por
-// telefone nasce por último, para provar que ele não entra na escolha.
 async function seedClosedTargets(baseURL: string) {
   const { sector, agent, supervisor } = await seedSector(baseURL)
   const { id, phone } = unique()
@@ -93,7 +82,6 @@ async function seedClosedTargets(baseURL: string) {
   await receive('Segundo atendimento')
   const secondClosed = await close('Segunda via do boleto não gerada')
 
-  // Registro por telefone do mesmo contato: nasce encerrado, e a janela não o oferece.
   const now = new Date()
   const phoneTicket = await json<{ id: number; protocol: string }>(
     await api.post(`/api/sectors/${sector.id}/phone-tickets`, {
@@ -132,8 +120,6 @@ async function seedClosedTargets(baseURL: string) {
 
 type Seed = Awaited<ReturnType<typeof seedClosedTargets>>
 
-// A leitura de destinos com a situação do lançamento controlada pela tela, sem tocar na fila real
-// do 4R dos testes (o robô é o do adaptador falso).
 type MockLaunch = {
   status: string
   legacyNumber?: string | null
@@ -178,7 +164,6 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
 
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
-  // A lista é a dos encerrados do contato no setor e no WhatsApp: dois, sem o registro por telefone.
   await expect(sheet.getByRole('radio')).toHaveCount(2)
   await expect(sheet).toContainText('Atendimentos avulsos não entram.')
   await expect(sheet).not.toContainText('Atendimento avulso')
@@ -192,7 +177,6 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
     'A mesclagem não cria outro atendimento e não pode ser desfeita.',
   )
 
-  // O mais recente vem marcado e com a marca do último encerrado.
   const latest = sheet.locator('label').filter({ hasText: seed.secondClosed.protocol })
   await expect(latest).toContainText('Último encerrado')
   await expect(latest.getByRole('radio')).toBeChecked()
@@ -201,7 +185,6 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   ).not.toBeChecked()
 
   await sheet.getByRole('button', { name: 'Continuar' }).click()
-  // A pergunta da edição (#685): o destino continua encerrado e só a resolução pode mudar.
   const question = page.getByRole('dialog', { name: 'Editar a resolução?' })
   await expect(question).toContainText(
     `O atendimento ${seed.secondClosed.protocol} continua encerrado, com a resolução atual.`,
@@ -212,7 +195,6 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   await sheet.getByRole('button', { name: 'Mesclar sem editar' }).click()
   await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
 
-  // A ficha do destino abre com a conversa do chamado novo e o aviso da mesclagem.
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.secondClosed.id}$`))
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
   await expect(details).toContainText('Encerrado')
@@ -330,7 +312,6 @@ test('se o chamado for encerrado antes da confirmação, a mesclagem é recusada
 
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
-  // Outra pessoa encerra o chamado com a janela aberta; a confirmação chega tarde.
   ok(
     await page.request.post(`/api/tickets/${seed.newTicket.id}/cancel`, {
       data: { reason: '' },
@@ -347,9 +328,6 @@ test('se a mesclagem falhar, a janela recarrega a lista de encerrados', async ({
   baseURL,
 }) => {
   const seed = await seedClosedTargets(baseURL!)
-  // A janela mostrou um destino que o backend passou a recusar (aqui, um registro por telefone,
-  // que não recebe mesclagem): enquanto a confirmação não falha, a leitura devolve só ele; depois
-  // do erro, a recarga já traz os encerrados de WhatsApp do contato.
   const stale = {
     id: seed.phoneTicket.id,
     protocol: seed.phoneTicket.protocol,
@@ -383,7 +361,6 @@ test('se a mesclagem falhar, a janela recarrega a lista de encerrados', async ({
   )
   await expect(page).toHaveURL(new RegExp(`/chamados/${seed.newTicket.id}$`))
 
-  // A lista recarregada some com o destino recusado e volta ao último encerrado, que fica marcado.
   await expect(sheet.getByRole('radio')).toHaveCount(2)
   await expect(sheet).not.toContainText(seed.phoneTicket.protocol)
   await expect(
@@ -418,7 +395,6 @@ test('editar a resolução mescla com o texto novo e o histórico do destino mos
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
   const sheet = sheetOf(page)
   await sheet.getByRole('button', { name: 'Continuar' }).click()
-  // O aviso de auditoria aparece uma etapa só: na pergunta, não se repete na edição (#685).
   const question = page.getByRole('dialog', { name: 'Editar a resolução?' })
   await expect(question).toContainText(
     'Você pode editar mesmo sem ter sido o responsável pelo atendimento anterior.',
@@ -434,7 +410,6 @@ test('editar a resolução mescla com o texto novo e o histórico do destino mos
   const field = edit.getByLabel('Resolução do atendimento')
   await expect(field).toHaveValue('Resolvido com o contato.')
 
-  // Resolução vazia ou só com espaços não vai ao backend: a janela pede o texto.
   await field.fill('   ')
   await edit.getByRole('button', { name: 'Mesclar e editar a resolução' }).click()
   await expect(edit).toContainText('Preencha a resolução.')
@@ -445,7 +420,6 @@ test('editar a resolução mescla com o texto novo e o histórico do destino mos
   await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.secondClosed.id}$`))
 
-  // A ficha do destino mostra a resolução nova e o histórico com o motivo gerado da mesclagem.
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
   await expect(details).toContainText('Resolvido com o contato e a segunda via enviada.')
   const history = details.getByRole('list', { name: 'Histórico de alterações' })
@@ -524,7 +498,6 @@ test('a edição avisa o efeito em cada situação do lançamento', async ({ pag
 test('a recusa da mesclagem mantém o texto digitado no campo', async ({ page, baseURL }) => {
   const seed = await seedClosedTargets(baseURL!)
   let attempts = 0
-  // A primeira confirmação encontra o robô enviando o destino ao 4R (409); a segunda passa.
   await page.route(`**/api/tickets/${seed.newTicket.id}/merge-into-closed`, (route) => {
     attempts += 1
     if (attempts === 1) {
@@ -555,14 +528,12 @@ test('a recusa da mesclagem mantém o texto digitado no campo', async ({ page, b
   await field.fill(typed)
   await edit.getByRole('button', { name: 'Mesclar e editar a resolução' }).click()
 
-  // A recusa não fecha a janela, não volta a etapa e não troca o texto digitado (#685).
   await expect(edit).toBeVisible()
   await expect(edit).toContainText(
     'Este atendimento está sendo enviado ao sistema legado agora. Tente mesclar de novo em alguns minutos.',
   )
   await expect(field).toHaveValue(typed)
 
-  // Na segunda tentativa a mesclagem passa com o mesmo texto.
   await edit.getByRole('button', { name: 'Mesclar e editar a resolução' }).click()
   await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.secondClosed.id}$`))
@@ -585,17 +556,14 @@ test('no celular, no tema escuro e com texto grande a janela abre, prende o foco
   await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
-  // O foco inicial entra na escolha, e Esc não fecha a janela com bloqueio.
   await expect(sheet.getByRole('radio').first()).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(sheet).toBeVisible()
-  // Nada estoura a largura da tela no celular.
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   )
   expect(overflow).toBeLessThanOrEqual(0)
 
-  // A edição da resolução também cabe no celular, no tema escuro e com texto grande (#685).
   await sheet.getByRole('button', { name: 'Continuar' }).click()
   await page
     .getByRole('dialog', { name: 'Editar a resolução?' })

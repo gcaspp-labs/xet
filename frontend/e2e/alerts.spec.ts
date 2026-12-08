@@ -31,12 +31,8 @@ declare global {
   }
 }
 
-// O headless shell, padrão do Playwright, responde sempre "denied" em Notification.permission,
-// mesmo com a permissão concedida. O Chromium completo respeita a permissão.
 test.use({ channel: 'chromium' })
 
-// Os testes deste arquivo interceptam a fila do setor com `page.route()`; o hook do arquivo
-// desliga as rotas de todas as abas do contexto no fim de cada teste.
 unrouteAfterEach()
 
 async function phone(request: APIRequestContext, sectorId: number, action: string, data?: object) {
@@ -67,16 +63,12 @@ async function connectedSector(baseURL: string, request: APIRequestContext) {
   return seed
 }
 
-// A ordem importa: o socket é instrumentado antes de qualquer navegação, e a tela só é usada
-// depois que a fila carregou e o socket abriu.
 async function signInWhenLive(page: Page, email: string, password: string, sectorId: number) {
   await trackSocket(page)
   await signIn(page, email, password)
   await openWhenLive(page, sectorId)
 }
 
-// Registra as notificações, o som e o foco, e deixa o teste dizer se a aba está em segundo plano.
-// O Playwright mantém as abas sempre visíveis, e a escolha sobrevive ao recarregar a página.
 async function spyOnAlerts(page: Page) {
   await page.addInitScript(() => {
     window.__alerts = { notifications: [], beeps: 0, focuses: 0 }
@@ -120,8 +112,6 @@ async function setHidden(page: Page, hidden: boolean) {
   }, hidden)
 }
 
-// Troca a Badging API por um dublê antes de a página carregar, para conferir as chamadas do
-// ícone do app (spec #510) sem depender do sistema operacional. `clearAppBadge` vira `clear`.
 async function spyOnBadge(page: Page) {
   await page.addInitScript(() => {
     window.__badge = { calls: [] }
@@ -145,7 +135,6 @@ async function spyOnBadge(page: Page) {
 const lastBadge = async (page: Page) =>
   (await page.evaluate(() => window.__badge.calls)).at(-1) ?? null
 
-// Liga o número do setor pela API, como a tela de Conexão faz.
 async function connectSector(baseURL: string, sectorId: number) {
   const api = await apiRequest.newContext({ baseURL })
   try {
@@ -197,7 +186,6 @@ test('aba em segundo plano notifica só com o nome, aba visível não, e o cliqu
 
   await setHidden(page, true)
   await receive(request, sector.id, 'Bruno Oculto')
-  // Quando a notificação de Bruno aparece, a de Ana, se existisse, já estaria na lista.
   await expect.poll(() => notified(page)).toEqual(['Bruno Oculto'])
   const shown = await page.evaluate(() => {
     const { title, body, tag } = window.__alerts.notifications[0]
@@ -235,7 +223,6 @@ test('escolha sobrevive ao recarregar, e recarregar não notifica nem toca', asy
     page.getByRole('banner').getByRole('button', { name: /^Notificações, 1/ }),
   ).toBeVisible()
 
-  // O chamado seguinte prova que os alertas seguem ligados; o de Caio, se repetisse, estaria na lista.
   await receive(request, sector.id, 'Davi Depois')
   await expect.poll(() => notified(page)).toEqual(['Davi Depois'])
 
@@ -277,7 +264,6 @@ test('reconectar não notifica nem toca pelo que entrou durante a queda', async 
   await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(opened + 1)
   await expect(page).toHaveTitle('(1) Central de Atendimento', { timeout: 30_000 })
 
-  // O chamado seguinte prova que os alertas voltaram; o de Quim, se existisse, estaria na lista.
   await receive(request, sector.id, 'Rita Depois')
   await expect.poll(() => notified(page)).toEqual(['Rita Depois'])
   await expect.poll(() => beeps(page)).toBe(1)
@@ -290,7 +276,6 @@ test('opção desligada não notifica nem toca', async ({ page, context, request
   await signInWhenLive(page, agent, userPassword, sector.id)
   await setHidden(page, true)
 
-  // Desligadas desde o início: mesmo com a permissão concedida, o aviso na tela é o único efeito.
   await receive(request, sector.id, 'Elisa Desligada')
   await expect(page.getByText('Chamado recebido: Elisa Desligada')).toBeVisible()
 
@@ -300,7 +285,6 @@ test('opção desligada não notifica nem toca', async ({ page, context, request
   await expect.poll(() => notified(page)).toEqual(['Fabio Ligado'])
   await expect.poll(() => beeps(page)).toBe(1)
 
-  // Desligadas de novo: o chamado de Gil não alerta, e o de Helena prova que Gil já foi comparado.
   await setOption(page, browserOption, false)
   await setOption(page, soundOption, false)
   await receive(request, sector.id, 'Gil Desligado')
@@ -334,7 +318,6 @@ test('som sem interação com a página não quebra nada', async ({ page, reques
   await expect(page.getByText('Nenhum chamado esperando.')).toBeVisible()
   await setOption(page, soundOption, true)
 
-  // Recarregar zera a interação com a página.
   await openWhenLive(page, sector.id)
   await expect(page.getByText('Nenhum chamado esperando.')).toBeVisible()
   await receive(request, sector.id, 'Jonas Mudo')
@@ -371,7 +354,6 @@ test('duas abas não repetem o mesmo chamado, e a aba visível evita a notifica�
   await receive(request, sector.id, 'Lia Unica')
   await expect.poll(allNotified).toEqual(['Lia Unica'])
 
-  // Com uma aba visível, a de trás também fica quieta: quem alertaria é a aba que a pessoa já vê.
   await setHidden(page, false)
   await receive(request, sector.id, 'Mia Vista')
   await expect(page.getByText('Chamado recebido: Mia Vista')).toBeVisible()
@@ -396,8 +378,6 @@ test('voltar à aba durante a espera não notifica, e o som ainda toca', async (
   await setOption(page, soundOption, true)
   await setHidden(page, true)
 
-  // A volta acontece na própria página, assim que o aviso aparece: bem antes do fim da espera,
-  // mesmo com a máquina lenta.
   await page.evaluate(() => {
     const observer = new MutationObserver(() => {
       if (document.body.textContent?.includes('Chamado recebido: Sara Retorno')) {
@@ -412,7 +392,6 @@ test('voltar à aba durante a espera não notifica, e o som ainda toca', async (
   await expect(page.getByText('Chamado recebido: Sara Retorno')).toBeVisible()
   await expect.poll(() => beeps(page)).toBe(1)
 
-  // O chamado seguinte prova que os alertas seguem ligados; o de Sara, se existisse, estaria na lista.
   await setHidden(page, true)
   await receive(request, sector.id, 'Tito Oculto')
   await expect.poll(() => notified(page)).toEqual(['Tito Oculto'])
@@ -438,7 +417,6 @@ test('voltar a uma aba impede a notificação pendente na outra, com som único'
   await trackSocket(other)
   await openWhenLive(page, sector.id)
   await openWhenLive(other, sector.id, '/chamados')
-  // O navegador só libera o som depois de uma interação com a página.
   await other.locator('body').click({ position: { x: 1, y: 1 } })
   await page.bringToFront()
   await page.locator('body').click({ position: { x: 1, y: 1 } })
@@ -448,7 +426,6 @@ test('voltar a uma aba impede a notificação pendente na outra, com som único'
   const allNotified = async () => [...(await notified(page)), ...(await notified(other))]
   const allBeeps = async () => (await beeps(page)) + (await beeps(other))
 
-  // A resposta da fila chega depois nesta aba, e a pessoa volta a ela assim que vê o aviso.
   let delay = 120
   await page.route(`**/api/sectors/${sector.id}/tickets`, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, delay))
@@ -469,7 +446,6 @@ test('voltar a uma aba impede a notificação pendente na outra, com som único'
   await expect(other.getByText('Chamado recebido: Wagner Retorno')).toBeVisible()
   await expect.poll(allBeeps).toBe(1)
 
-  // A aba visível responde depois da espera da outra: a de trás continua sem notificar.
   delay = 1_500
   await receive(request, sector.id, 'Xenia Lenta')
   await expect(other.getByText('Chamado recebido: Xenia Lenta')).toBeVisible()
@@ -477,8 +453,6 @@ test('voltar a uma aba impede a notificação pendente na outra, com som único'
   await expect.poll(allBeeps).toBe(2)
   delay = 0
 
-  // O chamado seguinte prova que os alertas seguem ligados e únicos entre as abas; os anteriores,
-  // se tivessem notificado, estariam na lista.
   await setHidden(page, true)
   await receive(request, sector.id, 'Yara Oculta')
   await expect.poll(allNotified).toEqual(['Yara Oculta'])
@@ -505,14 +479,12 @@ test('fechar a aba que alertou não deixa a outra, atrasada, repetir o alerta', 
   await trackSocket(other)
   await openWhenLive(page, sector.id)
   await openWhenLive(other, sector.id, '/chamados')
-  // O navegador só libera o som depois de uma interação com a página.
   await other.locator('body').click({ position: { x: 1, y: 1 } })
   await page.bringToFront()
   await page.locator('body').click({ position: { x: 1, y: 1 } })
   await setHidden(page, true)
   await setHidden(other, true)
 
-  // A resposta da fila desta aba fica parada até a outra alertar e fechar.
   let open!: () => void
   const gate = new Promise<void>((resolve) => {
     open = resolve
@@ -529,8 +501,6 @@ test('fechar a aba que alertou não deixa a outra, atrasada, repetir o alerta', 
   await expect(other.getByText('Chamado recebido: Zeca Fechado')).toBeVisible()
   await other.unroute(`**/api/sectors/${sector.id}/tickets`)
 
-  // O chamado seguinte prova que os alertas seguem ligados; o de Zeca, se repetisse, já estaria
-  // na lista e no som.
   await receive(request, sector.id, 'Zilda Depois')
   await expect.poll(() => notified(other)).toEqual(['Zilda Depois'])
   await expect.poll(() => beeps(other)).toBe(1)
@@ -560,7 +530,6 @@ test('duas abas que alertam chamados diferentes ao mesmo tempo guardam as duas r
   await openWhenLive(page, sector.id)
   await openWhenLive(second, sector.id, '/chamados')
   await openWhenLive(late, sector.id, '/chamados')
-  // O navegador só libera o som depois de uma interação com a página.
   for (const tab of [late, second, page]) {
     await tab.bringToFront()
     await tab.locator('body').click({ position: { x: 1, y: 1 } })
@@ -569,8 +538,6 @@ test('duas abas que alertam chamados diferentes ao mesmo tempo guardam as duas r
     await setHidden(tab, true)
   }
 
-  // As duas primeiras abas recebem a fila juntas, cada uma vendo só um dos chamados novos: as
-  // duas reservam ao mesmo tempo, cada uma o seu. A terceira só recebe depois que elas fecham.
   const queue = `**/api/sectors/${sector.id}/tickets`
   let openFirst!: () => void
   const first = new Promise<void>((resolve) => {
@@ -616,8 +583,6 @@ test('duas abas que alertam chamados diferentes ao mesmo tempo guardam as duas r
   await expect(late.getByText('Chamado recebido: Dora Cruzada')).toBeVisible()
   await unrouteRoutes(late)
 
-  // O chamado seguinte prova que os alertas seguem ligados; os dois de antes, se repetissem, já
-  // estariam na lista e no som.
   await receive(request, sector.id, 'Edu Seguinte')
   await expect.poll(() => notified(late)).toEqual(['Edu Seguinte'])
   await expect.poll(() => beeps(late)).toBe(1)
@@ -642,10 +607,8 @@ test('mudar as opções numa aba vale na outra, sem abrir o menu nela', async ({
   await openWhenLive(other, sector.id, '/chamados')
   await setHidden(page, true)
   await setHidden(other, true)
-  // Com a outra aba na frente, o navegador atrasa os cliques nesta.
   await page.bringToFront()
 
-  // Espera a outra aba receber a mudança, para o chamado não chegar antes dela.
   await other.evaluate(() => {
     window.__stored = {}
     window.addEventListener('storage', (event) => {
@@ -667,7 +630,6 @@ test('mudar as opções numa aba vale na outra, sem abrir o menu nela', async ({
   await receive(request, sector.id, 'Ursula Desligada')
   await expect(other.getByText('Chamado recebido: Ursula Desligada')).toBeVisible()
 
-  // Religadas: o chamado de Vera alerta, e o de Ursula, se tivesse alertado, estaria na lista.
   await setOption(page, browserOption, true)
   await setOption(page, soundOption, true)
   await otherReceived('on')
@@ -687,7 +649,6 @@ test('administrador não recebe notificação nem som, mesmo com a escolha salva
   const { sector, supervisor } = await connectedSector(baseURL!, request)
   await context.grantPermissions(['notifications'])
   await spyOnAlerts(page)
-  // Escolha feita antes de o administrador perder as opções: ela continua no navegador.
   await page.addInitScript(() => {
     localStorage.setItem('alerts.browser', 'on')
     localStorage.setItem('alerts.sound', 'on')
@@ -705,8 +666,6 @@ test('administrador não recebe notificação nem som, mesmo com a escolha salva
   await setOption(other, soundOption, true)
   await setHidden(other, true)
 
-  // O supervisor é alertado, e o painel do administrador recebe o chamado. A espera cobre o atraso
-  // da aba em segundo plano (hiddenTabDelay, em alerts.ts), depois do qual o alerta já teria saído.
   await receive(request, sector.id, 'Olivia Fila')
   await expect.poll(() => notified(other)).toEqual(['Olivia Fila'])
   await expect.poll(() => beeps(other)).toBe(1)
@@ -786,7 +745,6 @@ test('endereço sem HTTPS explica por que não há notificação', async ({ page
     'aria-disabled',
     'true',
   )
-  // O som não depende de HTTPS.
   await expect(page.getByRole('menuitemcheckbox', { name: soundOption })).not.toHaveAttribute(
     'aria-disabled',
     'true',
@@ -840,7 +798,6 @@ test('ícone do app acompanha a fila e limpa quando ela esvazia', async ({
   const { sector, agent } = await connectedSector(baseURL!, request)
   await spyOnBadge(page)
   await signInWhenLive(page, agent, userPassword, sector.id)
-  // Zero limpa o ícone: com o sino montado e nada pendente, nunca aparece "0".
   await expect(page).toHaveTitle('Central de Atendimento')
   await expect.poll(() => lastBadge(page)).toEqual({ kind: 'clear' })
 
@@ -877,11 +834,9 @@ test('ícone do administrador conta só o número desconectado', async ({
   await signIn(page, admin.email, admin.password)
   const bell = page.getByRole('banner').getByRole('button', { name: /^Notificações/ })
   await expect(bell).toHaveAccessibleName('Notificações, 1 pendente')
-  // O 1 é o número desconectado; o chamado na fila não entra no ícone do administrador.
   await expect(page).toHaveTitle('(1) Central de Atendimento')
   await expect.poll(() => lastBadge(page)).toEqual({ kind: 'set', count: 1 })
 
-  // O número conecta: sem chamados para o administrador, o ícone limpa mesmo com a fila cheia.
   await connectSector(baseURL!, down.id)
   await phone(request, down.id, 'pair')
   await expect(page).toHaveTitle('Central de Atendimento')
@@ -895,7 +850,6 @@ test('fechar a janela do app limpa o ícone', async ({ page, request, baseURL })
   await receive(request, sector.id, 'Vitor Fila')
   await expect.poll(() => lastBadge(page)).toEqual({ kind: 'set', count: 1 })
 
-  // O navegador dispara `pagehide` ao fechar a janela; com o app fechado o número não se atualiza.
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')))
   await expect.poll(() => lastBadge(page)).toEqual({ kind: 'clear' })
 })
@@ -920,10 +874,8 @@ test('sem a Badging API o app segue sem erro no console', async ({ page, request
     })
   })
   await signInWhenLive(page, agent, userPassword, sector.id)
-  // A conferência começa depois do login: a tela de entrada consulta a sessão antes de entrar.
   errors.length = 0
   await receive(request, sector.id, 'Wagner Fila')
-  // O resto do sino e do título continua igual, e nada quebra sem a API.
   await expect(
     page.getByRole('banner').getByRole('button', { name: /^Notificações/ }),
   ).toHaveAccessibleName('Notificações, 1 pendente')

@@ -18,8 +18,6 @@ const initialView: View = { scale: MIN_ZOOM, x: 0, y: 0 }
 
 const barButton = 'text-on-overlay hover:bg-on-overlay/15 hover:text-on-overlay'
 
-// Imagem da conversa: a miniatura abre o visualizador por cima da tela, com zoom
-// pela roda e pelos botões, arrastar quando ampliada e o original em nova guia.
 export function ImageViewer({ src }: { src: string }) {
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<View>(initialView)
@@ -133,7 +131,7 @@ export function ImageViewer({ src }: { src: string }) {
               <X strokeWidth={1.7} />
             </DialogClose>
           </div>
-          {/* Clique na área vazia fecha; na imagem, não. */}
+
           <div
             className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-6"
             onClick={(event) => {
@@ -168,7 +166,6 @@ export function ImageViewer({ src }: { src: string }) {
   )
 }
 
-// Zoom limitado a 100%-500%; ao voltar a 100% a imagem recentraliza.
 function zoomTo(view: View, next: number): View {
   const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
   return scale === MIN_ZOOM ? initialView : { ...view, scale }

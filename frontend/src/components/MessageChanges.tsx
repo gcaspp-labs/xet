@@ -20,14 +20,12 @@ import {
   useMessageChanges,
 } from '@/lib/conversation'
 
-// Quem fez a alteração: o cliente, o celular do setor ou o XET (com o nome, quando se sabe).
 function by(change: MessageChange) {
   if (change.origin === 'customer') return 'pelo cliente'
   if (change.origin === 'phone') return 'pelo celular do setor'
   return change.author ? `pelo XET, por ${change.author.name}` : 'pelo XET'
 }
 
-// O apelido gravado no envio vem em negrito, como no balão da conversa.
 function MessageVersionContent({ body }: { body: string }) {
   const prefix = body.match(/^\*([^*\n]+:)\*(?:\n|$)/)
   return (
@@ -44,8 +42,6 @@ function MessageVersionContent({ body }: { body: string }) {
   )
 }
 
-// Só leitura: as versões conhecidas da mensagem, da original à atual, e a exclusão, quando houve,
-// com o horário, quem fez e o alcance. Nenhuma ação de alterar, restaurar ou reenviar.
 export function MessageChangesDialog({
   message,
   ticketId,
@@ -57,7 +53,6 @@ export function MessageChangesDialog({
 }) {
   const { data: changes, error, isPending } = useMessageChanges(ticketId, message.id)
   const versions = changes?.filter((change) => change.kind !== 'deletion') ?? []
-  // A atual é a última versão gravada, e só ela leva a etiqueta.
   const current = versions.length > 1 ? versions[versions.length - 1].id : null
   const deletion = changes?.find((change) => change.kind === 'deletion')
   const deletionScope = message.deletion?.scope ?? deletion?.scope
@@ -139,7 +134,7 @@ export function MessageChangesDialog({
               )}
             </ol>
           )}
-          {/* O cartão de contato não tem texto: o conteúdo preservado aparece com o cartão. */}
+
           {message.type === 'contact' &&
             message.contactCards &&
             message.contactCards.length > 0 && (

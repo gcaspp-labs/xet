@@ -57,7 +57,6 @@ test('"Sistema" segue o sistema operacional', async ({ page }) => {
   const html = page.locator('html')
   const body = page.locator('body')
 
-  // Sem escolha, vale Sistema.
   await page.getByRole('button', { name: 'Configurações' }).click()
   await expect(page.getByRole('menuitemradio', { name: 'Sistema' })).toBeChecked()
   await page.keyboard.press('Escape')
@@ -83,7 +82,6 @@ test('tema é aplicado antes de o aplicativo carregar', async ({ page }) => {
   await page.goto('/login')
   await page.evaluate(() => localStorage.setItem('theme', 'dark'))
 
-  // Sem o JavaScript do aplicativo, só o script de index.html pode aplicar o tema.
   await page.route(/\.(js|tsx?)(\?.*)?$/, (route) => route.abort())
   await page.reload({ waitUntil: 'commit' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -146,8 +144,6 @@ test('menu de configurações funciona na gaveta do celular', async ({ page }) =
   await expect(page).toHaveURL(/\/login$/)
 })
 
-// Camada de cinza do projeto (index.css): fundo da página, cartão e cabeçalho de tabela se distinguem.
-// O alto contraste fica como estava: página e cartão brancos (ou pretos) e cabeçalho sem fundo.
 const transparent = 'rgba(0, 0, 0, 0)'
 const grayLayers = [
   {
@@ -198,7 +194,6 @@ for (const layer of grayLayers) {
     )
     await signIn(page, admin.email, admin.password)
 
-    // Dashboard e Atendimentos: fundo da página e cartão.
     for (const screen of ['/dashboard', '/atendimentos']) {
       await page.goto(screen)
       await expect(page.locator('[data-slot="card"]').first()).toBeVisible()
@@ -209,7 +204,6 @@ for (const layer of grayLayers) {
       )
     }
 
-    // Uma tela com tabela sempre preenchida (o setor acima), para o cabeçalho.
     await page.goto('/admin/setores')
     await expect(page.locator('[data-slot="table-header"]').first()).toBeVisible()
     await expect(page.locator('[data-slot="table-header"]').first()).toHaveCSS(

@@ -3,9 +3,6 @@
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete"
 import { cn } from "cn"
 
-// Campo de texto com sugestões, que aceita um texto fora da lista, com a mesma
-// aparência do Combobox (design.md, Assunto do formulário). Só as partes usadas
-// pelo sistema.
 import { ChevronDownIcon } from "lucide-react"
 
 const Autocomplete = AutocompletePrimitive.Root

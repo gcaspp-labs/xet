@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-// Os ícones do design system instalado; o manifest e o index.html têm que servir os mesmos bytes.
 const designSystemAsset = (name: string) =>
   fileURLToPath(
     new URL(
@@ -17,14 +16,12 @@ test('o manifest instala o app com nome, cores e ícones do design system', asyn
 }) => {
   await page.goto('/')
   const manifestLink = page.locator('link[rel="manifest"]')
-  // Sem as credenciais o navegador busca o manifest sem o cookie do Cloudflare Access.
   await expect(manifestLink).toHaveAttribute('href', '/manifest.json')
   await expect(manifestLink).toHaveAttribute('crossorigin', 'use-credentials')
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
     'href',
     '/apple-touch-icon.png',
   )
-  // Vale o "Instalar app" do navegador: o sistema não tem botão próprio.
   await expect(page.getByRole('button', { name: /instalar/i })).toHaveCount(0)
 
   const response = await request.get('/manifest.json')
@@ -63,10 +60,8 @@ test('o service worker registra, controla a página e não guarda nada', async (
   const response = await request.get('/sw.js')
   expect(response.ok()).toBeTruthy()
   expect(response.headers()['content-type']).toContain('javascript')
-  // O service worker é servido sem cache longo, para um deploy novo valer na hora.
   expect(response.headers()['cache-control'] ?? '').not.toContain('max-age')
   const source = await response.text()
-  // Sem nada guardado: nem tela, nem resposta da API.
   expect(source).not.toContain('caches')
   expect(source).not.toContain('cache.add')
 
@@ -79,7 +74,6 @@ test('o service worker registra, controla a página e não guarda nada', async (
   expect(registration.scriptURL).toContain('/sw.js')
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
 
-  // Com o service worker ativo, recarregar mostra a versão servida pela rede, como antes.
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible()

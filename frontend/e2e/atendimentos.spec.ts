@@ -27,7 +27,6 @@ async function agentApi(baseURL: string, email: string) {
   return api
 }
 
-// Mensagem de um contato, simulada pelo adaptador falso do backend.
 async function receive(api: APIRequestContext, sectorId: number, phone: string, name: string) {
   ok(
     await api.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
@@ -36,17 +35,14 @@ async function receive(api: APIRequestContext, sectorId: number, phone: string, 
   )
 }
 
-// O chamado aberto do contato na fila do setor.
 async function queued(api: APIRequestContext, sectorId: number, name: string) {
   const tickets = await json<Ticket[]>(await api.get(`/api/sectors/${sectorId}/tickets`))
   return tickets.find((ticket) => ticket.contact.name === name)!
 }
 
-// Telefone único por teste: o id do teste mais um deslocamento, com 9 dígitos.
 const phoneOf = (id: string, offset: number) =>
   `5511${String(Number(id) + offset).padStart(9, '0')}`
 
-// Os chamados de um setor, na ordem em que foram encerrados: o mais recente é o último.
 async function seedHistory(baseURL: string) {
   const origin = await seedSector(baseURL)
   const destination = await seedSector(baseURL)
@@ -83,7 +79,6 @@ async function seedHistory(baseURL: string) {
     { name: `Lúcia Alves ${id}`, phone: phoneOf(id, 2), org: 0 },
     { name: `Marcos Lima ${id}`, phone: phoneOf(id, 3), org: 1 },
   ]
-  // O quinto contato continua com o chamado aberto.
   const openPerson = { name: `Aberto Pereira ${id}`, phone: phoneOf(id, 4), org: 0 }
   const organizations = await seedDirectory(
     baseURL,
@@ -162,7 +157,6 @@ async function seedHistory(baseURL: string) {
   }
 }
 
-// Entra e abre Atendimentos.
 async function openList(page: Page, email: string, password: string) {
   await login(page, email, password)
   await expect(page).not.toHaveURL(/\/login$/)
@@ -178,7 +172,6 @@ async function choose(page: Page, label: string, option: string | RegExp) {
   await page.getByRole('option', { name: option }).click()
 }
 
-// Id do contato cadastrado com o nome informado, pela busca da lista.
 async function contactIdOf(baseURL: string, name: string) {
   const api = await adminApi(baseURL)
   const response = await api.get(`/api/contacts?q=${encodeURIComponent(name)}`)
@@ -190,8 +183,6 @@ async function contactIdOf(baseURL: string, name: string) {
   return contact!.id
 }
 
-// Um setor com um chamado de WhatsApp encerrado e um registro por telefone do mesmo
-// contato e órgão, para a lista, o filtro Canal e o histórico (ação da API de #316).
 async function seedPhoneRecord(baseURL: string) {
   const origin = await seedSector(baseURL)
   const { id } = unique()
@@ -226,7 +217,6 @@ async function seedPhoneRecord(baseURL: string) {
       },
     }),
   )
-  // Ligação de meia hora, encerrada há um minuto.
   const ended = new Date(Date.now() - 60_000)
   const started = new Date(ended.getTime() - 30 * 60_000)
   const registered = await json<{ id: number; protocol: string }>(
@@ -247,9 +237,6 @@ async function seedPhoneRecord(baseURL: string) {
   return { origin, id, contact, module, organization, whatsapp, phone: registered }
 }
 
-// Um setor com dois atendimentos encerrados do mesmo contato: no primeiro o termo está
-// numa mensagem recebida e no nome; no segundo, só no nome. Serve para o achado da busca.
-// `bodies` deixa o teste trocar as mensagens (dois achados, por exemplo).
 async function seedSearchMatch(
   baseURL: string,
   bodies = ['A taxa do boleto do Souza está isenta', 'Olá, preciso de ajuda'],
@@ -306,13 +293,11 @@ test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta 
   await openList(page, h.origin.agent, userPassword)
   await expect(bodyRows(page)).toHaveCount(2)
 
-  // Só o atendimento avulso ganha a marca; o de WhatsApp fica como sempre.
   const phoneRow = bodyRows(page).filter({ hasText: h.phone.protocol })
   await expect(phoneRow.getByText('Avulso', { exact: true })).toBeVisible()
   const whatsappRow = bodyRows(page).filter({ hasText: h.whatsapp.protocol })
   await expect(whatsappRow.getByText('Avulso', { exact: true })).toHaveCount(0)
 
-  // O filtro Canal recorta a lista no servidor, fica no endereço e sobrevive a recarregar.
   await choose(page, 'Canal', 'Avulso')
   await expect(page).toHaveURL(/canal=avulso/)
   await expect(bodyRows(page)).toHaveCount(1)
@@ -321,7 +306,6 @@ test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta 
   await expect(page).toHaveURL(/canal=avulso/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
-  // Link guardado com o valor antigo cai no mesmo filtro.
   await page.goto(`${baseURL}/atendimentos?canal=telefone`)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
@@ -331,13 +315,10 @@ test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta 
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(h.whatsapp.protocol)
 
-  // "Todos" volta à lista inteira, sem o canal no endereço.
   await choose(page, 'Canal', 'Todos')
   await expect(page).not.toHaveURL(/canal=/)
   await expect(bodyRows(page)).toHaveCount(2)
 
-  // Um canal desconhecido digitado no endereço é ignorado: a lista inteira, e a consulta
-  // não leva um canal vazio.
   const channelQueries: string[] = []
   page.on('request', (request) => {
     const url = new URL(request.url())
@@ -359,7 +340,6 @@ test('a ficha do atendimento avulso não tem conversa, e a correção salva com 
   await bodyRows(page).filter({ hasText: h.phone.protocol }).getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${h.phone.id}$`))
 
-  // No lugar da conversa, o aviso com o atendimento; sem área de mensagens nem campo de envio.
   const panel = page.getByRole('region', { name: 'Atendimento avulso' })
   await expect(panel).toBeVisible()
   await expect(panel).toContainText('Atendimento avulso, sem conversa')
@@ -371,7 +351,6 @@ test('a ficha do atendimento avulso não tem conversa, e a correção salva com 
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
   await expect(page.getByRole('status', { name: 'Só leitura' })).toHaveCount(0)
 
-  // Os dados do registro como os outros encerrados, com o Canal junto da Situação.
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
   await expect(details).toContainText(h.contact)
   await expect(details).toContainText('Canal')
@@ -381,7 +360,6 @@ test('a ficha do atendimento avulso não tem conversa, e a correção salva com 
   await expect(details).toContainText('Contracheque')
   await expect(details).toContainText('Orientado por telefone.')
 
-  // A correção funciona igual, e sem motivo é recusada.
   await page.getByRole('button', { name: 'Corrigir' }).click()
   const sheet = page.getByRole('dialog', { name: 'Corrigir atendimento' })
   await sheet.getByLabel('Assunto').fill('Segunda via do contracheque')
@@ -389,12 +367,10 @@ test('a ficha do atendimento avulso não tem conversa, e a correção salva com 
   await expect(sheet).toContainText('Informe o motivo da correção.')
   await sheet.getByLabel('Motivo da correção').fill('Assunto registrado errado.')
   await sheet.getByRole('button', { name: 'Salvar correção' }).click()
-  // O assunto alterado não está na lista do setor: a janela pergunta antes de gravar.
   await sheet.getByRole('button', { name: 'Não adicionar' }).click()
   await expect(page.getByText('Atendimento corrigido')).toBeVisible()
   await expect(sheet).toHaveCount(0)
 
-  // O histórico do contato e o do órgão mostram o registro com a marca Avulso.
   await page.getByRole('tab', { name: 'Histórico' }).click()
   const contactHistory = page.getByRole('list', { name: 'Chamados do contato' })
   await expect(contactHistory).toContainText(h.phone.protocol)
@@ -414,8 +390,6 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   await expect(page).toHaveURL(/\/atendimentos$/)
   await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
 
-  // Encerrado pelo atendente, cancelado e transferido; o chamado aberto não entra.
-  // O mais recente primeiro: transferido, cancelado, Paulo e Rita.
   const names = h.people.map((person) => person.name)
   await expect(bodyRows(page)).toHaveCount(4)
   await expect(bodyRows(page).nth(0)).toContainText(names[3])
@@ -425,7 +399,6 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   await expect(page.getByText(h.openPerson.name)).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'Paginação' })).toHaveCount(0)
 
-  // Cada linha traz protocolo, data do encerramento, contato, órgão, responsável, assunto, módulos e situação.
   const rita = bodyRows(page).nth(3)
   await expect(rita).toContainText(h.tickets[0].protocol)
   await expect(rita).toContainText(/Hoje \d{2}:\d{2}/)
@@ -440,7 +413,6 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   await expect(bodyRows(page).nth(1)).toContainText('Cancelado')
   await expect(bodyRows(page).nth(0)).toContainText('Transferido')
   await expect(bodyRows(page).nth(0)).toContainText(`para ${h.destination.sector.name}`)
-  // Atendente não vê a coluna Setor, e as colunas ordenam, menos Módulos.
   const header = page.getByRole('table').locator('thead')
   await expect(header.getByRole('columnheader', { name: 'Setor' })).toHaveCount(0)
   for (const name of [
@@ -457,7 +429,6 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   await expect(header.getByRole('columnheader', { name: 'Módulos' })).toBeVisible()
   await expect(header.getByRole('button', { name: 'Módulos' })).toHaveCount(0)
 
-  // Sem seletor de situação, sem Novo chamado e sem os cartões antigos.
   await expect(page.getByRole('combobox', { name: 'Situação' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Novo chamado|Nova conversa/ })).toHaveCount(0)
   for (const title of [
@@ -468,13 +439,11 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   ]) {
     await expect(page.getByRole('region', { name: title })).toHaveCount(0)
   }
-  // Abre em todo o período.
   await expect(page.getByRole('button', { name: 'Todo o período' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
 
-  // Outro atendente do mesmo setor vê a mesma lista; o endereço não troca de setor.
   await page.goto(`/atendimentos?setor=${h.destination.sector.id}`)
   await expect(bodyRows(page)).toHaveCount(4)
   await expect(page.getByRole('combobox', { name: 'Setor' })).toHaveCount(0)
@@ -487,7 +456,6 @@ test('atendente de outro setor não vê o histórico deste', async ({ page, base
   await openList(page, h.destination.agent, userPassword)
   await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
   await expect(rows(page)).toHaveCount(0)
-  // A API recusa o setor dos outros, por mais que o endereço peça.
   const response = await page.request.get(`/api/closed-tickets?sectorId=${h.origin.sector.id}`)
   expect(response.status()).toBe(403)
   await h.firstApi.dispose()
@@ -503,7 +471,6 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   const [rita, paulo, lucia] = h.people
   const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
 
-  // Busca: protocolo, contato, telefone ou órgão.
   await search.fill(h.tickets[1].protocol)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(paulo.name)
@@ -520,14 +487,12 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(bodyRows(page)).toHaveCount(4)
   await expect(page).not.toHaveURL(/busca/)
 
-  // Responsável.
   await choose(page, 'Responsável', h.secondName)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(paulo.name)
   await choose(page, 'Responsável', 'Todos os responsáveis')
   await expect(bodyRows(page)).toHaveCount(4)
 
-  // Módulo: texto contido, com sugestões, sem acentos nem maiúsculas; basta um dos módulos do chamado.
   const module = page.getByRole('combobox', { name: 'Módulo' })
   await module.fill('FOL')
   await expect(page.getByRole('option', { name: 'Folha' })).toBeVisible()
@@ -538,10 +503,8 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await module.fill('patrimonio')
   await expect(page.getByRole('option', { name: 'Patrimônio' })).toBeVisible()
   await page.keyboard.press('Escape')
-  // O transferido (Marcos) não tem módulos: só Paulo atendeu Patrimônio.
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(paulo.name)
-  // Um texto que está no nome de mais de um módulo traz os chamados de qualquer um deles, uma vez só.
   await module.fill('o')
   await page.keyboard.press('Escape')
   await expect(bodyRows(page)).toHaveCount(2)
@@ -550,10 +513,8 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(bodyRows(page)).toHaveCount(4)
   await expect(page).not.toHaveURL(/modulo/)
 
-  // Assunto: texto contido, com sugestões, sem acentos nem maiúsculas.
   const subject = page.getByRole('combobox', { name: 'Assunto' })
   await subject.fill('FERIAS')
-  // Com a lista de sugestões aberta, o resto da página fica fora da árvore de acessibilidade.
   await expect(page.getByRole('option', { name: 'Férias do servidor' })).toBeVisible()
   await page.getByRole('option', { name: 'Férias do servidor' }).click()
   await expect(page).toHaveURL(/assunto=F%C3%A9rias/)
@@ -563,7 +524,6 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await page.keyboard.press('Escape')
   await expect(bodyRows(page)).toHaveCount(4)
 
-  // Período: o encerramento foi agora, então Hoje traz tudo; um dia passado, nada.
   await page.getByRole('button', { name: 'Hoje', exact: true }).click()
   await expect(page).toHaveURL(/periodo=hoje/)
   await expect(bodyRows(page)).toHaveCount(4)
@@ -587,9 +547,6 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(page.getByLabel('Fim')).toHaveValue('')
   await expect(bodyRows(page)).toHaveCount(4)
 
-  // Tudo junto, e o endereço guarda: recarregar traz a mesma lista e os mesmos campos.
-  // A tela monta o endereço novo a partir do que já desenhou, então cada mudança espera a tela
-  // mostrar a anterior: uma mudança feita antes disso apagaria a anterior do endereço.
   await page.getByRole('button', { name: '7 dias' }).click()
   await expect(page.getByRole('button', { name: '7 dias' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('combobox', { name: 'Módulo' }).fill('folha')
@@ -628,18 +585,15 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   )
   const [withText, onlyName] = h.closed
 
-  // Só a mensagem tem "boleto": a linha mostra a origem e o trecho, com o termo destacado.
   await search.fill('boleto')
   const table = page.getByRole('table')
   await expect(table).toContainText(withText.protocol)
   await expect(table).not.toContainText(onlyName.protocol)
   await expect(table).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
   await expect(table.locator('mark')).toHaveText('boleto')
-  // O achado não vira um segundo link para o leitor de tela: só o protocolo é acessível.
   await expect(table.getByRole('link')).toHaveCount(1)
   await expect(page).toHaveURL(/busca=boleto/)
 
-  // O mouse sobre o achado pinta a linha inteira: a do atendimento e a do achado, na mesma cor.
   const rows = table.locator('tbody').getByRole('row')
   await expect(rows).toHaveCount(2)
   const backgrounds = () =>
@@ -653,7 +607,6 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
     .poll(async () => (await backgrounds()).every((color) => color !== transparent))
     .toBe(true)
   expect(new Set(await backgrounds()).size).toBe(1)
-  // E o contrário também: o mouse na linha do atendimento pinta o achado.
   await rows.nth(0).hover()
   await expect
     .poll(async () => {
@@ -662,18 +615,15 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
     })
     .toBe(true)
 
-  // O termo está no nome do contato e na mensagem: o achado aparece mesmo assim.
   await search.fill('souza')
   await expect(table).toContainText(withText.protocol)
   await expect(table).toContainText(onlyName.protocol)
   await expect(table.locator('mark')).toHaveText('Souza')
 
-  // Com 2 letras a busca não olha o conteúdo: o nome casa, mas não há achado.
   await search.fill('so')
   await expect(table.locator('mark')).toHaveCount(0)
   await expect(table).not.toContainText('Mensagem:')
 
-  // Voltar de um atendimento mantém a busca no endereço e o achado na linha.
   await search.fill('boleto')
   await table.getByRole('link', { name: withText.protocol }).click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${withText.id}$`))
@@ -682,13 +632,11 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   await expect(search).toHaveValue('boleto')
   await expect(page.getByRole('table').locator('mark')).toHaveText('boleto')
 
-  // Clicar no achado também abre o atendimento.
   await page.getByRole('table').getByText('Mensagem:').click({ force: true })
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${withText.id}$`))
   await page.goBack()
   await expect(page).toHaveURL(/busca=boleto/)
 
-  // No celular a listagem vira cartões, com o achado no fim do cartão.
   await page.setViewportSize({ width: 390, height: 844 })
   const cards = page.getByRole('list', { name: 'Atendimentos' })
   await expect(page.getByRole('table')).toHaveCount(0)
@@ -701,7 +649,6 @@ test('o destaque do mouse fica no atendimento apontado, sem pintar os de baixo',
   page,
   baseURL,
 }) => {
-  // Dois atendimentos com achado: o mouse no primeiro não pode pintar o achado do segundo.
   const h = await seedSearchMatch(baseURL!, [
     'A taxa do boleto está isenta',
     'O boleto de ontem já foi pago',
@@ -717,7 +664,6 @@ test('o destaque do mouse fica no atendimento apontado, sem pintar os de baixo',
       elements.map((element) => getComputedStyle(element).backgroundColor),
     )
   const transparent = 'rgba(0, 0, 0, 0)'
-  // O par `first`/`first + 1` pintado na mesma cor, e todas as outras linhas sem fundo.
   const onlyPairPainted = async (first: number) => {
     const colors = await backgrounds()
     const pair = colors.slice(first, first + 2)
@@ -747,7 +693,6 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
   }
   const header = (name: string) => page.getByRole('table').getByRole('button', { name })
 
-  // Padrão: Data, mais recente primeiro; clicar inverte.
   await expect(page.getByRole('columnheader', { name: 'Data' })).toHaveAttribute(
     'aria-sort',
     'descending',
@@ -759,7 +704,6 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
   await expect(page).not.toHaveURL(/direcao/)
   await order(marcos, lucia, paulo, rita)
 
-  // Outra coluna começa crescente; o nome do contato desempata a ordem alfabética: Lúcia, Marcos, Paulo, Rita.
   await header('Contato').click()
   await expect(page).toHaveURL(/ordem=contato/)
   await expect(page.getByRole('columnheader', { name: 'Contato' })).toHaveAttribute(
@@ -770,7 +714,6 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
   await header('Contato').click()
   await expect(page).toHaveURL(/direcao=desc/)
   await order(rita, paulo, marcos, lucia)
-  // Voltar para Data, vindo de outra coluna, começa crescente; a abertura decrescente é só a inicial.
   await header('Data').click()
   await expect(page).not.toHaveURL(/ordem=/)
   await expect(page).toHaveURL(/direcao=asc/)
@@ -780,14 +723,11 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
   )
   await order(rita, paulo, lucia, marcos)
 
-  // Situação: Cancelado, Encerrado e Encerrado, Transferido.
   await header('Situação').click()
   await expect(bodyRows(page).first()).toContainText('Cancelado')
   await expect(bodyRows(page).last()).toContainText('Transferido')
-  // Assunto: os sem assunto (cancelado e transferido) ficam por último.
   await header('Assunto').click()
   await order(rita, paulo, lucia, marcos)
-  // Responsável e órgão.
   await header('Órgão').click()
   await expect(bodyRows(page).first()).toContainText(`Prefeitura de Itu ${h.id}`)
   await header('Órgão').click()
@@ -813,19 +753,16 @@ test('no celular os cartões ordenam pelo controle acima da lista', async ({ pag
   const invert = (direction: 'crescente' | 'decrescente') =>
     page.getByRole('button', { name: new RegExp(`^Ordem ${direction}, inverter`) })
 
-  // No computador não há esse controle: quem ordena é o cabeçalho da tabela.
   await expect(sorter).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('table')).toHaveCount(0)
 
-  // Padrão: Data, mais recente primeiro; a seta inverte para a mais antiga primeiro.
   await expect(sorter).toContainText('Data')
   await order(marcos, lucia, paulo, rita)
   await invert('decrescente').click()
   await expect(page).toHaveURL(/direcao=asc/)
   await order(rita, paulo, lucia, marcos)
 
-  // Outra coluna começa crescente, com o estado no endereço como no cabeçalho.
   await choose(page, 'Ordenar por', 'Contato')
   await expect(page).toHaveURL(/ordem=contato/)
   await expect(page).not.toHaveURL(/direcao=/)
@@ -834,13 +771,11 @@ test('no celular os cartões ordenam pelo controle acima da lista', async ({ pag
   await expect(page).toHaveURL(/direcao=desc/)
   await order(rita, paulo, marcos, lucia)
 
-  // Voltar para Data, vindo de outra coluna, começa crescente e sai da coluna padrão.
   await choose(page, 'Ordenar por', 'Data')
   await expect(page).not.toHaveURL(/ordem=/)
   await expect(page).toHaveURL(/direcao=asc/)
   await order(rita, paulo, lucia, marcos)
 
-  // A ordem escolhida fica no endereço e sobrevive ao recarregar.
   await page.reload()
   await order(rita, paulo, lucia, marcos)
 })
@@ -891,7 +826,6 @@ test('20 por página, e página e filtro sobrevivem ao recarregar', async ({ pag
   await openList(page, origin.agent, userPassword)
   await expect(bodyRows(page)).toHaveCount(20)
   await expect(page.getByText('Página 1 de 2 · 21 chamados')).toBeVisible()
-  // O mais recente primeiro: o último encerrado abre a primeira página; o primeiro, a segunda.
   await expect(bodyRows(page).first()).toContainText(people[20].name)
   await page.getByRole('button', { name: 'Próxima' }).click()
   await expect(page).toHaveURL(/pagina=2/)
@@ -902,7 +836,6 @@ test('20 por página, e página e filtro sobrevivem ao recarregar', async ({ pag
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(page.getByText('Página 2 de 2 · 21 chamados')).toBeVisible()
 
-  // Mudar o filtro ou a ordem volta à primeira página; página além da última cai na última.
   await page.getByRole('searchbox', { name: 'Buscar chamados' }).fill('Contato 0')
   await expect(page).not.toHaveURL(/pagina/)
   await expect(bodyRows(page)).toHaveCount(9)
@@ -925,7 +858,6 @@ test('administrador vê o setor, e responsável e módulo só abrem depois de es
   const assignee = page.getByRole('combobox', { name: 'Responsável' })
   const module = page.getByRole('combobox', { name: 'Módulo' })
 
-  // Todos os setores: os dois travados, com a dica, e a coluna Setor na tabela.
   await expect(sector).toHaveText(/Todos os setores/)
   await expect(assignee).toBeDisabled()
   await expect(assignee).toHaveText(/Escolha um setor/)
@@ -933,7 +865,6 @@ test('administrador vê o setor, e responsável e módulo só abrem depois de es
   await expect(module).toHaveAttribute('placeholder', 'Escolha um setor')
   await expect(page.getByRole('table').getByRole('columnheader', { name: 'Setor' })).toBeVisible()
 
-  // Um setor: a lista é dele, e os dois filtros abrem.
   await choose(page, 'Setor', h.origin.sector.name)
   await expect(page).toHaveURL(new RegExp(`setor=${h.origin.sector.id}`))
   await expect(bodyRows(page)).toHaveCount(4)
@@ -941,8 +872,6 @@ test('administrador vê o setor, e responsável e módulo só abrem depois de es
   await expect(assignee).toBeEnabled()
   await expect(module).toBeEnabled()
   await choose(page, 'Responsável', h.secondName)
-  // A tela monta o endereço novo a partir do que já desenhou: o módulo só vem depois de ela
-  // mostrar o responsável, ou o apagaria do endereço.
   await expect(assignee).toHaveText(new RegExp(h.secondName))
   await module.fill('folha')
   await page.keyboard.press('Escape')
@@ -950,20 +879,17 @@ test('administrador vê o setor, e responsável e módulo só abrem depois de es
   await expect(page).toHaveURL(/responsavel=\d+/)
   await expect(page).toHaveURL(/modulo=folha/)
 
-  // Trocar de setor limpa os dois.
   await choose(page, 'Setor', h.destination.sector.name)
   await expect(assignee).toHaveText(/Todos os responsáveis/)
   await expect(module).toHaveValue('')
   await expect(page).not.toHaveURL(/responsavel|modulo/)
   await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
 
-  // De volta a todos os setores, os dois travam de novo.
   await choose(page, 'Setor', 'Todos os setores')
   await expect(assignee).toBeDisabled()
   await expect(module).toBeDisabled()
   await expect(page).not.toHaveURL(/setor=/)
 
-  // Endereço com responsável e sem setor não vale: a API recusaria, e a tela ignora.
   await page.goto('/atendimentos?responsavel=1&modulo=folha')
   await expect(assignee).toBeDisabled()
   await expect(module).toBeDisabled()
@@ -983,19 +909,16 @@ test('clicar na linha abre a ficha só leitura em /atendimentos/:id, e voltar ma
   await search.fill(h.people[1].name)
   await expect(bodyRows(page)).toHaveCount(1)
 
-  // Um clique fora do link, na célula do órgão, também abre: a linha inteira é clicável.
   await bodyRows(page).first().getByText(`Prefeitura de Salto ${h.id}`).click({ force: true })
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${h.tickets[1].id}$`))
   await expect(page.getByRole('status', { name: 'Só leitura' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
 
-  // Voltar traz a mesma busca e a mesma lista.
   await page.goBack()
   await expect(page).toHaveURL(/busca=/)
   await expect(search).toHaveValue(h.people[1].name)
   await expect(bodyRows(page)).toHaveCount(1)
 
-  // Pelo teclado, o protocolo é um link de verdade.
   await bodyRows(page).first().getByRole('link', { name: h.tickets[1].protocol }).focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${h.tickets[1].id}$`))
@@ -1053,7 +976,6 @@ test('a imagem do chamado encerrado também abre ampliada em /atendimentos/:id',
         contactName: `Rita ${id}`,
         type: 'image',
         body: 'Foto do recibo',
-        // PNG de 1×1 pixel, para a imagem carregar de verdade.
         media: {
           data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
           mimeType: 'image/png',
@@ -1118,7 +1040,6 @@ test('o documento do chamado encerrado tem Visualizar e Baixar, e o .docx só Ba
         contactName: `Rita ${id}`,
         type: 'document',
         body: 'Segue o contrato',
-        // O PDF abre no navegador e ganha as duas ações; o .docx, que não abre, só "Baixar".
         media: {
           data: Buffer.from('%PDF-1.7 contrato').toString('base64'),
           mimeType: 'application/pdf',
@@ -1191,7 +1112,6 @@ test('etapa transferida sem formulário aparece com Transferido e o destino, sem
   const { contact, origin, destination } = await seedTransferredTicket(baseURL!)
   await openList(page, origin.agent, userPassword)
 
-  // A linha traz a situação e o setor de destino; assunto e módulos ficam vazios.
   await expect(bodyRows(page)).toHaveCount(1)
   const row = bodyRows(page).first()
   await expect(row).toContainText(contact)
@@ -1201,7 +1121,6 @@ test('etapa transferida sem formulário aparece com Transferido e o destino, sem
   await expect(cells.nth(5)).toHaveText('—')
   await expect(cells.nth(6)).toHaveText('—')
 
-  // Os filtros de assunto e de módulo não encontram a etapa.
   await page.getByRole('combobox', { name: 'Assunto' }).fill('folha')
   await page.keyboard.press('Escape')
   await expect(bodyRows(page).filter({ hasText: contact })).toHaveCount(0)
@@ -1226,7 +1145,6 @@ test('o mesclado aparece com a situação Mesclado, e o link abre o chamado orig
   const row = bodyRows(page).first()
   await expect(row).toContainText('Mesclado')
   await expect(row).not.toContainText('Encerrado')
-  // O original voltou a ser atendido pelo Retomar chamado, então o link abre em Chamados.
   const link = row.getByRole('link', { name: `Ver chamado ${m.original.protocol}` })
   await expect(link).toBeVisible()
   await link.click()

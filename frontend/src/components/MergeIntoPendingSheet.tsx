@@ -6,10 +6,6 @@ import { FieldDescription, FieldError } from '@/components/ui/field'
 import { type TicketDetail, useMergeIntoPending } from '@/lib/conversation'
 import { formatElapsed } from '@/lib/format'
 
-// Janela "Mesclar em pendente": lista os pendentes do mesmo contato e setor, e este atendimento
-// encerrado ou cancelado passa para o escolhido, que fica com a situação e os dados do
-// encerramento e continua como atendimento; este fica Mesclado (spec #332, #343). O backend
-// confere de novo quem pode mesclar e se o pendente continua pendente.
 export function MergeIntoPendingSheet({
   ticket,
   open,
@@ -24,8 +20,6 @@ export function MergeIntoPendingSheet({
   const pendings = ticket.pendingTickets ?? []
   const [chosen, setChosen] = useState<number | null>(null)
   const [missing, setMissing] = useState(false)
-  // A lista recarrega depois de um erro (alguém retomou o pendente antes, por exemplo): a escolha
-  // que sumiu dá lugar à primeira que ainda existe.
   const selected = pendings.find((item) => item.id === chosen)?.id ?? pendings[0]?.id ?? null
 
   const changeOpen = (next: boolean) => {
@@ -51,7 +45,6 @@ export function MergeIntoPendingSheet({
       onSuccess: (merged) => {
         toast.success('Atendimento mesclado')
         changeOpen(false)
-        // O atendimento que herdou o encerramento abre com as mensagens dos dois e o aviso da mesclagem.
         void navigate(`/atendimentos/${merged.id}`)
       },
     })

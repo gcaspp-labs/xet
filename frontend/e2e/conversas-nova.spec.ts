@@ -125,7 +125,6 @@ test('administrador escolhe o setor para iniciar o chamado', async ({ page, base
   await sheet.getByRole('button', { name: new RegExp(name) }).click()
   await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem do setor escolhido')
   await sheet.getByRole('button', { name: 'Enviar' }).click()
-  // O chamado abre com o setor escolhido no filtro da tela (#610).
   await expect(page).toHaveURL(new RegExp(`/chamados/\\d+\\?setor=${sector.id}$`))
   await expect(page.getByRole('combobox', { name: 'Setor', exact: true })).toContainText(
     sector.name,
@@ -149,7 +148,6 @@ test('contato sem telefone aparece na busca, mas não pode ser escolhido', async
     [{ name: `Prefeitura ${id}` }],
     [{ name, phone, organization: 0, sector: sector.id }],
   )
-  // A API devolve o contato sem telefone, como o contato que ainda não tem um.
   await page.route('**/api/contacts?**', async (route) => {
     const response = await route.fetch()
     const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
@@ -168,7 +166,6 @@ test('contato sem telefone aparece na busca, mas não pode ser escolhido', async
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
 
-  // A linha mostra "Sem telefone" e fica desabilitada: escolher o contato não avança a janela.
   const row = sheet.getByRole('button', { name: new RegExp(name) })
   await expect(row).toContainText('Sem telefone')
   await expect(row).toBeDisabled()

@@ -10,8 +10,6 @@ import {
   userPassword,
 } from './fixtures'
 
-// Um órgão com seis atendimentos encerrados, de seis contatos: com mais de cinco, a aba
-// Histórico da ficha oferece abrir o histórico inteiro do órgão.
 async function seedOrganizationHistory(baseURL: string) {
   const { sector, agent } = await seedSector(baseURL)
   const { id } = unique()
@@ -70,8 +68,6 @@ async function seedOrganizationHistory(baseURL: string) {
   }
 }
 
-// Retorno encadeado corrigido na PR #176: histórico → chamado → outro histórico → outro
-// chamado, e o "Voltar ao histórico" leva passo a passo até o histórico de origem.
 test('voltar ao histórico, com um histórico aberto dentro de outro, chega à origem', async ({
   page,
   baseURL,
@@ -83,36 +79,30 @@ test('voltar ao histórico, com um histórico aberto dentro de outro, chega à o
   const history = page.getByRole('dialog', { name: 'Histórico' })
   const back = page.getByRole('link', { name: 'Voltar ao histórico' })
 
-  // 1. Histórico do contato, aberto em Contatos.
   await page.goto(`/contatos?busca=${encodeURIComponent(rita)}`)
   await page.getByRole('button', { name: `Histórico de ${rita}` }).click()
   await expect(history).toContainText(rita)
   await expect(page).toHaveURL(/\/contatos\?.*historico=contact/)
   const origin = page.url()
 
-  // 2. Chamado da Rita, aberto pelo histórico.
   await history.getByRole('link').first().click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ritaTicket}$`))
   await expect(back).toBeVisible()
 
-  // 3. Outro histórico, o do órgão, aberto na ficha do chamado.
   await page.getByRole('tab', { name: 'Histórico' }).click()
   await page.getByRole('button', { name: 'Ver os 6 chamados' }).click()
   await expect(history).toContainText(`Prefeitura ${id}`)
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ritaTicket}\\?.*historico=organization`))
   const organizationHistory = page.url()
 
-  // 4. Chamado do Bruno, aberto pelo histórico do órgão.
   await history.getByRole('row').filter({ hasText: bruno }).getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${brunoTicket}$`))
   await expect(back).toBeVisible()
 
-  // 5. Voltar ao histórico: o do órgão, na ficha da Rita.
   await back.click()
   await expect(page).toHaveURL(organizationHistory)
   await expect(history).toContainText(`Prefeitura ${id}`)
 
-  // 6. Fechar esse histórico não perde o caminho: o voltar ainda leva ao histórico de origem.
   await page.keyboard.press('Escape')
   await expect(history).toBeHidden()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ritaTicket}$`))

@@ -64,7 +64,6 @@ const schema = z.object({
   modules: z.array(z.object({ id: z.number(), sectorId: z.number() })),
 })
 
-// Cadastro durante o atendimento, sem órgão: vale só o nome.
 const nameOnlySchema = schema.extend({
   phone: z.string().transform(normalizePhone),
   organization: organizationSchema.nullable(),
@@ -76,7 +75,6 @@ const nameOnlyResolver = zodResolver(nameOnlySchema)
 
 type FormValues = z.input<typeof schema>
 
-// Busca os órgãos pré-cadastrados no servidor conforme o atendente digita.
 export function OrganizationPicker({
   id,
   label: ariaLabel,
@@ -91,7 +89,6 @@ export function OrganizationPicker({
   label?: string
   placeholder?: string
   clearLabel?: string
-  // Com município, a lista traz só os órgãos dele.
   municipalityId?: number
   value: Organization | null
   onChange: (value: Organization | null) => void
@@ -101,19 +98,16 @@ export function OrganizationPicker({
     organizationLabel(organization.name, organization.municipality.name)
   const [input, setInput] = useState(value ? label(value) : '')
   const deferredInput = useDeferredValue(input)
-  // Com um órgão escolhido, o campo mostra o nome dele; a lista volta a ter todos.
   const search = value && deferredInput === label(value) ? '' : deferredInput
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useOrganizationOptions(
     search,
     municipalityId,
   )
   const organizations = data?.pages.flatMap((page) => page.items) ?? []
-  // Enquanto falta carregar, o rodapé diz quantos órgãos a busca encontrou.
   const total = data?.pages[0]?.total
   const more = total !== undefined && total > organizations.length ? total : undefined
   const list = useRef<HTMLDivElement>(null)
 
-  // Nova busca ou outro município: a lista recomeça na página 1, e volta ao topo.
   useEffect(() => {
     if (list.current) {
       list.current.scrollTop = 0
@@ -125,14 +119,12 @@ export function OrganizationPicker({
       void fetchNextPage()
     }
   }
-  // A próxima página vem quando a última opção aparece na rolagem...
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const { scrollTop, clientHeight, scrollHeight } = event.currentTarget
     if (scrollHeight - scrollTop - clientHeight <= 8) {
       loadMore()
     }
   }
-  // ...ou quando o teclado a destaca.
   const onItemHighlighted = (highlighted: Organization | undefined) => {
     if (highlighted && highlighted.id === organizations.at(-1)?.id) {
       loadMore()
@@ -158,7 +150,7 @@ export function OrganizationPicker({
         aria-invalid={invalid}
         clearLabel={clearLabel}
       />
-      {/* Mais larga que o campo (até 32rem, sem passar da tela): o nome cabe mesmo no filtro estreito. */}
+
       <ComboboxContent className="w-max min-w-(--anchor-width) max-w-[min(32rem,var(--available-width))]">
         <ComboboxEmpty>Nenhum órgão encontrado.</ComboboxEmpty>
         <ComboboxList ref={list} onScroll={onScroll}>
@@ -204,16 +196,12 @@ export function ContactSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaved?: (saved: Contact) => void
-  // Na conversa, o órgão é opcional: sem ele, grava-se só o nome (spec.md, Órgãos e contatos).
   organizationOptional?: boolean
-  // Aberto no atendimento ou na nova conversa (spec.md, Janelas de formulário).
   locked?: boolean
 }) {
   const save = useSaveContact()
   const saveName = useSaveContactName()
   const { data: user } = useCurrentUser()
-  // Para atendente e supervisor, a lista traz só o próprio setor: os demais do
-  // contato aparecem para leitura, e o backend os preserva.
   const { data: sectors = [] } = useSectors()
   const {
     register,
@@ -251,7 +239,6 @@ export function ContactSheet({
   const otherSectors = contact?.sectors.filter((sector) => !isEditable(sector.id)) ?? []
   const otherModules = contact?.modules.filter((module) => !isEditable(module.sectorId)) ?? []
 
-  // Um módulo por setor: escolher outro substitui o do setor.
   const chooseModule = (sectorId: number, moduleId: string) => {
     const others = chosenModules.filter((module) => module.sectorId !== sectorId)
     setValue(
@@ -260,7 +247,6 @@ export function ContactSheet({
     )
   }
 
-  // Tirar um setor tira também o módulo dele.
   const toggleSector = (sectorId: number, checked: boolean) => {
     setValue(
       'sectorIds',
@@ -396,7 +382,6 @@ export function ContactSheet({
       {editable
         .filter((sector) => sectorIds.includes(sector.id))
         .map((sector) => {
-          // O módulo já vinculado continua na lista depois de desativado.
           const linked = contact?.modules.find((module) => module.sectorId === sector.id)
           const options = activeModules.filter((module) => module.sectorId === sector.id)
           const items = [
@@ -442,8 +427,6 @@ export function ContactSheet({
   )
 }
 
-// Cadastro de um contato já existente, montado só aberto: o formulário espera os
-// dados atuais, porque o nome pode ter mudado em outra tela depois da última consulta.
 export function RegisterContactSheet({
   contactId,
   onOpenChange,

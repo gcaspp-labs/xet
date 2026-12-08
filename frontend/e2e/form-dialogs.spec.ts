@@ -14,7 +14,6 @@ import {
   openQueued,
 } from './fixtures'
 
-// Setor conectado, com um módulo, e um chamado de contato não cadastrado na fila.
 async function queuedTicket(baseURL: string, extraSector = false) {
   const seed = await seedSector(baseURL)
   const other = extraSector ? await seedSector(baseURL) : undefined
@@ -75,7 +74,6 @@ test('as janelas do atendimento têm bloqueio', async ({ page, baseURL }) => {
     field: 'Motivo',
   })
 
-  // Sem texto a digitar, a escolha do seletor é o que precisa continuar.
   const supervisorName = supervisor.replace(/^supervisor\.(\d+)@.*$/, 'supervisor $1')
   await chooseAction(page, 'Transferir')
   const transfer = page.getByRole('dialog', { name: 'Transferir chamado' })
@@ -89,7 +87,6 @@ test('as janelas do atendimento têm bloqueio', async ({ page, baseURL }) => {
   await expect(target).toContainText(supervisorName)
   await expectLockedDialog(page, transfer)
 
-  // O cadastro de contato aberto pela conversa também tem bloqueio.
   await page
     .getByRole('region', { name: 'Conversa', exact: true })
     .getByRole('button', { name: /Cadastrar/ })
@@ -133,7 +130,6 @@ test('cancelar o cadastro aberto pelo encerramento volta à janela com os dados 
   const registration = page.getByRole('dialog', { name: /contato/i })
   await expect(registration).toBeVisible()
 
-  // Nem Esc nem clique fora fecham qualquer uma das duas.
   await page.keyboard.press('Escape')
   await page.mouse.click(10, 300)
   await expect(registration).toBeVisible()
@@ -188,7 +184,6 @@ test('contatos, importação e histórico fecham por X, Esc e clique fora', asyn
   await signIn(page, agent, userPassword)
   await page.getByRole('link', { name: 'Contatos' }).click()
 
-  // O mesmo cadastro de contato: aqui, com fechamento normal.
   await expectClosableDialog(page, page.getByRole('dialog', { name: 'Novo contato' }), () =>
     page.getByRole('button', { name: 'Novo contato' }).click(),
   )
@@ -247,7 +242,6 @@ test('seletores funcionam dentro da janela, e o Esc fecha só a lista', async ({
   await seedDirectory(baseURL!, [{ name: `Prefeitura ${id}` }], [])
   await signIn(page, agent, userPassword)
 
-  // Com bloqueio: a lista fecha, e a janela e o texto do formulário continuam.
   await openAssigned(page, contact, phone)
   await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
   const closing = page.getByRole('dialog', { name: 'Encerrar chamado' })
@@ -264,7 +258,6 @@ test('seletores funcionam dentro da janela, e o Esc fecha só a lista', async ({
   await expect(closing.getByLabel('Órgão')).toHaveValue(new RegExp(`Prefeitura ${id}`))
   await closing.getByRole('button', { name: 'Cancelar', exact: true }).click()
 
-  // Com fechamento normal: o primeiro Esc fecha só a lista.
   await page.getByRole('link', { name: 'Contatos' }).click()
   await page.getByRole('button', { name: 'Novo contato' }).click()
   const dialog = page.getByRole('dialog', { name: 'Novo contato' })
@@ -289,7 +282,6 @@ const noPageScroll = async (page: Page, what: string) => {
   expect(overflow, what).toBeLessThanOrEqual(0)
 }
 
-// A janela inteira cabe na tela, centralizada.
 async function expectInsideScreen(page: Page, dialog: Locator) {
   const viewport = page.viewportSize()!
   const box = (await dialog.boundingBox())!
@@ -348,7 +340,6 @@ test('no celular, a barra lateral continua como gaveta', async ({ page }) => {
   await expect(drawer).toBeHidden()
 })
 
-// Capturas para a revisão visual: cada tema e largura, nos tamanhos Padrão e Maior.
 for (const theme of ['light', 'dark'] as const) {
   for (const [device, width, height] of [
     ['desktop', 1280, 800],
@@ -377,7 +368,6 @@ for (const theme of ['light', 'dark'] as const) {
           await expect(dialog).toBeVisible()
           await expectInsideScreen(page, dialog)
           await noPageScroll(page, `${name}, ${size || 'padrão'}`)
-          // Espera a transição de abertura para a captura não sair translúcida.
           await page.waitForTimeout(300)
           await page.screenshot({
             path: testInfo.outputPath(
@@ -389,18 +379,15 @@ for (const theme of ['light', 'dark'] as const) {
           await openQueued(page, contact, phone)
         } else {
           await openAssigned(page, contact, phone)
-          // O aviso aparece sobre o rodapé da janela: a captura espera ele sair.
           await expect(page.getByText('Chamado assumido')).toBeHidden()
         }
 
-        // Curto: cancelar.
         await chooseAction(page, 'Cancelar chamado')
         const short = page.getByRole('dialog', { name: 'Cancelar chamado' })
         await capture('curto', short)
         await short.getByRole('button', { name: 'Voltar', exact: true }).click()
         await expect(short).toBeHidden()
 
-        // Longo: encerrar. Aninhado: o cadastro de contato aberto por ele.
         await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
         const closing = page.getByRole('dialog', { name: 'Encerrar chamado' })
         await capture('longo', closing)

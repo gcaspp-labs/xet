@@ -29,7 +29,6 @@ import { useCurrentUser } from '@/lib/auth'
 import { qrCodeUrl, useConnect, useConnection, useDisconnect } from '@/lib/connection'
 import { connectionLabels, formatDateTime, formatPhone } from '@/lib/format'
 
-// Janela de confirmação para desvincular o número (spec.md, Administração).
 function DisconnectSheet({
   sector,
   phone,
@@ -186,7 +185,6 @@ export default function ConnectionPage() {
   const { data: user } = useCurrentUser()
   const { data: sectors = [], isPending } = useSectors()
   const [params] = useSearchParams()
-  // O supervisor vê só o próprio setor; o administrador escolhe entre todos.
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? (Number(params.get('setor')) || sectors[0]?.id)
   const sector = sectors.find((s) => s.id === sectorId)
