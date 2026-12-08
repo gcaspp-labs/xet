@@ -1,8 +1,9 @@
 // PROTÓTIPO #737 — descartável, não vai para a main.
-// Uma proposta (ajuste de tela existente): a ação "Baixar" junto da miniatura da imagem na
-// conversa, para imagem recebida e enviada, na tela Chamados e na ficha de Atendimento encerrado
-// (só leitura). O visualizador ampliado continua sem Baixar.
-//   ?prototype=737&variant=A|B|C&tela=chamados|encerrado&tema=claro|escuro&captura=1
+// Versão aprovada (B): a ação "Baixar" junto da miniatura da imagem na conversa, para imagem
+// recebida e enviada, na tela Chamados e na ficha de Atendimento encerrado (só leitura).
+// Pílula com ícone e palavra sobre a imagem, canto inferior direito, sempre visível.
+// O visualizador ampliado continua sem Baixar.
+//   ?prototype=737&tela=chamados|encerrado&tema=claro|escuro&captura=1
 // Dados fictícios (o repositório é público).
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import {
@@ -11,8 +12,6 @@ import {
   Boxes,
   Building2,
   CheckCheck,
-  ChevronLeft,
-  ChevronRight,
   ClipboardCheck,
   Clock3,
   Download,
@@ -50,12 +49,10 @@ import { cn } from '@/lib/utils'
 
 // --- parâmetros -------------------------------------------------------------
 
-type Variante = 'A' | 'B' | 'C'
 type Tela = 'chamados' | 'encerrado'
 type Tema = 'claro' | 'escuro'
 
 const params = new URLSearchParams(window.location.search)
-const varianteInicial = (params.get('variant') ?? 'B') as Variante
 const telaInicial = (params.get('tela') ?? 'chamados') as Tela
 const temaInicial = (params.get('tema') ?? 'claro') as Tema
 const captura = params.get('captura') === '1'
@@ -70,12 +67,6 @@ function trocarParam(mudancas: Record<string, string>) {
     else url.searchParams.delete(chave)
   }
   window.location.href = url.toString()
-}
-
-const nomeVariante: Record<Variante, string> = {
-  A: 'A (abaixo da imagem, com a palavra)',
-  B: 'B (sobre a imagem, com a palavra)',
-  C: 'C (sobre a imagem, só o ícone)',
 }
 
 // --- dados fictícios --------------------------------------------------------
@@ -208,7 +199,7 @@ const conversaEncerrado: Mensagem[] = [
   { id: 'm10', de: 'contato', hora: '19:49', texto: 'Melhorou, obrigada pelo retorno!' },
 ]
 
-// --- a ação Baixar, nas três apresentações ---------------------------------
+// --- a ação Baixar, na apresentação aprovada (B) ----------------------------
 
 const baixarFoco =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
@@ -216,70 +207,29 @@ const baixarFoco =
 function LinkBaixar({
   href,
   nome,
-  variante,
   className,
 }: {
   href: string
   nome: string
-  variante: Variante
   className?: string
 }) {
-  const comum = {
-    href,
-    download: nome,
-    title: nome,
-    'aria-label': `Baixar ${nome}`,
-  }
-  if (variante === 'A') {
-    // Abaixo da miniatura, com a palavra. Não cobre a imagem e não separa a imagem da legenda
-    // quando existir; o alvo no celular tem 44 px de altura.
-    return (
-      <a
-        {...comum}
-        className={cn(
-          buttonVariants({ variant: 'ghost', size: 'sm' }),
-          'h-8 self-start px-2 text-ink-soft hover:text-foreground max-md:h-11',
-          baixarFoco,
-          className,
-        )}
-      >
-        <Download strokeWidth={1.7} aria-hidden />
-        Baixar
-      </a>
-    )
-  }
-  if (variante === 'B') {
-    // Sobre a miniatura, canto inferior direito, sempre visível e com a palavra. O fundo escuro
-    // translúcido mantém o contraste sobre qualquer imagem, clara ou escura.
-    return (
-      <a
-        {...comum}
-        className={cn(
-          'absolute right-2 bottom-2 inline-flex h-8 items-center gap-1.5 rounded-full bg-(--overlay)/80 px-2.5 text-[calc(12.5px*var(--text-scale))] font-medium text-on-overlay shadow-(--shadow) backdrop-blur-sm hover:bg-(--overlay) max-md:h-11 max-md:px-3',
-          baixarFoco,
-          className,
-        )}
-      >
-        <Download strokeWidth={1.7} className="size-[15px]" aria-hidden />
-        Baixar
-      </a>
-    )
-  }
-  // Sobre a miniatura, só o ícone (com o nome no title e no nome acessível); a palavra aparece
-  // ao passar o mouse ou focar pelo teclado. No celular fica o ícone com alvo de 44 px.
+  // Sobre a miniatura, canto inferior direito, sempre visível e com a palavra. O fundo escuro
+  // translúcido mantém o contraste sobre qualquer imagem, clara ou escura, e no celular o alvo
+  // cresce para 44 px de altura.
   return (
     <a
-      {...comum}
+      href={href}
+      download={nome}
+      title={nome}
+      aria-label={`Baixar ${nome}`}
       className={cn(
-        'group absolute right-2 bottom-2 inline-flex h-8 items-center gap-1 rounded-full bg-(--overlay)/80 px-2 text-on-overlay shadow-(--shadow) backdrop-blur-sm hover:bg-(--overlay) max-md:size-11 max-md:justify-center max-md:px-0',
+        'absolute right-2 bottom-2 inline-flex h-8 items-center gap-1.5 rounded-full bg-(--overlay)/80 px-2.5 text-[calc(12.5px*var(--text-scale))] font-medium text-on-overlay shadow-(--shadow) backdrop-blur-sm hover:bg-(--overlay) max-md:h-11 max-md:px-3',
         baixarFoco,
         className,
       )}
     >
       <Download strokeWidth={1.7} className="size-[15px]" aria-hidden />
-      <span className="max-w-0 overflow-hidden whitespace-nowrap text-[calc(12.5px*var(--text-scale))] font-medium transition-[max-width] duration-150 group-hover:max-w-20 group-focus-visible:max-w-20 max-md:hidden">
-        Baixar
-      </span>
+      Baixar
     </a>
   )
 }
@@ -452,13 +402,11 @@ function zoomTo(view: View, proximo: number): View {
 function ImagemComBaixar({
   src,
   nome,
-  variante,
   local,
   aoAmpliar,
 }: {
   src: string
   nome: string
-  variante: Variante
   local?: boolean
   aoAmpliar: () => void
 }) {
@@ -466,12 +414,7 @@ function ImagemComBaixar({
   // de download é a rota autenticada com ?download=1.
   const href = local ? src : `/api/media/987654?download=1`
   return (
-    <div
-      className={cn(
-        'relative flex max-w-full',
-        variante === 'A' ? 'flex-col items-start gap-1' : 'inline-flex',
-      )}
-    >
+    <div className="relative inline-flex max-w-full">
       <button
         type="button"
         aria-label="Ampliar imagem"
@@ -487,7 +430,7 @@ function ImagemComBaixar({
           className="max-h-72 max-w-full rounded-(--radius-8) border border-line-soft bg-muted object-contain"
         />
       </button>
-      <LinkBaixar href={href} nome={nome} variante={variante} />
+      <LinkBaixar href={href} nome={nome} />
     </div>
   )
 }
@@ -496,11 +439,9 @@ function ImagemComBaixar({
 
 function Bolha({
   mensagem,
-  variante,
   aoAmpliar,
 }: {
   mensagem: Mensagem
-  variante: Variante
   aoAmpliar: (src: string) => void
 }) {
   const minha = mensagem.de === 'agente'
@@ -530,7 +471,6 @@ function Bolha({
           <ImagemComBaixar
             src={mensagem.imagem.src}
             nome={nomeImagem}
-            variante={variante}
             local={mensagem.imagem.estado === 'enviando'}
             aoAmpliar={() => aoAmpliar(mensagem.imagem!.src)}
           />
@@ -599,11 +539,9 @@ function Bolha({
 
 function Conversa({
   mensagens,
-  variante,
   somenteLeitura,
 }: {
   mensagens: Mensagem[]
-  variante: Variante
   somenteLeitura: boolean
 }) {
   const [ampliada, setAmpliada] = useState<string | null>(null)
@@ -612,12 +550,7 @@ function Conversa({
       <div className="flex-1 overflow-y-auto px-4 py-4">
         <ol className="flex flex-col gap-2">
           {mensagens.map((mensagem) => (
-            <Bolha
-              key={mensagem.id}
-              mensagem={mensagem}
-              variante={variante}
-              aoAmpliar={setAmpliada}
-            />
+            <Bolha key={mensagem.id} mensagem={mensagem} aoAmpliar={setAmpliada} />
           ))}
         </ol>
       </div>
@@ -752,18 +685,10 @@ function campo(rotulo: string, valor: ReactNode) {
 export default function Prototype737() {
   const [tema] = useState<Tema>(temaInicial)
   const [tela] = useState<Tela>(telaInicial)
-  const [variante] = useState<Variante>(varianteInicial)
 
   const usuario = 'Ana Paula Souza'
   const encerrado = tela === 'encerrado'
   const mensagens = encerrado ? conversaEncerrado : conversaChamados
-
-  const trocarVariante = (passo: number) => {
-    const ordem: Variante[] = ['A', 'B', 'C']
-    const atual = ordem.indexOf(variante)
-    const proxima = ordem[(atual + passo + ordem.length) % ordem.length]
-    trocarParam({ variant: proxima })
-  }
 
   return (
     <Shell tema={tema} usuario={usuario} ativo={encerrado ? 'atendimentos' : 'chamados'}>
@@ -789,7 +714,7 @@ export default function Prototype737() {
         }
       />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-4 px-4 py-4 md:px-[30px] md:py-[30px] lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)]">
-        <Conversa mensagens={mensagens} variante={variante} somenteLeitura={encerrado} />
+        <Conversa mensagens={mensagens} somenteLeitura={encerrado} />
         <Card role="region" aria-labelledby="atendimento-title" className="min-h-0">
           <CardHeader>
             <CardTitle id="atendimento-title">
@@ -841,24 +766,7 @@ export default function Prototype737() {
 
       {captura ? null : (
         <div className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-(--radius-12) border border-line bg-card px-2 py-1.5 shadow-(--shadow)">
-          <span className="caption px-2 text-ink-soft">Protótipo #737</span>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Versão anterior"
-            onClick={() => trocarVariante(-1)}
-          >
-            <ChevronLeft strokeWidth={1.7} aria-hidden />
-          </Button>
-          <span className="body-strong min-w-56 px-1 text-center">{nomeVariante[variante]}</span>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Próxima versão"
-            onClick={() => trocarVariante(1)}
-          >
-            <ChevronRight strokeWidth={1.7} aria-hidden />
-          </Button>
+          <span className="body-strong px-2">Protótipo #737 · Baixar sobre a imagem (B)</span>
           <span className="mx-1 h-5 border-l border-line" />
           <Button
             size="sm"
