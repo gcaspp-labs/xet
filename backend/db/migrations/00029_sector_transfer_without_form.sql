@@ -1,8 +1,4 @@
 -- +goose Up
--- Transferência entre setores sem o formulário de encerramento (#243,
--- docs/data-model.md): a etapa de origem encerra como transferida sem órgão,
--- assunto e resolução, e guarda o motivo opcional. As transferências antigas,
--- com esses campos, continuam válidas.
 alter table tickets
     add column transfer_reason text,
     add constraint tickets_transfer_reason_not_blank
@@ -21,8 +17,6 @@ alter table tickets add constraint tickets_closed_fields check (
 );
 
 -- +goose Down
--- Volta a exigir o formulário nas transferências: falha se já houver
--- transferência sem ele.
 alter table tickets drop constraint tickets_closed_fields;
 alter table tickets add constraint tickets_closed_fields check (
     status <> 'closed' or (

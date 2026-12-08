@@ -16,15 +16,6 @@ where id = @id
 returning *;
 
 -- name: SearchOrganizations :many
--- An empty query lists them all. name_patterns and cnpj_patterns hold one entry
--- per word of the query, in the same order: name_patterns are ILIKE patterns
--- compared without accents with the names of the organization and its
--- municipality, and cnpj_patterns are LIKE patterns, empty when the word cannot
--- be part of a CNPJ. Every word has to match in at least one of them, and the
--- order of the words doesn't matter. A zero municipality disables that filter.
--- Keep the filter equal to CountOrganizations. Sorts by the name (default), the
--- municipality or the CNPJ (organizations without one last), ignoring case and
--- accents, then by the name, the municipality and the id, in the same direction.
 select sqlc.embed(o), m.name as municipality_name
 from organizations o
 join municipalities m on m.id = o.municipality_id
@@ -54,7 +45,6 @@ order by
 limit @page_size offset @page_offset;
 
 -- name: CountOrganizations :one
--- Counts the organizations SearchOrganizations finds, with the same filter.
 select count(*)
 from organizations o
 join municipalities m on m.id = o.municipality_id

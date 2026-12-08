@@ -17,9 +17,6 @@ where t.status = 'pending'
   and ($1::bigint is null or t.sector_id = $1)
 `
 
-// Quantos chamados estão pendentes agora no recorte do Dashboard: o setor do
-// supervisor, o setor escolhido pelo administrador ou todos (spec #332, #342).
-// O período dos números não muda o quadro: ele mostra os pendentes de agora.
 func (q *Queries) CountDashboardPendingTickets(ctx context.Context, sectorID *int64) (int64, error) {
 	row := q.db.QueryRow(ctx, countDashboardPendingTickets, sectorID)
 	var count int64
@@ -36,8 +33,6 @@ from (
     select
         t.created_by_id,
         coalesce(t.created_by_id, ticket_first_assignment(t.id)) as started_by,
-        -- A merged ticket (#335, #341) left its messages in the pending one, so
-        -- the first message that opened it comes from the ticket_merged audit.
         t.previous_ticket_id is not null or (t.created_by_id is null
             and coalesce(
                 (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
@@ -70,7 +65,6 @@ type DashboardArrivalsRow struct {
 	Started  int64
 }
 
-// Tickets that arrived in the period, received or started by the team.
 func (q *Queries) DashboardArrivals(ctx context.Context, arg DashboardArrivalsParams) (DashboardArrivalsRow, error) {
 	row := q.db.QueryRow(ctx, dashboardArrivals,
 		arg.AssigneeID,
@@ -143,8 +137,6 @@ from (
             ticket_pending_seconds(t.id) as pending_seconds
         from tickets t
         where t.status = 'closed' and t.closed_at >= $6::timestamptz and t.closed_at < $7::timestamptz
-          -- A merged ticket (#335, #341) counts nowhere in the closings, so it
-          -- must not make a row for its assignee either.
           and t.closure_type <> 'merged'
           and ($3::bigint is null or t.sector_id = $3)
           and ($4::bigint is null or t.assignee_id = $4)
@@ -184,13 +176,6 @@ type DashboardByAssigneeRow struct {
 	HandlingSeconds float64
 }
 
-// One row per person and sector, with the rules of the numbers above. Only
-// what counts makes a row, so nobody appears with everything at zero. A merged
-// ticket counts nowhere in the closings, so its assignee does not make a row
-// with it either. With a module, only the closings that apply to it count. With
-// a channel, the tickets in progress and the started ones do not make a row:
-// the channel does not apply to those numbers, and the closings are the numbers
-// of the channel.
 func (q *Queries) DashboardByAssignee(ctx context.Context, arg DashboardByAssigneeParams) ([]DashboardByAssigneeRow, error) {
 	rows, err := q.db.Query(ctx, dashboardByAssignee,
 		arg.ModuleID,
@@ -274,15 +259,6 @@ type DashboardClosuresRow struct {
 	HandlingSeconds float64
 }
 
-// Tickets closed in the period, by the real closing moment, and the handling
-// time: from the start of the attendance to the end of the form, which may be
-// edited, without the periods the ticket stayed pending. An end before the
-// start, the cancelled tickets and the merged ones stay out of the average.
-// The phone registration is born at the start informed of the call and that
-// start may be corrected, so its handling time goes from the start informed
-// now to the end. The rule of the start (the phone registration uses the
-// current started_at, not assigned_at, which a correction does not touch) and
-// the pending discount are the functions of migration 00040 (#452).
 func (q *Queries) DashboardClosures(ctx context.Context, arg DashboardClosuresParams) (DashboardClosuresRow, error) {
 	row := q.db.QueryRow(ctx, dashboardClosures,
 		arg.PeriodStart,
@@ -305,7 +281,6 @@ func (q *Queries) DashboardClosures(ctx context.Context, arg DashboardClosuresPa
 }
 
 const dashboardCurrent = `-- name: DashboardCurrent :one
-
 select
     count(*) filter (where t.status = 'queued') as queued,
     count(*) filter (where t.status = 'in_progress'
@@ -327,15 +302,6 @@ type DashboardCurrentRow struct {
 	InProgress int64
 }
 
-// Numbers of the dashboard (spec.md, Dashboard do atendimento). A ticket came
-// in (it is "received") when it arrived from another sector or from the
-// customer; otherwise the team started it, in the system or on the phone. The
-// first message is the lowest id, the one that opened the ticket: sent_at
-// comes from the clock of the phone. A transferred ticket is received even if
-// the phone is the first to write in it. A phone registration (#316) never
-// arrived from the customer nor from the team: it is born closed, with the
-// times of the call.
-// Tickets open right now, whatever the period.
 func (q *Queries) DashboardCurrent(ctx context.Context, arg DashboardCurrentParams) (DashboardCurrentRow, error) {
 	row := q.db.QueryRow(ctx, dashboardCurrent, arg.AssigneeID, arg.SectorID, arg.OrganizationID)
 	var i DashboardCurrentRow
@@ -393,10 +359,6 @@ type DashboardWaitRow struct {
 	WaitSeconds float64
 }
 
-// Wait of the received tickets assumed in the period. assigned_at keeps the
-// first time, so the time after a return to the queue does not count. The
-// arrival comes from the clock of the sender: when it is after the assignment,
-// the wait is zero. The phone registration has no wait.
 func (q *Queries) DashboardWait(ctx context.Context, arg DashboardWaitParams) (DashboardWaitRow, error) {
 	row := q.db.QueryRow(ctx, dashboardWait,
 		arg.PeriodStart,
@@ -429,9 +391,6 @@ type ListDashboardAssigneesRow struct {
 	Active bool
 }
 
-// Options of the assignee filter of a sector: who belongs to it, active or
-// not, and who has ever been responsible for one of its tickets, including
-// whoever passed the ticket on (audit log).
 func (q *Queries) ListDashboardAssignees(ctx context.Context, sectorID int64) ([]ListDashboardAssigneesRow, error) {
 	rows, err := q.db.Query(ctx, listDashboardAssignees, sectorID)
 	if err != nil {
@@ -477,9 +436,6 @@ type ListDashboardPendingTicketsRow struct {
 	SectorName    string
 }
 
-// Os pendentes de agora no recorte do Dashboard, os que estão parados há mais
-// tempo primeiro, com o suficiente para a linha do quadro e o link para o
-// chamado (spec #332, #342). A quantidade fica na consulta de contagem.
 func (q *Queries) ListDashboardPendingTickets(ctx context.Context, sectorID *int64) ([]ListDashboardPendingTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listDashboardPendingTickets, sectorID)
 	if err != nil {

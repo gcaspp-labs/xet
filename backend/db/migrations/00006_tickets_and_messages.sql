@@ -1,6 +1,4 @@
 -- +goose Up
--- Contato criado a partir de número identificado só por LID fica sem telefone
--- até ser cadastrado pelo atendente.
 alter table contacts alter column phone drop not null;
 alter table contacts add constraint contacts_registered_phone check (not registered or phone is not null);
 create unique index contacts_external_contact_id_key on contacts (external_contact_id) where external_contact_id is not null;
@@ -53,7 +51,6 @@ create table tickets (
     constraint tickets_ended_after_started check (ended_at is null or ended_at >= started_at)
 );
 
--- Um chamado aberto por contato e setor.
 create unique index tickets_open_contact_key on tickets (sector_id, contact_id) where status <> 'closed';
 create index tickets_sector_id_status_idx on tickets (sector_id, status);
 create index tickets_assignee_id_idx on tickets (assignee_id) where status = 'in_progress';
@@ -100,7 +97,6 @@ create table messages (
     constraint messages_media check (type not in ('image', 'video', 'audio', 'document') or media_id is not null)
 );
 
--- Idempotência das mensagens recebidas (por número) e das enviadas pelo sistema.
 create unique index messages_external_message_id_key on messages (sector_id, external_message_id) where external_message_id is not null;
 create unique index messages_client_request_id_key on messages (client_request_id) where client_request_id is not null;
 create index messages_ticket_id_sent_at_idx on messages (ticket_id, sent_at);

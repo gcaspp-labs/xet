@@ -69,7 +69,6 @@ where id = any($1::bigint[])
 for share
 `
 
-// Keeps the modules from being deactivated until the transaction ends.
 func (q *Queries) GetModulesForShare(ctx context.Context, ids []int64) ([]Module, error) {
 	rows, err := q.db.Query(ctx, getModulesForShare, ids)
 	if err != nil {
@@ -147,7 +146,6 @@ type ListContactActiveModuleIDsParams struct {
 	SectorID  int64
 }
 
-// The modules of the contact that the closing form of the sector can mark.
 func (q *Queries) ListContactActiveModuleIDs(ctx context.Context, arg ListContactActiveModuleIDsParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listContactActiveModuleIDs, arg.ContactID, arg.SectorID)
 	if err != nil {
@@ -248,9 +246,6 @@ type ListTicketModulesForLegacyRow struct {
 	LegacySector *string
 }
 
-// Os módulos do chamado com o de-para do legado, para o lançamento escolher o
-// primeiro em ordem alfabética do nome (sem diferenciar maiúsculas, o id
-// desempata, ativo ou não). A ordem é a mesma de ListTicketModules.
 func (q *Queries) ListTicketModulesForLegacy(ctx context.Context, ticketID int64) ([]ListTicketModulesForLegacyRow, error) {
 	rows, err := q.db.Query(ctx, listTicketModulesForLegacy, ticketID)
 	if err != nil {
@@ -289,8 +284,6 @@ type SetModuleLegacySectorParams struct {
 	SectorID     int64
 }
 
-// The mapping to the legacy sector, written apart from the supervisor's edit
-// (UpdateModule) so saving the module keeps it; it wins over the ticket's sector.
 func (q *Queries) SetModuleLegacySector(ctx context.Context, arg SetModuleLegacySectorParams) (Module, error) {
 	row := q.db.QueryRow(ctx, setModuleLegacySector, arg.LegacySector, arg.ID, arg.SectorID)
 	var i Module
@@ -320,8 +313,6 @@ type SetModuleLegacySystemParams struct {
 	SectorID     int64
 }
 
-// The mapping to the legacy system, written apart from the supervisor's edit
-// (UpdateModule) so saving the module keeps it.
 func (q *Queries) SetModuleLegacySystem(ctx context.Context, arg SetModuleLegacySystemParams) (Module, error) {
 	row := q.db.QueryRow(ctx, setModuleLegacySystem, arg.LegacySystem, arg.ID, arg.SectorID)
 	var i Module

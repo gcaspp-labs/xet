@@ -4,15 +4,12 @@ values (@name, @phone, @organization_id, true)
 returning *;
 
 -- name: UpdateContact :one
--- Saving a contact through the registration form marks it as registered.
 update contacts
 set name = @name, phone = @phone, organization_id = @organization_id, registered = true
 where id = @id
 returning *;
 
 -- name: SetUnregisteredContactName :one
--- Keeps the contact unregistered; a registered contact is edited through the
--- registration form and returns no row.
 update contacts
 set name = @name
 where id = @id and not registered
@@ -27,12 +24,6 @@ left join municipalities m on m.id = o.municipality_id
 where c.id = @id;
 
 -- name: SearchContacts :many
--- Matches the name of the contact, organization or municipality (ignoring case
--- and accents), the phone digits or the organization CNPJ. Empty patterns disable
--- the phone and CNPJ keys; a zero sector, module, municipality or organization
--- disables that filter. Keep the filter equal to CountContacts. Sorts by the
--- contact name or by the organization name (contacts without one last), ignoring
--- case and accents, then by the contact name and the id, in the same direction.
 select sqlc.embed(c), o.name as organization_name, o.cnpj as organization_cnpj,
     o.municipality_id, m.name as municipality_name
 from contacts c
@@ -62,7 +53,6 @@ order by
 limit @page_size offset @page_offset;
 
 -- name: CountContacts :one
--- Counts the contacts SearchContacts finds, with the same filter.
 select count(*)
 from contacts c
 left join organizations o on o.id = c.organization_id
@@ -95,8 +85,6 @@ where cm.contact_id = any(@contact_ids::bigint[])
 order by lower(m.name), m.id;
 
 -- name: LinkContactSector :execrows
--- The contact enters the sector by itself: a repeated link has no effect and
--- affects no rows.
 insert into contact_sectors (contact_id, sector_id)
 values (@contact_id, @sector_id)
 on conflict do nothing;
@@ -123,8 +111,6 @@ where contact_id = @contact_id and module_id = any(@module_ids::bigint[]);
 select * from contacts where external_contact_id = @external_contact_id;
 
 -- name: GetContactByPhone :one
--- Matches any of the phone variants (with or without the Brazilian ninth
--- digit), preferring the exact phone, given first.
 select * from contacts
 where phone = any(@phones::text[])
 order by phone <> (@phones::text[])[1], id
@@ -134,29 +120,22 @@ limit 1;
 update contacts set external_contact_id = @external_contact_id where id = @id;
 
 -- name: CreateUnregisteredContact :one
--- A concurrent message of the same new contact may insert it first; then no
--- row is returned and the caller looks it up again.
 insert into contacts (name, phone, external_contact_id, registered)
 values (@name, @phone, @external_contact_id, false)
 on conflict do nothing
 returning *;
 
 -- name: CreateImportedContact :one
--- A concurrent import or message may insert the same phone first; then no row
--- is returned and the caller looks it up again.
 insert into contacts (name, phone, organization_id, registered)
 values (@name, @phone, @organization_id, @registered)
 on conflict do nothing
 returning *;
 
 -- name: LockContactPhone :exec
--- Serializes finding and creating the contact of a phone until the transaction
--- ends; the unique phone does not see the ninth digit variants as one number.
 select pg_advisory_xact_lock(hashtextextended(@phone_key::text, 0));
 
 -- name: ListExistingPhones :many
 select phone::text from contacts where phone = any(@phones::text[]);
 
 -- name: GetContactForShare :one
--- Keeps the registration of the contact from changing until the transaction ends.
 select * from contacts where id = @id for share;

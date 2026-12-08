@@ -1,6 +1,4 @@
 -- +goose Up
--- Assuntos da lista de cada setor (modelo-dados.md). A tabela nasce vazia, e
--- tickets.subject continua guardando o próprio texto, sem ligação com ela.
 create table subjects (
     id bigint generated always as identity primary key,
     sector_id bigint not null references sectors (id),

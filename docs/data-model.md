@@ -458,6 +458,8 @@ Restrições:
 
 Índices: `(ticket_id, sent_at)` para exibir a conversa; `(media_id) where media_id is not null` e `(preview_media_id) where preview_media_id is not null` para achar o chamado de uma mídia — o anexo ou a miniatura da prévia do link — sem varrer a tabela a cada abertura de arquivo.
 
+Busca pelo conteúdo (spec [#606](https://github.com/gcaspp-labs/xet/issues/606), ticket [#607](https://github.com/gcaspp-labs/xet/issues/607)): índice GIN trigram sobre `immutable_unaccent(body)` em `messages` e sobre `immutable_unaccent(text)` em `message_transcriptions`. A consulta compara no mesmo formato do índice — `immutable_unaccent(coluna) ilike immutable_unaccent(termo)` —, por isso os índices são sobre `immutable_unaccent` e não sobre `lower(unaccent(...))`; `pg_trgm` e `immutable_unaccent` vêm das migrações 00004 e 00005.
+
 Mensagens enviadas pelo celular fora do sistema (`origin = 'phone'`) são gravadas com `status = 'sent'`, sem autor.
 
 Mensagens enviadas pelo sistema são gravadas como `pending` (com `sent_at` no momento do registro) e passam a `sent` com o `external_message_id` quando o provedor aceita, ou a `failed` com `failure_reason`. As confirmações do provedor só avançam a situação (`sent` → `delivered` → `read`); uma falha informada pelo provedor só vale para mensagens `pending` ou `sent`, e uma entrega confirmada vale também sobre `failed`. O reenvio pelo responsável volta a mensagem de `failed` para `pending` com a mesma chave de idempotência (`client_request_id`).

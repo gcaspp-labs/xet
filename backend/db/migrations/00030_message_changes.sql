@@ -1,15 +1,7 @@
 -- +goose Up
--- Alterações de mensagens já gravadas: edição e exclusão (#291, spec #290).
--- Nada é apagado: a mensagem guarda a versão atual e o estado da exclusão, e
--- `message_changes` guarda, sem nunca alterar nem excluir, a versão original e
--- cada alteração conhecida, com horário, origem e autor quando informado. É o
--- registro de alteração da mensagem.
 create type message_change_kind as enum ('original', 'edit', 'deletion');
 create type message_deletion_scope as enum ('everyone', 'local');
 
--- Estado da exclusão, separado da situação de entrega (`status`). O conteúdo e
--- o arquivo continuam gravados. `edited_at` é o horário da versão atual,
--- segundo o provedor; vazio quando a mensagem nunca foi editada.
 alter table messages
     add column edited_at timestamptz,
     add column deleted_at timestamptz,
@@ -20,10 +12,6 @@ alter table messages
         or (deleted_at is not null and deletion_scope is not null and deletion_origin is not null)
     );
 
--- Cada linha é uma versão (original ou edição) ou uma exclusão. Uma alteração
--- recebida antes da mensagem original fica sem `message_id`, só com o
--- identificador externo da mensagem alvo, e é ligada quando a original for
--- gravada.
 create table message_changes (
     id bigint generated always as identity primary key,
     sector_id bigint not null references sectors (id),
@@ -32,14 +20,10 @@ create table message_changes (
     kind message_change_kind not null,
     origin message_origin not null,
     author_id bigint references users (id),
-    -- Contato da conversa informado pelo provedor, para conferir a alteração
-    -- recebida antes da original com o contato da mensagem.
     external_contact_id text,
     phone text,
     body text,
     deletion_scope message_deletion_scope,
-    -- Identificador da alteração no provedor, quando ele informa: reentrega e
-    -- eco do mesmo evento não gravam de novo.
     external_event_id text,
     occurred_at timestamptz not null,
     created_at timestamptz not null default now(),

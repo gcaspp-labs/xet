@@ -1,8 +1,6 @@
 -- +goose Up
 create extension if not exists unaccent;
 
--- unaccent() não é imutável porque o dicionário pode mudar; fixar o dicionário
--- permite usá-la nos índices da busca por nome.
 -- +goose StatementBegin
 create function immutable_unaccent(text) returns text
 language sql immutable parallel safe strict

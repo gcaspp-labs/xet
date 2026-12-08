@@ -4,7 +4,6 @@ create extension if not exists pg_trgm;
 create table organizations (
     id bigint generated always as identity primary key,
     name text not null check (btrim(name) <> ''),
-    -- CNPJ numérico ou alfanumérico; os dígitos verificadores são validados no backend.
     cnpj char(14) check (cnpj ~ '^[0-9A-Z]{12}[0-9]{2}$'),
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()

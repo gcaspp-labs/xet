@@ -1,5 +1,4 @@
 -- +goose Up
--- Tentativas de login erradas por e-mail e por IP (modelo-dados.md).
 create table login_attempts (
     scope text not null,
     subject text not null,

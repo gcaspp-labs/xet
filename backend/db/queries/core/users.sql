@@ -18,8 +18,6 @@ set password_hash = @password_hash
 where id = @id;
 
 -- name: CountUsers :one
--- Counts the users the search finds: the name, the nickname or the e-mail,
--- without accents or case. Keep the filter equal to SearchUsers.
 select count(*)
 from users u
 where (@search_pattern::text = ''
@@ -28,12 +26,6 @@ where (@search_pattern::text = ''
        or immutable_unaccent(u.email) ilike immutable_unaccent(@search_pattern));
 
 -- name: SearchUsers :many
--- A page of the users, with the filter of CountUsers, sorted by the name (the
--- default), the role label (Administrador, Atendente, Supervisor), the sector
--- name (users without a sector last) or the status (active first ascending),
--- ignoring case and accents. The status sorts straight by the id, as asked in
--- the issue; the other columns break the tie by the name and then the id, in
--- the same direction.
 select sqlc.embed(u)
 from users u
 left join sectors s on s.id = u.sector_id
@@ -72,8 +64,6 @@ select nickname from users
 where id = @id;
 
 -- name: GetUserForShare :one
--- Keeps the user from being deactivated or moved to another sector until the
--- transaction ends.
 select * from users
 where id = @id
 for share;

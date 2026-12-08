@@ -1,7 +1,4 @@
 -- +goose Up
--- O contato tem no máximo um módulo em cada setor, e o módulo é de um setor do
--- contato (modelo-dados.md). Tirar o setor do contato tira o módulo dele. Se já
--- houver mais de um módulo no mesmo setor, fica o mais antigo.
 alter table contact_modules add column sector_id bigint;
 update contact_modules cm set sector_id = m.sector_id from modules m where m.id = cm.module_id;
 delete from contact_modules cm

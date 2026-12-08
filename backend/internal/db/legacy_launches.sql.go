@@ -53,15 +53,6 @@ type ClaimLegacyLaunchRow struct {
 	StaleClaim    *bool
 }
 
-// Reserva um lançamento por vez: a lançar na hora da próxima tentativa, com
-// erro passageiro (legado indisponível, resultado desconhecido) cuja próxima
-// tentativa chegou, ou com reserva vencida (sem resposta do robô por
-// stale_after, o prazo único que o Go passa), mesmo que a reserva tenha zerado
-// next_attempt_at. O for update skip locked faz dois robôs pegarem lançamentos
-// diferentes. A reserva conta a tentativa e zera next_attempt_at; stale_claim
-// avisa quem chamou que o robô anterior não respondeu. Erro passageiro só
-// volta enquanto houver tentativa: na 5ª, o lançamento espera o Tentar de novo
-// e nunca é entregue de novo sozinho.
 func (q *Queries) ClaimLegacyLaunch(ctx context.Context, staleAfter time.Duration) (ClaimLegacyLaunchRow, error) {
 	row := q.db.QueryRow(ctx, claimLegacyLaunch, staleAfter)
 	var i ClaimLegacyLaunchRow
@@ -92,8 +83,6 @@ where t.status = 'closed'
   and l.ticket_id is null
 `
 
-// Quantos chamados o lote pegaria: os mesmos de ListLaunchableTicketsSince,
-// contados antes de o administrador confirmar.
 func (q *Queries) CountLaunchableTicketsSince(ctx context.Context, since *time.Time) (int64, error) {
 	row := q.db.QueryRow(ctx, countLaunchableTicketsSince, since)
 	var column_1 int64
@@ -153,9 +142,6 @@ type CountLegacyLaunchesOverviewRow struct {
 	WaitingRetry int64
 }
 
-// O andamento da tela em quatro grupos que somam todos os lançamentos:
-// lançados, com erro que espera alguém, a lançar e os erros passageiros que
-// ainda voltam sozinhos (abaixo do limite de tentativas do robô).
 func (q *Queries) CountLegacyLaunchesOverview(ctx context.Context, maxAttempts int32) (CountLegacyLaunchesOverviewRow, error) {
 	row := q.db.QueryRow(ctx, countLegacyLaunchesOverview, maxAttempts)
 	var i CountLegacyLaunchesOverviewRow
@@ -175,9 +161,6 @@ where ticket_id = $1
   and claimed_at is null
 `
 
-// O chamado que é mesclado num pendente deixa de ser lançável: o lançamento
-// que ainda não chegou ao legado sai da fila. O já lançado fica registrado,
-// porque o legado já o recebeu, e uma reserva em curso não é apagada.
 func (q *Queries) DeleteUnlaunchedLegacyLaunch(ctx context.Context, ticketID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteUnlaunchedLegacyLaunch, ticketID)
 	if err != nil {
@@ -196,10 +179,6 @@ where t.id = $1
 on conflict (ticket_id) do nothing
 `
 
-// Põe o chamado na fila do legado só quando ele é lançável: encerrado
-// normalmente (inclusive o registro por telefone), nunca cancelado,
-// transferido ou mesclado. Se o chamado já tem lançamento, nada muda e a
-// consulta devolve 0. O next_attempt_at nasce agora, para o robô poder pegar.
 func (q *Queries) EnqueueLegacyLaunch(ctx context.Context, ticketID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueLegacyLaunch, ticketID)
 	if err != nil {
@@ -220,9 +199,6 @@ where t.status = 'closed'
 on conflict (ticket_id) do nothing
 `
 
-// O lote: cria uma linha a lançar para cada chamado lançável desde a data, sem
-// esperar o legado. Roda na transação de quem chamar. A chave do chamado no
-// legacy_launches faz repetir a mesma data não duplicar nada.
 func (q *Queries) EnqueueLegacyLaunchBatch(ctx context.Context, since *time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueLegacyLaunchBatch, since)
 	if err != nil {
@@ -260,8 +236,6 @@ select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, 
 where claim_id = $1
 `
 
-// A reserva pelo identificador que o robô devolveu. Sem linha, a reserva não
-// existe mais: já foi respondida, venceu ou é de outro pedido.
 func (q *Queries) GetLegacyLaunchByClaimID(ctx context.Context, claimID pgtype.UUID) (LegacyLaunch, error) {
 	row := q.db.QueryRow(ctx, getLegacyLaunchByClaimID, claimID)
 	var i LegacyLaunch
@@ -287,9 +261,6 @@ where ticket_id = $1
 for update
 `
 
-// O lançamento do chamado, travado até o fim da transação. A mesclagem usa
-// para conferir, sem janela, se o robô já o reservou (claimed_at) antes de
-// apagá-lo: a reserva em curso recusa a mesclagem.
 func (q *Queries) GetLegacyLaunchForUpdate(ctx context.Context, ticketID int64) (LegacyLaunch, error) {
 	row := q.db.QueryRow(ctx, getLegacyLaunchForUpdate, ticketID)
 	var i LegacyLaunch
@@ -338,9 +309,6 @@ type GetLegacyLaunchTicketRow struct {
 	LegacyUser       *string
 }
 
-// O que o lançamento tira do chamado, do contato, do órgão, do setor e do
-// atendente que encerrou, numa leitura só. Os módulos vêm de
-// ListTicketModulesForLegacy.
 func (q *Queries) GetLegacyLaunchTicket(ctx context.Context, ticketID int64) (GetLegacyLaunchTicketRow, error) {
 	row := q.db.QueryRow(ctx, getLegacyLaunchTicket, ticketID)
 	var i GetLegacyLaunchTicketRow
@@ -388,7 +356,6 @@ type ListFailedLegacyLaunchesRow struct {
 	OrganizationName *string
 }
 
-// A lista de erros da tela de Configurações, por chamado.
 func (q *Queries) ListFailedLegacyLaunches(ctx context.Context) ([]ListFailedLegacyLaunchesRow, error) {
 	rows, err := q.db.Query(ctx, listFailedLegacyLaunches)
 	if err != nil {
@@ -441,9 +408,6 @@ type ListLaunchableTicketsSinceRow struct {
 	ClosedAt *time.Time
 }
 
-// Os chamados que o lote pode pegar: encerrados normalmente (inclusive o
-// registro por telefone), a partir da data escolhida, ainda sem lançamento.
-// Cancelados, transferidos e mesclados ficam de fora.
 func (q *Queries) ListLaunchableTicketsSince(ctx context.Context, since *time.Time) ([]ListLaunchableTicketsSinceRow, error) {
 	rows, err := q.db.Query(ctx, listLaunchableTicketsSince, since)
 	if err != nil {
@@ -485,9 +449,6 @@ type RecordLegacyLaunchFailedParams struct {
 	ClaimID       pgtype.UUID
 }
 
-// O legado recusou ou não deu para saber: guarda o tipo e o motivo e solta a
-// reserva. next_attempt_at marca a próxima tentativa automática; vazio quando
-// não há mais tentativa possível. Só vale com o claim_id da reserva.
 func (q *Queries) RecordLegacyLaunchFailed(ctx context.Context, arg RecordLegacyLaunchFailedParams) (LegacyLaunch, error) {
 	row := q.db.QueryRow(ctx, recordLegacyLaunchFailed,
 		arg.ErrorKind,
@@ -535,8 +496,6 @@ type RecordLegacyLaunchLaunchedParams struct {
 	ClaimID      pgtype.UUID
 }
 
-// O legado confirmou: guarda o número e a data e limpa erro e reserva. Só vale
-// com o claim_id da reserva.
 func (q *Queries) RecordLegacyLaunchLaunched(ctx context.Context, arg RecordLegacyLaunchLaunchedParams) (LegacyLaunch, error) {
 	row := q.db.QueryRow(ctx, recordLegacyLaunchLaunched,
 		arg.LegacyNumber,
@@ -573,10 +532,6 @@ where claimed_at is not null
   and claimed_at < now() - $1::interval
 `
 
-// Solta a reserva vencida (sem resposta do robô por stale_after, o mesmo prazo
-// da reserva) como resultado desconhecido: a próxima tentativa procura antes de
-// lançar. Na 5ª tentativa não há próxima: o lançamento fica sem next_attempt_at
-// e espera o Tentar de novo.
 func (q *Queries) ReleaseStaleLegacyLaunchClaim(ctx context.Context, staleAfter time.Duration) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseStaleLegacyLaunchClaim, staleAfter)
 	if err != nil {
@@ -599,8 +554,6 @@ where ticket_id = $1
   and claimed_at is null
 `
 
-// O Tentar de novo da tela devolve um lançamento com erro para a fila, zerando
-// as tentativas e o erro. Não mexe num lançamento que está sendo tentado agora.
 func (q *Queries) RetryLegacyLaunch(ctx context.Context, ticketID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, retryLegacyLaunch, ticketID)
 	if err != nil {

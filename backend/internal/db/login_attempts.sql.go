@@ -19,7 +19,6 @@ type DeleteEmptyLoginAttemptParams struct {
 	Subject string
 }
 
-// Tira a linha da contagem depois que a conferência devolvida a zerou.
 func (q *Queries) DeleteEmptyLoginAttempt(ctx context.Context, arg DeleteEmptyLoginAttemptParams) error {
 	_, err := q.db.Exec(ctx, deleteEmptyLoginAttempt, arg.Scope, arg.Subject)
 	return err
@@ -55,10 +54,6 @@ const lockLoginEmail = `-- name: LockLoginEmail :exec
 select pg_advisory_xact_lock(hashtextextended('login:' || $1::text, 0))
 `
 
-// Serializa os logins de um mesmo e-mail até o fim da transação. Com a senha
-// conferida sob este bloqueio, uma rajada de tentativas não confere mais senhas
-// do que o limite permite (#551): cada conferência enxerga a anterior já
-// contada.
 func (q *Queries) LockLoginEmail(ctx context.Context, email string) error {
 	_, err := q.db.Exec(ctx, lockLoginEmail, email)
 	return err
@@ -76,10 +71,6 @@ type LoginLockedParams struct {
 	Subject string
 }
 
-// Diz se o e-mail está bloqueado por tentativas erradas. Lido antes da senha,
-// com a linha do e-mail travada, para um login bloqueado ser recusado mesmo com
-// a senha certa. O bloqueio do IP é o RegisterLoginAttempt que recusa: ele não
-// devolve linha com o IP bloqueado (#551).
 func (q *Queries) LoginLocked(ctx context.Context, arg LoginLockedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, loginLocked, arg.Scope, arg.Subject)
 	var locked bool
@@ -100,8 +91,6 @@ type RefundLoginAttemptParams struct {
 	Subject     string
 }
 
-// Devolve a conferência de um login certo. Só a própria, para quem tem uma
-// conta não zerar a contagem do IP entre uma tentativa errada e outra.
 func (q *Queries) RefundLoginAttempt(ctx context.Context, arg RefundLoginAttemptParams) error {
 	_, err := q.db.Exec(ctx, refundLoginAttempt, arg.MaxFailures, arg.Scope, arg.Subject)
 	return err
@@ -131,11 +120,6 @@ type RegisterLoginAttemptParams struct {
 	MaxFailures int32
 }
 
-// Conta a tentativa na linha travada. Sem linha de volta, o bloqueio está ativo
-// e a tentativa não conta. O e-mail conta a senha errada depois de conferi-la;
-// o IP conta a conferência antes e a devolve no login certo, para o limite de
-// 30 do IP valer mesmo com as tentativas chegando juntas (#551). Depois de 15
-// minutos a contagem recomeça.
 func (q *Queries) RegisterLoginAttempt(ctx context.Context, arg RegisterLoginAttemptParams) (int32, error) {
 	row := q.db.QueryRow(ctx, registerLoginAttempt, arg.Scope, arg.Subject, arg.MaxFailures)
 	var failures int32

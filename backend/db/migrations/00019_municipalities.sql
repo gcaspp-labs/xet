@@ -1,6 +1,4 @@
 -- +goose Up
--- Municípios de São Paulo e município obrigatório do órgão (modelo-dados.md).
--- Códigos do Cadastro Institucional do AUDESP (TCE-SP); nomes na grafia atual do IBGE.
 create table municipalities (
     id bigint generated always as identity primary key,
     name text not null unique,
@@ -657,7 +655,6 @@ insert into municipalities (name, audesp_code) values
     ('Tarumã', '7267'),
     ('Vargem Grande Paulista', '7273');
 
--- Sem valor padrão: só há órgãos de teste, e um banco com órgãos falha aqui.
 alter table organizations
     add column municipality_id bigint not null references municipalities (id);
 

@@ -48,9 +48,6 @@ type ListAuditLogsByEntityParams struct {
 	EntityID   int64
 }
 
-// created_at is the start of the transaction: a writer that waited for a lock
-// gets an earlier time than the one it waited for. The id follows the order
-// the rows were written.
 func (q *Queries) ListAuditLogsByEntity(ctx context.Context, arg ListAuditLogsByEntityParams) ([]AuditLog, error) {
 	rows, err := q.db.Query(ctx, listAuditLogsByEntity, arg.EntityType, arg.EntityID)
 	if err != nil {

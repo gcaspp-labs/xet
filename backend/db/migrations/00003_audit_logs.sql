@@ -1,5 +1,4 @@
 -- +goose Up
--- ticket_id ganha a chave estrangeira na migração que cria tickets.
 create table audit_logs (
     id bigint generated always as identity primary key,
     ticket_id bigint,
