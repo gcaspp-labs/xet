@@ -1,4 +1,3 @@
-// Package server assembles the router with the routes of each module.
 package server
 
 import (
@@ -20,8 +19,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 )
 
-// Services holds the service of each module, created by the caller because
-// the messaging provider needs the service desk before the routes exist.
 type Services struct {
 	Auth      *auth.Service
 	Users     *users.Service
@@ -32,23 +29,12 @@ type Services struct {
 }
 
 type Options struct {
-	// SecureCookie sets the Secure flag on the session cookie. Disabled only
-	// in development over plain HTTP.
-	SecureCookie bool
-	// TrustProxy takes the client IP from X-Forwarded-For. Enabled only when
-	// the backend is reachable just through the reverse proxy.
-	TrustProxy bool
-	// Messaging is the provider of the sector numbers.
-	Messaging messaging.Provider
-	// SessionCheckInterval is how often an open WebSocket connection checks
-	// its session; one minute when zero.
+	SecureCookie         bool
+	TrustProxy           bool
+	Messaging            messaging.Provider
 	SessionCheckInterval time.Duration
-	// TestRoutes, when set, is mounted at /api/test. Only the fake messaging
-	// provider sets it, for the end-to-end tests.
-	TestRoutes http.Handler
-	// LegacyRobotToken authenticates the internal API with the legacy robot.
-	// Empty leaves the routes unmounted, so they answer 404.
-	LegacyRobotToken string
+	TestRoutes           http.Handler
+	LegacyRobotToken     string
 }
 
 func NewRouter(logger *slog.Logger, s Services, opts Options) http.Handler {
@@ -59,9 +45,6 @@ func NewRouter(logger *slog.Logger, s Services, opts Options) http.Handler {
 
 	r.Get("/health", health)
 
-	// The internal API with the legacy robot is outside the user session and
-	// outside /api: only the robot reaches it, through the internal network.
-	// Without the token it is not mounted, so it answers 404.
 	if opts.LegacyRobotToken != "" {
 		internal := helpdeskhttp.NewInternalHandler(logger, s.Helpdesk, opts.LegacyRobotToken)
 		r.Route("/internal/legacy", internal.Routes)

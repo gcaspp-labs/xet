@@ -13,13 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
-// Cancel finishes an open ticket without recording a service, for spam, scams
-// and mistakes (spec.md, Cancelamento). Anyone of the sector cancels from the
-// queue; in progress, the assignee, supervisors and admins. The ticket is
-// locked, so the cancellation does not cross an assignment or a message: the
-// permission is checked on the state found under the lock, and the next
-// message opens another ticket. The audit goes in the same transaction, with
-// the reason when one was written and without it otherwise (#395).
 func (s *Service) Cancel(ctx context.Context, actor auth.User, ticketID int64, reason string) (db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err

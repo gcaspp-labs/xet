@@ -11,18 +11,12 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 )
 
-// mergeIntoClosedWithResolution merges the new ticket into the closed one
-// editing the resolution of the destination, as the window does (#685, spec
-// #681).
 func (e *testEnv) mergeIntoClosedWithResolution(ticketID int64, token, via string, targetID int64, resolution string) response {
 	e.T.Helper()
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/merge-into-closed", ticketID), token,
 		map[string]any{"targetTicketId": targetID, "via": via, "resolution": resolution})
 }
 
-// editedMergeEnv closes the conversation's ticket as the eligible destination,
-// with the resolution of the closing, and opens the new ticket from the same
-// contact, without merging yet.
 func editedMergeEnv(t *testing.T) (conversation, int64, int64) {
 	t.Helper()
 	c := newConversation(t)
@@ -35,12 +29,6 @@ func editedMergeEnv(t *testing.T) (conversation, int64, int64) {
 	return c, c.ticket.ID, next.ID
 }
 
-// TestMergeIntoClosedEditsTheTargetResolutionWithAudit covers the edit of the
-// destination's resolution in the merge (#685, spec #681): the text is trimmed,
-// saved with the merge, audited as a correction with the reason of the merge and
-// shown in the history, and nothing else of the closing changes. Whoever may
-// merge edits even without having closed the destination; whoever may not merge
-// gets 403.
 func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 	t.Parallel()
 	c, targetID, nextID := editedMergeEnv(t)
@@ -49,7 +37,6 @@ func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 	ana := e.userID("ana@exemplo.com")
 	bia := e.userID("bia@exemplo.com")
 
-	// Quem não pode mesclar não edita: o setor de fora recebe 403.
 	if resp := e.mergeIntoClosedWithResolution(nextID, c.rhToken, "queue", targetID, "Outra resolução."); resp.Status != http.StatusForbidden {
 		t.Fatalf("another sector editing through the merge: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -58,8 +45,6 @@ func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 	}
 
 	const edited = "Enviada a segunda via e confirmada com o contato."
-	// A fila mescla sem ter encerrado o destino, e o texto vem com espaços
-	// sobrando.
 	resp := e.mergeIntoClosedWithResolution(nextID, c.biaToken, "queue", targetID, "  "+edited+"  ")
 	if resp.Status != http.StatusOK {
 		t.Fatalf("merge with the resolution edited: status %d, body %v", resp.Status, resp.Body)
@@ -68,8 +53,6 @@ func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 	if after.Resolution == nil || *after.Resolution != edited {
 		t.Fatalf("resolution of the target = %v, want %q", after.Resolution, edited)
 	}
-	// Só a resolução muda: assunto, órgão, módulos, responsável, quem encerrou e
-	// o horário de encerramento ficam como estavam.
 	if after.Subject == nil || *after.Subject != "Contracheque" ||
 		after.OrganizationID == nil || *after.OrganizationID != *before.OrganizationID ||
 		after.AssigneeID == nil || before.AssigneeID == nil || *after.AssigneeID != *before.AssigneeID ||
@@ -79,8 +62,6 @@ func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 		t.Fatalf("target after the edited merge = %+v, before = %+v", after, before)
 	}
 
-	// A auditoria é a da correção, com quem alterou, o motivo da mesclagem e só a
-	// resolução alterada.
 	var actor int64
 	var reason string
 	if err := e.Pool.QueryRow(t.Context(),
@@ -103,7 +84,6 @@ func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 		t.Fatalf("last audit of the target = %v", actions[len(actions)-1])
 	}
 
-	// O histórico de correções do destino mostra a alteração.
 	history := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/corrections", targetID), c.biaToken)
 	if len(history) != 1 || history[0]["reason"] != wantReason ||
 		history[0]["actor"].(map[string]any)["name"] != "bia@exemplo.com" || history[0]["createdAt"] == nil {
@@ -119,7 +99,6 @@ func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 		t.Fatalf("history changes = %v", fields)
 	}
 
-	// O chamado novo continua mesclado no destino, e nenhum lançamento nasceu.
 	if got := e.mergedState(nextID); got.MergedInto == nil || *got.MergedInto != targetID {
 		t.Fatalf("new ticket after the edited merge = %+v", got)
 	}
@@ -128,7 +107,6 @@ func TestMergeIntoClosedEditsTheTargetResolutionWithAudit(t *testing.T) {
 	}
 }
 
-// nextProtocol reads the protocol of the merged ticket.
 func nextProtocol(e *testEnv, ticketID int64) string {
 	e.T.Helper()
 	row, err := e.Q.GetTicket(e.T.Context(), ticketID)
@@ -138,9 +116,6 @@ func nextProtocol(e *testEnv, ticketID int64) string {
 	return row.Protocol
 }
 
-// TestMergeIntoClosedWithoutEditingKeepsTheResolution covers the merge without
-// editing (#685, spec #681): a resolution left out or equal to the current one
-// changes nothing and records no correction.
 func TestMergeIntoClosedWithoutEditingKeepsTheResolution(t *testing.T) {
 	t.Parallel()
 	for name, resolution := range map[string]*string{
@@ -178,9 +153,6 @@ func TestMergeIntoClosedWithoutEditingKeepsTheResolution(t *testing.T) {
 	}
 }
 
-// TestMergeIntoClosedRefusesAnEmptyResolutionAndNothingChanges covers the
-// invalid resolution of the edit (#685, spec #681): empty or only spaces
-// answers 422, and neither the merge nor the resolution changes.
 func TestMergeIntoClosedRefusesAnEmptyResolutionAndNothingChanges(t *testing.T) {
 	t.Parallel()
 	for name, resolution := range map[string]string{"empty": "", "spaces": "   "} {
@@ -207,10 +179,6 @@ func TestMergeIntoClosedRefusesAnEmptyResolutionAndNothingChanges(t *testing.T) 
 	}
 }
 
-// TestMergeIntoClosedResolutionLengthLimit covers the limit of the resolution
-// edited in a merge (#685, spec #681): the same 10.000 characters of the field,
-// counted in characters, so a request that bypasses the form is refused with
-// 422 and nothing changes.
 func TestMergeIntoClosedResolutionLengthLimit(t *testing.T) {
 	t.Parallel()
 
@@ -252,15 +220,9 @@ func TestMergeIntoClosedResolutionLengthLimit(t *testing.T) {
 	})
 }
 
-// TestMergeIntoClosedEditAndTheLegacyLaunch covers the launch of the
-// destination after an edited merge (#685, spec #681): a pending or failed one
-// goes out with the new text next time, a launched one is neither updated nor
-// resent, and a destination without a launch stays without one.
 func TestMergeIntoClosedEditAndTheLegacyLaunch(t *testing.T) {
 	t.Parallel()
 
-	// targetWithLaunch closes the conversation's ticket with the automatic key
-	// on, so the launch is queued, and configures the mappings the robot reads.
 	targetWithLaunch := func(t *testing.T) (conversation, int64, int64) {
 		t.Helper()
 		c := newConversation(t)

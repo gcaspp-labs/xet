@@ -9,8 +9,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
 )
 
-// realtimeSession adapts the core authentication to the connection of the
-// realtime platform, which knows nothing of users, roles or cookies.
 type realtimeSession struct {
 	auth *auth.Service
 }

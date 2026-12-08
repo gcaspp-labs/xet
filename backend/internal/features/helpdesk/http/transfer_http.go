@@ -14,7 +14,6 @@ type transferRequest struct {
 	AssigneeID int64 `json:"assigneeId" validate:"required"`
 }
 
-// transferTicket hands a ticket in progress to another user of its sector.
 func (h *Handler) transferTicket(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -40,28 +39,18 @@ func (h *Handler) transferTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 type assignmentLogResponse struct {
-	ID        int64      `json:"id"`
-	Action    string     `json:"action"`
-	CreatedAt time.Time  `json:"createdAt"`
-	Actor     *httpx.Ref `json:"actor"`
-	FromName  *string    `json:"fromName"`
-	ToName    *string    `json:"toName"`
-	// ToSectorName is the target of a transfer between sectors.
-	ToSectorName *string `json:"toSectorName"`
-	// FromSectorName is the origin of the transfer between sectors that opened
-	// this ticket; the origin ticket itself has none.
-	FromSectorName *string `json:"fromSectorName"`
-	// Reason is the one given for a cancellation, a correction or a transfer
-	// between sectors.
-	Reason *string `json:"reason"`
-	// MergedProtocol is the protocol of the ticket merged into this one, when
-	// this one was resumed from a new ticket (#335) or inherited the closing
-	// of one merged into it (#341).
-	MergedProtocol *string `json:"mergedProtocol"`
+	ID             int64      `json:"id"`
+	Action         string     `json:"action"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	Actor          *httpx.Ref `json:"actor"`
+	FromName       *string    `json:"fromName"`
+	ToName         *string    `json:"toName"`
+	ToSectorName   *string    `json:"toSectorName"`
+	FromSectorName *string    `json:"fromSectorName"`
+	Reason         *string    `json:"reason"`
+	MergedProtocol *string    `json:"mergedProtocol"`
 }
 
-// listAssignments returns when the ticket was assigned and each transfer,
-// shown among the messages of the conversation.
 func (h *Handler) listAssignments(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

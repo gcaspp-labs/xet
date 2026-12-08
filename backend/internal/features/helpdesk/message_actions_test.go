@@ -23,9 +23,6 @@ const (
 	anaPrefix = "*ana@exemplo.com:*"
 )
 
-// O responsável edita o texto: a mensagem é a mesma, de quem enviou, com o horário
-// e apelido do envio; o WhatsApp recebe a edição da mensagem original, e o
-// histórico guarda a original e a nova versão, com auditoria.
 func TestAssigneeEditsTextKeepingIdentityNicknameAndTime(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -60,12 +57,10 @@ func TestAssigneeEditsTextKeepingIdentityNicknameAndTime(t *testing.T) {
 	if got := e.messageAudit(c.sent); !reflect.DeepEqual(got, []string{"message_edited"}) {
 		t.Fatalf("audit = %v", got)
 	}
-	// Quem vê a conversa vê a versão atual.
 	if m := e.apiMessage(c.ticket.ID, c.biaToken, "fake-msg-"+requestA); bodyOf(t, m) != want || m["editedAt"] == nil {
 		t.Fatalf("message seen by another agent = %v", m)
 	}
 
-	// Nova edição: o apelido continua o do envio, mesmo depois de trocado.
 	if _, err := e.Pool.Exec(t.Context(), "update users set nickname = 'Ana Nova' where id = $1", c.ana.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -75,13 +70,11 @@ func TestAssigneeEditsTextKeepingIdentityNicknameAndTime(t *testing.T) {
 	if versions := e.changesOf(c.sent); len(versions) != 3 || versions[2].Body != anaPrefix+"\nSegue o boleto de novembro" {
 		t.Fatalf("versions after second edit = %+v", versions)
 	}
-	// Texto em branco não é edição.
 	if r := e.editMessage(c.sent, c.anaToken, requestE3, "   "); r.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("blank edit: status %d", r.Status)
 	}
 }
 
-// O prazo de 15 minutos conta do envio original e não recomeça a cada edição.
 func TestEditWindowCountsFromTheOriginalSend(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -91,7 +84,6 @@ func TestEditWindowCountsFromTheOriginalSend(t *testing.T) {
 	if r := e.editMessage(c.sent, c.anaToken, requestE1, "Corrigido"); r.Status != http.StatusOK {
 		t.Fatalf("edit within the window: status %d, body %v", r.Status, r.Body)
 	}
-	// A edição recente não abre um novo prazo: passou de 15 minutos do envio.
 	e.backdate(c.sent, 15*time.Minute+time.Second)
 	r := e.editMessage(c.sent, c.anaToken, requestE2, "Corrigido de novo")
 	if r.Status != http.StatusConflict || r.Body["error"] != "O prazo para editar esta mensagem terminou." {
@@ -108,7 +100,6 @@ func TestEditWindowCountsFromTheOriginalSend(t *testing.T) {
 	}
 }
 
-// A legenda muda e o arquivo continua o mesmo; legenda vazia fica só com o apelido.
 func TestCaptionEditKeepsTheFile(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -138,8 +129,6 @@ func TestCaptionEditKeepsTheFile(t *testing.T) {
 	}
 }
 
-// Só mensagem enviada pelo XET é alterada: não a do cliente, nem a do celular
-// do setor; e áudio não tem edição, só exclusão.
 func TestOnlyMessagesSentThroughTheSystemChange(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -175,7 +164,6 @@ func TestOnlyMessagesSentThroughTheSystemChange(t *testing.T) {
 	if got := e.sentChanges(); len(got) != 1 {
 		t.Fatalf("changes sent = %+v", got)
 	}
-	// Corpo inválido é recusado antes de qualquer decisão.
 	if r := e.deleteMessage(audio, c.anaToken, requestE5, "todos"); r.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid scope: status %d", r.Status)
 	}
@@ -187,9 +175,6 @@ func TestOnlyMessagesSentThroughTheSystemChange(t *testing.T) {
 	}
 }
 
-// Só o responsável atual altera, inclusive mensagens de um responsável
-// anterior; supervisor e administrador também precisam ser o responsável, e
-// o chamado precisa estar aberto.
 func TestOnlyTheCurrentAssigneeChangesMessages(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -214,7 +199,6 @@ func TestOnlyTheCurrentAssigneeChangesMessages(t *testing.T) {
 		}
 	}
 
-	// O supervisor recebe o chamado e edita a mensagem enviada pela Ana; ela não pode mais.
 	if r := e.transfer(c.ticket.ID, e.userID("sup@exemplo.com"), c.anaToken); r.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", r.Status, r.Body)
 	}
@@ -224,7 +208,6 @@ func TestOnlyTheCurrentAssigneeChangesMessages(t *testing.T) {
 	if r := e.editMessage(c.sent, c.supToken, requestE2, "Pelo supervisor"); r.Status != http.StatusOK || r.Body["body"] != anaPrefix+"\nPelo supervisor" {
 		t.Fatalf("edit by the supervisor assignee: status %d, body %v", r.Status, r.Body)
 	}
-	// O administrador assume o chamado devolvido à fila e exclui.
 	if r := e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/return", c.ticket.ID), c.supToken, nil); r.Status != http.StatusOK {
 		t.Fatalf("return: status %d", r.Status)
 	}
@@ -238,7 +221,6 @@ func TestOnlyTheCurrentAssigneeChangesMessages(t *testing.T) {
 		t.Fatalf("delete by the admin assignee: status %d, body %v", r.Status, r.Body)
 	}
 
-	// Chamado encerrado não tem ação.
 	c2 := newSentConversation(t)
 	if r := c2.e.cancel(c2.ticket.ID, c2.anaToken, "Teste"); r.Status != http.StatusOK {
 		t.Fatalf("cancel: status %d, body %v", r.Status, r.Body)
@@ -254,16 +236,12 @@ func TestOnlyTheCurrentAssigneeChangesMessages(t *testing.T) {
 	}
 }
 
-// Mensagem enviando não aceita ação; com falha, só "para mim"; entregue e
-// lida aceitam tudo; excluída não é editável nem reenviável, e a exclusão não
-// muda a situação de entrega.
 func TestDeliveryStateDecidesTheActions(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
 	c.assign()
 
-	// Enviando: o envio espera o WhatsApp.
 	e.WhatsApp.Hold(c.sector.ID)
 	done := make(chan response, 1)
 	go func() { done <- e.sendText(c.ticket.ID, c.anaToken, requestA, "Enviando") }()
@@ -287,7 +265,6 @@ func TestDeliveryStateDecidesTheActions(t *testing.T) {
 	e.WhatsApp.Release(c.sector.ID)
 	<-done
 
-	// Com falha: número desconectado.
 	if err := e.WhatsApp.Drop(t.Context(), c.sector.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +298,6 @@ func TestDeliveryStateDecidesTheActions(t *testing.T) {
 		}
 	}
 
-	// Entregue e lida: edição e exclusão para todos, sem mexer na entrega.
 	sent := e.messageID(c.ticket.ID, "fake-msg-"+requestA)
 	if err := e.WhatsApp.UpdateStatus(t.Context(), c.sector.ID, messaging.DeliveryDelivered, "fake-msg-"+requestA); err != nil {
 		t.Fatal(err)
@@ -345,8 +321,6 @@ func TestDeliveryStateDecidesTheActions(t *testing.T) {
 	}
 }
 
-// Excluir para todos vai ao WhatsApp dentro do prazo dele e guarda conteúdo e
-// arquivo; passado o prazo, ou sem a ação no provedor, resta só "para mim".
 func TestDeleteForEveryoneFollowsTheProvider(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -373,7 +347,6 @@ func TestDeleteForEveryoneFollowsTheProvider(t *testing.T) {
 		t.Fatalf("audit = %v", got)
 	}
 
-	// Depois do prazo do provedor, só "para mim".
 	c2 := newSentConversation(t)
 	c2.e.backdate(c2.sent, 48*time.Hour+time.Second)
 	if r := c2.e.deleteMessage(c2.sent, c2.anaToken, requestE1, "everyone"); r.Status != http.StatusConflict ||
@@ -384,7 +357,6 @@ func TestDeleteForEveryoneFollowsTheProvider(t *testing.T) {
 		t.Fatalf("local delete after the window: status %d, body %v", r.Status, r.Body)
 	}
 
-	// Provedor sem a ação: indisponível, sem chamar o provedor nem simular sucesso.
 	c3 := newSentConversation(t)
 	c3.e.WhatsApp.SetCapabilities(messaging.Capabilities{ReceivesChanges: true})
 	if r := c3.e.deleteMessage(c3.sent, c3.anaToken, requestE1, "everyone"); r.Status != http.StatusConflict ||
@@ -403,8 +375,6 @@ func TestDeleteForEveryoneFollowsTheProvider(t *testing.T) {
 	}
 }
 
-// lastMessageOfList is the preview of the only ticket of the sector in the
-// list that feeds Meus chamados and the bell.
 func (c *sentConversation) lastMessageOfList(token string) map[string]any {
 	c.e.T.Helper()
 	list := c.e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", c.sector.ID), token)
@@ -414,9 +384,6 @@ func (c *sentConversation) lastMessageOfList(token string) map[string]any {
 	return list[0]["lastMessage"].(map[string]any)
 }
 
-// Excluir para todos pelo XET também esconde o conteúdo da prévia da lista
-// (Meus chamados e sino); o conteúdo continua guardado e a mensagem excluída
-// pelo celular do setor, que o XET conhece, mantém a prévia.
 func TestDeleteForEveryoneHidesThePreviewOfTheList(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -431,7 +398,6 @@ func TestDeleteForEveryoneHidesThePreviewOfTheList(t *testing.T) {
 	if last := c.lastMessageOfList(c.biaToken); last["hidden"] != true || last["body"] != nil {
 		t.Fatalf("preview after delete for everyone = %v", last)
 	}
-	// Quem pediu a exclusão vê o mesmo, e o conteúdo segue gravado para o histórico.
 	if last := c.lastMessageOfList(c.anaToken); last["hidden"] != true || last["body"] != nil {
 		t.Fatalf("preview for the assignee = %v", last)
 	}
@@ -440,8 +406,6 @@ func TestDeleteForEveryoneHidesThePreviewOfTheList(t *testing.T) {
 	}
 }
 
-// A exclusão feita pelo celular do setor não é do XET: o conteúdo é conhecido e
-// a prévia da lista o mantém.
 func TestDeletionFromThePhoneKeepsThePreviewOfTheList(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -455,8 +419,6 @@ func TestDeletionFromThePhoneKeepsThePreviewOfTheList(t *testing.T) {
 	}
 }
 
-// "Para mim" não chama o WhatsApp, vale para todo o setor e esconde o conteúdo
-// da prévia da lista; o conteúdo continua guardado.
 func TestLocalDeletionHidesForTheSectorWithoutTheProvider(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -475,16 +437,13 @@ func TestLocalDeletionHidesForTheSectorWithoutTheProvider(t *testing.T) {
 	if got := e.messageAudit(c.sent); !reflect.DeepEqual(got, []string{"message_deleted"}) {
 		t.Fatalf("audit = %v", got)
 	}
-	// Outro atendente do setor vê a exclusão; o conteúdo segue gravado para o histórico.
 	m := e.apiMessage(c.ticket.ID, c.biaToken, "fake-msg-"+requestA)
 	if deletionOf(t, m)["scope"] != "local" || bodyOf(t, m) != anaPrefix+"\nSegue o boleto de setembro" {
 		t.Fatalf("message seen by the sector = %v", m)
 	}
-	// A prévia da lista de chamados não mostra o conteúdo escondido.
 	if last := c.lastMessageOfList(c.biaToken); last["hidden"] != true || last["body"] != nil {
 		t.Fatalf("last message of the list = %v", last)
 	}
-	// Repetir a mesma exclusão devolve o mesmo resultado, sem nova ação.
 	if r := e.deleteMessage(c.sent, c.anaToken, requestE1, "local"); r.Status != http.StatusOK {
 		t.Fatalf("repeated local delete: status %d", r.Status)
 	}
@@ -493,9 +452,6 @@ func TestLocalDeletionHidesForTheSectorWithoutTheProvider(t *testing.T) {
 	}
 }
 
-// Recusa e resultado incerto do provedor nunca viram sucesso: a mensagem fica
-// como estava e a resposta explica. O eco do provedor é a prova de um
-// resultado incerto.
 func TestRefusalAndUnknownResultAreNotSuccesses(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -523,12 +479,10 @@ func TestRefusalAndUnknownResultAreNotSuccesses(t *testing.T) {
 	if bodyOf(t, m) != original || m["editedAt"] != nil || m["deletion"] != nil || len(e.changesOf(c.sent)) != 0 {
 		t.Fatalf("message after refusals = %v, changes %+v", m, e.changesOf(c.sent))
 	}
-	// A repetição da recusa devolve a mesma recusa, sem tentar de novo.
 	if r := e.editMessage(c.sent, c.anaToken, requestE1, "Recusada"); r.Status != http.StatusBadGateway {
 		t.Fatalf("repeated refused edit: status %d", r.Status)
 	}
 
-	// Resultado incerto (tempo esgotado): nada aplicado.
 	e.WhatsApp.FailNextChange(c.sector.ID, context.DeadlineExceeded)
 	r = e.editMessage(c.sent, c.anaToken, requestE4, "Incerta")
 	if r.Status != http.StatusBadGateway || r.Body["error"] != "Não foi possível confirmar a alteração com o WhatsApp. Confira a conversa antes de tentar de novo." {
@@ -544,7 +498,6 @@ func TestRefusalAndUnknownResultAreNotSuccesses(t *testing.T) {
 	if !reflect.DeepEqual(statuses, []string{"edit:refused", "delete_everyone:refused", "edit:refused", "edit:uncertain"}) {
 		t.Fatalf("actions = %v", statuses)
 	}
-	// O eco da edição incerta chega: é a prova, e a versão é a do atendente.
 	e.editFromPhone(c.sector.ID, "ECHO-1", "fake-msg-"+requestA, anaPrefix+"\nIncerta", time.Now())
 	if bodyOf(t, e.apiMessage(c.ticket.ID, c.anaToken, "fake-msg-"+requestA)) != anaPrefix+"\nIncerta" {
 		t.Fatal("echo did not settle the uncertain edit")
@@ -558,9 +511,6 @@ func TestRefusalAndUnknownResultAreNotSuccesses(t *testing.T) {
 	}
 }
 
-// Clique duplo, requisições repetidas ao mesmo tempo e o eco do WhatsApp não
-// repetem a alteração; outra alteração da mesma mensagem espera a que está em
-// andamento.
 func TestRepeatedAndConcurrentChangesDoNotDuplicate(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -573,7 +523,6 @@ func TestRepeatedAndConcurrentChangesDoNotDuplicate(t *testing.T) {
 	}
 	wg.Wait()
 	for _, r := range results {
-		// Quem chega enquanto a primeira espera o WhatsApp é avisado; as demais veem o resultado.
 		if r.Status != http.StatusOK && r.Status != http.StatusConflict {
 			t.Fatalf("concurrent repeated edit: status %d, body %v", r.Status, r.Body)
 		}
@@ -584,17 +533,14 @@ func TestRepeatedAndConcurrentChangesDoNotDuplicate(t *testing.T) {
 	if v := e.changesOf(c.sent); len(v) != 2 {
 		t.Fatalf("versions = %+v", v)
 	}
-	// O eco da edição feita pelo XET não vira outra versão.
 	e.editFromPhone(c.sector.ID, "fake-edit-"+requestE1, "fake-msg-"+requestA, anaPrefix+"\nUma vez só", time.Now())
 	if v := e.changesOf(c.sent); len(v) != 2 {
 		t.Fatalf("versions after echo = %+v", v)
 	}
-	// A mesma chave em outra ação ou outra mensagem é recusada.
 	if r := e.deleteMessage(c.sent, c.anaToken, requestE1, "local"); r.Status != http.StatusConflict {
 		t.Fatalf("request id reused for another action: status %d", r.Status)
 	}
 
-	// Com a primeira esperando o WhatsApp, a segunda confirmação é recusada.
 	e.WhatsApp.Hold(c.sector.ID)
 	first := make(chan response, 1)
 	go func() { first <- e.editMessage(c.sent, c.anaToken, requestE2, "Primeira") }()
@@ -617,8 +563,6 @@ func TestRepeatedAndConcurrentChangesDoNotDuplicate(t *testing.T) {
 	}
 }
 
-// O eco do WhatsApp chega antes da resposta: a alteração fica do atendente,
-// uma vez só, e a resposta que chega depois não a repete.
 func TestEchoBeforeTheAnswerSettlesTheChangeOnce(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -645,8 +589,6 @@ func TestEchoBeforeTheAnswerSettlesTheChangeOnce(t *testing.T) {
 	}
 }
 
-// O serviço reinicia com uma alteração esperando o WhatsApp: ela fica incerta,
-// sem sucesso nem falha, e a resposta perdida não a aplica.
 func TestRestartLeavesChangesInFlightUncertain(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -676,9 +618,6 @@ func TestRestartLeavesChangesInFlightUncertain(t *testing.T) {
 	}
 }
 
-// Encerrar ou transferir o chamado ao mesmo tempo que a alteração: ou a
-// alteração entra antes, com o chamado ainda do responsável, ou é recusada sem
-// ir ao WhatsApp.
 func TestChangeRacesWithClosingAndTransfer(t *testing.T) {
 	t.Parallel()
 	for _, race := range []string{"cancel", "transfer"} {
@@ -718,9 +657,6 @@ func TestChangeRacesWithClosingAndTransfer(t *testing.T) {
 	}
 }
 
-// Uma edição fica incerta, a seguinte é aceita, e só então chega o eco da
-// primeira: ela entra no histórico na ordem em que foi pedida, sem desfazer a
-// versão mais nova.
 func TestLateEchoDoesNotUndoANewerEdit(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -751,9 +687,6 @@ func TestLateEchoDoesNotUndoANewerEdit(t *testing.T) {
 	}
 }
 
-// Uma edição nova pedida enquanto a anterior ainda grava a resposta do WhatsApp
-// espera a trava do chamado: ela vem depois da anterior, e o eco dela, quando
-// o resultado é incerto, a deixa como versão atual.
 func TestEditWaitingForThePreviousOneComesAfterIt(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -764,8 +697,6 @@ func TestEditWaitingForThePreviousOneComesAfterIt(t *testing.T) {
 	go func() { first <- e.editMessage(c.sent, c.anaToken, requestE1, "Versão B") }()
 	e.waitAction(c.sent, "pending")
 
-	// O teste segura o chamado: a resposta da edição B espera por ele, e a
-	// edição C, que começa depois, espera atrás dela.
 	tx, err := e.Pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -805,9 +736,6 @@ func TestEditWaitingForThePreviousOneComesAfterIt(t *testing.T) {
 	}
 }
 
-// Uma exclusão para todos incerta, depois "excluir para mim": quando o eco do
-// WhatsApp confirma a exclusão para todos, o alcance passa a "para todos",
-// porque o contato também não vê mais a mensagem.
 func TestLateRevokeEchoWidensALocalDeletion(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -825,7 +753,6 @@ func TestLateRevokeEchoWidensALocalDeletion(t *testing.T) {
 	if d := deletionOf(t, e.apiMessage(c.ticket.ID, c.anaToken, "fake-msg-"+requestA)); d["scope"] != "everyone" {
 		t.Fatalf("deletion after the late echo = %v", d)
 	}
-	// O que o XET escondeu continua escondido na prévia depois do eco.
 	if last := c.lastMessageOfList(c.biaToken); last["hidden"] != true || last["body"] != nil {
 		t.Fatalf("preview after the late echo = %v", last)
 	}
@@ -836,15 +763,12 @@ func TestLateRevokeEchoWidensALocalDeletion(t *testing.T) {
 	if !reflect.DeepEqual(got, []string{"delete_everyone:accepted", "delete_local:accepted"}) {
 		t.Fatalf("actions = %v", got)
 	}
-	// O eco só confirma o que já foi pedido: uma segunda entrega não muda nada.
 	e.revoke(c.sector.ID, "ECHO-REVOKE", "fake-msg-"+requestA, true, time.Now().Add(2*time.Second))
 	if v := e.changesOf(c.sent); len(v) != 2 {
 		t.Fatalf("changes = %+v", v)
 	}
 }
 
-// Com uma edição ou exclusão para todos esperando o WhatsApp, a exclusão "para
-// mim" também espera: a mensagem nunca fica excluída e editada ao mesmo tempo.
 func TestLocalDeletionWaitsForTheChangeInFlight(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -884,8 +808,6 @@ func TestLocalDeletionWaitsForTheChangeInFlight(t *testing.T) {
 	}
 }
 
-// O WhatsApp não responde a tempo: a alteração fica incerta, gravada, e não
-// prende a mensagem.
 func TestTimeoutLeavesTheChangeUncertain(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -909,7 +831,6 @@ func TestTimeoutLeavesTheChangeUncertain(t *testing.T) {
 	}
 }
 
-// Quem saiu do setor não lê a mensagem repetindo um pedido antigo.
 func TestRepeatedRequestChecksTheSectorAgain(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)

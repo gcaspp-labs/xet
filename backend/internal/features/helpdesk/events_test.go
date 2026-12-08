@@ -8,11 +8,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// TestTicketEventKeepsTheWebSocketJSON checks the exact frame of the ticket
-// notice on the real WebSocket of the API. The event types are defined by the
-// feature, but the protocol stays the same (docs/architecture.md, Tempo real):
-// the same fields and the same "type" values as before the move to
-// internal/platform.
 func TestTicketEventKeepsTheWebSocketJSON(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -27,9 +22,6 @@ func TestTicketEventKeepsTheWebSocketJSON(t *testing.T) {
 	}
 }
 
-// TestConnectionEventKeepsTheWebSocketJSON checks the exact frame of the
-// connection notice, published by a real status change through the fake
-// messaging adapter.
 func TestConnectionEventKeepsTheWebSocketJSON(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -38,7 +30,6 @@ func TestConnectionEventKeepsTheWebSocketJSON(t *testing.T) {
 	token := e.Login("sup@exemplo.com", testPassword)
 	events := e.subscribe(token)
 
-	// O aviso de chamado confirma que a conexão já assinou antes do próximo.
 	e.queuedTicket(contab.ID, "MSG-1", "5511988887777")
 	e.nextFrame(events)
 

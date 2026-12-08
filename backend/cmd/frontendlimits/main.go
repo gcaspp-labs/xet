@@ -1,8 +1,3 @@
-// Command frontendlimits writes frontend/src/lib/limits.ts from
-// helpdesk.MaxTextLength, the single source of the limit of a resolution and a
-// solution. Run it from backend/ with `go generate ./internal/features/helpdesk`
-// or `make generate-frontend-limits`; `make check-generated` runs it and fails
-// when the committed file changes.
 package main
 
 import (
@@ -39,8 +34,6 @@ func run(out string) error {
 	return nil
 }
 
-// fileContent is the whole content of limits.ts: the header that says where the
-// value comes from and the constant with the limit of the backend.
 func fileContent(maxTextLength int) string {
 	return "// Gerado a partir de helpdesk.MaxTextLength, em backend/internal/features/helpdesk/limits.go:\n" +
 		"// não edite à mão. Para mudar o limite, mude a constante de lá e rode, de backend/:\n" +
@@ -52,8 +45,6 @@ func fileContent(maxTextLength int) string {
 		"export const MAX_TEXT_LENGTH = " + strconv.Itoa(maxTextLength) + "\n"
 }
 
-// repoRoot walks up from the working directory to the folder that has the
-// frontend, so the command works from backend/ and from the generated package.
 func repoRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {

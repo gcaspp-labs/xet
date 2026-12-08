@@ -31,7 +31,6 @@ func (e *testEnv) createSolution(sectorID, subjectID int64, token, body string) 
 	return id(resp.Body)
 }
 
-// solutionBodies lists the solutions of the subject straight from the database.
 func (e *testEnv) solutionBodies(subjectID int64) []string {
 	e.T.Helper()
 	rows, err := e.Q.ListSubjectSolutions(e.T.Context(), subjectID)
@@ -45,7 +44,6 @@ func (e *testEnv) solutionBodies(subjectID int64) []string {
 	return out
 }
 
-// subjectID returns the id of the subject of the sector with the name.
 func (e *testEnv) subjectID(sectorID int64, name string) int64 {
 	e.T.Helper()
 	rows, err := e.Q.ListSubjects(e.T.Context(), sectorID)
@@ -61,7 +59,6 @@ func (e *testEnv) subjectID(sectorID int64, name string) int64 {
 	return 0
 }
 
-// solutionCreatedBy checks the only log of the only solution of the subject.
 func (e *testEnv) wantSolutionCreatedBy(subjectID, actorID int64, body string) {
 	e.T.Helper()
 	rows, err := e.Q.ListSubjectSolutions(e.T.Context(), subjectID)
@@ -94,8 +91,6 @@ func wantSolutions(t *testing.T, got []string, want ...string) {
 	}
 }
 
-// solutionsOf returns the bodies of the solutions of the subject in a list
-// returned by the API.
 func solutionsOf(t *testing.T, subjects []any, name string) []string {
 	t.Helper()
 	for _, s := range subjects {
@@ -140,7 +135,6 @@ func TestSupervisorManagesTheSolutionsOfASubject(t *testing.T) {
 		t.Fatalf("list = %v", got)
 	}
 
-	// Salvar sem mudar nada não grava auditoria.
 	if resp := e.Do(http.MethodPut, solutionPath(sector, subject, solution), c.supToken, map[string]string{"body": "Enviada a segunda via."}); resp.Status != http.StatusOK {
 		t.Fatalf("update without changes: status %d", resp.Status)
 	}
@@ -148,11 +142,9 @@ func TestSupervisorManagesTheSolutionsOfASubject(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["body"] != "Segunda via enviada por e-mail." {
 		t.Fatalf("update: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Mudar só as maiúsculas do próprio texto não é repetição.
 	if resp := e.Do(http.MethodPut, solutionPath(sector, subject, solution), c.supToken, map[string]string{"body": "SEGUNDA VIA ENVIADA POR E-MAIL."}); resp.Status != http.StatusOK {
 		t.Fatalf("update case: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Renomear o assunto devolve as soluções dele.
 	resp = e.Do(http.MethodPut, subjectPath(sector, subject), c.supToken, map[string]any{"name": "Holerite", "moduleId": e.subjectModule(sector)})
 	if got, ok := resp.Body["solutions"].([]any); resp.Status != http.StatusOK || !ok || len(got) != 2 {
 		t.Fatalf("rename subject: status %d, body %v", resp.Status, resp.Body)
@@ -230,7 +222,6 @@ func TestSolutionPermissionsBySector(t *testing.T) {
 	}
 	wantSolutions(t, e.solutionBodies(subject), "Enviada a segunda via.")
 
-	// O administrador gerencia todos os setores.
 	inCompras := e.createSubject(compras.ID, c.adminToken, "Licitação")
 	other := e.createSolution(compras.ID, inCompras, c.adminToken, "Publicado o edital.")
 	if resp := e.Do(http.MethodPut, solutionPath(compras.ID, inCompras, other), c.adminToken, map[string]string{"body": "Edital publicado."}); resp.Status != http.StatusOK {
@@ -240,7 +231,6 @@ func TestSolutionPermissionsBySector(t *testing.T) {
 		t.Fatalf("admin delete: status %d", resp.Status)
 	}
 
-	// O assunto precisa ser do setor da rota, e a solução, do assunto da rota.
 	for _, req := range []struct {
 		method, path string
 		body         any
@@ -255,7 +245,6 @@ func TestSolutionPermissionsBySector(t *testing.T) {
 			t.Errorf("%s %s: status %d, body %v", req.method, req.path, resp.Status, resp.Body)
 		}
 	}
-	// O supervisor do outro setor também não alcança o assunto pelo próprio setor.
 	if resp := e.Do(http.MethodPost, solutionsPath(compras.ID, subject), otherSup, map[string]string{"body": "X"}); resp.Status != http.StatusNotFound {
 		t.Fatalf("subject of another sector by its supervisor: status %d", resp.Status)
 	}
@@ -280,11 +269,9 @@ func TestSolutionsAreValidatedAndDoNotRepeatInTheSubject(t *testing.T) {
 		t.Fatalf("update repeated: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O mesmo texto vale em outro assunto.
 	ferias := e.createSubject(sector, c.supToken, "Férias")
 	e.createSolution(sector, ferias, c.supToken, "Enviada a segunda via.")
 
-	// Em branco e acima do limite, contando caracteres e não bytes.
 	if resp := e.Do(http.MethodPost, solutionsPath(sector, subject), c.supToken, map[string]string{"body": "   "}); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("blank: status %d", resp.Status)
 	}
@@ -295,7 +282,6 @@ func TestSolutionsAreValidatedAndDoNotRepeatInTheSubject(t *testing.T) {
 		t.Fatalf("update over the limit: status %d", resp.Status)
 	}
 
-	// Textos longos passam pelo índice único, que guarda só o resumo do texto.
 	long := strings.Repeat("Texto longo de solução, sem repetição. ", 100)[:3900] + "fim"
 	e.createSolution(sector, subject, c.supToken, long)
 	resp = e.Do(http.MethodPost, solutionsPath(sector, subject), c.supToken, map[string]string{"body": strings.ToUpper(long)})
@@ -305,9 +291,6 @@ func TestSolutionsAreValidatedAndDoNotRepeatInTheSubject(t *testing.T) {
 	e.createSolution(sector, subject, c.supToken, strings.Repeat("é", 10000))
 }
 
-// TestSolutionOverTheLimitKeepsTheRefusalText guards the message of the
-// solution over the limit (#699): the text now comes from the limit of the
-// rule, and the clause the attendant reads stays the same.
 func TestSolutionOverTheLimitKeepsTheRefusalText(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -380,7 +363,6 @@ func TestDeletingASubjectDeletesItsSolutionsAndKeepsTheirText(t *testing.T) {
 	if !ok || len(got) != 2 || got[0] != "Enviada a segunda via." || got[1] != "Orientado a acessar o portal." || deleted["solutions"]["to"] != nil {
 		t.Fatalf("deleted = %v", deleted)
 	}
-	// Excluir o assunto não grava um registro por solução.
 	var perSolution int
 	if err := e.Pool.QueryRow(t.Context(), "select count(*) from audit_logs where action = 'solution_deleted'").Scan(&perSolution); err != nil {
 		t.Fatal(err)
@@ -389,7 +371,6 @@ func TestDeletingASubjectDeletesItsSolutionsAndKeepsTheirText(t *testing.T) {
 		t.Fatalf("solution_deleted logs = %d", perSolution)
 	}
 
-	// Sem soluções, a lista vazia fica registrada.
 	empty := e.createSubject(sector, c.supToken, "Admissão")
 	if resp := e.Do(http.MethodDelete, subjectPath(sector, empty), c.supToken, nil); resp.Status != http.StatusNoContent {
 		t.Fatalf("delete empty: status %d", resp.Status)
@@ -491,7 +472,6 @@ func TestAddSolutionWithASubjectOffTheListSavesWithoutAdding(t *testing.T) {
 	c := newClosing(t)
 	e := c.e
 	c.register()
-	// O assunto do formulário não está na lista, e o pedido não o adiciona.
 	e.createSubject(c.sector.ID, c.supToken, "Férias")
 
 	if resp := e.closeForm(c.ticket.ID, c.anaToken, with(c.form(c.org), "addSolution", true)); resp.Status != http.StatusOK {
@@ -512,8 +492,6 @@ func TestAddSolutionWhileTheSubjectIsDeletedSavesWithoutAdding(t *testing.T) {
 	c.register()
 	subject := e.createSubject(c.sector.ID, c.supToken, "Contracheque")
 
-	// Outra transação exclui o assunto: ela o trava antes, e o encerramento
-	// espera por ela ao segurar o assunto para gravar a solução.
 	tx, err := e.Pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -626,7 +604,6 @@ func TestRefusedClosingAddsNoSolution(t *testing.T) {
 	if resp := e.closeForm(c.ticket.ID, c.biaToken, form); resp.Status != http.StatusForbidden {
 		t.Fatalf("not the assignee: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Recusado depois de o chamado já estar gravado na transação: módulo de outro setor.
 	if resp := e.closeForm(c.ticket.ID, c.anaToken, with(form, "moduleIds", []int64{c.rhModule})); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid module: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -645,7 +622,6 @@ func TestCorrectionWithAddSolutionAddsItToTheList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Sem addSolution, nada entra.
 	body := with(c.data("Resolução incompleta."), "resolution", "Enviada por e-mail.")
 	if resp := e.correct(c.ticket.ID, c.supToken, body); resp.Status != http.StatusOK {
 		t.Fatalf("correct: status %d, body %v", resp.Status, resp.Body)
@@ -654,7 +630,6 @@ func TestCorrectionWithAddSolutionAddsItToTheList(t *testing.T) {
 		t.Fatalf("solutions = %d", n)
 	}
 
-	// A correção recusada, aqui por não alterar nada, não deixa item.
 	if resp := e.correct(c.ticket.ID, c.supToken, with(body, "addSolution", true)); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("no changes: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -669,7 +644,6 @@ func TestCorrectionWithAddSolutionAddsItToTheList(t *testing.T) {
 	wantSolutions(t, e.solutionBodies(subject), "Enviada pelo portal.")
 	e.wantSolutionCreatedBy(subject, sup.ID, "Enviada pelo portal.")
 
-	// Com o assunto novo também adicionado, entram os dois.
 	body = with(with(with(body, "subject", "Holerite"), "addSubject", true), "resolution", "Reenviada.")
 	if resp := e.correct(c.ticket.ID, c.supToken, body); resp.Status != http.StatusOK {
 		t.Fatalf("correct with subject: status %d, body %v", resp.Status, resp.Body)

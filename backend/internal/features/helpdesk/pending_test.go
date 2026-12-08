@@ -16,7 +16,6 @@ func (e *testEnv) markPending(ticketID int64, token, reason string) response {
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/pending", ticketID), token, map[string]any{"reason": reason})
 }
 
-// pendingState is what the ticket keeps of being pending.
 type pendingState struct {
 	Status     string
 	AssigneeID *int64
@@ -38,8 +37,6 @@ func (e *testEnv) pendingState(ticketID int64) pendingState {
 	return p
 }
 
-// queueIDs lists the tickets of the queue panel of the sector, where the
-// Fila and Meus chamados come from.
 func (e *testEnv) queueIDs(sectorID int64, token string) []int64 {
 	e.T.Helper()
 	out := []int64{}
@@ -73,13 +70,10 @@ func TestAssigneeMarksTicketAsPending(t *testing.T) {
 		resp.Body["reason"] != "Aguardando ajuste no sistema de folha" {
 		t.Fatalf("mark pending: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O setor é avisado depois do commit.
 	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 
-	// Pendente, sem responsável, com motivo, quem marcou e quando; o horário
-	// em que foi assumido não muda e a leitura é limpa, como na volta à fila.
 	got := e.pendingState(c.ticket.ID)
 	if got.Status != "pending" || got.AssigneeID != nil || !got.AssignedAt.Equal(*before.AssignedAt) ||
 		got.Reason == nil || *got.Reason != "Aguardando ajuste no sistema de folha" ||
@@ -90,19 +84,16 @@ func TestAssigneeMarksTicketAsPending(t *testing.T) {
 		t.Fatalf("reading of the pending ticket = %v, want null", at)
 	}
 
-	// Nada é enviado ao cliente.
 	if n := len(e.WhatsApp.SentMessages()); n != sent {
 		t.Fatalf("sent to provider = %d, want %d", n, sent)
 	}
 
-	// Sai de Meus chamados e não entra na Fila: o painel do setor não o lista.
 	for name, token := range map[string]string{"assignee": c.anaToken, "agent": c.biaToken, "supervisor": c.supToken} {
 		if ids := e.queueIDs(c.sector.ID, token); len(ids) != 0 {
 			t.Fatalf("%s: queue panel = %v", name, ids)
 		}
 	}
 
-	// Auditoria com o motivo, a situação e o responsável, e quem fez.
 	var reason string
 	var actor int64
 	var raw []byte
@@ -121,7 +112,6 @@ func TestAssigneeMarksTicketAsPending(t *testing.T) {
 		t.Fatalf("audit = %q by %d, changes %v", reason, actor, changes)
 	}
 
-	// O detalhe traz o pendente para o setor, com a conversa completa.
 	for name, token := range map[string]string{"assignee": c.anaToken, "agent": c.biaToken, "supervisor": c.supToken, "admin": c.adminToken} {
 		resp := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", c.ticket.ID), token, nil)
 		pending, _ := resp.Body["pending"].(map[string]any)
@@ -151,7 +141,6 @@ func TestMarkPendingRefusalsChangeNothing(t *testing.T) {
 		return n
 	}
 
-	// Na fila: é preciso assumir antes.
 	if resp := e.markPending(c.ticket.ID, c.supToken, "Aguardando"); resp.Status != http.StatusConflict {
 		t.Fatalf("queued ticket: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -159,13 +148,11 @@ func TestMarkPendingRefusalsChangeNothing(t *testing.T) {
 	want := e.pendingState(c.ticket.ID)
 	n := audits()
 
-	// Sem motivo, ou só com espaços.
 	for _, reason := range []string{"", "   ", "\n\t"} {
 		if resp := e.markPending(c.ticket.ID, c.anaToken, reason); resp.Status != http.StatusUnprocessableEntity {
 			t.Fatalf("reason %q: status %d, body %v", reason, resp.Status, resp.Body)
 		}
 	}
-	// Só o responsável: outro atendente, a supervisão e o administrador também são recusados.
 	for name, token := range map[string]string{
 		"another agent": c.biaToken, "supervisor": c.supToken, "admin": c.adminToken, "agent of another sector": c.rhToken,
 	} {
@@ -183,7 +170,6 @@ func TestMarkPendingRefusalsChangeNothing(t *testing.T) {
 		t.Fatalf("refusals changed the ticket: %+v (want %+v), audits %d", got, want, audits())
 	}
 
-	// Já pendente.
 	c.markPending("Aguardando o cliente")
 	marked := e.pendingState(c.ticket.ID)
 	n = audits()
@@ -196,7 +182,6 @@ func TestMarkPendingRefusalsChangeNothing(t *testing.T) {
 		t.Fatalf("pending ticket changed: %+v", got)
 	}
 
-	// Encerrado.
 	e.receive(c.sector.ID, text("MSG-2", "5511988887777@s.whatsapp.net", "5511988887777", "Outro assunto"))
 	closed := e.tickets(c.sector.ID)[1]
 	if resp := e.assign(closed.ID, c.anaToken); resp.Status != http.StatusOK {
@@ -213,10 +198,6 @@ func TestMarkPendingRefusalsChangeNothing(t *testing.T) {
 	}
 }
 
-// Com só pendentes no setor, a mensagem do cliente ou a enviada pelo celular
-// do setor abre um chamado novo na fila; o pendente não a recebe. O contato
-// pode ter vários pendentes e, ao mesmo tempo, um chamado na fila ou em
-// atendimento.
 func TestMessageWithOnlyPendingTicketsOpensANewOne(t *testing.T) {
 	t.Parallel()
 	for _, origin := range []string{"customer", "phone"} {
@@ -252,7 +233,6 @@ func TestMessageWithOnlyPendingTicketsOpensANewOne(t *testing.T) {
 				t.Fatalf("queue panel = %v", ids)
 			}
 
-			// O segundo também fica pendente; a próxima mensagem abre um terceiro.
 			if resp := e.assign(second.ID, c.anaToken); resp.Status != http.StatusOK {
 				t.Fatalf("assign second: status %d", resp.Status)
 			}
@@ -274,7 +254,6 @@ func TestMessageWithOnlyPendingTicketsOpensANewOne(t *testing.T) {
 				}
 			}
 
-			// Em atendimento, continua recebendo, ao lado dos dois pendentes.
 			if resp := e.assign(tickets[2].ID, c.biaToken); resp.Status != http.StatusOK {
 				t.Fatalf("assign third: status %d", resp.Status)
 			}
@@ -286,8 +265,6 @@ func TestMessageWithOnlyPendingTicketsOpensANewOne(t *testing.T) {
 	}
 }
 
-// Edição, exclusão e reação do cliente sobre mensagem de um pendente
-// atualizam a mensagem no próprio pendente, sem abrir chamado novo.
 func TestChangesFromWhatsAppUpdateThePendingTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -312,9 +289,6 @@ func TestChangesFromWhatsAppUpdateThePendingTicket(t *testing.T) {
 	}
 }
 
-// Envio, edição, exclusão e reação pelo painel são recusados no pendente, e
-// também encerrar, cancelar, devolver à fila, assumir e as duas
-// transferências.
 func TestPanelActionsOnPendingTicketAreRefused(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)
@@ -368,16 +342,12 @@ func TestPanelActionsOnPendingTicketAreRefused(t *testing.T) {
 	}
 }
 
-// Uma mensagem que espera a trava do chamado enquanto o responsável o marca
-// como pendente não entra nele: abre um chamado novo na fila.
 func TestMessageWaitingWhileMarkingPendingOpensAQueuedTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
 	c.assign()
 
-	// O teste segura o chamado: marcar como pendente espera, e a mensagem,
-	// que chega depois, espera atrás dele.
 	tx, err := e.Pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -416,10 +386,6 @@ func TestMessageWaitingWhileMarkingPendingOpensAQueuedTicket(t *testing.T) {
 	}
 }
 
-// Mensagens e marcar como pendente ao mesmo tempo: cada mensagem entra uma
-// vez só, no chamado em atendimento (antes de ele ficar pendente) ou num
-// único chamado novo na fila. Que nenhuma entra no chamado depois de ele
-// ficar pendente, o teste acima prova com a ordem fixada.
 func TestConcurrentMessagesAndMarkingPending(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -469,8 +435,6 @@ func TestConcurrentMessagesAndMarkingPending(t *testing.T) {
 	}
 }
 
-// Dashboard "Agora": o pendente não conta em "Na fila" nem em "Em atendimento",
-// nem aparece na lista dos chamados de agora.
 func TestDashboardDoesNotCountPendingTickets(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

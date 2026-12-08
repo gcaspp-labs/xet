@@ -8,7 +8,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// legacyCodeOf reads the column straight from the database, to prove what was stored.
 func legacyCodeOf(t *testing.T, e *testEnv, organizationID int64) *string {
 	t.Helper()
 	var value *string
@@ -18,8 +17,6 @@ func legacyCodeOf(t *testing.T, e *testEnv, organizationID int64) *string {
 	return value
 }
 
-// O Código no legado do órgão grava sem espaços nas pontas, limpa com vazio,
-// volta na leitura e recusa só espaço. Supervisor e administrador editam.
 func TestOrganizationLegacyCode(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -30,7 +27,6 @@ func TestOrganizationLegacyCode(t *testing.T) {
 	supToken := e.Login("sup@exemplo.com", testPassword)
 	itu := e.Municipality("Itu")
 
-	// O supervisor, que já edita órgãos, cria com o código e ele volta sem espaços.
 	resp := e.Do(http.MethodPost, "/api/organizations", supToken, map[string]any{
 		"name": "Prefeitura de Itu", "municipalityId": itu, "legacyCode": "  1024  ",
 	})
@@ -42,7 +38,6 @@ func TestOrganizationLegacyCode(t *testing.T) {
 		t.Fatalf("stored legacy code = %v, want 1024", stored)
 	}
 
-	// Sem o campo, o órgão é criado como antes: o código fica nulo.
 	resp = e.Do(http.MethodPost, "/api/organizations", adminToken, map[string]any{
 		"name": "Câmara de Itu", "municipalityId": itu,
 	})
@@ -56,7 +51,6 @@ func TestOrganizationLegacyCode(t *testing.T) {
 		t.Fatalf("stored legacy code without the field = %v, want null", stored)
 	}
 
-	// A lista e a leitura de um órgão devolvem o código.
 	list := e.DoPageItems("/api/organizations", adminToken)
 	var found bool
 	for _, org := range list {
@@ -84,7 +78,6 @@ func TestOrganizationLegacyCode(t *testing.T) {
 		t.Fatalf("update legacy code: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Só espaço é recusado, e o valor gravado continua o anterior.
 	resp = e.Do(http.MethodPut, path, adminToken, body("   "))
 	if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "O Código no legado não pode ficar em branco." {
 		t.Fatalf("blank legacy code: status %d, body %v", resp.Status, resp.Body)
@@ -93,7 +86,6 @@ func TestOrganizationLegacyCode(t *testing.T) {
 		t.Fatalf("legacy code after the refused blank = %v, want 2048", stored)
 	}
 
-	// Vazio limpa: grava nulo e some da leitura.
 	resp = e.Do(http.MethodPut, path, adminToken, body(""))
 	if resp.Status != http.StatusOK || resp.Body["legacyCode"] != nil {
 		t.Fatalf("clear legacy code: status %d, body %v", resp.Status, resp.Body)
@@ -102,7 +94,6 @@ func TestOrganizationLegacyCode(t *testing.T) {
 		t.Fatalf("stored legacy code after clearing = %v, want null", stored)
 	}
 
-	// Toda mudança fica na auditoria.
 	actions, changes := e.AuditChanges("organization", orgID)
 	if len(actions) != 3 || actions[0] != "organization_created" || actions[1] != "organization_updated" || actions[2] != "organization_updated" {
 		t.Fatalf("audit actions: %v", actions)
@@ -118,7 +109,6 @@ func TestOrganizationLegacyCode(t *testing.T) {
 	}
 }
 
-// O banco é a última barreira: texto em branco não entra nem por escrita direta.
 func TestOrganizationLegacyCodeDatabaseRefusesBlank(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

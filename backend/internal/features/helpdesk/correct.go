@@ -16,10 +16,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// Correction is the full closing data of a closed ticket after the
-// correction, with the reason for it. AddSubject also adds the subject to the
-// list of the sector, and AddSolution the resolution to the list of the
-// subject, with the correction.
 type Correction struct {
 	Subject          string
 	Resolution       string
@@ -34,12 +30,6 @@ type Correction struct {
 	AddSolution      bool
 }
 
-// Correct changes the closing data of a closed ticket. Whoever closed it,
-// supervisors of the sector and admins correct (spec.md, Encerramento,
-// retorno e correções). The ticket is locked, so two corrections do not
-// cross, and the data, the modules and the audit with the reason go in one
-// transaction. Modules already recorded may stay even if deactivated since;
-// added ones must be active modules of the sector.
 func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, in Correction) (db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err
@@ -53,7 +43,6 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		return db.Ticket{}, err
 	}
 	in.Subject, in.Resolution, in.ModuleIDs = form.Subject, form.Resolution, form.ModuleIDs
-	// The database keeps microseconds; truncating makes an unchanged time compare equal.
 	in.StartedAt = in.StartedAt.Truncate(time.Microsecond).UTC()
 	in.EndedAt = in.EndedAt.Truncate(time.Microsecond).UTC()
 	if in.StartedAt.After(in.EndedAt) || in.EndedAt.After(time.Now()) {
@@ -73,13 +62,9 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		if t.ClosureType.ClosureType == db.ClosureTypeCancelled {
 			return ErrCancelled
 		}
-		// A etapa transferida para outro setor não tem formulário para corrigir,
-		// nem a antiga, que tem (spec #243).
 		if t.ClosureType.ClosureType == db.ClosureTypeTransferred {
 			return ErrTransferred
 		}
-		// O mesclado também não: as mensagens estão no chamado de destino, e o
-		// vínculo não é desfeito (#335, spec #332).
 		if t.ClosureType.ClosureType == db.ClosureTypeMerged {
 			return ErrMerged
 		}
@@ -194,8 +179,6 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 	return ticket, nil
 }
 
-// CorrectionLog is a correction shown in the history of changes, with the
-// organizations and modules by name.
 type CorrectionLog struct {
 	ID        int64
 	CreatedAt time.Time
@@ -205,11 +188,6 @@ type CorrectionLog struct {
 	Changes   []FieldChange
 }
 
-// FieldChange is the previous and new value of a corrected field. Field is
-// one of subject, resolution, organization, modules, started_at, ended_at and
-// spoke_with; organization is a name with its municipality, modules a list of
-// names and the times are time.Time. Only old corrections carry spoke_with
-// (new ones no longer record it); the migration that erases them is #175.
 type FieldChange struct {
 	Field string
 	From  any
@@ -221,7 +199,6 @@ type rawChange struct {
 	To   json.RawMessage `json:"to"`
 }
 
-// Corrections returns the corrections of the ticket, oldest first.
 func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int64) ([]CorrectionLog, error) {
 	if _, err := s.viewable(ctx, actor, ticketID); err != nil {
 		return nil, err

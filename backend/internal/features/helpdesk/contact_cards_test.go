@@ -24,10 +24,6 @@ var (
 	mariaCard = messaging.ContactCard{Name: "Maria", Phones: []messaging.ContactPhone{{Phone: "5521966665555"}}}
 )
 
-// The contact the customer sends is recorded as a contact message with its
-// cards, in order, by the rules of every received message: it opens the
-// ticket, and a redelivery changes nothing. One sent from the phone of the
-// sector is recorded too.
 func TestReceivedContactIsRecordedWithItsCards(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -67,8 +63,6 @@ func TestReceivedContactIsRecordedWithItsCards(t *testing.T) {
 	}
 }
 
-// The fake adapter takes a contact with its cards through its HTTP API, as
-// the end-to-end tests use it.
 func TestFakeReceivesContactOverHTTP(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -92,9 +86,6 @@ func TestFakeReceivesContactOverHTTP(t *testing.T) {
 	}
 }
 
-// The messages API returns the cards of a contact message, and the ticket
-// list shows the type and the name of the first card as the last message.
-// Other messages have no cards.
 func TestContactCardsInTheAPI(t *testing.T) {
 	t.Parallel()
 	c := newQuoteCase(t)
@@ -123,7 +114,6 @@ func TestContactCardsInTheAPI(t *testing.T) {
 		t.Fatalf("last message = %v", last)
 	}
 
-	// A text after it is the last message again, without a card name.
 	c.receive(c.sector.ID, text("IN-2", cardContact, cardPhone, "Esse é o contato"))
 	list = c.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", c.sector.ID), c.token)
 	if last := list[0]["lastMessage"].(map[string]any); last["type"] != "text" || last["contactName"] != nil {
@@ -131,9 +121,6 @@ func TestContactCardsInTheAPI(t *testing.T) {
 	}
 }
 
-// A contact recorded as unsupported before cards were read stays
-// unsupported, without cards. A contact message without any usable card
-// (no name) is recorded as unsupported too, never failing the reception.
 func TestUnsupportedMessagesStayUnsupported(t *testing.T) {
 	t.Parallel()
 	c := newQuoteCase(t)

@@ -18,7 +18,6 @@ const (
 	changePhone   = "5511988887777"
 )
 
-// edit delivers an edit made by the contact.
 func (e *testEnv) edit(sectorID int64, eventID, target, body string, at time.Time) {
 	e.T.Helper()
 	e.editAs(sectorID, messaging.MessageEdited{
@@ -27,7 +26,6 @@ func (e *testEnv) edit(sectorID int64, eventID, target, body string, at time.Tim
 	})
 }
 
-// editFromPhone delivers an edit made from the phone of the sector.
 func (e *testEnv) editFromPhone(sectorID int64, eventID, target, body string, at time.Time) {
 	e.T.Helper()
 	e.editAs(sectorID, messaging.MessageEdited{
@@ -43,7 +41,6 @@ func (e *testEnv) editAs(sectorID int64, ev messaging.MessageEdited) {
 	}
 }
 
-// revoke delivers a deletion for everyone, by the contact or from the phone.
 func (e *testEnv) revoke(sectorID int64, eventID, target string, fromSector bool, at time.Time) {
 	e.T.Helper()
 	ev := messaging.MessageRevoked{
@@ -55,8 +52,6 @@ func (e *testEnv) revoke(sectorID int64, eventID, target string, fromSector bool
 	}
 }
 
-// apiMessage returns the message with the provider ID as the messages API of
-// the ticket shows it.
 func (e *testEnv) apiMessage(ticketID int64, token, externalID string) map[string]any {
 	e.T.Helper()
 	id := e.messageID(ticketID, externalID)
@@ -76,7 +71,6 @@ type version struct {
 	At     time.Time
 }
 
-// changesOf lists the recorded versions and deletions of the message, in order.
 func (e *testEnv) changesOf(messageID int64) []version {
 	e.T.Helper()
 	rows, err := e.Q.ListMessageChanges(e.T.Context(), &messageID)
@@ -111,8 +105,6 @@ func deletionOf(t *testing.T, m map[string]any) map[string]any {
 	return d
 }
 
-// O cliente edita duas vezes: a mensagem é a mesma, mostra a versão atual e
-// guarda a original e cada versão, com horário e origem.
 func TestExternalEditKeepsTheOriginalAndEveryVersion(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -138,7 +130,6 @@ func TestExternalEditKeepsTheOriginalAndEveryVersion(t *testing.T) {
 	if got := c.changesOf(original.ID); !versionsEqual(got, want) {
 		t.Fatalf("versions = %+v\nwant %+v", got, want)
 	}
-	// Não é mensagem nova nem chamado novo.
 	if n := len(c.messages(c.ticket.ID)); n != 2 {
 		t.Fatalf("messages = %d, want 2", n)
 	}
@@ -147,7 +138,6 @@ func TestExternalEditKeepsTheOriginalAndEveryVersion(t *testing.T) {
 	}
 }
 
-// A legenda editada pelo celular troca o texto, nunca o arquivo, quem enviou nem o horário.
 func TestEditFromThePhoneKeepsFileAuthorAndTime(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -175,8 +165,6 @@ func TestEditFromThePhoneKeepsFileAuthorAndTime(t *testing.T) {
 	}
 }
 
-// Reentrega, eco e o mesmo evento sem identificador não gravam outra versão
-// nem avisam o painel de novo.
 func TestRedeliveredAndEchoedChangesAreIdempotent(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -188,16 +176,13 @@ func TestRedeliveredAndEchoedChangesAreIdempotent(t *testing.T) {
 	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
-	// Reentrega ou eco do mesmo evento, mesmo com outro conteúdo ou horário.
 	c.editFromPhone(c.sector.ID, "EV-1", "OUT-1", "Bom dia!", at)
 	c.editFromPhone(c.sector.ID, "EV-1", "OUT-1", "outra coisa", at.Add(time.Hour))
-	// Sem identificador do evento, o mesmo horário e conteúdo duas vezes.
 	c.editFromPhone(c.sector.ID, "", "OUT-1", "Bom dia!!", at.Add(2*time.Second))
 	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
 	c.editFromPhone(c.sector.ID, "", "OUT-1", "Bom dia!!", at.Add(2*time.Second))
-	// Exclusão repetida, com e sem identificador.
 	c.revoke(c.sector.ID, "RV-1", "OUT-1", true, at.Add(3*time.Second))
 	if ev := c.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
@@ -219,7 +204,6 @@ func TestRedeliveredAndEchoedChangesAreIdempotent(t *testing.T) {
 	c.noMoreEvents(events)
 }
 
-// Uma edição atrasada fica no histórico, mas não desfaz a versão mais nova.
 func TestLateEditDoesNotUndoTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -239,8 +223,6 @@ func TestLateEditDoesNotUndoTheCurrentVersion(t *testing.T) {
 	}
 }
 
-// A exclusão é um estado à parte: o conteúdo, o arquivo e a situação de
-// entrega ficam como estavam.
 func TestExternalDeletionKeepsContentFileAndDeliveryStatus(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -273,10 +255,6 @@ func TestExternalDeletionKeepsContentFileAndDeliveryStatus(t *testing.T) {
 	}
 }
 
-// A exclusão para todos feita pelo celular do setor amplia a exclusão "para
-// mim" do XET: a mensagem passa a ser excluída para todos, o histórico guarda
-// as duas exclusões, em ordem, com origem e horário, e em Chamados o conteúdo
-// continua oculto, porque a origem da exclusão segue a do XET.
 func TestDeletionFromThePhoneWidensTheLocalDeletion(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -300,8 +278,6 @@ func TestDeletionFromThePhoneWidensTheLocalDeletion(t *testing.T) {
 	at := time.Now().Truncate(time.Microsecond).Add(time.Minute)
 	e.revoke(c.sector.ID, "RV-WIDEN", externalID, true, at)
 
-	// O aviso chega depois do commit: quando ele chega, a API já mostra a
-	// exclusão para todos.
 	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
 	}
@@ -320,8 +296,6 @@ func TestDeletionFromThePhoneWidensTheLocalDeletion(t *testing.T) {
 	if got := e.changesOf(msgID); !versionsEqual(got, want) {
 		t.Fatalf("changes = %+v\nwant %+v", got, want)
 	}
-	// Em Chamados a prévia continua sem o conteúdo, e o arquivo segue
-	// guardado para Atendimentos (o aviso da conversa é da tela, pela origem).
 	if last := c.lastMessageOfList(c.biaToken); last["hidden"] != true || last["body"] != nil {
 		t.Fatalf("preview of the list = %v", last)
 	}
@@ -331,8 +305,6 @@ func TestDeletionFromThePhoneWidensTheLocalDeletion(t *testing.T) {
 	}
 }
 
-// A ampliação acontece uma vez: a reentrega do mesmo evento, uma segunda
-// exclusão para todos e a exclusão "para mim" depois dela não gravam nada.
 func TestWidenedDeletionIsFinal(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -344,7 +316,6 @@ func TestWidenedDeletionIsFinal(t *testing.T) {
 	}
 	at := time.Now().Truncate(time.Microsecond).Add(time.Minute)
 	e.revoke(c.sector.ID, "RV-1", externalID, true, at)
-	// A reentrega do mesmo evento e uma segunda exclusão para todos.
 	e.revoke(c.sector.ID, "RV-1", externalID, true, at)
 	e.revoke(c.sector.ID, "RV-2", externalID, true, at.Add(time.Second))
 
@@ -355,7 +326,6 @@ func TestWidenedDeletionIsFinal(t *testing.T) {
 	if d["scope"] != "everyone" || d["origin"] != "agent" {
 		t.Fatalf("deletion = %v", d)
 	}
-	// O inverso não vale: "para mim" depois de "para todos" continua recusada.
 	if r := e.deleteMessage(c.sent, c.anaToken, requestE2, "local"); r.Status != http.StatusConflict ||
 		r.Body["error"] != "Esta mensagem já foi excluída." {
 		t.Fatalf("local delete after delete for everyone: status %d, body %v", r.Status, r.Body)
@@ -365,8 +335,6 @@ func TestWidenedDeletionIsFinal(t *testing.T) {
 	}
 }
 
-// A exclusão para todos de uma mensagem já excluída para todos, pelo cliente
-// ou pelo celular do setor, não muda nada nem duplica o registro.
 func TestDeletionForEveryoneOfADeletedMessageChangesNothing(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -384,8 +352,6 @@ func TestDeletionForEveryoneOfADeletedMessageChangesNothing(t *testing.T) {
 	}
 }
 
-// A ampliação vale em chamado encerrado: a alteração externa entra no próprio
-// chamado, sem abrir outro.
 func TestWideningAppliesToClosedTickets(t *testing.T) {
 	t.Parallel()
 	c := newSentConversation(t)
@@ -414,8 +380,6 @@ func TestWideningAppliesToClosedTickets(t *testing.T) {
 	}
 }
 
-// A exclusão para todos que chega antes da mensagem enviada pelo XET espera
-// sem criar nada e é ligada quando o envio é gravado, já valendo para todos.
 func TestDeletionBeforeTheSystemSendIsLinkedWhenItArrives(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -441,16 +405,12 @@ func TestDeletionBeforeTheSystemSendIsLinkedWhenItArrives(t *testing.T) {
 	if len(got) != 1 || got[0].Kind != "deletion" || got[0].Origin != "phone" || !got[0].At.Equal(at) {
 		t.Fatalf("changes = %+v", got)
 	}
-	// A exclusão veio do celular do setor, que o XET conhece: em Chamados o
-	// conteúdo continua à vista, como em qualquer exclusão externa.
 	last := c.e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", c.sector.ID), c.anaToken)[0]["lastMessage"].(map[string]any)
 	if last["hidden"] != false || last["body"] == nil {
 		t.Fatalf("preview of the list = %v", last)
 	}
 }
 
-// Alterações que chegam antes da mensagem esperam, sem criar chamado nem
-// mensagem, e ficam ligadas a ela quando ela chega.
 func TestChangesReceivedBeforeTheOriginalAreLinkedWhenItArrives(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -458,7 +418,6 @@ func TestChangesReceivedBeforeTheOriginalAreLinkedWhenItArrives(t *testing.T) {
 
 	c.edit(c.sector.ID, "EV-9", "IN-9", "corrigido", sent.Add(time.Minute))
 	c.revoke(c.sector.ID, "RV-9", "IN-9", false, sent.Add(2*time.Minute))
-	// De outro contato, para a mesma mensagem: nunca é ligada.
 	c.editAs(c.sector.ID, messaging.MessageEdited{
 		ExternalEventID: "EV-X", TargetExternalMessageID: "IN-9",
 		ExternalContactID: "5511900001111@s.whatsapp.net", Phone: "5511900001111", Body: "intruso", At: sent.Add(3 * time.Minute),
@@ -492,8 +451,6 @@ func TestChangesReceivedBeforeTheOriginalAreLinkedWhenItArrives(t *testing.T) {
 	}
 }
 
-// Edição pelo celular de uma mensagem enviada pelo XET que chega antes de o
-// envio ser gravado fica ligada quando ele é gravado.
 func TestPhoneEditBeforeTheSystemSendIsRecordedIsLinked(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -518,8 +475,6 @@ func TestPhoneEditBeforeTheSystemSendIsRecordedIsLinked(t *testing.T) {
 	}
 }
 
-// A alteração de mensagem de chamado encerrado é gravada no próprio chamado,
-// sem abrir outro.
 func TestChangesApplyToClosedTickets(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -539,9 +494,6 @@ func TestChangesApplyToClosedTickets(t *testing.T) {
 	}
 }
 
-// A mensagem é localizada pelo setor: o mesmo identificador em outro setor
-// não é alterado. O cliente não altera mensagem do setor, o celular do setor
-// não altera mensagem do cliente, e outro contato não altera nenhuma.
 func TestChangesAreIsolatedBySectorAndAuthor(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -563,7 +515,6 @@ func TestChangesAreIsolatedBySectorAndAuthor(t *testing.T) {
 	if m := c.apiMessage(c.ticket.ID, c.token, "OUT-1"); bodyOf(t, m) != "Bom dia" || m["deletion"] != nil {
 		t.Fatalf("OUT-1 = %v", m)
 	}
-	// O evento do outro setor espera uma mensagem dele, sem tocar esta.
 	var linked int
 	if err := c.Pool.QueryRow(t.Context(), "select count(*) from message_changes where message_id is not null").Scan(&linked); err != nil || linked != 0 {
 		t.Fatalf("linked changes = %d (%v)", linked, err)
@@ -573,7 +524,6 @@ func TestChangesAreIsolatedBySectorAndAuthor(t *testing.T) {
 	}
 }
 
-// O aviso ao painel sai depois do commit: ao recebê-lo, a API já mostra a alteração.
 func TestChangeNotifiesThePanelAfterTheCommit(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -594,13 +544,10 @@ func TestChangeNotifiesThePanelAfterTheCommit(t *testing.T) {
 	if m := c.apiMessage(c.ticket.ID, c.token, "IN-1"); m["deletion"] == nil {
 		t.Fatalf("deletion after the event = %v", m)
 	}
-	// Alteração ainda sem mensagem não avisa ninguém.
 	c.edit(c.sector.ID, "EV-2", "IN-404", "?", at)
 	c.noMoreEvents(events)
 }
 
-// Uma alteração e a mensagem original chegando ao mesmo tempo terminam sempre
-// ligadas, em qualquer ordem.
 func TestChangeAndOriginalArrivingTogetherAreAlwaysLinked(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -639,7 +586,6 @@ func TestChangeAndOriginalArrivingTogetherAreAlwaysLinked(t *testing.T) {
 	}
 }
 
-// Um provedor que não entrega alterações (indisponível) não muda nada.
 func TestProviderWithoutChangeEventsChangesNothing(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -665,15 +611,12 @@ func versionsEqual(got, want []version) bool {
 	return true
 }
 
-// Voltar ao texto anterior é uma versão nova, não um eco: em qualquer ordem de
-// chegada, a mais nova fica como atual e todas ficam no histórico.
 func TestEditBackToAnEarlierTextIsAVersionInAnyOrder(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
 	sent := c.messages(c.ticket.ID)[0].SentAt
 	t1, t2 := sent.Add(time.Minute), sent.Add(2*time.Minute)
 
-	// Oi → Olá em t1, Olá → Oi em t2; chega primeiro a de t2.
 	c.edit(c.sector.ID, "EV-T2", "IN-1", "Oi", t2)
 	c.edit(c.sector.ID, "EV-T1", "IN-1", "Olá", t1)
 
@@ -691,15 +634,12 @@ func TestEditBackToAnEarlierTextIsAVersionInAnyOrder(t *testing.T) {
 	}
 }
 
-// O mesmo quando a edição que volta ao texto original chega antes da
-// mensagem, e a anterior, depois dela.
 func TestPendingEditBackToTheOriginalTextIsApplied(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
 	sent := time.Now().Truncate(time.Microsecond)
 	t1, t2 := sent.Add(time.Minute), sent.Add(2*time.Minute)
 
-	// A → B em t1, B → A em t2; chegam t2, a original e t1.
 	c.edit(c.sector.ID, "EV-T2", "IN-9", "A", t2)
 	msg := text("IN-9", changeContact, changePhone, "A")
 	msg.SentAt = sent
@@ -719,8 +659,6 @@ func TestPendingEditBackToTheOriginalTextIsApplied(t *testing.T) {
 	}
 }
 
-// failLinkingChanges makes the database refuse to link a pending change to
-// its message, until the returned function is called.
 func (c reactionCase) failLinkingChanges() (restore func()) {
 	c.T.Helper()
 	ctx := c.T.Context()
@@ -747,9 +685,6 @@ func (c reactionCase) unlinkedChanges() int {
 	return n
 }
 
-// O envio pelo XET e o vínculo das alterações que chegaram antes dele são
-// gravados juntos: uma falha no vínculo não deixa o envio confirmado com a
-// alteração solta, e o reenvio depois do reinício liga a alteração.
 func TestFailureLinkingPendingChangesDoesNotRecordTheSendAlone(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)
@@ -771,13 +706,11 @@ func TestFailureLinkingPendingChangesDoesNotRecordTheSendAlone(t *testing.T) {
 	}
 	restore()
 
-	// A reentrega da alteração não a perde: continua esperando a mensagem.
 	c.editFromPhone(c.sector.ID, "EV-F", target, "Ana Souza: corrigido", at)
 	if n := c.unlinkedChanges(); n != 1 {
 		t.Fatalf("unlinked = %d, want 1", n)
 	}
 
-	// Reinício e reenvio com a mesma chave: envio e vínculo gravados juntos.
 	restarted := startServer(t, c.Pool, nil)
 	if _, err := restarted.TicketService.FailPending(t.Context()); err != nil {
 		t.Fatal(err)
@@ -795,9 +728,6 @@ func TestFailureLinkingPendingChangesDoesNotRecordTheSendAlone(t *testing.T) {
 	}
 }
 
-// Uma alteração que ficou sem vínculo com a mensagem já gravada (por uma
-// falha de antes) é ligada pela reentrega do mesmo evento, sem depender de
-// outro evento.
 func TestRedeliveryLinksAChangeLeftUnlinked(t *testing.T) {
 	t.Parallel()
 	c := newReactionCase(t)

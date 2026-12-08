@@ -12,8 +12,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// mergeTargetLaunchResponse is the situation of the legacy launch of a merge
-// destination, shown to whoever merges, attendants included (#682, spec #681).
 type mergeTargetLaunchResponse struct {
 	Status       string     `json:"status"`
 	LegacyNumber *string    `json:"legacyNumber"`
@@ -21,8 +19,6 @@ type mergeTargetLaunchResponse struct {
 	ErrorReason  *string    `json:"errorReason"`
 }
 
-// mergeTargetResponse is a closed attendance a new ticket may be merged into:
-// enough to choose it without opening it.
 type mergeTargetResponse struct {
 	ID           int64                     `json:"id"`
 	Protocol     string                    `json:"protocol"`
@@ -34,9 +30,6 @@ type mergeTargetResponse struct {
 	Launch       mergeTargetLaunchResponse `json:"launch"`
 }
 
-// listMergeTargets lists the closed attendances the new ticket may be merged
-// into (#682, spec #681): from the queue, whoever may cancel it; in progress,
-// only the responsible.
 func (h *Handler) listMergeTargets(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -58,9 +51,6 @@ func (h *Handler) listMergeTargets(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// mergeTargetLaunch turns the row into the situation the window shows: Lançado
-// with number and date, A lançar, Erro with the reason, Enviando when the robot
-// has it reserved now, or Sem lançamento.
 func mergeTargetLaunch(row db.ListMergeTargetsRow) mergeTargetLaunchResponse {
 	if !row.LaunchStatus.Valid {
 		return mergeTargetLaunchResponse{Status: "none"}
@@ -79,15 +69,11 @@ func mergeTargetLaunch(row db.ListMergeTargetsRow) mergeTargetLaunchResponse {
 }
 
 type mergeIntoClosedRequest struct {
-	TargetTicketID int64  `json:"targetTicketId" validate:"required"`
-	Via            string `json:"via" validate:"required,oneof=queue assigned"`
-	// Resolution is the new text of the destination, or absent for a merge
-	// without editing (#685, spec #681).
-	Resolution *string `json:"resolution"`
+	TargetTicketID int64   `json:"targetTicketId" validate:"required"`
+	Via            string  `json:"via" validate:"required,oneof=queue assigned"`
+	Resolution     *string `json:"resolution"`
 }
 
-// mergeIntoClosedResponse answers with the closed attendance that received the
-// new ticket, which the screen opens in /atendimentos/<id>, and the merged one.
 type mergeIntoClosedResponse struct {
 	ID                   int64           `json:"id"`
 	Protocol             string          `json:"protocol"`
@@ -96,8 +82,6 @@ type mergeIntoClosedResponse struct {
 	MergedTicketProtocol string          `json:"mergedTicketProtocol"`
 }
 
-// mergeIntoClosed merges the new ticket into an already closed attendance of
-// the same contact and sector (#682, spec #681).
 func (h *Handler) mergeIntoClosed(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -120,11 +104,6 @@ func (h *Handler) mergeIntoClosed(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// mergeIntoClosedError answers the errors of the two routes that merge a new
-// ticket into a closed attendance, so both answer the same status and message
-// for the same error (#689). The refusal for not being the assignee has its own
-// text here — it is about merging, not answering — so it does not go through
-// ticketError.
 func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, helpdesk.ErrNotFound):

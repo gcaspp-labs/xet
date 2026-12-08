@@ -12,15 +12,11 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// Summary is an open ticket as shown in the panel lists.
 type Summary struct {
 	db.ListOpenTicketsRow
-	// LastMessage is nil for a ticket without messages yet.
 	LastMessage *db.ListLastMessagesRow
 }
 
-// ListOpen returns the open tickets of the sector, oldest first, with their
-// last message. The caller checks the access to the sector.
 func (s *Service) ListOpen(ctx context.Context, sectorID int64) ([]Summary, error) {
 	rows, err := s.q.ListOpenTickets(ctx, sectorID)
 	if err != nil {
@@ -45,9 +41,6 @@ func (s *Service) ListOpen(ctx context.Context, sectorID int64) ([]Summary, erro
 	return out, nil
 }
 
-// Workload returns the users of the sector, and anyone else with tickets in
-// progress there, with how many tickets each one is handling. There is no
-// limit; the count only informs the team.
 func (s *Service) Workload(ctx context.Context, sectorID int64) ([]db.ListSectorWorkloadRow, error) {
 	rows, err := s.q.ListSectorWorkload(ctx, sectorID)
 	if err != nil {
@@ -56,12 +49,7 @@ func (s *Service) Workload(ctx context.Context, sectorID int64) ([]db.ListSector
 	return rows, nil
 }
 
-// Assign makes the user the assignee of a queued ticket. The conditional
-// update decides between simultaneous attempts: only one finds the ticket
-// still queued. Assigning again a ticket the user already holds succeeds
-// without a new record, so a repeated click is harmless.
 func (s *Service) Assign(ctx context.Context, actor auth.User, ticketID int64) (db.Ticket, error) {
-	// The sector of a ticket never changes, so it is checked before the update.
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err
 	}
@@ -92,7 +80,6 @@ func (s *Service) Assign(ctx context.Context, actor auth.User, ticketID int64) (
 	return ticket, nil
 }
 
-// notQueued explains why the ticket could not be assigned.
 func (s *Service) notQueued(ctx context.Context, actor auth.User, ticketID int64) (db.Ticket, error) {
 	ticket, err := db.AsTicket(s.q.GetTicket(ctx, ticketID))
 	if err != nil {

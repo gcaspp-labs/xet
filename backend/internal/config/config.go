@@ -9,27 +9,17 @@ import (
 )
 
 type Config struct {
-	HTTPAddr     string
-	DatabaseURL  string
-	LogLevel     slog.Level
-	CookieSecure bool
-	// TrustProxy takes the client IP from X-Forwarded-For, for a backend
-	// reachable just through the reverse proxy.
-	TrustProxy bool
-	// MessagingProvider is "whatsmeow" or, for the end-to-end tests, "fake".
+	HTTPAddr          string
+	DatabaseURL       string
+	LogLevel          slog.Level
+	CookieSecure      bool
+	TrustProxy        bool
 	MessagingProvider string
-	// StorageDir is the directory of the message attachments.
-	StorageDir string
-	// CNPJAPIURL is the base URL of the CNPJ lookup API (docs/architecture.md).
-	CNPJAPIURL string
-	// TranscriberURL is the base URL of the transcription service; empty
-	// means the transcription of audio is disabled (docs/architecture.md).
-	TranscriberURL string
-	// LegacyRobotToken authenticates the internal API between the XET and the
-	// legacy robot; empty leaves the routes unmounted.
-	LegacyRobotToken string
-	// LegacyRobotURL is the address of the robot, for the wake notice.
-	LegacyRobotURL string
+	StorageDir        string
+	CNPJAPIURL        string
+	TranscriberURL    string
+	LegacyRobotToken  string
+	LegacyRobotURL    string
 }
 
 func Load() (Config, error) {

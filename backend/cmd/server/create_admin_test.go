@@ -43,7 +43,6 @@ func TestCreateAdmin(t *testing.T) {
 		t.Fatalf("audit logs: %+v", logs)
 	}
 
-	// O apelido vem do nome, e a auditoria o registra.
 	var nickname string
 	if err := pool.QueryRow(ctx, "select nickname from users where id = $1", user.ID).Scan(&nickname); err != nil {
 		t.Fatal(err)

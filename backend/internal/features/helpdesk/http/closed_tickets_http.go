@@ -24,22 +24,12 @@ type closedTicketResponse struct {
 	MunicipalityName *string               `json:"municipalityName"`
 	Sector           httpx.Ref             `json:"sector"`
 	Assignee         *httpx.Ref            `json:"assignee"`
-	// TransferredTo is the sector a transferred ticket went to.
-	TransferredTo *httpx.Ref `json:"transferredTo"`
-	// MergedInto is the ticket a merged one went to.
-	MergedInto *mergedTicketResponse `json:"mergedInto"`
-	Modules    []string              `json:"modules"`
-	// Match tells where the search term appeared in the content of the ticket;
-	// nil without a search, or when the term only matched the protocol, the
-	// contact, the organization or the phone.
-	Match *matchResponse `json:"match"`
+	TransferredTo    *httpx.Ref            `json:"transferredTo"`
+	MergedInto       *mergedTicketResponse `json:"mergedInto"`
+	Modules          []string              `json:"modules"`
+	Match            *matchResponse        `json:"match"`
 }
 
-// closedTicketsFilter reads ?q=, ?period= (today, 7d or 30d) or ?from= and ?to=
-// (YYYY-MM-DD, either may be missing), ?sectorId=, ?assigneeId=, ?channel= (whatsapp
-// or phone), ?module= and ?subject= (the last two are texts the name contains).
-// Without a period, it is every period. A situation is refused: the history only
-// has closed tickets.
 func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.ClosedTicketsFilter, bool) {
 	query := r.URL.Query()
 	if query.Has("status") || query.Has("situation") || query.Has("closureType") {
@@ -96,7 +86,6 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 	return filter, true
 }
 
-// writeClosedTicketsError answers the errors of the scope and the filters.
 func (h *Handler) writeClosedTicketsError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, helpdesk.ErrForbidden):
@@ -108,8 +97,6 @@ func (h *Handler) writeClosedTicketsError(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// listClosedTickets is the history of Atendimentos: the closed tickets of the
-// sectors of the user, with search, filters, order and page on the server.
 func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 	filter, ok := closedTicketsFilter(w, r)
 	if !ok {
@@ -162,8 +149,6 @@ type closedTicketOption struct {
 	Active bool   `json:"active"`
 }
 
-// closedTicketFilterOptions returns the assignees and modules of the sector, for
-// the filters of the history.
 func (h *Handler) closedTicketFilterOptions(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := dashboardFilterID(r, "sectorId")
 	if !ok {
@@ -188,8 +173,6 @@ func (h *Handler) closedTicketFilterOptions(w http.ResponseWriter, r *http.Reque
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// listClosedTicketSubjects suggests subjects that contain ?q=, for the filter of
-// the history.
 func (h *Handler) listClosedTicketSubjects(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := dashboardFilterID(r, "sectorId")
 	if !ok {

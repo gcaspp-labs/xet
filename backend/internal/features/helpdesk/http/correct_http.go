@@ -10,7 +10,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// correctRequest has no limit on the subject, as in closeRequest.
 type correctRequest struct {
 	Subject          string    `json:"subject" validate:"required"`
 	Resolution       string    `json:"resolution" validate:"required"`
@@ -25,7 +24,6 @@ type correctRequest struct {
 	AddSolution      bool      `json:"addSolution"`
 }
 
-// correctTicket corrects the closing data of a closed ticket, with a reason.
 func (h *Handler) correctTicket(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -72,7 +70,6 @@ type correctionResponse struct {
 	Changes   []fieldChangeResponse `json:"changes"`
 }
 
-// listCorrections returns the history of changes of a closed ticket.
 func (h *Handler) listCorrections(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

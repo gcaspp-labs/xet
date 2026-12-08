@@ -9,8 +9,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// insertPhotoTestTicket inserts a ticket of the sector for the contact with the
-// given status, enough for the lists and the detail of the photo version test.
 func insertPhotoTestTicket(t *testing.T, e *testEnv, protocol string, sectorID, contactID, assigneeID, orgID int64, status string) int64 {
 	t.Helper()
 	now := time.Now()
@@ -43,9 +41,6 @@ func insertPhotoTestTicket(t *testing.T, e *testEnv, protocol string, sectorID, 
 	return id
 }
 
-// The ticket carries the contact photo version: null without photo and equal to
-// the WhatsApp identifier when there is a photo, in the queue, the pending list,
-// the detail, the closed tickets and the Dashboard lists (spec #482).
 func TestTicketContactPhotoVersion(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -98,8 +93,6 @@ func TestTicketContactPhotoVersion(t *testing.T) {
 		}
 		return v
 	}
-	// checkList requires the list to hold exactly the expected test contacts,
-	// each one with its photo version.
 	checkList := func(t *testing.T, items []map[string]any, keys ...string) {
 		t.Helper()
 		if len(items) != len(keys) {
@@ -170,7 +163,6 @@ func TestTicketContactPhotoVersion(t *testing.T) {
 	})
 }
 
-// listPhotoTestTickets reads a JSON array of objects from a response body.
 func listPhotoTestTickets(t *testing.T, value any) []map[string]any {
 	t.Helper()
 	items, ok := value.([]any)

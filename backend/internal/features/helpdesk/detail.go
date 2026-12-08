@@ -8,7 +8,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// Detail returns the ticket with its contact, organization and assignee.
 func (s *Service) Detail(ctx context.Context, actor auth.User, ticketID int64) (db.GetTicketDetailRow, error) {
 	if _, err := s.viewable(ctx, actor, ticketID); err != nil {
 		return db.GetTicketDetailRow{}, err

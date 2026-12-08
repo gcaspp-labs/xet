@@ -27,8 +27,6 @@ func (e *testEnv) setAutomaticLaunch(t *testing.T, token string, enabled bool) {
 	}
 }
 
-// pauseAutomaticLaunch leaves the settings paused by followed failures, as the
-// #422 will do when the robot fails in a row.
 func (e *testEnv) pauseAutomaticLaunch(t *testing.T, reason string, failures int) {
 	t.Helper()
 	if _, err := e.Pool.Exec(t.Context(), `
@@ -39,14 +37,10 @@ func (e *testEnv) pauseAutomaticLaunch(t *testing.T, reason string, failures int
 	}
 }
 
-// TestLegacyLaunchSettings walks the key of the automatic launch: only the
-// administrator changes it, it saves without a deploy, and it never touches the
-// pause — only resume clears the pause and the followed failures.
 func TestLegacyLaunchSettings(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 
-	// A chave começa desligada e sem pausa.
 	got := c.e.legacyLaunchSettings(c.adminToken)
 	if got.Status != http.StatusOK {
 		t.Fatalf("settings: status %d, body %v", got.Status, got.Body)
@@ -55,7 +49,6 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("initial settings = %v", got.Body)
 	}
 
-	// Só o administrador chega à chave.
 	for _, token := range []string{c.anaToken, c.supToken} {
 		if resp := c.e.legacyLaunchSettings(token); resp.Status != http.StatusForbidden {
 			t.Fatalf("settings as a non-admin: status %d, want 403", resp.Status)
@@ -65,7 +58,6 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		}
 	}
 
-	// Ligar a chave grava na hora, sem deploy.
 	on := c.e.updateLegacyLaunchSettings(c.adminToken, map[string]any{"automaticEnabled": true})
 	if on.Status != http.StatusOK || on.Body["automaticEnabled"] != true {
 		t.Fatalf("turn on: status %d, body %v", on.Status, on.Body)
@@ -74,8 +66,6 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("settings after turning on = %v", got.Body)
 	}
 
-	// A pausa é outra coisa: desligar a chave não a limpa, e a chave mostra o
-	// estado real durante a pausa.
 	c.e.pauseAutomaticLaunch(t, "Legado fora do ar.", 3)
 	paused := c.e.legacyLaunchSettings(c.adminToken)
 	if paused.Body["automaticEnabled"] != true || paused.Body["paused"] != true ||
@@ -88,23 +78,18 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("turn off while paused: status %d, body %v", off.Status, off.Body)
 	}
 
-	// Sem automaticEnabled, a chave fica como está; só resume limpa a pausa e a contagem.
 	resumed := c.e.updateLegacyLaunchSettings(c.adminToken, map[string]any{"resume": true})
 	if resumed.Status != http.StatusOK || resumed.Body["automaticEnabled"] != false ||
 		resumed.Body["paused"] != false || resumed.Body["pausedReason"] != nil || resumed.Body["consecutiveFailures"] != float64(0) {
 		t.Fatalf("resume: status %d, body %v", resumed.Status, resumed.Body)
 	}
 
-	// Resumir e ligar de uma vez também vale.
 	both := c.e.updateLegacyLaunchSettings(c.adminToken, map[string]any{"automaticEnabled": true, "resume": true})
 	if both.Status != http.StatusOK || both.Body["automaticEnabled"] != true || both.Body["paused"] != false {
 		t.Fatalf("resume with the key on: status %d, body %v", both.Status, both.Body)
 	}
 }
 
-// wakeRecorder plays the robot's wake endpoint and records, at the moment of
-// the call, whether the launch of the ticket was already visible: the wake must
-// come after the commit, never inside the closing transaction.
 type wakeRecorder struct {
 	mu       sync.Mutex
 	calls    int
@@ -139,11 +124,6 @@ func (w *wakeRecorder) snapshot() (int, []int) {
 	return w.calls, append([]int(nil), w.seenAt...)
 }
 
-// TestCloseEnqueuesWithAutomaticKey proves the automatic closing: with the key
-// on, the closing, the phone registration and the receiver of the merge create
-// the launch inside the same transaction; the robot is woken only after the
-// commit; with the key off, nothing enters by itself and the batch still takes
-// the old ones.
 func TestCloseEnqueuesWithAutomaticKey(t *testing.T) {
 	t.Parallel()
 
@@ -162,7 +142,6 @@ func TestCloseEnqueuesWithAutomaticKey(t *testing.T) {
 			t.Fatalf("launch = %+v, want pending", launch)
 		}
 
-		// O acordar é depois do commit: o robô vê a linha gravada quando é chamado.
 		c.e.TicketService.Wait()
 		calls, seenAt := wake.snapshot()
 		if calls != 1 || len(seenAt) != 1 || seenAt[0] != 1 {
@@ -186,7 +165,6 @@ func TestCloseEnqueuesWithAutomaticKey(t *testing.T) {
 			t.Fatalf("wake calls = %d, want none with the key off", calls)
 		}
 
-		// Encerrado antes de ligar: só entra pelo lote.
 		c.e.setAutomaticLaunch(t, c.adminToken, true)
 		if got := c.e.legacyLaunchBatchPreview(c.adminToken, batchSince(1)); countOf(t, got.Body, "count") != 1 {
 			t.Fatalf("preview = %v, want the ticket closed before the key", got.Body)
@@ -218,9 +196,6 @@ func TestCloseEnqueuesWithAutomaticKey(t *testing.T) {
 		c := newConversation(t)
 		c.e.setAutomaticLaunch(t, c.adminToken, true)
 		a, b, _, _ := c.pendingAndClosed()
-		// B was closed with the key on, so it was already in the queue: the test
-		// proves that the merge deletes a launch that existed, not that B never
-		// had one.
 		if n := c.e.legacyLaunchCount(b.ID); n != 1 {
 			t.Fatalf("launches of the merged source before the merge = %d, want 1", n)
 		}
@@ -274,8 +249,6 @@ func TestCloseEnqueuesWithAutomaticKey(t *testing.T) {
 	})
 }
 
-// messageCount reads how many messages the ticket holds, to prove the merge
-// moved none of them when it was refused.
 func (e *testEnv) messageCount(ticketID int64) int {
 	e.T.Helper()
 	var total int
@@ -285,8 +258,6 @@ func (e *testEnv) messageCount(ticketID int64) int {
 	return total
 }
 
-// ticketStatus reads the ticket status, to prove the refused merge left both
-// tickets as they were.
 func (e *testEnv) ticketStatus(ticketID int64) string {
 	e.T.Helper()
 	var status string
@@ -296,18 +267,11 @@ func (e *testEnv) ticketStatus(ticketID int64) string {
 	return status
 }
 
-// TestMergeClosedIntoPendingRefusesLegacyLaunchInProgress proves the merge of B
-// into A is refused while the robot has B's launch reserved: it may already be
-// reaching the legacy system, and the legacy would receive both tickets. The
-// check and the removal share the merge transaction, so nothing is deleted and
-// B stays as it was; a launch still waiting in the queue is deleted as before.
 func TestMergeClosedIntoPendingRefusesLegacyLaunchInProgress(t *testing.T) {
 	t.Parallel()
 
 	const busy = "Este chamado está sendo lançado no sistema legado agora. Tente mesclar de novo em alguns minutos."
 
-	// configureMappingsOfB sets every de-para the reservation reads, so the
-	// robot reserves B for real instead of failing it with mapping_missing.
 	configureMappingsOfB := func(c conversation, module, org int64) {
 		c.e.T.Helper()
 		c.e.setLegacyOrganization(org, "CLI-B")
@@ -324,7 +288,6 @@ func TestMergeClosedIntoPendingRefusesLegacyLaunchInProgress(t *testing.T) {
 		a, b, module, org := c.pendingAndClosed()
 		configureMappingsOfB(c, module, org)
 
-		// O robô pega B de verdade: o lançamento fica reservado.
 		if status, body := c.e.robotNext(t); status != http.StatusOK {
 			t.Fatalf("reserve the launch: status %d, body %v", status, body)
 		}
@@ -338,8 +301,6 @@ func TestMergeClosedIntoPendingRefusesLegacyLaunchInProgress(t *testing.T) {
 			t.Fatalf("merge with the launch reserved: status %d, body %v", resp.Status, resp.Body)
 		}
 
-		// Nada foi apagado nem mesclado: B continua encerrado, A pendente, o
-		// lançamento segue reservado e as mensagens de B não passaram para A.
 		if n := c.e.legacyLaunchCount(b.ID); n != 1 {
 			t.Fatalf("launches of the merged source = %d, want the reserved one kept", n)
 		}

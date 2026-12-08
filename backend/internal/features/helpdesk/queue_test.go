@@ -19,7 +19,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 )
 
-// queuedTicket receives a message from a new contact and returns its ticket.
 func (e *testEnv) queuedTicket(sectorID int64, msgID, phone string) ticketRow {
 	e.T.Helper()
 	e.receive(sectorID, text(msgID, phone+"@s.whatsapp.net", phone, "Olá"))
@@ -58,7 +57,6 @@ func (e *testEnv) assignment(ticketID int64) assignment {
 	return a
 }
 
-// subscribe opens the event stream of the user's session.
 func (e *testEnv) subscribe(token string) *websocket.Conn {
 	e.T.Helper()
 	conn, status, err := e.dial(token)
@@ -69,7 +67,6 @@ func (e *testEnv) subscribe(token string) *websocket.Conn {
 	return conn
 }
 
-// dial opens the event stream, returning the status of the handshake.
 func (e *testEnv) dial(token string) (*websocket.Conn, int, error) {
 	ctx, cancel := context.WithTimeout(e.T.Context(), 5*time.Second)
 	defer cancel()
@@ -87,8 +84,6 @@ func (e *testEnv) dial(token string) (*websocket.Conn, int, error) {
 	return conn, resp.StatusCode, err
 }
 
-// nextEvent waits for the next event of the connection. Receiving events in
-// order proves that nothing else was delivered in between.
 func (e *testEnv) nextEvent(conn *websocket.Conn) helpdesk.Event {
 	e.T.Helper()
 	ctx, cancel := context.WithTimeout(e.T.Context(), 5*time.Second)
@@ -100,10 +95,6 @@ func (e *testEnv) nextEvent(conn *websocket.Conn) helpdesk.Event {
 	return ev
 }
 
-// nextFrame waits for the next raw frame of the connection. Comparing the
-// exact JSON proves the panel keeps receiving the same event after the move
-// to internal/platform (docs/architecture.md, Tempo real). The JSON writer
-// ends the frame with a newline, trimmed before the comparison.
 func (e *testEnv) nextFrame(conn *websocket.Conn) string {
 	e.T.Helper()
 	ctx, cancel := context.WithTimeout(e.T.Context(), 5*time.Second)
@@ -202,7 +193,6 @@ func TestAssignTicketRules(t *testing.T) {
 	if resp := e.assign(first.ID, ""); resp.Status != http.StatusUnauthorized {
 		t.Fatalf("without session: status %d", resp.Status)
 	}
-	// Atendente de outro setor não assume, mesmo chamando a API diretamente.
 	if resp := e.assign(first.ID, rhToken); resp.Status != http.StatusForbidden {
 		t.Fatalf("other sector: status %d", resp.Status)
 	}
@@ -219,11 +209,9 @@ func TestAssignTicketRules(t *testing.T) {
 	}
 	assignedAt := e.assignment(first.ID).AssignedAt
 
-	// Clique repetido de quem já assumiu não muda nada.
 	if resp := e.assign(first.ID, anaToken); resp.Status != http.StatusOK || resp.Body["assigneeId"] != float64(ana.ID) {
 		t.Fatalf("assign again: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Outro atendente só recebe o chamado por transferência.
 	resp = e.assign(first.ID, biaToken)
 	if resp.Status != http.StatusConflict || resp.Body["error"] != "Este chamado já foi assumido por outro atendente." {
 		t.Fatalf("assign taken ticket: status %d, body %v", resp.Status, resp.Body)
@@ -235,7 +223,6 @@ func TestAssignTicketRules(t *testing.T) {
 		t.Fatalf("audit = %v, want one ticket_assigned", actions)
 	}
 
-	// Supervisor do setor e administrador também assumem.
 	second := e.queuedTicket(contab.ID, "MSG-2", "5511977776666")
 	if resp := e.assign(second.ID, supToken); resp.Status != http.StatusOK || resp.Body["assigneeId"] != float64(sup.ID) {
 		t.Fatalf("supervisor assign: status %d, body %v", resp.Status, resp.Body)
@@ -245,7 +232,6 @@ func TestAssignTicketRules(t *testing.T) {
 		t.Fatalf("admin assign: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Chamado encerrado não é assumido.
 	org := e.Organization(adminToken, "Prefeitura", "")
 	e.closeTicket(first.ID, ana.ID, org)
 	resp = e.assign(first.ID, biaToken)
@@ -324,14 +310,12 @@ func TestPanelListsQueueAssigneesAndWorkload(t *testing.T) {
 		t.Fatalf("last message = %v", list[1]["lastMessage"])
 	}
 
-	// Um novo chamado entra na fila, sem responsável.
 	fourth := e.queuedTicket(contab.ID, "MSG-6", "5511944443333")
 	list = e.DoList(http.MethodGet, path, anaToken)
 	if len(list) != 4 || list[3]["id"] != float64(fourth.ID) || list[3]["status"] != "queued" || list[3]["assignee"] != nil {
 		t.Fatalf("queued ticket = %v", list[len(list)-1])
 	}
 
-	// Contagem sem limite: inclui o administrador que assumiu um chamado do setor.
 	workload := e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/workload", contab.ID), anaToken)
 	got := map[float64]float64{}
 	for _, u := range workload {
@@ -342,7 +326,6 @@ func TestPanelListsQueueAssigneesAndWorkload(t *testing.T) {
 		t.Fatalf("workload = %v, want %v", got, want)
 	}
 
-	// Outro setor não vê a fila nem a carga.
 	if resp := e.Do(http.MethodGet, path, rhToken, nil); resp.Status != http.StatusForbidden {
 		t.Fatalf("other sector tickets: status %d", resp.Status)
 	}
@@ -367,7 +350,6 @@ func TestEventsReachOnlyTheSectorUsers(t *testing.T) {
 	rhEvents := e.subscribe(e.Login("rh@exemplo.com", testPassword))
 	adminEvents := e.subscribe(e.Login("admin@exemplo.com", testPassword))
 
-	// Nova mensagem na Contabilidade.
 	tk := e.queuedTicket(contab.ID, "MSG-1", "5511988887777")
 	want := helpdesk.Event{Type: "ticket", SectorID: contab.ID, TicketID: tk.ID}
 	if ev := e.nextEvent(anaEvents); ev != want {
@@ -377,21 +359,17 @@ func TestEventsReachOnlyTheSectorUsers(t *testing.T) {
 		t.Fatalf("admin event = %+v, want %+v", ev, want)
 	}
 
-	// Mensagem repetida não gera evento: o próximo é o do chamado assumido.
 	e.receive(contab.ID, text("MSG-1", "5511988887777@s.whatsapp.net", "5511988887777", "Olá"))
 	e.assign(tk.ID, anaToken)
 	if ev := e.nextEvent(anaEvents); ev != want {
 		t.Fatalf("assign event = %+v, want %+v", ev, want)
 	}
 
-	// Mudança de conexão da Contabilidade.
 	e.Do(http.MethodPost, fmt.Sprintf("/api/sectors/%d/connection", contab.ID), e.Login("admin@exemplo.com", testPassword), nil)
 	if ev := e.nextEvent(anaEvents); ev.Type != "connection" || ev.SectorID != contab.ID {
 		t.Fatalf("connection event = %+v", ev)
 	}
 
-	// O atendente do RH recebe primeiro o evento do próprio setor: nada da
-	// Contabilidade chegou antes.
 	rhTicket := e.queuedTicket(rh.ID, "MSG-2", "5511977776666")
 	if ev := e.nextEvent(rhEvents); ev != (helpdesk.Event{Type: "ticket", SectorID: rh.ID, TicketID: rhTicket.ID}) {
 		t.Fatalf("rh agent event = %+v, want only events of RH", ev)
@@ -415,7 +393,6 @@ func TestEventsRequireAValidSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A conexão aberta confere a sessão sem renová-la e fecha quando ela termina.
 	time.Sleep(500 * time.Millisecond)
 	var after time.Time
 	if err := e.Pool.QueryRow(t.Context(), "select expires_at from sessions").Scan(&after); err != nil {
@@ -450,7 +427,6 @@ func TestNewQRCodeReachesTheConnectionScreen(t *testing.T) {
 	}
 	_, first, _ := e.getQR(contab.ID, token)
 
-	// O WhatsApp troca o código: a tela é avisada mesmo sem mudança de estado.
 	if err := e.WhatsApp.NextQR(t.Context(), contab.ID); err != nil {
 		t.Fatal(err)
 	}

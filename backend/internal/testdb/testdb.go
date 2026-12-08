@@ -1,8 +1,3 @@
-// Package testdb provides isolated PostgreSQL databases for integration tests.
-//
-// A single PostgreSQL container is started per test binary. Migrations are
-// applied once to a template database, and each test gets its own database
-// cloned from that template, so tests never share state.
 package testdb
 
 import (
@@ -15,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver used by goose
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/gcaspp-labs/xet/backend/db/migrations"
@@ -33,7 +28,6 @@ var (
 	counter   atomic.Int64
 )
 
-// New returns a connection pool to a fresh database with all migrations applied.
 func New(t testing.TB) *pgxpool.Pool {
 	t.Helper()
 	dsn := createDatabase(t, templateName)
@@ -46,7 +40,6 @@ func New(t testing.TB) *pgxpool.Pool {
 	return pool
 }
 
-// NewEmptyDSN returns the connection string of a fresh database without migrations.
 func NewEmptyDSN(t testing.TB) string {
 	t.Helper()
 	return createDatabase(t, "template0")

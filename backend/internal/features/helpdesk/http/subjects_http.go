@@ -14,12 +14,10 @@ import (
 )
 
 type subjectResponse struct {
-	ID       int64  `json:"id"`
-	SectorID int64  `json:"sectorId"`
-	Name     string `json:"name"`
-	ModuleID *int64 `json:"moduleId"`
-	// Solutions shown, which in a search by a solution are only the ones that
-	// match, and SolutionCount, the whole list of the subject.
+	ID            int64              `json:"id"`
+	SectorID      int64              `json:"sectorId"`
+	Name          string             `json:"name"`
+	ModuleID      *int64             `json:"moduleId"`
 	Solutions     []solutionResponse `json:"solutions"`
 	SolutionCount int                `json:"solutionCount"`
 }
@@ -55,9 +53,6 @@ type solutionRequest struct {
 	Body string `json:"body" validate:"required"`
 }
 
-// subjectModuleFilter reads the module filter of the list: empty or "all" for
-// every module, "none" for the subjects without one and the id of a module of
-// the sector for the ones in it.
 func subjectModuleFilter(w http.ResponseWriter, r *http.Request) (filter helpdesk.SubjectFilter, ok bool) {
 	module := r.URL.Query().Get("moduleId")
 	switch module {
@@ -76,8 +71,6 @@ func subjectModuleFilter(w http.ResponseWriter, r *http.Request) (filter helpdes
 	return filter, true
 }
 
-// listSubjects returns a page of the subject list of the sector, with the search
-// in ?q=, the module filter in ?moduleId= and the page and order of every list.
 func (h *Handler) listSubjects(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -161,8 +154,6 @@ func (h *Handler) deleteSubject(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// solutionIDs reads the sector, the subject and, with withSolution, the
-// solution of the route.
 func solutionIDs(w http.ResponseWriter, r *http.Request, withSolution bool) (sectorID, subjectID, solutionID int64, ok bool) {
 	if sectorID, ok = httpx.URLID(w, r, "sectorID", "Setor não encontrado."); !ok {
 		return

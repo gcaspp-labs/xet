@@ -11,7 +11,6 @@ import (
 
 const testPassword = testapi.Password
 
-// Valid CNPJs: numeric and the alphanumeric example published by the Receita Federal.
 const (
 	numericCNPJ      = "11222333000181"
 	alphanumericCNPJ = "12ABC34501DE35"

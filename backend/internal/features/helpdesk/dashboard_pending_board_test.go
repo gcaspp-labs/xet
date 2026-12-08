@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// setPendingAt moves the moment the ticket was marked pending, which the API
-// never changes, to fix the order of the board.
 func (d *dashboardFixture) setPendingAt(ticketID int64, at time.Time) {
 	d.e.T.Helper()
 	if _, err := d.e.Pool.Exec(d.e.T.Context(), "update tickets set pending_at = $2 where id = $1", ticketID, at); err != nil {
@@ -16,9 +14,6 @@ func (d *dashboardFixture) setPendingAt(ticketID int64, at time.Time) {
 	}
 }
 
-// pendingBoard is the Pendentes board of the Dashboard: the count of everything
-// pending now and the 10 waiting for longer, oldest first, in the sector scope of
-// the rest of the Dashboard (spec #332, #342).
 func TestDashboardPendingBoard(t *testing.T) {
 	d := newDashboard(t)
 	at := time.Now().Add(-time.Hour)
@@ -29,7 +24,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 		if resp := d.e.markPending(ticket.ID, d.anaToken, fmt.Sprintf("Aguardando o item %d", i)); resp.Status != http.StatusOK {
 			t.Fatalf("mark pending: %d %v", resp.Status, resp.Body)
 		}
-		// O primeiro é o que está parado há mais tempo.
 		d.setPendingAt(ticket.ID, at.Add(-time.Duration(12-i)*time.Minute))
 		contab = append(contab, ticket)
 	}
@@ -56,7 +50,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 		return int64(count), tickets
 	}
 
-	// O supervisor vê o próprio setor: 12 pendentes, os 10 mais antigos, o primeiro primeiro.
 	count, tickets := board("/api/dashboard/pending", d.supToken)
 	if count != 12 || len(tickets) != 10 {
 		t.Fatalf("supervisor: count %d, %d tickets", count, len(tickets))
@@ -69,8 +62,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 		if row["reason"] != fmt.Sprintf("Aguardando o item %d", i) {
 			t.Errorf("row %d reason = %v", i, row["reason"])
 		}
-		// A checagem de tipo é conferida: um contato ausente falha com a mensagem dizendo o que
-		// faltou na linha, em vez de derrubar o teste com um panic.
 		contact, ok := row["contact"].(map[string]any)
 		if !ok {
 			t.Fatalf("row %d: contact missing in the item: %v", i, row)
@@ -85,7 +76,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 			t.Errorf("row %d: sector missing in the item: %v", i, row)
 		}
 	}
-	// Atendente não tem Dashboard, e o supervisor não pede outro setor.
 	if got := d.e.Do(http.MethodGet, "/api/dashboard/pending", d.anaToken, nil).Status; got != http.StatusForbidden {
 		t.Errorf("agent: %d", got)
 	}
@@ -93,7 +83,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 		t.Errorf("supervisor of the other sector: %d", got)
 	}
 
-	// O período dos números não muda o quadro: os pendentes são os de agora.
 	for _, path := range []string{
 		"/api/dashboard/pending?period=7d",
 		"/api/dashboard/pending?from=2020-01-01&to=2020-01-02",
@@ -103,7 +92,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 		}
 	}
 
-	// O administrador sem setor vê todos: o mais antigo, do RH, vem primeiro.
 	count, tickets = board("/api/dashboard/pending", d.adminToken)
 	if count != 13 || len(tickets) != 10 {
 		t.Fatalf("administrator: count %d, %d tickets", count, len(tickets))
@@ -116,7 +104,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 	if first["id"] != float64(rh.ID) || firstSector["id"] != float64(d.rh.ID) {
 		t.Fatalf("administrator first row = %v, want the RH ticket %d", first, rh.ID)
 	}
-	// Com o setor escolhido, só os dele.
 	count, tickets = board(fmt.Sprintf("/api/dashboard/pending?sectorId=%d", d.contab.ID), d.adminToken)
 	if count != 12 || len(tickets) != 10 || tickets[0].(map[string]any)["id"] != float64(contab[0].ID) {
 		t.Fatalf("administrator with the sector: count %d, rows %v", count, tickets)

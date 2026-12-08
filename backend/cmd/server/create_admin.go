@@ -16,9 +16,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/config"
 )
 
-// runCreateAdmin implements "server create-admin -name ... -email ...",
-// reading the password from the first line of standard input so it does not
-// end up in the shell history.
 func runCreateAdmin(args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -35,9 +32,6 @@ func runCreateAdmin(args []string) error {
 	return createAdmin(ctx, users.NewService(pool, noBlockers{}), args, os.Stdin, os.Stdout)
 }
 
-// noBlockers is the update blocker of the create-admin command, which only
-// creates the first administrator and never updates a user. The API passes the
-// helpdesk blocker instead; users.NewService refuses to start without one.
 type noBlockers struct{}
 
 func (noBlockers) CountBlockers(context.Context, db.DBTX, int64) (int32, error) {

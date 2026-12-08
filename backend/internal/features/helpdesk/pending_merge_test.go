@@ -18,7 +18,6 @@ func (e *testEnv) resumePending(ticketID int64, token string, pendingID int64) r
 		map[string]any{"pendingTicketId": pendingID})
 }
 
-// mergedState is what a merged ticket keeps, with the number of modules.
 type mergedState struct {
 	Status      string
 	ClosureType *string
@@ -46,7 +45,6 @@ func (e *testEnv) mergedState(ticketID int64) mergedState {
 	return s
 }
 
-// detailAs asks for the ticket as the screen does.
 func (e *testEnv) detailAs(ticketID int64, token string) map[string]any {
 	e.T.Helper()
 	status, _, raw := e.get(fmt.Sprintf("/api/tickets/%d", ticketID), token)
@@ -60,7 +58,6 @@ func (e *testEnv) detailAs(ticketID int64, token string) map[string]any {
 	return out
 }
 
-// queuedTicketOf returns the only queued ticket of the contact in the sector.
 func (e *testEnv) queuedTicketOf(sectorID, contactID int64) ticketRow {
 	e.T.Helper()
 	var found []ticketRow
@@ -75,7 +72,6 @@ func (e *testEnv) queuedTicketOf(sectorID, contactID int64) ticketRow {
 	return found[0]
 }
 
-// pendingOf marks a new ticket of another contact in the sector as pending.
 func (e *testEnv) pendingOf(sectorID int64, msgID, phone, token, reason string) ticketRow {
 	e.T.Helper()
 	tk := e.queuedTicket(sectorID, msgID, phone)
@@ -88,8 +84,6 @@ func (e *testEnv) pendingOf(sectorID int64, msgID, phone, token, reason string) 
 	return tk
 }
 
-// pendingThenNewTicket prepares the pending A of the conversation's contact
-// and the new ticket B in progress of the same contact, and returns B.
 func (c conversation) pendingThenNewTicket() ticketRow {
 	c.e.T.Helper()
 	c.assign()
@@ -107,7 +101,7 @@ func TestTicketInProgressShowsPendingsOfTheContact(t *testing.T) {
 	c := newConversation(t)
 	e := c.e
 	b := c.pendingThenNewTicket()
-	a := c.ticket // o pendente do mesmo contato e setor
+	a := c.ticket
 
 	same := e.pendingOf(c.sector.ID, "MSG-9", "5511900000001", c.anaToken, "Aguardando nota fiscal")
 	rh := *e.userSector("rh@exemplo.com")
@@ -132,7 +126,6 @@ func TestTicketInProgressShowsPendingsOfTheContact(t *testing.T) {
 		}
 	}
 
-	// Fora do atendimento, o detalhe não traz a lista.
 	if got := e.detailAs(c.ticket.ID, c.supToken)["pendingTickets"]; got != nil {
 		t.Fatalf("pending ticket detail brought pendingTickets: %v", got)
 	}
@@ -149,12 +142,9 @@ func TestQueuedTicketShowsPendingsOfTheContactWithoutTheAction(t *testing.T) {
 	e := c.e
 	c.assign()
 	c.markPending("Aguardando a nota fiscal")
-	// O cliente volta a escrever: o chamado novo B espera na fila.
 	e.receive(c.sector.ID, text("MSG-2", "5511988887777@s.whatsapp.net", "5511988887777", "Voltei"))
 	b := e.queuedTicketOf(c.sector.ID, c.ticket.ContactID)
 
-	// Na fila, o detalhe traz a lista para o aviso "Este contato tem N chamados
-	// pendentes", mas não a oferta da mesclagem: B precisa ser assumido antes (#338).
 	detail := e.detailAs(b.ID, c.anaToken)
 	pending, ok := detail["pendingTickets"].([]any)
 	if !ok || len(pending) != 1 {
@@ -175,12 +165,10 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 	c := newConversation(t)
 	e := c.e
 	b := c.pendingThenNewTicket()
-	a := c.ticket // o pendente do mesmo contato e setor
+	a := c.ticket
 	ana := e.userID("ana@exemplo.com")
 	assignedAt := e.assignment(a.ID).AssignedAt
 
-	// B tem mensagem recebida, enviada com anexo, uma edição e uma exclusão do
-	// cliente, uma reação do cliente e uma edição pedida pelo responsável.
 	if resp := e.sendText(b.ID, c.anaToken, requestA, "Vou verificar com o desenvolvimento"); resp.Status != http.StatusOK {
 		t.Fatalf("send: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -214,15 +202,12 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 		resp.Body["assigneeId"] != float64(ana) {
 		t.Fatalf("resume pending: status %d, body %v", resp.Status, resp.Body)
 	}
-	// A e B avisam o setor depois do commit.
 	for _, want := range []helpdesk.Event{helpdesk.TicketChanged(c.sector.ID, a.ID), helpdesk.TicketChanged(c.sector.ID, b.ID)} {
 		if ev := e.nextEvent(events); ev != want {
 			t.Fatalf("event = %+v, want %+v", ev, want)
 		}
 	}
 
-	// B fica mesclado em A, com os dados de encerramento e sem assunto,
-	// resolução nem módulos.
 	merged := e.mergedState(b.ID)
 	if merged.Status != "closed" || merged.ClosureType == nil || *merged.ClosureType != "merged" ||
 		merged.MergedInto == nil || *merged.MergedInto != a.ID ||
@@ -230,7 +215,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 		merged.ClosedAt == nil || merged.EndedAt == nil || merged.Subject != nil || merged.Resolution != nil || merged.Modules != 0 {
 		t.Fatalf("merged ticket = %+v", merged)
 	}
-	// A volta ao atendimento com quem mesclou, e assigned_at não muda.
 	resumed := e.pendingState(a.ID)
 	if resumed.Status != "in_progress" || resumed.AssigneeID == nil || *resumed.AssigneeID != ana {
 		t.Fatalf("resumed ticket = %+v", resumed)
@@ -239,8 +223,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 		t.Fatalf("assigned_at = %v, want %v", resumed.AssignedAt, assignedAt)
 	}
 
-	// As mensagens de B passaram para A, com horários, anexos, versões e
-	// exclusão preservados, e B não tem mais nenhuma.
 	if got := e.messages(b.ID); len(got) != 0 {
 		t.Fatalf("messages of the merged ticket = %+v", got)
 	}
@@ -260,11 +242,9 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 			t.Fatalf("message %s changed in the merge: before %+v, after %+v", *old.ExternalMessageID, old, m)
 		}
 	}
-	// A conversa de A mostra as mensagens de B na ordem do tempo.
 	if len(moved) != 5 || *moved[len(moved)-1].ExternalMessageID != "MSG-3" {
 		t.Fatalf("conversation of A = %+v", moved)
 	}
-	// A exclusão do cliente e as versões continuam valendo na mensagem movida.
 	var deleted *time.Time
 	var scope *string
 	if err := e.Pool.QueryRow(t.Context(), `
@@ -284,7 +264,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 	if versions < 2 {
 		t.Fatalf("versions of the edited message = %d, want the original and the edit", versions)
 	}
-	// A ação de edição pedida antes da mesclagem acompanhou a mensagem.
 	var actionTicket int64
 	if err := e.Pool.QueryRow(t.Context(), "select ticket_id from message_actions where message_id = $1", agentMessage.ID).Scan(&actionTicket); err != nil {
 		t.Fatal(err)
@@ -293,8 +272,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 		t.Fatalf("message action of ticket %d, want %d", actionTicket, a.ID)
 	}
 
-	// Depois da mesclagem, o responsável edita, exclui e reage nas mensagens
-	// que vieram de B.
 	if resp := e.editMessage(agentMessage.ID, c.anaToken, "2c3d4e5f-2e1b-4a6c-8d2f-1b2c3d4e5f60", "Verifiquei, vou corrigir"); resp.Status != http.StatusOK {
 		t.Fatalf("edit after merge: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -313,8 +290,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 	if resp := e.reactTo(agentMessage.ID, c.anaToken, "✅"); resp.Status != http.StatusOK {
 		t.Fatalf("react after merge: status %d, body %v", resp.Status, resp.Body)
 	}
-	// A edição e a reação do cliente sobre as mensagens vindas de B atualizam
-	// a mensagem em A.
 	e.edit(c.sector.ID, "EV-EDIT-2", "MSG-2", "Continua sim", time.Now().Add(time.Minute))
 	e.react(c.sector.ID, "MSG-2", "❤️", time.Now().Add(time.Minute))
 	msg := e.apiMessage(a.ID, c.anaToken, "MSG-2")
@@ -326,8 +301,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 		t.Fatalf("reactions after the client reaction = %v", reactions)
 	}
 
-	// Auditoria nos dois: B sabe em que chamado foi mesclado e quais
-	// mensagens passaram; A sabe de qual chamado foi retomado.
 	actions, changes := e.AuditChanges("ticket", b.ID)
 	last := changes[len(changes)-1]
 	if actions[len(actions)-1] != "ticket_merged" || last["merged_into_ticket_id"]["to"] != float64(a.ID) ||
@@ -341,8 +314,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 		t.Fatalf("audit of A = %v %v", actions[len(actions)-1], last)
 	}
 
-	// A conversa de A tem o aviso da mesclagem, com o protocolo de B, para a
-	// tela (#338).
 	assignments := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/assignments", a.ID), c.biaToken)
 	found := false
 	for _, entry := range assignments {
@@ -357,8 +328,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 		t.Fatalf("no merge notice in the conversation: %v", assignments)
 	}
 
-	// Atendimentos traz B como Mesclado, com o chamado de destino, e o
-	// detalhe de B também.
 	rows := e.DoPageItems(fmt.Sprintf("/api/closed-tickets?sectorId=%d", c.sector.ID), c.anaToken)
 	var listRow map[string]any
 	for _, row := range rows {
@@ -376,7 +345,6 @@ func TestResumePendingMergesTheNewTicketIntoThePending(t *testing.T) {
 	if into := detail["mergedInto"].(map[string]any); int64(into["id"].(float64)) != a.ID || into["protocol"] != a.Protocol {
 		t.Fatalf("mergedInto in the detail = %v", into)
 	}
-	// B mesclado não tem correção.
 	org := e.Organization(c.supToken, "Prefeitura de Campinas", "")
 	resp = e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/correct", b.ID), c.supToken, map[string]any{
 		"subject": "Dúvida", "resolution": "Resolvida", "moduleIds": []int64{1}, "organizationId": org,
@@ -395,7 +363,6 @@ func TestResumePendingRefusals(t *testing.T) {
 	c.markPending("Aguardando ajuste")
 	a := c.ticket
 
-	// B na fila é recusado.
 	e.receive(c.sector.ID, text("MSG-2", "5511988887777@s.whatsapp.net", "5511988887777", "Voltei"))
 	b := e.queuedTicketOf(c.sector.ID, c.ticket.ContactID)
 	if resp := e.resumePending(b.ID, c.anaToken, a.ID); resp.Status != http.StatusConflict ||
@@ -406,13 +373,11 @@ func TestResumePendingRefusals(t *testing.T) {
 		t.Fatalf("assign B: status %d", resp.Status)
 	}
 
-	// Só o responsável por B retoma, nem o supervisor nem o administrador.
 	for name, token := range map[string]string{"another agent": c.biaToken, "supervisor": c.supToken, "admin": c.adminToken} {
 		if resp := e.resumePending(b.ID, token, a.ID); resp.Status != http.StatusForbidden {
 			t.Fatalf("%s: status %d, body %v", name, resp.Status, resp.Body)
 		}
 	}
-	// O pendente precisa ser do mesmo contato e setor.
 	other := e.pendingOf(c.sector.ID, "MSG-9", "5511900000001", c.anaToken, "Aguardando nota fiscal")
 	if resp := e.resumePending(b.ID, c.anaToken, other.ID); resp.Status != http.StatusUnprocessableEntity ||
 		resp.Body["error"] != "Escolha um chamado pendente do mesmo contato e setor." {
@@ -423,7 +388,6 @@ func TestResumePendingRefusals(t *testing.T) {
 	if resp := e.resumePending(b.ID, c.anaToken, otherSector.ID); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("pending of another sector: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Um chamado que não está pendente é recusado.
 	if resp := e.resumePending(b.ID, c.anaToken, b.ID); resp.Status != http.StatusConflict ||
 		!strings.Contains(fmt.Sprint(resp.Body["error"]), "não está mais pendente") {
 		t.Fatalf("ticket that is not pending: status %d, body %v", resp.Status, resp.Body)
@@ -432,7 +396,6 @@ func TestResumePendingRefusals(t *testing.T) {
 		t.Fatalf("unknown pending: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Nada mudou em nenhuma recusa.
 	if got := e.mergedState(b.ID); got.Status != "in_progress" || got.MergedInto != nil || got.ClosureType != nil {
 		t.Fatalf("B after the refusals = %+v", got)
 	}
@@ -453,8 +416,6 @@ func TestResumePendingRefusals(t *testing.T) {
 	}
 }
 
-// Dois pedidos de mesclar o mesmo B, cada um num pendente do contato: só um
-// vence, e as mensagens ficam num único chamado em atendimento.
 func TestOnlyOneMergeWinsConcurrently(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -462,8 +423,6 @@ func TestOnlyOneMergeWinsConcurrently(t *testing.T) {
 			t.Parallel()
 			c := newConversation(t)
 			e := c.e
-			// Dois pendentes do contato: o primeiro é a conversa, o segundo
-			// nasce da mensagem seguinte, depois que ela volta a pendente.
 			c.assign()
 			c.markPending("Aguardando ajuste")
 			first := c.ticket
@@ -502,7 +461,6 @@ func TestOnlyOneMergeWinsConcurrently(t *testing.T) {
 					}
 					winner = []int64{first.ID, second.ID}[i]
 				case http.StatusConflict:
-					// Quem perdeu encontra B encerrado.
 					if resp.Body["error"] != "Este chamado já foi encerrado." {
 						t.Fatalf("loser %d: conflict with %v", i, resp.Body)
 					}
@@ -519,7 +477,6 @@ func TestOnlyOneMergeWinsConcurrently(t *testing.T) {
 			if got := e.mergedState(b.ID); got.MergedInto == nil || *got.MergedInto != winner {
 				t.Fatalf("merged ticket = %+v, want into %d", got, winner)
 			}
-			// O pendente que perdeu continua pendente, com a mensagem dele.
 			loser := first.ID
 			if winner == first.ID {
 				loser = second.ID
@@ -527,7 +484,6 @@ func TestOnlyOneMergeWinsConcurrently(t *testing.T) {
 			if got := e.pendingState(loser); got.Status != "pending" {
 				t.Fatalf("loser = %+v", got)
 			}
-			// As mensagens de B ficaram no vencedor.
 			for _, m := range e.messages(b.ID) {
 				t.Fatalf("message left in the merged ticket: %+v", m)
 			}
@@ -538,8 +494,6 @@ func TestOnlyOneMergeWinsConcurrently(t *testing.T) {
 	}
 }
 
-// A retomada de A pela lista e a mesclagem de B em A ao mesmo tempo: só a
-// mesclagem vence, e as mensagens ficam num único chamado em atendimento.
 func TestResumeByListLosesToTheMerge(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -589,8 +543,6 @@ func TestResumeByListLosesToTheMerge(t *testing.T) {
 	}
 }
 
-// Uma mensagem do cliente bem na hora da mesclagem cai num único chamado em
-// atendimento, sem duplicar nem perder.
 func TestConcurrentMessageAndResumePending(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {

@@ -14,8 +14,6 @@ func (e *testEnv) saveContactName(contactID int64, token, name string) response 
 	return e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d/name", contactID), token, map[string]any{"name": name})
 }
 
-// O chamado está na fila: qualquer papel que o abre salva o nome, sem assumir,
-// e ele aparece na conversa, no painel e na lista de contatos.
 func TestContactNameIsSavedWithoutRegistering(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -28,7 +26,6 @@ func TestContactNameIsSavedWithoutRegistering(t *testing.T) {
 			resp.Body["name"] != name || resp.Body["registered"] != false || resp.Body["organization"] != nil {
 			t.Fatalf("save name: status %d, body %v", resp.Status, resp.Body)
 		}
-		// Aviso publicado depois do commit: as telas abertas recarregam o nome.
 		if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 			t.Fatalf("event = %+v", ev)
 		}
@@ -54,12 +51,10 @@ func TestContactNameIsSavedWithoutRegistering(t *testing.T) {
 		t.Fatalf("contacts = %v", list)
 	}
 
-	// Como a edição de contato, salvar o nome não grava auditoria.
 	if n := e.Count("audit_logs"); n != auditBefore {
 		t.Fatalf("audit logs = %d, want %d", n, auditBefore)
 	}
 
-	// Nova mensagem entra no mesmo chamado e não troca o nome salvo.
 	e.receive(c.sector.ID, text("MSG-2", "5511988887777@s.whatsapp.net", "5511988887777", "Oi de novo"))
 	if got := e.tickets(c.sector.ID); len(got) != 1 {
 		t.Fatalf("tickets = %+v", got)
@@ -86,7 +81,6 @@ func TestContactNameRefusals(t *testing.T) {
 		t.Fatalf("without session: status %d", resp.Status)
 	}
 
-	// Contato já cadastrado é editado pelo cadastro: a rota recusa e nada muda.
 	c.register()
 	resp := e.saveContactName(c.ticket.ContactID, c.anaToken, "Outro nome")
 	if resp.Status != http.StatusConflict || resp.Body["error"] != "Contato já cadastrado. Altere o nome pelo cadastro do contato." {
@@ -97,8 +91,6 @@ func TestContactNameRefusals(t *testing.T) {
 	}
 }
 
-// Só com o nome, encerrar continua exigindo o cadastro completo, que depois
-// completa o chamado aberto, com auditoria.
 func TestContactNameDoesNotReplaceTheRegistration(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)
@@ -115,7 +107,6 @@ func TestContactNameDoesNotReplaceTheRegistration(t *testing.T) {
 	if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "Cadastre o contato e vincule-o a um órgão antes de encerrar." {
 		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O cadastro completo tira o aviso e dá o órgão ao chamado, que agora encerra.
 	events := e.subscribe(c.supToken)
 	c.register()
 	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
@@ -134,7 +125,6 @@ func TestContactNameDoesNotReplaceTheRegistration(t *testing.T) {
 	}
 }
 
-// O nome aparece nos chamados abertos de todos os setores do contato.
 func TestContactChangesAnnounceEveryOpenTicket(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)
@@ -159,11 +149,9 @@ func TestContactChangesAnnounceEveryOpenTicket(t *testing.T) {
 	}
 	check()
 
-	// O cadastro completo também avisa, e o órgão entra nos dois chamados.
 	c.register()
 	check()
 
-	// Trocar o nome depois do cadastro avisa mesmo sem chamado para completar.
 	resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", c.ticket.ContactID), c.anaToken,
 		map[string]any{"name": "Maria Souza", "phone": "5511988887777", "organizationId": c.org, "sectorIds": []int64{c.sector.ID}})
 	if resp.Status != http.StatusOK {
@@ -172,8 +160,6 @@ func TestContactChangesAnnounceEveryOpenTicket(t *testing.T) {
 	check()
 }
 
-// As travas seguem a ordem do encerramento e das mensagens: chamado, depois
-// contato. Depois do cadastro completo, o nome é recusado e o do cadastro fica.
 func TestContactNameUnderConcurrency(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)
