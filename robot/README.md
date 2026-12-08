@@ -126,7 +126,9 @@ por `LEGACY_BASE_URL`, faz login só se a tela pedir a senha, fecha o aviso de
 aniversariante quando ele aparece, percorre **Movimentos → Atendimentos → Técnicos**
 e clica em **Inserir** para abrir o Cadastro de Atendimentos. A sessão do navegador
 é reaproveitada entre lançamentos. `find` usa o filtro **Solicitação** da mesma
-lista: preenche `Protocolo XET: <protocolo>` e pressiona Enter.
+lista: preenche o protocolo e pressiona Enter, e reconhece a linha tanto no
+formato novo (`Protocolo: <protocolo>`) quanto no antigo (`Protocolo XET:
+<protocolo>`), para um chamado lançado antes da mudança não ser lançado de novo.
 
 No Cadastro, a ordem é a da tela: **Setor** → **Cliente pela lupa** → **Usuário** →
 **Sistema** → Status → Contato → Solicitação → Solução → Confirmar. A escolha do
@@ -197,7 +199,7 @@ O lançamento neutro tem exatamente estes campos, todos obrigatórios:
   "sector": "Setor de Teste",
   "user": "Atendente de Teste",
   "system": "Sistema de Teste",
-  "request": "Assunto de teste\nPrimeira mensagem\nProtocolo XET: XET-2026-000123",
+  "request": "Assunto de teste\n\nProtocolo: XET-2026-000123",
   "solution": "Resolução de teste"
 }
 ```

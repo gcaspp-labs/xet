@@ -14,8 +14,7 @@ on conflict (ticket_id) do nothing;
 -- name: GetLegacyLaunchTicket :one
 -- O que o lançamento tira do chamado, do contato, do órgão, do setor e do
 -- atendente que encerrou, numa leitura só. Os módulos vêm de
--- ListTicketModulesForLegacy e a primeira mensagem recebida, de
--- GetFirstInboundMessageBody.
+-- ListTicketModulesForLegacy.
 select t.id, t.protocol, t.ended_at, t.subject, t.resolution,
        c.name as contact_name,
        o.name as organization_name, o.legacy_code,

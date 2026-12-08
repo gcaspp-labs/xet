@@ -141,15 +141,6 @@ left join users ru on ru.id = rs.author_id
 where m.ticket_id = @ticket_id
 order by m.sent_at, m.id;
 
--- name: GetFirstInboundMessageBody :one
--- A primeira mensagem recebida do contato no chamado, pela ordem em que foi
--- enviada. O registro por telefone, sem conversa, não devolve linha. Mensagem
--- enviada pelo setor nunca entra.
-select body from messages
-where ticket_id = @ticket_id and direction = 'inbound'
-order by sent_at, id
-limit 1;
-
 -- name: GetMediaFile :one
 select * from media_files
 where id = @id;
