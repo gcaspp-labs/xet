@@ -77,7 +77,6 @@ func TestAdminCreatesUsers(t *testing.T) {
 	anaID := id(resp.Body)
 	e.Login("ana@exemplo.com", testPassword)
 
-	// The sector sent for an admin is ignored: admins have no sector.
 	resp = e.Do(http.MethodPost, "/api/users", token, map[string]any{
 		"name": "Bruno", "email": "bruno@exemplo.com", "role": "admin", "sectorId": contab.ID, "password": testPassword,
 	})
@@ -148,7 +147,6 @@ func TestAdminEditsAndDeactivatesUsers(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["role"] != "supervisor" || resp.Body["sectorId"] != float64(rh.ID) {
 		t.Fatalf("update: status %d, body %v", resp.Status, resp.Body)
 	}
-	// The new role and sector apply to the open session right away.
 	me := e.Do(http.MethodGet, "/api/auth/me", anaToken, nil)
 	if me.Status != http.StatusOK || me.Body["role"] != "supervisor" || me.Body["sectorId"] != float64(rh.ID) {
 		t.Fatalf("me after update: status %d, body %v", me.Status, me.Body)
@@ -235,7 +233,6 @@ func TestAdminCannotLockThemselvesOut(t *testing.T) {
 		t.Fatalf("admin session after refused changes: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Another administrator can be deactivated.
 	resp := e.Do(http.MethodPut, fmt.Sprintf("/api/users/%d", other.ID), token, map[string]any{
 		"name": "Outro", "email": "admin2@exemplo.com", "role": "admin", "active": false,
 	})
@@ -336,15 +333,15 @@ func TestResetPasswordPolicy(t *testing.T) {
 		password string
 		want     int
 	}{
-		{"Ab1!xyz", http.StatusUnprocessableEntity},                        // 7 characters
-		{"abcdef1!", http.StatusUnprocessableEntity},                       // no uppercase
-		{"ABCDEF1!", http.StatusUnprocessableEntity},                       // no lowercase
-		{"Abcdefg!", http.StatusUnprocessableEntity},                       // no digit
-		{"Abcdefg1", http.StatusUnprocessableEntity},                       // no special character
-		{"Aa1!" + strings.Repeat("x", 69), http.StatusUnprocessableEntity}, // 73 bytes, over the bcrypt limit
+		{"Ab1!xyz", http.StatusUnprocessableEntity},
+		{"abcdef1!", http.StatusUnprocessableEntity},
+		{"ABCDEF1!", http.StatusUnprocessableEntity},
+		{"Abcdefg!", http.StatusUnprocessableEntity},
+		{"Abcdefg1", http.StatusUnprocessableEntity},
+		{"Aa1!" + strings.Repeat("x", 69), http.StatusUnprocessableEntity},
 		{"", http.StatusUnprocessableEntity},
 		{"Cofre#47", http.StatusNoContent},
-		{"Ação 2026 válida", http.StatusNoContent}, // accented letters and space as special character
+		{"Ação 2026 válida", http.StatusNoContent},
 	}
 	for _, tc := range cases {
 		resp := e.Do(http.MethodPut, path, token, map[string]string{"password": tc.password})
@@ -383,7 +380,6 @@ func TestCommonPasswordsAreRefused(t *testing.T) {
 		t.Fatalf("create with common password: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// A common word inside a longer password is not a common password.
 	for _, password := range []string{"Minha-Senha-Azul7", "Cofre#Azul47"} {
 		resp := e.Do(http.MethodPut, fmt.Sprintf("/api/users/%d/password", target.ID), token, map[string]string{"password": password})
 		if resp.Status != http.StatusNoContent {
@@ -449,7 +445,6 @@ func TestNicknameDefaultsToFirstAndLastName(t *testing.T) {
 		}
 	}
 
-	// A lista da administração devolve o campo.
 	found := false
 	for _, u := range e.DoPageItems("/api/users", token) {
 		found = found || u["nickname"] == "Dani"
@@ -488,19 +483,16 @@ func TestNicknameIsUnique(t *testing.T) {
 		return resp.Status, resp.Body
 	}
 
-	// No cadastro, com outra combinação de maiúsculas e pelo apelido gerado do nome.
 	for _, nickname := range []string{"ANA SOUZA", ""} {
 		if status, body := create("Ana Maria Souza", nickname, "outra@exemplo.com"); status != http.StatusConflict || body["error"] != taken {
 			t.Fatalf("create %q: status %d, body %v", nickname, status, body)
 		}
 	}
-	// Na edição.
 	edit := map[string]any{"name": "Bia Lima", "nickname": "ana souza", "email": "bia@exemplo.com", "role": "agent", "sectorId": contab.ID, "active": true}
 	if status, body := put(edit, other); status != http.StatusConflict || body["error"] != taken {
 		t.Fatalf("update: status %d, body %v", status, body)
 	}
 
-	// Usuário inativo continua segurando o apelido.
 	deactivate := map[string]any{"name": "Ana Souza", "nickname": "Ana Souza", "email": "ana@exemplo.com", "role": "agent", "sectorId": contab.ID, "active": false}
 	if status, body := put(deactivate, ana); status != http.StatusOK {
 		t.Fatalf("deactivate: status %d, body %v", status, body)
@@ -513,8 +505,6 @@ func TestNicknameIsUnique(t *testing.T) {
 	}
 }
 
-// Criações simultâneas com o mesmo apelido: o banco deixa passar só uma, e as
-// demais recebem a mesma recusa, não um erro 500.
 func TestConcurrentCreationsWithTheSameNickname(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -570,12 +560,10 @@ func TestEditingKeepsOrChangesTheNickname(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["nickname"] != "Aninha" {
 		t.Fatalf("set nickname: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Mudar o nome não muda o apelido.
 	resp = e.Do(http.MethodPut, path, token, body("Ana Maria Souza", "Aninha"))
 	if resp.Status != http.StatusOK || resp.Body["name"] != "Ana Maria Souza" || resp.Body["nickname"] != "Aninha" {
 		t.Fatalf("rename: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Vazio volta a ser o primeiro e o último nome.
 	resp = e.Do(http.MethodPut, path, token, body("Ana Maria Souza", ""))
 	if resp.Status != http.StatusOK || resp.Body["nickname"] != "Ana Souza" {
 		t.Fatalf("clear: status %d, body %v", resp.Status, resp.Body)
@@ -590,7 +578,6 @@ func TestEditingKeepsOrChangesTheNickname(t *testing.T) {
 		t.Fatalf("rename recorded a nickname change: %v", changes[1])
 	}
 
-	// Só o administrador altera.
 	for _, who := range []string{sup.Email, agent.Email} {
 		other := e.Login(who, testPassword)
 		if r := e.Do(http.MethodPut, path, other, body("Ana Maria Souza", "Outro")); r.Status != http.StatusForbidden {
@@ -629,7 +616,6 @@ func TestChangeOwnPasswordWrongCurrent(t *testing.T) {
 	other := e.Login("ana@exemplo.com", testPassword)
 	before := passwordHashOf(e, ana.ID)
 
-	// More wrong tries than the login lock allows: none of them counts as a login failure.
 	for range auth.MaxEmailFailures + 1 {
 		resp := changeOwn(e, token, "Errada#Azul47", "Nova#Senha26")
 		if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "Senha atual incorreta." {
@@ -668,13 +654,13 @@ func TestChangeOwnPasswordPolicy(t *testing.T) {
 
 	weak := "A senha precisa ter no mínimo 8 caracteres, com letra maiúscula, letra minúscula, número e caractere especial."
 	cases := []struct{ password, want string }{
-		{"Ab1!xyz", weak},  // 7 characters
-		{"abcdef1!", weak}, // no uppercase
-		{"ABCDEF1!", weak}, // no lowercase
-		{"Abcdefg!", weak}, // no digit
-		{"Abcdefg1", weak}, // no special character
+		{"Ab1!xyz", weak},
+		{"abcdef1!", weak},
+		{"ABCDEF1!", weak},
+		{"Abcdefg!", weak},
+		{"Abcdefg1", weak},
 		{"Senha@123", "Senha muito comum. Escolha outra, mais difícil de adivinhar."},
-		{"Aa1!" + strings.Repeat("x", 69), "A senha pode ter no máximo 72 caracteres."}, // 73 bytes
+		{"Aa1!" + strings.Repeat("x", 69), "A senha pode ter no máximo 72 caracteres."},
 		{testPassword, "A nova senha precisa ser diferente da atual."},
 	}
 	for _, tc := range cases {
@@ -738,7 +724,6 @@ func TestChangeOwnPasswordIsAllOrNothing(t *testing.T) {
 	other := e.Login("ana@exemplo.com", testPassword)
 	before := passwordHashOf(e, ana.ID)
 
-	// The audit, the last step, fails: the new hash and the ended sessions roll back.
 	if _, err := e.Pool.Exec(t.Context(), `
 		create function fail_password_changed() returns trigger language plpgsql as $$
 		begin
@@ -761,11 +746,6 @@ func TestChangeOwnPasswordIsAllOrNothing(t *testing.T) {
 	}
 }
 
-// A login with the old password that reads the hash while the change is in
-// progress must not open a session once the change commits. The change is held
-// open at its last step (the audit insert waits on an advisory lock the test
-// holds), after the new hash and the ended sessions are written; the login
-// starts then, and the change commits only once the login is waiting on a lock.
 func TestLoginDuringChangeOwnPasswordDoesNotOpenASession(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -800,7 +780,7 @@ func TestLoginDuringChangeOwnPasswordDoesNotOpenASession(t *testing.T) {
 	wg.Go(func() {
 		login = e.Do(http.MethodPost, "/api/auth/login", "", map[string]string{"email": "ana@exemplo.com", "password": testPassword})
 	})
-	waitForLockWaits(e, "", 1) // the login, on the user row
+	waitForLockWaits(e, "", 1)
 	if _, err := conn.Exec(t.Context(), "select pg_advisory_unlock($1)", gate); err != nil {
 		t.Fatal(err)
 	}

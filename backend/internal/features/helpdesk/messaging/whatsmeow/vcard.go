@@ -9,15 +9,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// WhatsApp Web carries a shared contact as a vCard (3.0 in practice) in
-// ContactMessage, and several at once in ContactsArrayMessage. Only the name
-// (FN, or N, or the display name of the message), each phone (TEL, with its
-// waid) and the organization (ORG) are read; the vCard never leaves this
-// package (ADR-0001).
-
-// contactCards reads the cards of the contacts of a message, in order. A
-// vCard that cannot be read, or has neither name nor phone, is left out;
-// without any card left the message is not a contact message.
 func contactCards(contacts []*waE2E.ContactMessage) ([]messaging.ContactCard, bool) {
 	var cards []messaging.ContactCard
 	for _, c := range contacts {
@@ -28,9 +19,6 @@ func contactCards(contacts []*waE2E.ContactMessage) ([]messaging.ContactCard, bo
 	return cards, len(cards) > 0
 }
 
-// contactCard reads the vCard of a contact. The name falls back to N and
-// then to the display name of the message; a card with phones but no name at
-// all is named by its first phone, since the neutral card always has a name.
 func contactCard(c *waE2E.ContactMessage) (messaging.ContactCard, bool) {
 	props, ok := parseVCard(c.GetVcard())
 	if !ok {
@@ -84,10 +72,6 @@ type vcardProperty struct {
 	value  string
 }
 
-// parseVCard splits a vCard into its properties, with the names and the
-// parameter keys in upper case and the group (item1.TEL) dropped. Folded
-// lines are joined. Without BEGIN:VCARD, or not closed by END:VCARD (cut
-// short, or closed by another END), it is not a vCard.
 func parseVCard(text string) ([]vcardProperty, bool) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\n ", "")
@@ -126,8 +110,6 @@ func parseVCard(text string) ([]vcardProperty, bool) {
 	return props, begun && ended
 }
 
-// splitEscaped splits a structured value (N, ORG) at the separators not
-// escaped with a backslash, unescaping each part.
 func splitEscaped(value string, sep byte) []string {
 	var parts []string
 	start := 0
@@ -143,7 +125,6 @@ func splitEscaped(value string, sep byte) []string {
 	return append(parts, strings.TrimSpace(unescape(value[start:])))
 }
 
-// unescape undoes the escapes of a vCard text value.
 func unescape(value string) string {
 	var b strings.Builder
 	for i := 0; i < len(value); i++ {
@@ -182,10 +163,6 @@ func joinNonEmpty(parts []string, sep string) string {
 	return strings.Join(kept, sep)
 }
 
-// vcardOf writes the card as the vCard 3.0 WhatsApp Web sends: the name (N
-// and FN), the organization (ORG) and each phone (TEL) with its WhatsApp
-// account (waid) when known, which lets the contact tap the card to talk.
-// The reverse of contactCard.
 func vcardOf(card messaging.ContactCard) string {
 	name := escape(card.Name)
 	lines := []string{"BEGIN:VCARD", "VERSION:3.0", "N:;" + name + ";;;", "FN:" + name}
@@ -202,8 +179,6 @@ func vcardOf(card messaging.ContactCard) string {
 	return strings.Join(append(lines, "END:VCARD"), "\n")
 }
 
-// contactContent is the message of a card to send, a reply when it carries
-// the context of a quote.
 func contactContent(card messaging.ContactCard, reply *waE2E.ContextInfo) *waE2E.Message {
 	return &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
 		DisplayName: proto.String(card.Name),
@@ -212,8 +187,6 @@ func contactContent(card messaging.ContactCard, reply *waE2E.ContextInfo) *waE2E
 	}}
 }
 
-// escape escapes a vCard text value, so a comma, a semicolon or a line break
-// of the name stays in it.
 func escape(value string) string {
 	return strings.NewReplacer(`\`, `\\`, ",", `\,`, ";", `\;`, "\r\n", `\n`, "\n", `\n`).Replace(value)
 }

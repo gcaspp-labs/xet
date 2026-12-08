@@ -1,4 +1,3 @@
-// Package users manages the registration of users and their passwords.
 package users
 
 import (
@@ -36,8 +35,6 @@ var (
 	ErrSamePassword    = errors.New("new password equals the current one")
 )
 
-// UserHasTicketsError refuses deactivating or moving a user who still has
-// tickets in progress, which need to be transferred first.
 type UserHasTicketsError struct {
 	Count int32
 }
@@ -46,16 +43,10 @@ func (e *UserHasTicketsError) Error() string {
 	return fmt.Sprintf("user has %d tickets in progress", e.Count)
 }
 
-// UpdateBlocker answers how many pending items stop a user from being
-// deactivated or moved to another sector. The helpdesk answers; the users
-// service only asks, so the core never reaches into another feature (#538).
-// The check runs inside the transaction that locks the user, so it needs no
-// extra connection from the pool.
 type UpdateBlocker interface {
 	CountBlockers(ctx context.Context, tx db.DBTX, userID int64) (int32, error)
 }
 
-// canResetPassword: admins reset anyone; supervisors reset users of their own sector.
 func canResetPassword(actor auth.User, target db.User) bool {
 	switch actor.Role {
 	case db.UserRoleAdmin:
@@ -73,9 +64,6 @@ type Service struct {
 	blocker UpdateBlocker
 }
 
-// NewService builds the users service. The update blocker comes from the
-// helpdesk and is required: without it the server stops at startup instead of
-// deactivating a user who still has tickets in progress (#538).
 func NewService(pool *pgxpool.Pool, blocker UpdateBlocker) *Service {
 	if blocker == nil {
 		panic("users: NewService needs an update blocker (the helpdesk)")
@@ -83,8 +71,6 @@ func NewService(pool *pgxpool.Pool, blocker UpdateBlocker) *Service {
 	return &Service{pool: pool, q: db.New(pool), blocker: blocker}
 }
 
-// ResetPassword sets a new password for the target user, ends the target's
-// sessions and records the audit log, all in one transaction.
 func (s *Service) ResetPassword(ctx context.Context, actor auth.User, targetID int64, password string) error {
 	if !actor.HasRole(db.UserRoleAdmin, db.UserRoleSupervisor) {
 		return ErrForbidden
@@ -127,11 +113,6 @@ func (s *Service) ResetPassword(ctx context.Context, actor auth.User, targetID i
 	})
 }
 
-// ChangeOwnPassword lets any signed-in user change their own password. The
-// current password must match; a wrong one is not a login failure and does not
-// count towards the login lock. In one transaction it updates the hash, ends
-// the user's other sessions (keeping the one of currentToken) and records the
-// audit log.
 func (s *Service) ChangeOwnPassword(ctx context.Context, actor auth.User, currentToken, current, next string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
@@ -173,8 +154,6 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, actor auth.User, curren
 	})
 }
 
-// CreateAdmin creates an administrator. Used by the command that bootstraps
-// the first administrator; the audit log has no actor because it is a system action.
 func (s *Service) CreateAdmin(ctx context.Context, name, email, password string) (auth.User, error) {
 	hash, err := HashPassword(password)
 	if err != nil {
@@ -216,9 +195,6 @@ func (s *Service) CreateAdmin(ctx context.Context, name, email, password string)
 	return auth.User{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, SectorID: u.SectorID}, nil
 }
 
-// UserInput holds the fields an administrator sets on a user. Admins have no
-// sector; agents and supervisors need one. LegacyUser is the attendant's name
-// in the legacy User list (#415): optional, trimmed, and empty means null.
 type UserInput struct {
 	Name       string
 	Nickname   string
@@ -229,7 +205,6 @@ type UserInput struct {
 	LegacyUser string
 }
 
-// defaultNickname is the first and last words of the name, or the only word.
 func defaultNickname(name string) string {
 	words := strings.Fields(name)
 	switch len(words) {
@@ -252,7 +227,6 @@ func (in UserInput) normalize() (UserInput, error) {
 	if in.Name == "" || in.Email == "" || !in.Role.Valid() {
 		return in, ErrInvalidUser
 	}
-	// Empty clears the field; only whitespace is refused, not stored as null.
 	if in.LegacyUser != "" {
 		in.LegacyUser = strings.TrimSpace(in.LegacyUser)
 		if in.LegacyUser == "" {
@@ -267,7 +241,6 @@ func (in UserInput) normalize() (UserInput, error) {
 	return in, nil
 }
 
-// legacyUser returns the value to store: empty is stored as null.
 func (in UserInput) legacyUser() *string {
 	if in.LegacyUser == "" {
 		return nil
@@ -275,8 +248,6 @@ func (in UserInput) legacyUser() *string {
 	return &in.LegacyUser
 }
 
-// Columns the user list sorts by: the name (the default), the role, the sector
-// and the status.
 const (
 	SortUserName   = "name"
 	SortUserRole   = "role"
@@ -284,11 +255,8 @@ const (
 	SortUserStatus = "status"
 )
 
-// UserSortColumns are the columns the user list accepts in ?sort=.
 var UserSortColumns = []string{SortUserName, SortUserRole, SortUserSector, SortUserStatus}
 
-// searchPattern turns a query into an ILIKE pattern for the user list. An empty
-// query lists everything.
 func searchPattern(query string) string {
 	if query = strings.TrimSpace(query); query == "" {
 		return ""
@@ -296,9 +264,6 @@ func searchPattern(query string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
 }
 
-// SearchUsers finds a page of the users whose name, nickname or e-mail match
-// the query, without accents or case. It returns the total the search finds and
-// the page actually returned: the last one when the request goes past it.
 func (s *Service) SearchUsers(ctx context.Context, query string, page paging.Request) ([]db.User, int64, paging.Request, error) {
 	pattern := searchPattern(query)
 	total, err := s.q.CountUsers(ctx, pattern)
@@ -323,8 +288,6 @@ func (s *Service) SearchUsers(ctx context.Context, query string, page paging.Req
 	return out, total, page, nil
 }
 
-// CreateUser registers an active user with the initial password typed by the
-// administrator, recording the audit log in the same transaction.
 func (s *Service) CreateUser(ctx context.Context, actor auth.User, in UserInput, password string) (db.User, error) {
 	if !actor.HasRole(db.UserRoleAdmin) {
 		return db.User{}, ErrForbidden
@@ -368,10 +331,6 @@ func (s *Service) CreateUser(ctx context.Context, actor auth.User, in UserInput,
 	return u, nil
 }
 
-// UpdateUser changes a user's data, locking the row. Deactivating a user ends
-// their sessions in the same transaction. An administrator cannot deactivate
-// or change the role of their own account, and a user with tickets in progress
-// cannot be deactivated or change sectors (spec.md).
 func (s *Service) UpdateUser(ctx context.Context, actor auth.User, targetID int64, in UserInput) (db.User, error) {
 	if !actor.HasRole(db.UserRoleAdmin) {
 		return db.User{}, ErrForbidden
@@ -406,7 +365,6 @@ func (s *Service) UpdateUser(ctx context.Context, actor auth.User, targetID int6
 			u = before
 			return nil
 		}
-		// Becoming an admin also changes the sector, since admins have none.
 		if _, moved := changes["sector_id"]; moved || (before.Active && !in.Active) {
 			blockers, err := s.blocker.CountBlockers(ctx, tx, targetID)
 			if err != nil {
@@ -459,7 +417,6 @@ func recordUser(ctx context.Context, q *db.Queries, userID int64, action string,
 	return nil
 }
 
-// userError converts constraint violations into domain errors.
 func userError(op string, err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -481,10 +438,6 @@ func userError(op string, err error) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// ValidatePassword enforces the password policy in spec.md: at least 8
-// characters with uppercase, lowercase, digit and special character, and not
-// a common password.
-// bcrypt only uses the first 72 bytes, so longer passwords are refused.
 func ValidatePassword(password string) error {
 	if len(password) > 72 {
 		return ErrPasswordTooLong
@@ -513,7 +466,6 @@ func ValidatePassword(password string) error {
 	return nil
 }
 
-// HashPassword validates the password and returns its bcrypt hash.
 func HashPassword(password string) (string, error) {
 	if err := ValidatePassword(password); err != nil {
 		return "", err

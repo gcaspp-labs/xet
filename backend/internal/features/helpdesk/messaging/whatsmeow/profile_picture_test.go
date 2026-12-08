@@ -11,11 +11,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// WhatsApp answers the profile picture query with the preview for the
-// thumbnail and with the full image for the rest. Both carry the existing
-// ID, so an unchanged picture comes back as an empty answer; "not set" and
-// "hidden" are no picture; an address without https is refused, and any other
-// failure is an error.
 func TestProfilePicture(t *testing.T) {
 	jid := types.NewJID("5511999999999", types.DefaultUserServer)
 	type call struct {
@@ -41,10 +36,8 @@ func TestProfilePicture(t *testing.T) {
 	fullErr := errors.New("timed out")
 
 	cases := []struct {
-		name string
-		// existingID is the picture ID already stored.
-		existingID string
-		// preview and full are the answers of each query.
+		name                string
+		existingID          string
 		preview, full       *types.ProfilePictureInfo
 		previewErr, fullErr error
 		want                messaging.ProfilePicture
@@ -134,7 +127,6 @@ func TestProfilePicture(t *testing.T) {
 	}
 }
 
-// Without a session the lookup is refused before reaching WhatsApp.
 func TestProfilePictureWithoutSession(t *testing.T) {
 	a, _, _ := newTestAdapter(t)
 	_, err := a.ProfilePicture(t.Context(), 99, "5511999999999@s.whatsapp.net", "")

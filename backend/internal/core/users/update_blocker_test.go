@@ -12,8 +12,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// fakeBlocker answers the update blocker of the users service without the
-// helpdesk: the service asks, the fake decides (#538).
 type fakeBlocker struct {
 	blockers int32
 	err      error
@@ -29,8 +27,6 @@ func (f *fakeBlocker) CountBlockers(_ context.Context, tx db.DBTX, userID int64)
 	return f.blockers, f.err
 }
 
-// The core asks the injected blocker before moving the user; with pending items
-// it refuses and changes nothing.
 func TestUpdateUserBlocksWhenTheBlockerReportsPendingItems(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -64,8 +60,6 @@ func TestUpdateUserBlocksWhenTheBlockerReportsPendingItems(t *testing.T) {
 	}
 }
 
-// Without pending items the same update passes, so the core follows the answer
-// of the injected blocker.
 func TestUpdateUserPassesWhenTheBlockerReportsNone(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -90,8 +84,6 @@ func TestUpdateUserPassesWhenTheBlockerReportsNone(t *testing.T) {
 	}
 }
 
-// The server must not start without the blocker wired: nobody forgets to plug
-// the helpdesk in.
 func TestNewServiceRequiresTheUpdateBlocker(t *testing.T) {
 	t.Parallel()
 	defer func() {

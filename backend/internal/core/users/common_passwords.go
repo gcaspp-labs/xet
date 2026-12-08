@@ -20,13 +20,8 @@ var commonPasswords = func() map[string]bool {
 	return set
 }()
 
-// unleet undoes the usual swaps of letters for symbols, as in P@ssw0rd.
 var unleet = strings.NewReplacer("@", "a", "4", "a", "0", "o", "1", "i", "!", "i", "3", "e", "$", "s", "5", "s", "7", "t")
 
-// isCommonPassword reports whether the password is on the list, ignoring case,
-// digits and symbols at the ends and letters swapped for symbols. The ends are
-// trimmed in three ways because a digit or symbol there may be part of the word
-// (q1w2e3r4!, S3nh@123) or not (Senha@123).
 func isCommonPassword(password string) bool {
 	lower := strings.ToLower(password)
 	for _, keep := range []func(rune) bool{
