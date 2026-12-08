@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype721 from '@/pages/Prototype721'
 
 // Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
@@ -43,6 +44,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #721: lista de Contatos responsiva e Novo chamado a partir da linha.
+  if (new URLSearchParams(window.location.search).get('prototype') === '721') {
+    return <Prototype721 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
