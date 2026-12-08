@@ -172,6 +172,10 @@ await journey('contatos', async (t) => {
         { name: `Administrador ${seeded.id}`, email: adminEmail, password: adminPassword },
         { viewport: { width: 390, height: 844 } },
       )
+      const openMenu = adminPage.getByRole('button', { name: 'Abrir menu' })
+      if (await openMenu.isVisible()) {
+        await openMenu.click()
+      }
       await adminPage.getByRole('link', { name: 'Contatos', exact: true }).click()
       await adminPage.getByRole('searchbox', { name: 'Buscar contatos' }).fill(String(seeded.id))
       await adminPage
