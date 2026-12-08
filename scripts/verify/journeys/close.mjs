@@ -170,9 +170,6 @@ await journey('close', async (t) => {
       await agentPage.getByRole('link', { name: 'Chamados', exact: true }).click()
       const queue = panelOf(agentPage)
       const x = queue.getByRole('button', { name: `Cancelar chamado de ${golpe.name}` })
-      // O X não cancela no primeiro clique: desde a #683, abre a janela "Mesclar com o último
-      // encerrado". Como o contato não tem atendimento encerrado, não há destino a mesclar, e o
-      // cancelamento segue disponível no rodapé da janela.
       await x.click()
       const merge = agentPage.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
       await expect(merge).toBeVisible()
@@ -182,7 +179,6 @@ await journey('close', async (t) => {
       )
       await t.shot(agentPage, 'cancelamento-pela-janela')
       await merge.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
-      // A janela troca para o passo do cancelamento, com o motivo opcional vazio.
       const cancel = agentPage.getByRole('dialog', { name: 'Cancelar chamado' })
       await expect(cancel.getByLabel('Motivo (opcional)')).toHaveValue('')
       await expect(cancel).toContainText(
