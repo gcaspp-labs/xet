@@ -1,9 +1,4 @@
 -- +goose Up
--- Reação atual de cada mensagem, uma por lado (cliente e setor), sem histórico
--- de trocas (#197, docs/data-model.md). A remoção não apaga a linha: deixa
--- `emoji` vazio e guarda o horário, para um evento antigo reentregue não
--- recolocar a reação. As reações antigas, gravadas como mensagens
--- `unsupported`, ficam como estão.
 create type reaction_side as enum ('customer', 'sector');
 
 create table message_reactions (

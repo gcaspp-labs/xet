@@ -27,9 +27,6 @@ type AddTicketModulesParams struct {
 	SectorID  int64
 }
 
-// Records the active modules of the sector among the given ones; the caller
-// compares the result with what was asked. Modules are locked for share so
-// none is deactivated meanwhile.
 func (q *Queries) AddTicketModules(ctx context.Context, arg AddTicketModulesParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, addTicketModules, arg.TicketID, arg.ModuleIds, arg.SectorID)
 	if err != nil {
@@ -62,12 +59,6 @@ type AssignTicketParams struct {
 	ID         int64
 }
 
-// Conditional update: only a queued ticket is assigned, so among concurrent
-// attempts only one returns a row. The reading of the assignee starts now: the
-// messages of the queue are already seen when it is taken. The moment is
-// clock_timestamp(), the instant of the update, to compare with the moment the
-// message was recorded (messages.created_at, also clock_timestamp()), not with
-// the start of the transactions.
 func (q *Queries) AssignTicket(ctx context.Context, arg AssignTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, assignTicket, arg.AssigneeID, arg.ID)
 	var i Ticket
@@ -117,10 +108,6 @@ type CancelTicketParams struct {
 	ID      int64
 }
 
-// The caller holds the lock of the ticket and checked it may be cancelled. A
-// ticket from the queue takes who cancelled as assignee, since a closed ticket
-// needs one (tickets_assigned), and assigned_at stays empty. The start comes
-// from the clock of the phone and may be ahead of the database.
 func (q *Queries) CancelTicket(ctx context.Context, arg CancelTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, cancelTicket, arg.ActorID, arg.ID)
 	var i Ticket
@@ -179,10 +166,6 @@ type ClosePendingByMergeParams struct {
 	ID             int64
 }
 
-// The pending ticket A takes the situation and the closing data of B, the
-// closed one (#341, spec #332): the same closure_type, subject, resolution,
-// organization, end, closing and responsible. assigned_at and started_at of A
-// stay. The caller holds the locks of both tickets and of the contact.
 func (q *Queries) ClosePendingByMerge(ctx context.Context, arg ClosePendingByMergeParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, closePendingByMerge,
 		arg.ClosureType,
@@ -248,7 +231,6 @@ type CloseTicketParams struct {
 	ID             int64
 }
 
-// The caller holds the lock of the ticket and checked it may be closed.
 func (q *Queries) CloseTicket(ctx context.Context, arg CloseTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, closeTicket,
 		arg.ClosureType,
@@ -306,12 +288,6 @@ type CloseTransferredTicketParams struct {
 	ID             int64
 }
 
-// Origin of a transfer between sectors, without the closing form: no subject,
-// resolution or modules, and the end is the moment of the transfer. The
-// caller holds the lock of the ticket and checked it may be transferred. The
-// start comes from the clock of the phone and may be ahead of the database:
-// then it moves back to the transfer, so the end stays the transfer and is
-// never before the start.
 func (q *Queries) CloseTransferredTicket(ctx context.Context, arg CloseTransferredTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, closeTransferredTicket, arg.TransferReason, arg.ID)
 	var i Ticket
@@ -365,8 +341,6 @@ type CorrectTicketParams struct {
 	ID             int64
 }
 
-// Correction of a closed ticket. The caller holds the lock of the ticket and
-// checked it may be corrected.
 func (q *Queries) CorrectTicket(ctx context.Context, arg CorrectTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, correctTicket,
 		arg.Subject,
@@ -433,12 +407,6 @@ type CountContactTicketsParams struct {
 	SectorID  *int64
 }
 
-// The optional search keeps one ticket for each one whose subject, resolution,
-// a message that is not deleted or the transcription of a received audio that
-// is done contains the term, ignoring case and accents, as in the other
-// searches. An edited message counts by its current body, never by the old
-// version; a deleted audio does not count by its transcription. The term is
-// normalized once per query, in the cross join, and reused by every comparison.
 func (q *Queries) CountContactTickets(ctx context.Context, arg CountContactTicketsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countContactTickets, arg.Search, arg.ContactID, arg.SectorID)
 	var count int64
@@ -502,10 +470,6 @@ type CreatePhoneTicketParams struct {
 	EndedAt         *time.Time
 }
 
-// Registro por telefone: o chamado nasce encerrado, sem fila nem mensagens. A
-// chave de idempotência repetida (mesmo em requisições simultâneas) não cria
-// outro: nenhuma linha volta e quem chamou busca o registro já gravado. O
-// índice parcial de chamado aberto não o alcança, porque nasce closed.
 func (q *Queries) CreatePhoneTicket(ctx context.Context, arg CreatePhoneTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, createPhoneTicket,
 		arg.Protocol,
@@ -568,8 +532,6 @@ type CreateQueuedTicketParams struct {
 	ArrivedAt      time.Time
 }
 
-// A concurrent message may open the ticket first; then no row is returned
-// and the caller locks the existing one.
 func (q *Queries) CreateQueuedTicket(ctx context.Context, arg CreateQueuedTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, createQueuedTicket,
 		arg.Protocol,
@@ -627,10 +589,6 @@ type CreateStartedTicketParams struct {
 	AssigneeID     *int64
 }
 
-// Conversation started by an agent: the ticket is born assigned to them, with
-// the reading already at the moment of the start: the conversation's own
-// messages are not unread. A ticket opened meanwhile for the contact in the
-// sector wins; then no row is returned and the caller directs the agent to it.
 func (q *Queries) CreateStartedTicket(ctx context.Context, arg CreateStartedTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, createStartedTicket,
 		arg.Protocol,
@@ -688,9 +646,6 @@ type CreateTransferredTicketParams struct {
 	PreviousTicketID *int64
 }
 
-// Ticket of the destination of a transfer between sectors. An open ticket of
-// the contact in the destination wins; then no row is returned and the
-// caller refuses the transfer.
 func (q *Queries) CreateTransferredTicket(ctx context.Context, arg CreateTransferredTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, createTransferredTicket,
 		arg.Protocol,
@@ -749,8 +704,6 @@ where id = $1
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
 `
 
-// O atendimento encerrado que recebe a mesclagem continua com tudo como estava;
-// só o fim passa ao instante da mesclagem (#682, spec #681).
 func (q *Queries) EndClosedTicketAtMerge(ctx context.Context, id int64) (Ticket, error) {
 	row := q.db.QueryRow(ctx, endClosedTicketAtMerge, id)
 	var i Ticket
@@ -873,9 +826,6 @@ type GetOpenTicketOfContactInSectorRow struct {
 	AssigneeName *string
 }
 
-// The ticket of the contact in the queue or in progress in the sector, if any,
-// with its protocol and assignee: a pending ticket is resumed only when the
-// contact has none, so a new message never falls in a pending one (#334).
 func (q *Queries) GetOpenTicketOfContactInSector(ctx context.Context, arg GetOpenTicketOfContactInSectorParams) (GetOpenTicketOfContactInSectorRow, error) {
 	row := q.db.QueryRow(ctx, getOpenTicketOfContactInSector, arg.SectorID, arg.ContactID)
 	var i GetOpenTicketOfContactInSectorRow
@@ -896,8 +846,6 @@ order by id
 for update
 `
 
-// Open tickets of the contact in every sector, locked in id order. Locking the
-// tickets before the contact keeps the order used by the closing.
 func (q *Queries) GetOpenTicketsOfContactForUpdate(ctx context.Context, contactID int64) ([]Ticket, error) {
 	rows, err := q.db.Query(ctx, getOpenTicketsOfContactForUpdate, contactID)
 	if err != nil {
@@ -954,8 +902,6 @@ order by id
 for update
 `
 
-// Pending tickets of the contact in every sector, locked in id order after the
-// open ones, so the registration of the contact announces them (#334).
 func (q *Queries) GetPendingTicketsOfContactForUpdate(ctx context.Context, contactID int64) ([]Ticket, error) {
 	rows, err := q.db.Query(ctx, getPendingTicketsOfContactForUpdate, contactID)
 	if err != nil {
@@ -1174,9 +1120,6 @@ type GetTicketDetailRow struct {
 	ErrorReason            *string
 }
 
-// The detail comes with the situation of the legacy launch, if any (#421): the
-// situation, the number and the date of the launched one and the reason of the
-// error. The handler only shows it to the supervisor and the administrator.
 func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetailRow, error) {
 	row := q.db.QueryRow(ctx, getTicketDetail, id)
 	var i GetTicketDetailRow
@@ -1377,14 +1320,6 @@ type ListContactTicketsRow struct {
 	MatchText        string
 }
 
-// The optional search narrows the list to the tickets the count query found and
-// adds where the term appeared: one hit for each ticket, in the order message,
-// transcription, subject and resolution, and the most recent matching message
-// (sent_at, then id) of each kind. The body or the transcription comes along so
-// the excerpt is built with the text as it is, with the accents; the position is
-// found there, in the app, because unaccent does not keep the length of the
-// text. Without the search, the hit is empty. The term is normalized once per
-// query, in the cross join, and reused by every comparison.
 func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTicketsParams) ([]ListContactTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listContactTickets,
 		arg.Search,
@@ -1475,8 +1410,6 @@ type ListDashboardTicketsRow struct {
 	SectorName             string
 }
 
-// assigned_at on the ticket is the first assignment; after a return to the
-// queue the board shows when the present attendance started instead.
 func (q *Queries) ListDashboardTickets(ctx context.Context, arg ListDashboardTicketsParams) ([]ListDashboardTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listDashboardTickets, arg.SectorID, arg.OrganizationID, arg.AssigneeID)
 	if err != nil {
@@ -1523,8 +1456,6 @@ with recursive later as (
 select distinct sector_id from later
 `
 
-// Sectors of the tickets that continue the given one through transfers
-// between sectors; their users read the whole chain before them.
 func (q *Queries) ListLaterTicketSectors(ctx context.Context, id int64) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listLaterTicketSectors, id)
 	if err != nil {
@@ -1585,10 +1516,6 @@ type ListMergeTargetsRow struct {
 	Sending      bool
 }
 
-// Os atendimentos encerrados que podem receber a mesclagem de um chamado novo
-// (#682, spec #681): encerrados normalmente, do mesmo contato e setor, no canal
-// WhatsApp, do encerramento mais recente para o mais antigo. Cada um vem com a
-// situação do lançamento no legado, inclusive a reserva do robô.
 func (q *Queries) ListMergeTargets(ctx context.Context, arg ListMergeTargetsParams) ([]ListMergeTargetsRow, error) {
 	rows, err := q.db.Query(ctx, listMergeTargets, arg.ContactID, arg.SectorID)
 	if err != nil {
@@ -1661,13 +1588,6 @@ type ListOpenTicketsRow struct {
 	UnreadCount            int32
 }
 
-// Open tickets of the sector with the contact and the assignee, oldest first,
-// and the unread count of each one: messages received from the customer
-// recorded after the assignee's reading. The queue has no assignee, so its
-// count is 0. The comparison uses messages.created_at, the instant the server
-// recorded the message, not sent_at, which comes from the phone. Both sides are
-// clock_timestamp(), so a message inserted by a transaction that was already
-// open when the reading was written is still newer than the reading.
 func (q *Queries) ListOpenTickets(ctx context.Context, sectorID int64) ([]ListOpenTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenTickets, sectorID)
 	if err != nil {
@@ -1762,9 +1682,6 @@ type ListOrganizationTicketsRow struct {
 	MatchText        string
 }
 
-// The organization history has no search: the hit columns come empty, in the same
-// order and type as the ones from ListContactTickets, so both rows convert to each
-// other and a new column in one query breaks the build instead of being forgotten.
 func (q *Queries) ListOrganizationTickets(ctx context.Context, arg ListOrganizationTicketsParams) ([]ListOrganizationTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationTickets,
 		arg.OrganizationID,
@@ -1848,12 +1765,6 @@ type ListPendingTicketsRow struct {
 	SectorName              string
 }
 
-// Pending tickets of the sector, the ones pending for longer first, with the
-// contact, the organization and who marked it (spec #332, #334). Everyone of
-// the sector sees them; the admin, in the sectors the panel asks for. The
-// organization is the one of the ticket, or the one of the contact while the
-// ticket has none: a contact registered while the ticket was pending already
-// shows there.
 func (q *Queries) ListPendingTickets(ctx context.Context, sectorID int64) ([]ListPendingTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listPendingTickets, sectorID)
 	if err != nil {
@@ -1916,12 +1827,6 @@ type ListPendingTicketsOfContactInSectorRow struct {
 	PendingByName string
 }
 
-// Pending tickets of the contact in the sector, the ones pending for longer
-// first: the choices of resuming a pending ticket from a new ticket (#335).
-// With `started_until`, only the pendings that had already started at that
-// moment: the choices of merging a closed ticket into a pending one (#440,
-// spec #332), since the closed ticket continues in a pending that started
-// before it ended.
 func (q *Queries) ListPendingTicketsOfContactInSector(ctx context.Context, arg ListPendingTicketsOfContactInSectorParams) ([]ListPendingTicketsOfContactInSectorRow, error) {
 	rows, err := q.db.Query(ctx, listPendingTicketsOfContactInSector, arg.ContactID, arg.SectorID, arg.StartedUntil)
 	if err != nil {
@@ -1966,8 +1871,6 @@ type ListSectorWorkloadRow struct {
 	ActiveTickets int32
 }
 
-// Active users of the sector and anyone else (such as an admin) with tickets
-// in progress there, with the number of tickets in progress of each one.
 func (q *Queries) ListSectorWorkload(ctx context.Context, sectorID int64) ([]ListSectorWorkloadRow, error) {
 	rows, err := q.db.Query(ctx, listSectorWorkload, sectorID)
 	if err != nil {
@@ -2067,11 +1970,6 @@ type MarkTicketPendingParams struct {
 	ID            int64
 }
 
-// The caller holds the lock of the ticket and checked it is in progress with
-// the actor as assignee. The ticket leaves the assignee, who is kept as who
-// marked it; assigned_at stays: it is the first time someone took the ticket.
-// The reading is cleared, as in the return to the queue: there is no assignee
-// in pending, and whoever resumes it starts without unread messages.
 func (q *Queries) MarkTicketPending(ctx context.Context, arg MarkTicketPendingParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, markTicketPending, arg.PendingReason, arg.PendingByID, arg.ID)
 	var i Ticket
@@ -2120,11 +2018,6 @@ type MarkTicketReadParams struct {
 	AssigneeID *int64
 }
 
-// Marks the ticket as read for the current assignee (#313, spec #310). It only
-// applies to a ticket in progress and only moves the moment forward: a reading
-// with an earlier time does not move the value back nor change anything. The
-// value is the server's (clock_timestamp(), the instant of the update), never
-// the one of the screen clock.
 func (q *Queries) MarkTicketRead(ctx context.Context, arg MarkTicketReadParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markTicketRead, arg.ID, arg.AssigneeID)
 	if err != nil {
@@ -2146,9 +2039,6 @@ type MergeClosedTicketParams struct {
 	ID                 int64
 }
 
-// The closed ticket B becomes merged into the pending A (#341, spec #332),
-// without subject, resolution or modules; its closing moment, end and
-// responsible stay as they are. The caller holds the locks of both tickets.
 func (q *Queries) MergeClosedTicket(ctx context.Context, arg MergeClosedTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, mergeClosedTicket, arg.MergedIntoTicketID, arg.ID)
 	var i Ticket
@@ -2202,10 +2092,6 @@ type MergeNewTicketIntoClosedParams struct {
 	ID                 int64
 }
 
-// O chamado novo vira mesclado no atendimento já encerrado (#682, spec #681):
-// fica sem assunto, resolução nem módulos, encerra com quem mesclou como
-// responsável (o chamado fechado precisa de um) e o vínculo não se desfaz. O
-// início continua; o fim é o instante da mesclagem, como no cancelamento.
 func (q *Queries) MergeNewTicketIntoClosed(ctx context.Context, arg MergeNewTicketIntoClosedParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, mergeNewTicketIntoClosed, arg.MergedIntoTicketID, arg.ClosedByID, arg.ID)
 	var i Ticket
@@ -2257,9 +2143,6 @@ type MergeTicketIntoPendingParams struct {
 	ID                 int64
 }
 
-// The caller holds the lock of the ticket and checked it is in progress with
-// the actor as assignee. The merged ticket keeps its assignee, without
-// subject, resolution or modules; the link is never undone.
 func (q *Queries) MergeTicketIntoPending(ctx context.Context, arg MergeTicketIntoPendingParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, mergeTicketIntoPending, arg.MergedIntoTicketID, arg.ClosedByID, arg.ID)
 	var i Ticket
@@ -2306,8 +2189,6 @@ type MoveMessageActionsToTicketParams struct {
 	FromTicketID int64
 }
 
-// The edits and deletions of the messages that passed follow them to the
-// resumed ticket, where the answer of the provider applies them.
 func (q *Queries) MoveMessageActionsToTicket(ctx context.Context, arg MoveMessageActionsToTicketParams) error {
 	_, err := q.db.Exec(ctx, moveMessageActionsToTicket, arg.ToTicketID, arg.FromTicketID)
 	return err
@@ -2324,11 +2205,6 @@ type MoveMessagesToTicketParams struct {
 	FromTicketID int64
 }
 
-// The messages of the merged ticket pass to the resumed one, with their
-// attachments, reactions, versions and actions (keyed by the message), keeping
-// their times. The caller holds the locks of both tickets. All rows change in
-// one statement, so the foreign key of a quote always finds its message in the
-// same ticket at the end of it.
 func (q *Queries) MoveMessagesToTicket(ctx context.Context, arg MoveMessagesToTicketParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, moveMessagesToTicket, arg.ToTicketID, arg.FromTicketID)
 	if err != nil {
@@ -2360,9 +2236,6 @@ type MoveTicketModulesToTicketParams struct {
 	FromTicketID int64
 }
 
-// The modules of B pass to A in the merge of a closed ticket into a pending
-// one (#341). A has none, but the conflict keeps a module the two already
-// share.
 func (q *Queries) MoveTicketModulesToTicket(ctx context.Context, arg MoveTicketModulesToTicketParams) error {
 	_, err := q.db.Exec(ctx, moveTicketModulesToTicket, arg.ToTicketID, arg.FromTicketID)
 	return err
@@ -2375,7 +2248,6 @@ on conflict (year) do update set last_value = protocol_counters.last_value + 1
 returning last_value
 `
 
-// Locks the counter row of the year until the transaction ends.
 func (q *Queries) NextProtocolNumber(ctx context.Context, year int32) (int32, error) {
 	row := q.db.QueryRow(ctx, nextProtocolNumber, year)
 	var last_value int32
@@ -2410,10 +2282,6 @@ type ResumeTicketParams struct {
 	ID         int64
 }
 
-// The caller holds the lock of the ticket and checked it is pending. The
-// reading starts now, as when a ticket of the queue is taken. assigned_at
-// stays: it is the first time someone took the ticket. The fields of the
-// pending stay as they are; the history is in the audit.
 func (q *Queries) ResumeTicket(ctx context.Context, arg ResumeTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, resumeTicket, arg.AssigneeID, arg.ID)
 	var i Ticket
@@ -2457,10 +2325,6 @@ where id = $1
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
 `
 
-// The caller holds the lock of the ticket and checked it is in progress.
-// assigned_at stays: it is the first time someone took the ticket. The
-// reading is cleared: the ticket leaves the assignee's list, and whoever takes
-// it again starts without unread messages.
 func (q *Queries) ReturnTicketToQueue(ctx context.Context, id int64) (Ticket, error) {
 	row := q.db.QueryRow(ctx, returnTicketToQueue, id)
 	var i Ticket
@@ -2557,9 +2421,6 @@ type SetTicketResolutionParams struct {
 	ID         int64
 }
 
-// A resolução do atendimento encerrado muda na mesclagem de um chamado novo
-// (#685, spec #681): só ela, sem tocar no resto do encerramento. O chamador
-// segura a trava do chamado e grava a auditoria na mesma transação.
 func (q *Queries) SetTicketResolution(ctx context.Context, arg SetTicketResolutionParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, setTicketResolution, arg.Resolution, arg.ID)
 	var i Ticket
@@ -2608,8 +2469,6 @@ type TransferTicketParams struct {
 	ID         int64
 }
 
-// The caller holds the lock of the ticket and checked it is in progress. The
-// reading restarts for the new assignee: the count starts from the transfer.
 func (q *Queries) TransferTicket(ctx context.Context, arg TransferTicketParams) (Ticket, error) {
 	row := q.db.QueryRow(ctx, transferTicket, arg.AssigneeID, arg.ID)
 	var i Ticket

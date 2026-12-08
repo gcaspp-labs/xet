@@ -63,20 +63,6 @@ type CountClosedTicketsPageParams struct {
 	SearchDigits   *string
 }
 
-// Histórico de Atendimentos: só chamados encerrados (status = 'closed'), na ordem,
-// com a busca e os filtros no servidor. A data é o momento real do encerramento
-// (closed_at); o responsável é o assignee_id; o destino de um transferido é o
-// setor do chamado que nasceu dele (previous_ticket_id é único).
-//
-// A busca por conteúdo (spec #606, ticket #608) vem em `content_pattern`: o
-// termo como padrão ILIKE, com os sinais do LIKE escapados, e nulo quando tem
-// menos de 3 caracteres. Ele olha o assunto, a resolução, o texto e a legenda
-// das mensagens não excluídas e a transcrição pronta dos áudios não excluídos.
-// O texto sem acento é calculado uma vez por consulta, no cross join, na mesma
-// forma dos índices trigram (immutable_unaccent), e não em cada comparação.
-// A condição `q.term is not null and (...)` da busca por conteúdo é a mesma na
-// contagem e na lista, porque cada consulta do sqlc é independente: mudou numa,
-// muda na outra.
 func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTicketsPageParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countClosedTicketsPage,
 		arg.ContentPattern,
@@ -111,7 +97,6 @@ type ListClosedTicketSubjectsParams struct {
 	Search   *string
 }
 
-// Sugestões do filtro de assunto: assuntos distintos dos chamados encerrados.
 func (q *Queries) ListClosedTicketSubjects(ctx context.Context, arg ListClosedTicketSubjectsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listClosedTicketSubjects, arg.SectorID, arg.Search)
 	if err != nil {
@@ -296,20 +281,6 @@ type ListClosedTicketsPageRow struct {
 	MatchText              string
 }
 
-// The optional search narrows the list to the tickets the count query found and,
-// from three characters on, adds where the term appeared in the content of the
-// ticket: one hit for each ticket, in the order message, transcription, subject
-// and resolution, and the most recent matching message (sent_at, then id) of
-// each kind. The body or the transcription comes along so the excerpt is built
-// with the text as it is, with the accents; the position is found there, in the
-// app, because unaccent does not keep the length of the text. Without the
-// content search, the hit is empty.
-//
-// The filters, the order and the page are applied first, in the subquery, and
-// the two searches for the excerpt only run for the twenty tickets of the page:
-// a common word in the search does not cost one search per ticket of the whole
-// history. The subquery numbers the rows in the final order, and the outer
-// query keeps that order.
 func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicketsPageParams) ([]ListClosedTicketsPageRow, error) {
 	rows, err := q.db.Query(ctx, listClosedTicketsPage,
 		arg.Sort,

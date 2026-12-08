@@ -1,8 +1,4 @@
 -- +goose Up
--- Soluções da lista de cada assunto (modelo-dados.md). A tabela nasce vazia, e
--- tickets.resolution continua guardando o próprio texto, sem ligação com ela.
--- O índice único usa md5(lower(body)), porque o texto pode passar do limite de
--- tamanho de uma entrada de índice.
 create table subject_solutions (
     id bigint generated always as identity primary key,
     subject_id bigint not null references subjects (id) on delete cascade,

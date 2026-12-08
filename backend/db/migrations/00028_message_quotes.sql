@@ -1,8 +1,4 @@
 -- +goose Up
--- Citação da mensagem (resposta citada, #201, docs/data-model.md). A citação
--- inteira é opcional, e o trecho também: o provedor pode entregar só o
--- identificador da citada. A ligação só aponta para mensagem do mesmo chamado
--- (chave estrangeira composta), para nunca expor o conteúdo de outro chamado.
 alter table messages
     add column quoted_external_message_id text,
     add column quoted_message_id bigint,

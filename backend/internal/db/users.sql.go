@@ -18,8 +18,6 @@ where ($1::text = ''
        or immutable_unaccent(u.email) ilike immutable_unaccent($1))
 `
 
-// Counts the users the search finds: the name, the nickname or the e-mail,
-// without accents or case. Keep the filter equal to SearchUsers.
 func (q *Queries) CountUsers(ctx context.Context, searchPattern string) (int64, error) {
 	row := q.db.QueryRow(ctx, countUsers, searchPattern)
 	var count int64
@@ -100,8 +98,6 @@ where id = $1
 for share
 `
 
-// Keeps the user from being deactivated or moved to another sector until the
-// transaction ends.
 func (q *Queries) GetUserForShare(ctx context.Context, id int64) (User, error) {
 	row := q.db.QueryRow(ctx, getUserForShare, id)
 	var i User
@@ -198,12 +194,6 @@ type SearchUsersRow struct {
 	User User
 }
 
-// A page of the users, with the filter of CountUsers, sorted by the name (the
-// default), the role label (Administrador, Atendente, Supervisor), the sector
-// name (users without a sector last) or the status (active first ascending),
-// ignoring case and accents. The status sorts straight by the id, as asked in
-// the issue; the other columns break the tie by the name and then the id, in
-// the same direction.
 func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
 	rows, err := q.db.Query(ctx, searchUsers,
 		arg.SearchPattern,

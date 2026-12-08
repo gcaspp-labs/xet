@@ -1,6 +1,4 @@
 -- +goose Up
--- Chamado cancelado dispensa órgão, assunto e resolução; o motivo é
--- obrigatório como na correção (spec.md, Cancelamento).
 alter table tickets drop constraint tickets_closed_fields;
 alter table tickets add constraint tickets_closed_fields check (
     status <> 'closed' or (

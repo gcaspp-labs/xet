@@ -28,8 +28,6 @@ type AdvanceMessageStatusParams struct {
 	ExternalMessageIds []string
 }
 
-// Delivery progress only moves forward: a late "delivered" never undoes
-// "read". A confirmed delivery also overrides a failure.
 func (q *Queries) AdvanceMessageStatus(ctx context.Context, arg AdvanceMessageStatusParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, advanceMessageStatus, arg.Status, arg.SectorID, arg.ExternalMessageIds)
 	if err != nil {
@@ -79,10 +77,6 @@ type CreateAgentMessageParams struct {
 	ContactCards            []byte
 }
 
-// Message sent by an agent through the system, recorded as pending before it
-// goes to the provider, with the message of the ticket it quotes, if any, and
-// the cards of a contact message. A repeated request (same client_request_id)
-// returns no row.
 func (q *Queries) CreateAgentMessage(ctx context.Context, arg CreateAgentMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, createAgentMessage,
 		arg.TicketID,
@@ -201,8 +195,6 @@ type CreateMessageChangeParams struct {
 	OccurredAt              time.Time
 }
 
-// A change of a message, or one waiting for it (message_id empty). The same
-// provider event recorded again returns no row.
 func (q *Queries) CreateMessageChange(ctx context.Context, arg CreateMessageChangeParams) (int64, error) {
 	row := q.db.QueryRow(ctx, createMessageChange,
 		arg.SectorID,
@@ -231,8 +223,6 @@ where m.id = $1
 on conflict (message_id) where kind = 'original' do nothing
 `
 
-// Keeps the content of the message as it was sent, before its first edit
-// replaces it. Only once per message.
 func (q *Queries) CreateOriginalVersion(ctx context.Context, messageID int64) error {
 	_, err := q.db.Exec(ctx, createOriginalVersion, messageID)
 	return err
@@ -276,9 +266,6 @@ type CreateProviderMessageParams struct {
 	PreviewMediaID          *int64
 }
 
-// Message that came from the provider (received, or sent from the phone).
-// The preview of a link comes only with a received message. A message already
-// recorded returns no row.
 func (q *Queries) CreateProviderMessage(ctx context.Context, arg CreateProviderMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, createProviderMessage,
 		arg.TicketID,
@@ -344,8 +331,6 @@ set status = 'failed', failure_reason = $1
 where status = 'pending'
 `
 
-// Messages left pending by a previous run of the service: there is no
-// automatic resend, the agent retries them.
 func (q *Queries) FailPendingMessages(ctx context.Context, failureReason *string) (int64, error) {
 	result, err := q.db.Exec(ctx, failPendingMessages, failureReason)
 	if err != nil {
@@ -399,9 +384,6 @@ type FindTicketMessageIDParams struct {
 	TicketID          int64
 }
 
-// Message of the ticket with the provider ID, to link a quote. Only the same
-// ticket: a quote never links to a message of another ticket. The sector of
-// the ticket lets the search use the unique (sector_id, external_message_id).
 func (q *Queries) FindTicketMessageID(ctx context.Context, arg FindTicketMessageIDParams) (int64, error) {
 	row := q.db.QueryRow(ctx, findTicketMessageID, arg.SectorID, arg.ExternalMessageID, arg.TicketID)
 	var id int64
@@ -437,8 +419,6 @@ where m.media_id = $1 or m.preview_media_id = $1
 limit 1
 `
 
-// Ticket whose message holds the file, to check the access: the file is an
-// attachment or the thumbnail of a preview of a link.
 func (q *Queries) GetMediaFileTicket(ctx context.Context, mediaID *int64) (int64, error) {
 	row := q.db.QueryRow(ctx, getMediaFileTicket, mediaID)
 	var ticket_id int64
@@ -557,8 +537,6 @@ type GetMessageForChangeRow struct {
 	ContactPhone      *string
 }
 
-// Message of the sector with the provider ID, with its contact, to apply a
-// change received from the provider.
 func (q *Queries) GetMessageForChange(ctx context.Context, arg GetMessageForChangeParams) (GetMessageForChangeRow, error) {
 	row := q.db.QueryRow(ctx, getMessageForChange, arg.SectorID, arg.ExternalMessageID)
 	var i GetMessageForChangeRow
@@ -581,8 +559,6 @@ select ticket_id from messages
 where id = $1
 `
 
-// Ticket the message is in now: a merge may have moved it after it was read,
-// and the caller locks the current ticket instead of the one it read.
 func (q *Queries) GetMessageTicketID(ctx context.Context, id int64) (int64, error) {
 	row := q.db.QueryRow(ctx, getMessageTicketID, id)
 	var ticket_id int64
@@ -601,7 +577,6 @@ type LinkMessageChangeParams struct {
 	ID        int64
 }
 
-// Links a change that arrived before its message, once.
 func (q *Queries) LinkMessageChange(ctx context.Context, arg LinkMessageChangeParams) error {
 	_, err := q.db.Exec(ctx, linkMessageChange, arg.MessageID, arg.ID)
 	return err
@@ -625,9 +600,6 @@ type ListLastMessagesRow struct {
 	ContactName    string
 }
 
-// Last message of each ticket, for the ticket lists, with who deleted it: the
-// list never shows content hidden by the system (deleted through the XET, for
-// me or for everyone), and the name of the first card of a contact message.
 func (q *Queries) ListLastMessages(ctx context.Context, ticketIds []int64) ([]ListLastMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listLastMessages, ticketIds)
 	if err != nil {
@@ -675,8 +647,6 @@ type ListMessageChangesRow struct {
 	OccurredAt    time.Time
 }
 
-// Versions (original and edits) and deletions of the message, in the order
-// they happened.
 func (q *Queries) ListMessageChanges(ctx context.Context, messageID *int64) ([]ListMessageChangesRow, error) {
 	rows, err := q.db.Query(ctx, listMessageChanges, messageID)
 	if err != nil {
@@ -717,7 +687,6 @@ type ListPendingMessageChangesParams struct {
 	TargetExternalMessageID *string
 }
 
-// Changes received before the message they point at, oldest first.
 func (q *Queries) ListPendingMessageChanges(ctx context.Context, arg ListPendingMessageChangesParams) ([]MessageChange, error) {
 	rows, err := q.db.Query(ctx, listPendingMessageChanges, arg.SectorID, arg.TargetExternalMessageID)
 	if err != nil {
@@ -887,10 +856,6 @@ type LockMessageExternalIDParams struct {
 	ExternalMessageID string
 }
 
-// Serializes, until the transaction ends, recording a message from the
-// provider and the changes (edit, deletion) that point at it, so a change
-// that arrives with the original is never left unlinked. Taken before the
-// ticket lock.
 func (q *Queries) LockMessageExternalID(ctx context.Context, arg LockMessageExternalIDParams) error {
 	_, err := q.db.Exec(ctx, lockMessageExternalID, arg.SectorID, arg.ExternalMessageID)
 	return err
@@ -911,12 +876,6 @@ type MarkMessageDeletedParams struct {
 	ID             int64
 }
 
-// Deletion is a state of its own, apart from the delivery status, and keeps
-// the content and the file. The first deletion recorded holds: the time and
-// the author stay the ones of it, because the content is hidden since then.
-// The only exception is the scope: a deletion for everyone widens one only
-// in the system, whether the provider took it (late, from an uncertain action)
-// or the sector's phone made it, and the contact no longer sees the message.
 func (q *Queries) MarkMessageDeleted(ctx context.Context, arg MarkMessageDeletedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markMessageDeleted,
 		arg.DeletedAt,
@@ -1041,7 +1000,6 @@ type MessageChangeEventExistsParams struct {
 	ExternalEventID *string
 }
 
-// A change with the provider event ID was already recorded in the sector.
 func (q *Queries) MessageChangeEventExists(ctx context.Context, arg MessageChangeEventExistsParams) (bool, error) {
 	row := q.db.QueryRow(ctx, messageChangeEventExists, arg.SectorID, arg.ExternalEventID)
 	var exists bool
@@ -1071,8 +1029,6 @@ type MessageChangeRecordedParams struct {
 	TargetExternalMessageID *string
 }
 
-// The same change, by kind, time and content, is already recorded for the
-// message, or waiting for it when the message is unknown (message_id empty).
 func (q *Queries) MessageChangeRecorded(ctx context.Context, arg MessageChangeRecordedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, messageChangeRecorded,
 		arg.SectorID,
@@ -1118,9 +1074,6 @@ from (
 where m.id = $1
 `
 
-// The current content of an edited message is its newest recorded edit, by
-// the time of the provider (then the order received): a late edit is kept as
-// a version but never undoes a newer one, whatever text either has.
 func (q *Queries) RefreshMessageCurrentVersion(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, refreshMessageCurrentVersion, id)
 	return err
@@ -1133,8 +1086,6 @@ where id = $1 and status = 'failed' and deleted_at is null
 returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id
 `
 
-// Only a failed message goes back to pending, so a double click retries once.
-// A deleted message is never sent again.
 func (q *Queries) RetryMessage(ctx context.Context, id int64) (Message, error) {
 	row := q.db.QueryRow(ctx, retryMessage, id)
 	var i Message

@@ -22,8 +22,6 @@ and t.status = 'pending'
 returning t.message_id, t.status, t.text, t.failure_reason, t.requested_by_id, t.requested_at, t.finished_at
 `
 
-// A transcrição 'pending' mais antiga passa a 'processing': uma por vez, na
-// ordem dos pedidos. Sem pendente, não retorna linha.
 func (q *Queries) ClaimPendingTranscription(ctx context.Context) (MessageTranscription, error) {
 	row := q.db.QueryRow(ctx, claimPendingTranscription)
 	var i MessageTranscription
@@ -53,8 +51,6 @@ type FinishMessageTranscriptionParams struct {
 	MessageID     int64
 }
 
-// O resultado da transcrição em andamento: texto em 'done', motivo curto em
-// 'failed'. Uma linha que já não está 'processing' não é tocada.
 func (q *Queries) FinishMessageTranscription(ctx context.Context, arg FinishMessageTranscriptionParams) (MessageTranscription, error) {
 	row := q.db.QueryRow(ctx, finishMessageTranscription,
 		arg.Status,
@@ -102,8 +98,6 @@ where message_id = $1 and status = 'processing'
 returning message_id, status, text, failure_reason, requested_by_id, requested_at, finished_at
 `
 
-// O serviço está ocupado com outro áudio e respondeu 429: o pedido volta para
-// 'pending' para ser tentado de novo mais tarde, sem contar como falha.
 func (q *Queries) RequeueMessageTranscription(ctx context.Context, messageID int64) (MessageTranscription, error) {
 	row := q.db.QueryRow(ctx, requeueMessageTranscription, messageID)
 	var i MessageTranscription
@@ -125,8 +119,6 @@ set status = 'pending'
 where status = 'processing'
 `
 
-// Ao iniciar, o que ficou 'processing' por uma execução anterior volta para
-// 'pending' e é processado sem um clique novo.
 func (q *Queries) ResumeProcessingTranscriptions(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, resumeProcessingTranscriptions)
 	if err != nil {
@@ -150,9 +142,6 @@ type StartMessageTranscriptionParams struct {
 	RequestedByID int64
 }
 
-// Pedido de transcrição do atendente: cria em 'pending' ou reabre uma que
-// falhou. Pedido repetido em 'pending', 'processing' ou 'done' não muda nada e
-// não retorna linha; o chamador lê o estado atual.
 func (q *Queries) StartMessageTranscription(ctx context.Context, arg StartMessageTranscriptionParams) (MessageTranscription, error) {
 	row := q.db.QueryRow(ctx, startMessageTranscription, arg.MessageID, arg.RequestedByID)
 	var i MessageTranscription

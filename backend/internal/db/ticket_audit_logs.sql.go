@@ -17,8 +17,6 @@ order by a.id desc
 limit 1
 `
 
-// Motivo do cancelamento do chamado, que a mesclagem de um encerrado leva para o
-// pendente: o cancelamento guarda o motivo na auditoria do próprio chamado.
 func (q *Queries) GetTicketCancellationReason(ctx context.Context, ticketID *int64) (*string, error) {
 	row := q.db.QueryRow(ctx, getTicketCancellationReason, ticketID)
 	var reason *string
@@ -64,15 +62,6 @@ type ListTicketAssignmentLogsRow struct {
 	MergedProtocol string
 }
 
-// Start, assignment, transfers, return to the queue, pending and resuming, the
-// resuming from a new ticket (the merge), the merge of an attended one into
-// this ticket when it was pending or already closed (with the protocol of the
-// merged one and, in the pending, the reason of its cancellation), closing,
-// cancellation and corrections of the
-// ticket, oldest first, with the names of
-// the actor, of the previous and new assignees and of the target of a transfer between sectors. The
-// transfer between sectors that opened this ticket (written on the origin) comes too, with the sector
-// it came from, so the destination sees it among its messages.
 func (q *Queries) ListTicketAssignmentLogs(ctx context.Context, ticketID *int64) ([]ListTicketAssignmentLogsRow, error) {
 	rows, err := q.db.Query(ctx, listTicketAssignmentLogs, ticketID)
 	if err != nil {
@@ -122,9 +111,6 @@ type ListTicketCorrectionsRow struct {
 	ActorName *string
 }
 
-// Corrections of the closed ticket in the order they were written (each one
-// holds the lock of the ticket, so the id follows that order), with the name
-// of the author.
 func (q *Queries) ListTicketCorrections(ctx context.Context, ticketID *int64) ([]ListTicketCorrectionsRow, error) {
 	rows, err := q.db.Query(ctx, listTicketCorrections, ticketID)
 	if err != nil {

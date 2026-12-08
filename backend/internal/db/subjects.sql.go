@@ -21,8 +21,6 @@ type AddSolutionIfMissingParams struct {
 	Body      string
 }
 
-// From the closing form: a solution someone else already added stays as it is,
-// and no row comes back.
 func (q *Queries) AddSolutionIfMissing(ctx context.Context, arg AddSolutionIfMissingParams) ([]SubjectSolution, error) {
 	rows, err := q.db.Query(ctx, addSolutionIfMissing, arg.SubjectID, arg.Body)
 	if err != nil {
@@ -62,8 +60,6 @@ type AddSubjectIfMissingParams struct {
 	Name     string
 }
 
-// From the closing form: a subject someone else already added stays as it is,
-// and no row comes back.
 func (q *Queries) AddSubjectIfMissing(ctx context.Context, arg AddSubjectIfMissingParams) ([]Subject, error) {
 	rows, err := q.db.Query(ctx, addSubjectIfMissing, arg.SectorID, arg.ModuleID, arg.Name)
 	if err != nil {
@@ -103,7 +99,6 @@ type CountSubjectSolutionsRow struct {
 	Total     int64
 }
 
-// How many solutions each subject of the page has, whatever the search shows.
 func (q *Queries) CountSubjectSolutions(ctx context.Context, subjectIds []int64) ([]CountSubjectSolutionsRow, error) {
 	rows, err := q.db.Query(ctx, countSubjectSolutions, subjectIds)
 	if err != nil {
@@ -144,10 +139,6 @@ type CountSubjectsParams struct {
 	SearchPattern string
 }
 
-// Counts the subjects of the sector the filter finds: the module (a zero module
-// with no unclassified means all) and the search, which matches the name of the
-// subject or the text of one of its solutions, without accents or case. Keep the
-// filter equal to SearchSubjects.
 func (q *Queries) CountSubjects(ctx context.Context, arg CountSubjectsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countSubjects,
 		arg.SectorID,
@@ -266,8 +257,6 @@ type GetSubjectByNameForShareParams struct {
 	Name     string
 }
 
-// From the closing form: the subject of the list with the name of the form,
-// held while the solution is added.
 func (q *Queries) GetSubjectByNameForShare(ctx context.Context, arg GetSubjectByNameForShareParams) (Subject, error) {
 	row := q.db.QueryRow(ctx, getSubjectByNameForShare, arg.SectorID, arg.ModuleID, arg.Name)
 	var i Subject
@@ -293,8 +282,6 @@ type GetSubjectForShareParams struct {
 	SectorID int64
 }
 
-// Holds the subject while one of its solutions is written, so it is not
-// deleted meanwhile.
 func (q *Queries) GetSubjectForShare(ctx context.Context, arg GetSubjectForShareParams) (Subject, error) {
 	row := q.db.QueryRow(ctx, getSubjectForShare, arg.ID, arg.SectorID)
 	var i Subject
@@ -350,9 +337,6 @@ type ListPageSolutionsParams struct {
 	SearchPattern string
 }
 
-// The solutions of the subjects of the page that the search shows: a subject
-// found by its name comes with all its solutions, and one found only by a
-// solution comes with the matching ones.
 func (q *Queries) ListPageSolutions(ctx context.Context, arg ListPageSolutionsParams) ([]SubjectSolution, error) {
 	rows, err := q.db.Query(ctx, listPageSolutions, arg.SubjectIds, arg.SearchPattern)
 	if err != nil {
@@ -386,7 +370,6 @@ where s.sector_id = $1
 order by ss.subject_id, lower(ss.body), ss.id
 `
 
-// The solutions of every subject of the sector.
 func (q *Queries) ListSectorSolutions(ctx context.Context, sectorID int64) ([]SubjectSolution, error) {
 	rows, err := q.db.Query(ctx, listSectorSolutions, sectorID)
 	if err != nil {
@@ -542,9 +525,6 @@ type SearchSubjectsRow struct {
 	ModuleName *string
 }
 
-// A page of the subjects of the sector, with the filter of CountSubjects, sorted
-// by the name (default) or the module name, subjects without a module last,
-// ignoring case and accents, with the id breaking ties in the same direction.
 func (q *Queries) SearchSubjects(ctx context.Context, arg SearchSubjectsParams) ([]SearchSubjectsRow, error) {
 	rows, err := q.db.Query(ctx, searchSubjects,
 		arg.SectorID,
