@@ -64,13 +64,11 @@ func TestStartConversationCreatesTicketAssignedToTheAgent(t *testing.T) {
 		t.Fatalf("first message = %v", msg)
 	}
 
-	// O chamado nasce em atendimento com o atendente que iniciou e o órgão do contato.
 	got := e.startedTicket(ticketID)
 	if got.Status != "in_progress" || got.AssigneeID == nil || *got.AssigneeID != c.ana.ID ||
 		got.CreatedByID == nil || *got.CreatedByID != c.ana.ID || got.OrganizationID == nil || *got.OrganizationID != org {
 		t.Fatalf("ticket = %+v", got)
 	}
-	// O início é o envio da primeira mensagem.
 	msgs := e.messages(ticketID)
 	if len(msgs) != 1 || msgs[0].Origin != "agent" || *msgs[0].AuthorID != c.ana.ID ||
 		str(msgs[0].Body) != "*ana@exemplo.com:*\nBom dia, Carla. Sua guia está pronta." || str(msgs[0].Status) != "sent" {
@@ -88,7 +86,6 @@ func TestStartConversationCreatesTicketAssignedToTheAgent(t *testing.T) {
 		t.Fatalf("WhatsApp message = %+v", sent[0])
 	}
 
-	// O painel mostra o chamado em atendimento, e quem iniciou responde.
 	list := e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", c.sector.ID), c.biaToken)
 	found := false
 	for _, item := range list {
@@ -106,7 +103,6 @@ func TestStartConversationCreatesTicketAssignedToTheAgent(t *testing.T) {
 		t.Fatalf("another agent: status %d", resp.Status)
 	}
 
-	// A resposta do cliente entra no mesmo chamado.
 	e.receive(c.sector.ID, text("MSG-CARLA", "5513988881111@s.whatsapp.net", "5513988881111", "Obrigada!"))
 	if msgs := e.messages(ticketID); len(msgs) != 3 || msgs[2].Origin != "customer" {
 		t.Fatalf("messages after reply = %+v", msgs)
@@ -119,7 +115,6 @@ func TestStartConversationIsIdempotent(t *testing.T) {
 	e := c.e
 	carla := e.Contact(c.anaToken, "Carla Souza", "5513988881111", e.Organization(c.supToken, "Prefeitura", ""), c.sector.ID)
 
-	// Cliques repetidos e simultâneos com o mesmo identificador geram um único chamado e uma única mensagem.
 	const attempts = 8
 	responses := make([]response, attempts)
 	var wg sync.WaitGroup
@@ -149,7 +144,6 @@ func TestStartConversationIsIdempotent(t *testing.T) {
 		t.Fatalf("sent to WhatsApp = %+v", sent)
 	}
 
-	// O mesmo identificador não serve para outra pessoa nem outro contato.
 	if resp := e.startConversation(c.sector.ID, carla, c.biaToken, requestA, "Bom dia"); resp.Status != http.StatusConflict {
 		t.Fatalf("other author: status %d", resp.Status)
 	}
@@ -163,7 +157,6 @@ func TestStartConversationDirectsToTheOpenTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
-	// newConversation já recebeu uma mensagem: o contato tem chamado na fila.
 	queued := c.ticket
 
 	check := e.openTicketOf(c.sector.ID, queued.ContactID, c.biaToken)
@@ -171,7 +164,6 @@ func TestStartConversationDirectsToTheOpenTicket(t *testing.T) {
 		t.Fatalf("open ticket: status %d, body %v", check.Status, check.Body)
 	}
 
-	// Iniciar conversa com o contato direciona para o chamado existente, sem enviar nada.
 	resp := e.startConversation(c.sector.ID, queued.ContactID, c.biaToken, requestA, "Bom dia")
 	if resp.Status != http.StatusOK || resp.Body["existing"] != true || resp.Body["ticketId"] != float64(queued.ID) ||
 		resp.Body["message"] != nil {
@@ -187,7 +179,6 @@ func TestStartConversationDirectsToTheOpenTicket(t *testing.T) {
 		t.Fatalf("ticket changed: %+v", a)
 	}
 
-	// Com responsável, o direcionamento não dá permissão de resposta: segue sendo preciso a transferência.
 	c.assign()
 	resp = e.startConversation(c.sector.ID, queued.ContactID, c.biaToken, requestB, "Bom dia")
 	if resp.Status != http.StatusOK || resp.Body["existing"] != true || resp.Body["ticketId"] != float64(queued.ID) {
@@ -200,7 +191,6 @@ func TestStartConversationDirectsToTheOpenTicket(t *testing.T) {
 		t.Fatalf("assignee changed: %+v", a)
 	}
 
-	// Encerrado o chamado, iniciar conversa abre um novo.
 	e.closeTicket(queued.ID, c.ana.ID, e.Organization(c.supToken, "Prefeitura", ""))
 	if check := e.openTicketOf(c.sector.ID, queued.ContactID, c.biaToken); check.Status != http.StatusOK || check.Body["ticketId"] != nil {
 		t.Fatalf("open ticket after closing: status %d, body %v", check.Status, check.Body)
@@ -217,7 +207,6 @@ func TestStartConversationConcurrentAgentsShareOneTicket(t *testing.T) {
 	e := c.e
 	carla := e.Contact(c.anaToken, "Carla Souza", "5513988881111", e.Organization(c.supToken, "Prefeitura", ""), c.sector.ID)
 
-	// Dois atendentes iniciam ao mesmo tempo: um cria o chamado e o outro é direcionado a ele.
 	tokens := []string{c.anaToken, c.biaToken}
 	requests := []string{requestA, requestB}
 	responses := make([]response, len(tokens))
@@ -254,7 +243,6 @@ func TestStartConversationPermissions(t *testing.T) {
 	rh := e.Sector("Tributos")
 	carla := e.Contact(c.anaToken, "Carla Souza", "5513988881111", e.Organization(c.supToken, "Prefeitura", ""), c.sector.ID)
 
-	// Só pelo número do próprio setor; o administrador inicia em qualquer setor.
 	if resp := e.startConversation(c.sector.ID, carla, c.rhToken, requestA, "Bom dia"); resp.Status != http.StatusForbidden {
 		t.Fatalf("agent of another sector: status %d", resp.Status)
 	}
@@ -282,7 +270,6 @@ func TestStartConversationPermissions(t *testing.T) {
 		t.Fatalf("unknown sector: status %d", resp.Status)
 	}
 
-	// Entradas inválidas.
 	if resp := e.startConversation(c.sector.ID, 999999, c.anaToken, requestB, "Bom dia"); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("unknown contact: status %d", resp.Status)
 	}
@@ -307,7 +294,6 @@ func TestStartConversationWithDisconnectedNumberFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// O chamado é criado e a mensagem fica com falha, para o responsável reenviar.
 	resp := e.startConversation(c.sector.ID, carla, c.anaToken, requestA, "Bom dia")
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("start: status %d, body %v", resp.Status, resp.Body)
@@ -335,16 +321,13 @@ func TestStartConversationRecordsTheAssignment(t *testing.T) {
 		t.Fatalf("start: status %d, body %v", resp.Status, resp.Body)
 	}
 	ticketID := int64(resp.Body["ticketId"].(float64))
-	// Repetir o pedido não grava de novo.
 	if resp := e.startConversation(c.sector.ID, carla, c.anaToken, requestA, "Bom dia, Carla."); resp.Body["ticketId"] != float64(ticketID) {
 		t.Fatalf("repeated start: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Quem é direcionado ao chamado aberto não assume nada.
 	if resp := e.startConversation(c.sector.ID, carla, c.biaToken, requestB, "Oi"); resp.Body["existing"] != true {
 		t.Fatalf("start with open ticket: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Iniciar conta como assumir: auditoria na mesma transação que cria o chamado.
 	actions, changes := e.AuditChanges("ticket", ticketID)
 	if len(actions) != 1 || actions[0] != "ticket_started" {
 		t.Fatalf("audit actions = %v", actions)
@@ -354,7 +337,6 @@ func TestStartConversationRecordsTheAssignment(t *testing.T) {
 		t.Fatalf("started changes = %v", changes[0])
 	}
 
-	// A conversa mostra o início antes de uma transferência.
 	if resp := e.transfer(ticketID, e.userID("bia@exemplo.com"), c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d", resp.Status)
 	}
@@ -387,7 +369,6 @@ func TestStartConversationLinksTheContactToTheSector(t *testing.T) {
 	if last := logs[len(logs)-1]; last.Action != "contact_sector_linked" || last.ActorID == nil || *last.ActorID != c.ana.ID {
 		t.Fatalf("audit: %+v", last)
 	}
-	// Repetir a requisição não duplica o vínculo.
 	if resp := e.startConversation(c.sector.ID, carla, c.anaToken, requestA, "Bom dia"); resp.Status >= 300 {
 		t.Fatalf("repeat: status %d", resp.Status)
 	}

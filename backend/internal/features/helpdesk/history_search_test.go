@@ -10,8 +10,6 @@ import (
 	"unicode/utf8"
 )
 
-// historySearch is the contact history of a conversation, where the tests add
-// closed tickets and messages and search them.
 type historySearch struct {
 	conversation
 	org  int64
@@ -26,12 +24,10 @@ func newHistorySearch(t *testing.T) *historySearch {
 		conversation: c,
 		org:          c.e.Organization(c.supToken, "Prefeitura de Campinas", ""),
 		path:         fmt.Sprintf("/api/contacts/%d/tickets", c.ticket.ContactID),
-		next:         1000, // the protocol of the open ticket comes from the counter
+		next:         1000,
 	}
 }
 
-// ticket registers a closed ticket of the contact in the sector of the
-// conversation, arriving right after the previous one of the test.
 func (h *historySearch) addTicket(subject, resolution string) int64 {
 	h.e.T.Helper()
 	var id int64
@@ -49,7 +45,6 @@ func (h *historySearch) addTicket(subject, resolution string) int64 {
 	return id
 }
 
-// message records a message of the ticket, received from the customer.
 func (h *historySearch) message(ticketID int64, body string, sentAt time.Time) int64 {
 	h.e.T.Helper()
 	var id int64
@@ -64,8 +59,6 @@ func (h *historySearch) message(ticketID int64, body string, sentAt time.Time) i
 	return id
 }
 
-// caption records an image received from the customer, whose body is the
-// caption.
 func (h *historySearch) caption(ticketID int64, body string, sentAt time.Time) int64 {
 	h.e.T.Helper()
 	var id int64
@@ -80,7 +73,6 @@ func (h *historySearch) caption(ticketID int64, body string, sentAt time.Time) i
 	return id
 }
 
-// search runs the history as ana with the term, through the API.
 func (h *historySearch) search(token, q string) []map[string]any {
 	h.e.T.Helper()
 	return h.page(token, "?q="+url.QueryEscape(q))
@@ -103,8 +95,6 @@ func (h *historySearch) page(token, query string) []map[string]any {
 	return out
 }
 
-// result is a page of the history and its response, to check the total; the
-// query starts with ?.
 func (h *historySearch) result(token, query string) ([]map[string]any, response) {
 	h.e.T.Helper()
 	items, resp := h.e.DoPage(h.path+query, token)
@@ -114,7 +104,6 @@ func (h *historySearch) result(token, query string) ([]map[string]any, response)
 	return items, resp
 }
 
-// ticketProtocol is the protocol of the n-th ticket the test registered.
 func ticketProtocol(n int) string {
 	return fmt.Sprintf("8100-%06d", 999+n)
 }
@@ -127,8 +116,6 @@ func protocols(items []map[string]any) string {
 	return fmt.Sprint(out)
 }
 
-// match returns the match of the protocol in the result, failing the test when
-// the ticket carries none.
 func match(t *testing.T, items []map[string]any, protocol string) map[string]any {
 	t.Helper()
 	for _, item := range items {
@@ -154,8 +141,6 @@ func excerpt(t *testing.T, items []map[string]any, protocol string) string {
 	return value
 }
 
-// O termo achado na mensagem, no assunto ou na resolução filtra o histórico e
-// volta com o campo e o trecho.
 func TestContactHistorySearchFindsMessageSubjectAndResolution(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -190,7 +175,6 @@ func TestContactHistorySearchFindsMessageSubjectAndResolution(t *testing.T) {
 		t.Errorf("mensagem: trecho %q sem o termo como foi escrito", text)
 	}
 
-	// A legenda do anexo também é buscada.
 	caption := h.addTicket("Comprovante", "Recebido")
 	h.caption(caption, "Segue o comprovante do aluguel", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
 	items = h.search(h.anaToken, "ALUGUEL")
@@ -198,14 +182,12 @@ func TestContactHistorySearchFindsMessageSubjectAndResolution(t *testing.T) {
 		t.Fatalf("legenda: %v", items)
 	}
 
-	// Sem a busca, o histórico é o de sempre, sem match.
 	items = h.page(h.anaToken, "")
 	if len(items) != 6 || items[0]["match"] != nil {
 		t.Fatalf("sem busca: %v", items)
 	}
 }
 
-// A busca ignora maiúsculas e acentos, como as outras do XET.
 func TestContactHistorySearchIgnoresCaseAndAccents(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -227,7 +209,6 @@ func TestContactHistorySearchIgnoresCaseAndAccents(t *testing.T) {
 	}
 }
 
-// Mensagem excluída não entra na busca, e a editada conta pelo texto atual.
 func TestContactHistorySearchIgnoresDeletedMessagesAndUsesTheCurrentText(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -260,7 +241,6 @@ func TestContactHistorySearchIgnoresDeletedMessagesAndUsesTheCurrentText(t *test
 	}
 }
 
-// A busca respeita os setores do usuário; o administrador vê todos.
 func TestContactHistorySearchStaysInTheSectorsOfTheUser(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -290,7 +270,6 @@ func TestContactHistorySearchStaysInTheSectorsOfTheUser(t *testing.T) {
 	}
 }
 
-// A paginação de 20 continua, e o total acompanha o filtro.
 func TestContactHistorySearchPaginates(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -311,18 +290,14 @@ func TestContactHistorySearchPaginates(t *testing.T) {
 	if items[0]["protocol"] != ticketProtocol(1) {
 		t.Errorf("segunda página: %s", protocols(items))
 	}
-	// O total considera o filtro, não o histórico inteiro.
 	if _, resp := h.result(h.anaToken, "?q="+url.QueryEscape("pagamento 20")); resp.Body["total"] != float64(1) {
 		t.Errorf("total do termo específico: %v", resp.Body["total"])
 	}
-	// A página pedida além da última volta para a última do filtro.
 	if items, resp := h.result(h.anaToken, "?q="+url.QueryEscape("pagamento 20")+"&page=9"); resp.Body["page"] != float64(1) || len(items) != 1 {
 		t.Errorf("página além da última: page %v, itens %d", resp.Body["page"], len(items))
 	}
 }
 
-// Menos de dois caracteres, depois de aparar os espaços, é o mesmo que sem
-// busca.
 func TestContactHistorySearchIgnoresShortTerms(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -339,14 +314,11 @@ func TestContactHistorySearchIgnoresShortTerms(t *testing.T) {
 			}
 		}
 	}
-	// Duas letras já buscam.
 	if items := h.search(h.anaToken, "no"); len(items) == 0 {
 		t.Error("duas letras não buscaram")
 	}
 }
 
-// O trecho tem até 120 caracteres, com reticências quando cortado, e é da
-// mensagem mais recente que casa.
 func TestContactHistorySearchExcerpt(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -365,7 +337,6 @@ func TestContactHistorySearchExcerpt(t *testing.T) {
 		t.Errorf("trecho %q sem as reticências dos dois lados", text)
 	}
 
-	// Termo perto do começo: sem reticências no começo.
 	near := h.addTicket("Assunto", "Resolução")
 	h.message(near, "Alvo no começo"+strings.Repeat(" resto", 60), time.Date(2026, 1, 5, 11, 0, 0, 0, time.UTC))
 	text = excerpt(t, h.search(h.anaToken, "alvo no começo"), ticketProtocol(2))
@@ -373,7 +344,6 @@ func TestContactHistorySearchExcerpt(t *testing.T) {
 		t.Errorf("trecho perto do começo: %q", text)
 	}
 
-	// Várias mensagens casam: vale a mais recente.
 	latest := h.addTicket("Assunto", "Resolução")
 	h.message(latest, "o alvo antigo", time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
 	h.message(latest, "o alvo atual", time.Date(2026, 1, 5, 13, 0, 0, 0, time.UTC))
@@ -383,14 +353,10 @@ func TestContactHistorySearchExcerpt(t *testing.T) {
 	}
 }
 
-// O trecho é contado no texto como foi escrito, não no texto sem acentos: um
-// caractere que o unaccent transforma em vários ("…" vira "...") não desloca
-// a posição, e o termo sai no trecho mesmo com muitos deles antes.
 func TestContactHistorySearchExcerptPosition(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
 
-	// Termo no fim: nada foi cortado depois dele.
 	end := h.addTicket("Assunto", "Resolução")
 	h.message(end, strings.Repeat("b", 200)+"assunto do fim", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
 	text := excerpt(t, h.search(h.anaToken, "assunto do fim"), ticketProtocol(1))
@@ -398,7 +364,6 @@ func TestContactHistorySearchExcerptPosition(t *testing.T) {
 		t.Errorf("termo no fim: %q", text)
 	}
 
-	// Texto de exatamente 120 caracteres volta inteiro, sem reticências.
 	exact := h.addTicket("Assunto", "Resolução")
 	body := "alvo " + strings.Repeat("x", 120-5)
 	if n := utf8.RuneCountInString(body); n != 120 {
@@ -409,7 +374,6 @@ func TestContactHistorySearchExcerptPosition(t *testing.T) {
 		t.Errorf("texto de 120 caracteres mudou: %q", text)
 	}
 
-	// Muitos "…" antes do termo: a posição continua no texto original.
 	punct := h.addTicket("Assunto", "Resolução")
 	h.message(punct, strings.Repeat("…", 200)+"alvo certo", time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
 	text = excerpt(t, h.search(h.anaToken, "alvo certo"), ticketProtocol(3))
@@ -417,8 +381,6 @@ func TestContactHistorySearchExcerptPosition(t *testing.T) {
 		t.Errorf("reticências antes do termo: trecho %q sem o termo", text)
 	}
 
-	// Um símbolo que o unaccent troca por outro texto ("©" vira "(c)") também
-	// sai no trecho como foi escrito.
 	symbol := h.addTicket("Assunto", "Resolução")
 	h.message(symbol, strings.Repeat("x", 200)+" © "+strings.Repeat("y", 200), time.Date(2026, 1, 5, 13, 0, 0, 0, time.UTC))
 	text = excerpt(t, h.search(h.anaToken, "(c)"), ticketProtocol(4))
@@ -427,14 +389,11 @@ func TestContactHistorySearchExcerptPosition(t *testing.T) {
 	}
 }
 
-// Um achado por chamado: com o termo na mensagem e no assunto, vale a
-// mensagem.
 func TestContactHistorySearchOneHitPerTicket(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
 	both := h.addTicket("Nota fiscal", "Nota fiscal enviada")
 	h.message(both, "A nota fiscal segue em anexo", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
-	// Assunto e resolução: vale o assunto.
 	h.addTicket("Nota fiscal", "Nota fiscal enviada")
 
 	items := h.search(h.anaToken, "nota fiscal")
@@ -452,7 +411,6 @@ func TestContactHistorySearchOneHitPerTicket(t *testing.T) {
 	}
 }
 
-// audio records an audio received from the customer, without a body.
 func (h *historySearch) audio(ticketID int64, sentAt time.Time) int64 {
 	h.e.T.Helper()
 	var id int64
@@ -468,8 +426,6 @@ func (h *historySearch) audio(ticketID int64, sentAt time.Time) int64 {
 	return id
 }
 
-// transcription records the state of the transcription of an audio, as the
-// queue of the backend would: done carries the text, failed the short reason.
 func (h *historySearch) transcription(messageID int64, status, text string) {
 	h.e.T.Helper()
 	if _, err := h.e.Pool.Exec(h.e.T.Context(), `
@@ -484,8 +440,6 @@ func (h *historySearch) transcription(messageID int64, status, text string) {
 	}
 }
 
-// O termo dito num áudio com a transcrição pronta filtra o histórico e volta como
-// transcrição, com o trecho do texto da transcrição.
 func TestContactHistorySearchFindsTranscription(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -506,15 +460,12 @@ func TestContactHistorySearchFindsTranscription(t *testing.T) {
 		t.Errorf("trecho %q sem a transcrição como foi escrita", text)
 	}
 
-	// Sem a busca, o histórico é o de sempre, sem match.
 	items = h.page(h.anaToken, "")
 	if len(items) != 3 || items[0]["match"] != nil {
 		t.Fatalf("sem busca: %v", items)
 	}
 }
 
-// Transcrição que ainda não terminou não casa: o texto só existe em done, e o
-// motivo da falha não é buscado.
 func TestContactHistorySearchSkipsUnfinishedTranscriptions(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -531,8 +482,6 @@ func TestContactHistorySearchSkipsUnfinishedTranscriptions(t *testing.T) {
 	}
 }
 
-// Áudio excluído não casa pela transcrição, mesmo com a linha da transcrição
-// ainda no banco.
 func TestContactHistorySearchSkipsTranscriptionOfDeletedAudio(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
@@ -550,24 +499,19 @@ func TestContactHistorySearchSkipsTranscriptionOfDeletedAudio(t *testing.T) {
 	}
 }
 
-// A mensagem continua na frente da transcrição, que vem antes do assunto e da
-// resolução.
 func TestContactHistorySearchTranscriptionOrderInTheHit(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
 
-	// Mensagem e transcrição: vale a mensagem.
 	both := h.addTicket("Assunto", "Resolução")
 	h.message(both, "o alvo na mensagem", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC))
 	h.transcription(h.audio(both, time.Date(2026, 1, 5, 10, 1, 0, 0, time.UTC)),
 		"done", "o alvo no áudio")
 
-	// Transcrição e assunto: vale a transcrição.
 	withSubject := h.addTicket("o alvo no assunto", "Resolução")
 	h.transcription(h.audio(withSubject, time.Date(2026, 1, 5, 10, 2, 0, 0, time.UTC)),
 		"done", "o alvo no áudio")
 
-	// Transcrição e resolução: vale a transcrição.
 	withResolution := h.addTicket("Assunto", "o alvo na resolução")
 	h.transcription(h.audio(withResolution, time.Date(2026, 1, 5, 10, 3, 0, 0, time.UTC)),
 		"done", "o alvo no áudio")
@@ -594,8 +538,6 @@ func TestContactHistorySearchTranscriptionOrderInTheHit(t *testing.T) {
 	}
 }
 
-// O histórico do órgão não tem busca: as colunas de achado vêm vazias e a
-// resposta não muda, com match nulo, mesmo que a URL traga um termo.
 func TestOrganizationHistoryHasNoMatch(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)

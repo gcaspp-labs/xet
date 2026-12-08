@@ -10,11 +10,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// saveLinks applies the sectors and modules of the form and records what
-// changed. The actor changes only the sectors it can access, and the modules
-// of those sectors; the other links are kept as they are, whatever the form
-// says (spec.md, Setores e módulos do contato). Only what the form changed is
-// written, so a sector the contact has just entered by a message is not lost.
 func saveLinks(ctx context.Context, q *db.Queries, actor auth.User, contactID int64, in ContactInput) error {
 	sectors, err := q.ListSectorsOfContacts(ctx, []int64{contactID})
 	if err != nil {
@@ -79,10 +74,6 @@ func saveLinks(ctx context.Context, q *db.Queries, actor auth.User, contactID in
 	return recordContact(ctx, q, contactID, "contact_links_updated", &actor.ID, changes)
 }
 
-// saveModules applies the modules of the form and returns those of the contact
-// after it. They must belong to the sectors of the contact, at most one in each
-// sector. A new module must be active; one already linked may stay after being
-// deactivated. The module of a sector the contact left goes away with the link.
 func saveModules(ctx context.Context, q *db.Queries, actor auth.User, contactID int64, current []db.ListModulesOfContactsRow, sectorIDs, moduleIDs []int64) ([]int64, error) {
 	linked := func(id int64) bool {
 		return slices.ContainsFunc(current, func(m db.ListModulesOfContactsRow) bool { return m.ID == id })
@@ -95,7 +86,7 @@ func saveModules(ctx context.Context, q *db.Queries, actor auth.User, contactID 
 		return nil, ErrInvalidModules
 	}
 	var added, after []int64
-	moduleOfSector := make(map[int64]int64) // to find a second module in a sector
+	moduleOfSector := make(map[int64]int64)
 	for _, m := range requested {
 		if !slices.Contains(sectorIDs, m.SectorID) {
 			return nil, ErrInvalidModules
@@ -135,10 +126,6 @@ func saveModules(ctx context.Context, q *db.Queries, actor auth.User, contactID 
 	return after, nil
 }
 
-// LinkSector puts the contact in the sector by itself, inside the caller's
-// transaction, when it writes to the number of the sector, receives a
-// conversation from it or is transferred to it. The audit is recorded only when
-// the link is new. A nil actor is the system.
 func LinkSector(ctx context.Context, q *db.Queries, contactID, sectorID int64, actorID *int64) error {
 	n, err := q.LinkContactSector(ctx, db.LinkContactSectorParams{ContactID: contactID, SectorID: sectorID})
 	if err != nil {
@@ -150,7 +137,6 @@ func LinkSector(ctx context.Context, q *db.Queries, contactID, sectorID int64, a
 	return recordContact(ctx, q, contactID, "contact_sector_linked", actorID, audit.Changes{"sector_id": {From: nil, To: sectorID}})
 }
 
-// setList records a list of IDs when it changed, both sides sorted.
 func setList(changes audit.Changes, field string, from, to []int64) {
 	from, to = append([]int64{}, sortedIDs(from)...), append([]int64{}, sortedIDs(to)...)
 	if !slices.Equal(from, to) {
@@ -175,7 +161,6 @@ func recordContact(ctx context.Context, q *db.Queries, contactID int64, action s
 	return nil
 }
 
-// loadLinks fills the sectors and modules of the contacts.
 func loadLinks(ctx context.Context, q *db.Queries, contacts []Contact) error {
 	ids := make([]int64, len(contacts))
 	index := make(map[int64]*Contact, len(contacts))

@@ -18,19 +18,13 @@ import (
 type connectionResponse struct {
 	Status          db.ConnectionStatus `json:"status"`
 	LastConnectedAt *time.Time          `json:"lastConnectedAt"`
-	// Phone is the number read from the QR code.
-	Phone *string `json:"phone"`
-	// Linked reports an account to unlink, even during a temporary drop.
-	Linked bool `json:"linked"`
-	// ConnectionError is why the last connection was refused.
-	ConnectionError *string `json:"connectionError"`
-	// Pairing reports a QR code waiting to be read, served by qr.png.
-	Pairing bool `json:"pairing"`
-	// Warning asks to finish the unlink by the phone.
-	Warning string `json:"warning,omitempty"`
+	Phone           *string             `json:"phone"`
+	Linked          bool                `json:"linked"`
+	ConnectionError *string             `json:"connectionError"`
+	Pairing         bool                `json:"pairing"`
+	Warning         string              `json:"warning,omitempty"`
 }
 
-// qrCode returns the pairing code of the sector, for providers linked by QR code.
 func (h *Handler) qrCode(sectorID int64) (string, bool) {
 	pairing, ok := h.provider.(messaging.QRPairing)
 	if !ok {
@@ -69,8 +63,6 @@ func (h *Handler) getConnection(w http.ResponseWriter, r *http.Request) {
 	h.writeConnection(w, r, sectorID)
 }
 
-// connect starts the session of the sector number; without a linked account
-// it starts a new pairing and the response says the QR code is ready.
 func (h *Handler) connect(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -88,8 +80,6 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request) {
 	h.writeConnection(w, r, sectorID)
 }
 
-// disconnect unlinks the sector number. Unlinked here but not on the device,
-// the answer is still a success and asks to remove it by the phone.
 func (h *Handler) disconnect(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -108,7 +98,6 @@ func (h *Handler) disconnect(w http.ResponseWriter, r *http.Request) {
 	h.writeConnectionWarning(w, r, sectorID, warning)
 }
 
-// connectionQR serves the pairing QR code as a PNG image.
 func (h *Handler) connectionQR(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {

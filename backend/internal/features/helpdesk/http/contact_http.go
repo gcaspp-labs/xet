@@ -17,7 +17,6 @@ func (h *Handler) updateContact(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	// Pelo serviço de chamados: o cadastro completa o órgão dos chamados abertos do contato.
 	c, err := h.service.RegisterContact(r.Context(), auth.CurrentUser(r.Context()), id, req.Input())
 	if err != nil {
 		directory.WriteError(h.logger, w, r, err)
@@ -30,9 +29,6 @@ type contactNameRequest struct {
 	Name string `json:"name" validate:"required"`
 }
 
-// setContactName saves only the name of an unregistered contact, during the
-// conversation; the contact stays unregistered and, like the contact edit, the
-// change is not audited.
 func (h *Handler) setContactName(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.URLID(w, r, "contactID", "Contato não encontrado.")
 	if !ok {

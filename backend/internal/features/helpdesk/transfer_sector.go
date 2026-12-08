@@ -15,14 +15,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
-// TransferToSector closes the ticket as transferred, without the closing
-// form, and opens a ticket linked to it in the queue of another sector
-// (#243): only the target sector and an optional reason, and the contact
-// needs no registration. Only the assignee transfers. The origin ends at the
-// moment of the transfer, with no subject, resolution or modules; the new
-// ticket takes the main organization of the contact, if any. The closing, the
-// new ticket and the audit go in one transaction: an open ticket of the
-// contact in the target refuses the whole transfer.
 func (s *Service) TransferToSector(ctx context.Context, actor auth.User, ticketID, sectorID int64, reason string) (db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err
@@ -42,8 +34,6 @@ func (s *Service) TransferToSector(ctx context.Context, actor auth.User, ticketI
 		if err := conducts(t, actor); err != nil {
 			return err
 		}
-		// The organization of the contact can't change until the commit, so
-		// the new ticket gets the one the contact has now.
 		contact, err := lockContact(ctx, q, t.ContactID)
 		if err != nil {
 			return err
@@ -80,9 +70,6 @@ func (s *Service) TransferToSector(ctx context.Context, actor auth.User, ticketI
 	return next, nil
 }
 
-// queueInSector opens the ticket that continues the closed one in the queue
-// of the target sector, another active sector, and links the contact to it.
-// An open ticket of the contact in the target refuses it with ErrOpenInSector.
 func queueInSector(ctx context.Context, q *db.Queries, actor auth.User, closed db.Ticket, sectorID int64, organizationID *int64) (db.Ticket, error) {
 	target, err := q.GetSector(ctx, sectorID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -118,8 +105,6 @@ func queueInSector(ctx context.Context, q *db.Queries, actor auth.User, closed d
 	return next, nil
 }
 
-// TransferSectors returns the sectors the ticket may be transferred to:
-// the other active sectors.
 func (s *Service) TransferSectors(ctx context.Context, actor auth.User, ticketID int64) ([]db.Sector, error) {
 	t, err := s.accessible(ctx, actor, ticketID)
 	if err != nil {

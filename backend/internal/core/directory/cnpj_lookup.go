@@ -20,15 +20,11 @@ const (
 	cnpjLookupMaxBody = 1 << 20
 )
 
-// CNPJSuggestion holds the data suggested for an organization form. Municipality
-// is nil when the lookup returns a municipality outside the list.
 type CNPJSuggestion struct {
 	Name         string
 	Municipality *db.GetMunicipalityByIBGECodeRow
 }
 
-// LookupCNPJ asks the external API for the data of a CNPJ. It saves nothing and
-// runs outside any transaction, because the API may take seconds to answer.
 func (s *Service) LookupCNPJ(ctx context.Context, raw string) (CNPJSuggestion, error) {
 	cnpj, err := NormalizeCNPJ(raw)
 	if err != nil {
@@ -57,8 +53,7 @@ func (s *Service) LookupCNPJ(ctx context.Context, raw string) (CNPJSuggestion, e
 }
 
 type cnpjCompany struct {
-	Name string `json:"razao_social"`
-	// json.Number accepts the code as a number or as a string, and stays empty when null.
+	Name     string      `json:"razao_social"`
 	IBGECode json.Number `json:"codigo_municipio_ibge"`
 }
 

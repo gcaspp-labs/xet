@@ -8,15 +8,11 @@ import (
 	"unicode/utf8"
 )
 
-// closedSearch is the history of Atendimentos with content to search: the
-// closed tickets of Contabilidade, the sector of Ana, with messages, captions,
-// audios and transcriptions.
 type closedSearch struct {
 	closedList
 	media int
 }
 
-// mediaKey is a storage key of a media file, unique in the test.
 func (c *closedSearch) mediaKey(extension string) string {
 	c.media++
 	return fmt.Sprintf("closed-search-%d.%s", c.media, extension)
@@ -27,7 +23,6 @@ func newClosedSearch(t *testing.T) *closedSearch {
 	return &closedSearch{closedList: newClosedList(t)}
 }
 
-// message records a message of the closed ticket, received from the customer.
 func (c *closedSearch) message(ticketID int64, body string, sentAt time.Time) int64 {
 	c.e.T.Helper()
 	var id int64
@@ -43,8 +38,6 @@ func (c *closedSearch) message(ticketID int64, body string, sentAt time.Time) in
 	return id
 }
 
-// caption records an image received from the customer, whose body is the
-// caption.
 func (c *closedSearch) caption(ticketID int64, body string, sentAt time.Time) int64 {
 	c.e.T.Helper()
 	var id int64
@@ -60,7 +53,6 @@ func (c *closedSearch) caption(ticketID int64, body string, sentAt time.Time) in
 	return id
 }
 
-// audio records an audio received from the customer, without a body.
 func (c *closedSearch) audio(ticketID int64, sentAt time.Time) int64 {
 	c.e.T.Helper()
 	var id int64
@@ -76,8 +68,6 @@ func (c *closedSearch) audio(ticketID int64, sentAt time.Time) int64 {
 	return id
 }
 
-// transcription records the state of the transcription of an audio, as the
-// queue of the backend would: done carries the text, failed the short reason.
 func (c *closedSearch) transcription(messageID int64, status, text string) {
 	c.e.T.Helper()
 	if _, err := c.e.Pool.Exec(c.e.T.Context(), `
@@ -92,7 +82,6 @@ func (c *closedSearch) transcription(messageID int64, status, text string) {
 	}
 }
 
-// deleteMessage soft-deletes a message as the customer deletion does.
 func (c *closedSearch) deleteMessage(messageID int64) {
 	c.e.T.Helper()
 	if _, err := c.e.Pool.Exec(c.e.T.Context(), `
@@ -102,8 +91,6 @@ func (c *closedSearch) deleteMessage(messageID int64) {
 	}
 }
 
-// setSubject and setResolution rewrite the texts of the closed ticket, so a test
-// can put the search term in the subject or in the resolution.
 func (c *closedSearch) setSubject(ticketID int64, subject string) {
 	c.e.T.Helper()
 	if _, err := c.e.Pool.Exec(c.e.T.Context(), "update tickets set subject = $2 where id = $1", ticketID, subject); err != nil {
@@ -118,13 +105,11 @@ func (c *closedSearch) setResolution(ticketID int64, resolution string) {
 	}
 }
 
-// items lists the history through the API with the query, which starts with ?.
 func (c *closedSearch) items(token, query string) []map[string]any {
 	c.e.T.Helper()
 	return c.e.DoPageItems("/api/closed-tickets"+query, token)
 }
 
-// noMatch fails when the ticket is not in the result or carries a match.
 func noMatch(t *testing.T, items []map[string]any, protocol string) {
 	t.Helper()
 	for _, item := range items {
@@ -139,8 +124,6 @@ func noMatch(t *testing.T, items []map[string]any, protocol string) {
 	t.Fatalf("chamado %s fora de %s", protocol, protocols(items))
 }
 
-// O termo aparece no texto de uma mensagem, na legenda de um anexo, na
-// transcrição pronta de um áudio, no assunto e na resolução.
 func TestClosedTicketsSearchFindsMessageCaptionTranscriptionSubjectAndResolution(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -170,7 +153,6 @@ func TestClosedTicketsSearchFindsMessageCaptionTranscriptionSubjectAndResolution
 		}
 	}
 
-	// A resolução é buscada em todos os chamados, cada um com o próprio achado.
 	resolved := c.items(c.supToken, qs("q", "resolvido"))
 	if got := protocols(resolved); got != fmt.Sprint([]string{"9001-000001", "9001-000002", "9001-000003", "9001-000004"}) {
 		t.Errorf("q=resolvido: chamados %s", got)
@@ -181,7 +163,6 @@ func TestClosedTicketsSearchFindsMessageCaptionTranscriptionSubjectAndResolution
 		}
 	}
 
-	// Sem busca, a resposta é a de hoje, com o match nulo em toda linha.
 	items := c.items(c.supToken, "")
 	if len(items) != 4 {
 		t.Fatalf("sem busca: %v", protocols(items))
@@ -193,8 +174,6 @@ func TestClosedTicketsSearchFindsMessageCaptionTranscriptionSubjectAndResolution
 	}
 }
 
-// Mensagem excluída, áudio excluído e transcrição que não está pronta não
-// contam; a mensagem editada conta pelo texto atual.
 func TestClosedTicketsSearchSkipsDeletedAndUnfinishedContent(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -217,7 +196,6 @@ func TestClosedTicketsSearchSkipsDeletedAndUnfinishedContent(t *testing.T) {
 		t.Errorf("conteúdo de transcrição que falhou veio: %v", protocols(items))
 	}
 
-	// A versão antiga de uma mensagem editada não conta; o texto atual conta.
 	edited := c.message(c.transferredFortyDaysAgo, "texto original", sentAt)
 	if _, err := c.e.Pool.Exec(c.e.T.Context(),
 		"update messages set body = 'texto revisado', edited_at = now() where id = $1", edited); err != nil {
@@ -235,8 +213,6 @@ func TestClosedTicketsSearchSkipsDeletedAndUnfinishedContent(t *testing.T) {
 	}
 }
 
-// Com uma ou duas letras o conteúdo não é olhado; a partir de três, é. A busca
-// por protocolo, nome, órgão e telefone continua nos dois casos.
 func TestClosedTicketsSearchStartsAtThreeCharacters(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -255,7 +231,6 @@ func TestClosedTicketsSearchStartsAtThreeCharacters(t *testing.T) {
 		t.Errorf("q=alv: campo %v", field)
 	}
 
-	// Duas letras continuam achando por nome, e três por telefone.
 	if got := protocols(c.items(c.supToken, qs("q", "jo"))); got != fmt.Sprint([]string{"9001-000002"}) {
 		t.Errorf("q=jo: %s", got)
 	}
@@ -267,7 +242,6 @@ func TestClosedTicketsSearchStartsAtThreeCharacters(t *testing.T) {
 	}
 }
 
-// A busca ignora maiúsculas e acentos, no conteúdo e nos outros campos.
 func TestClosedTicketsSearchIgnoresCaseAndAccents(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -295,14 +269,10 @@ func TestClosedTicketsSearchIgnoresCaseAndAccents(t *testing.T) {
 	}
 }
 
-// Um achado por chamado, na ordem mensagem, transcrição, assunto e resolução,
-// com a mensagem mais recente de cada tipo.
 func TestClosedTicketsSearchHitOrderAndLatestMessage(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
 	sentAt := dayStart(t, -2).Add(10 * time.Hour)
-	// Os quatro chamados do setor casam pelo conteúdo, cada um num campo
-	// diferente, e o primeiro casa também no assunto e na resolução.
 	c.message(c.closedToday, "o alvo na mensagem antiga", sentAt)
 	c.message(c.closedToday, "o alvo na mensagem atual", sentAt.Add(time.Minute))
 	c.transcription(c.audio(c.closedToday, sentAt.Add(2*time.Minute)), "done", "o alvo no áudio")
@@ -340,8 +310,6 @@ func TestClosedTicketsSearchHitOrderAndLatestMessage(t *testing.T) {
 	}
 }
 
-// O trecho é o do Histórico do contato: até 120 caracteres, com reticências e
-// com o texto original.
 func TestClosedTicketsSearchExcerpt(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -360,8 +328,6 @@ func TestClosedTicketsSearchExcerpt(t *testing.T) {
 	}
 }
 
-// O achado aparece quando o termo também está no nome do contato, e some
-// quando ele só casou em protocolo, nome, órgão ou telefone.
 func TestClosedTicketsSearchMatchWithAndWithoutContactName(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -379,7 +345,6 @@ func TestClosedTicketsSearchMatchWithAndWithoutContactName(t *testing.T) {
 	}
 	noMatch(t, items, "9001-000003")
 
-	// Termos que só casam nos outros campos não têm achado.
 	for _, tc := range []struct{ q, protocol string }{
 		{"joão", "9001-000002"},
 		{"9001-000002", "9001-000002"},
@@ -395,8 +360,6 @@ func TestClosedTicketsSearchMatchWithAndWithoutContactName(t *testing.T) {
 	}
 }
 
-// Os sinais do LIKE digitados no campo são buscados como texto, e não como
-// curinga.
 func TestClosedTicketsSearchKeepsLikeSignsAsText(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -413,7 +376,6 @@ func TestClosedTicketsSearchKeepsLikeSignsAsText(t *testing.T) {
 	}
 }
 
-// A contagem é igual ao número de linhas da lista, e a paginação de 20 continua.
 func TestClosedTicketsSearchCountsAndPaginates(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -435,7 +397,6 @@ func TestClosedTicketsSearchCountsAndPaginates(t *testing.T) {
 	if resp.Body["total"] != float64(21) || resp.Body["page"] != float64(2) || len(second) != 1 {
 		t.Fatalf("segunda página: total %v, page %v, itens %d", resp.Body["total"], resp.Body["page"], len(second))
 	}
-	// Nenhum chamado repete entre as páginas.
 	seen := map[float64]bool{}
 	for _, item := range append(first, second...) {
 		if seen[item["id"].(float64)] {
@@ -443,13 +404,11 @@ func TestClosedTicketsSearchCountsAndPaginates(t *testing.T) {
 		}
 		seen[item["id"].(float64)] = true
 	}
-	// Um termo que não casa em nada tem total zero e lista vazia.
 	if items, resp := c.e.DoPage("/api/closed-tickets"+qs("q", "inexistente"), c.supToken); resp.Body["total"] != float64(0) || len(items) != 0 {
 		t.Errorf("sem resultado: total %v, itens %d", resp.Body["total"], len(items))
 	}
 }
 
-// A busca por conteúdo respeita os setores do usuário e combina com os filtros.
 func TestClosedTicketsSearchRespectsSectorsAndFilters(t *testing.T) {
 	t.Parallel()
 	c := newClosedSearch(t)
@@ -460,8 +419,6 @@ func TestClosedTicketsSearchRespectsSectorsAndFilters(t *testing.T) {
 	c.message(c.transferredFortyDaysAgo, "o alvo no setor", sentAt)
 	c.message(c.rhDone, "o alvo no RH", sentAt)
 
-	// Atendente e supervisor só veem o próprio setor; o administrador vê todos
-	// ou o escolhido no filtro.
 	if got := protocols(c.items(c.anaToken, qs("q", "alvo"))); got != fmt.Sprint([]string{"9001-000001", "9001-000002", "9001-000003", "9001-000004"}) {
 		t.Errorf("atendente: %s", got)
 	}
@@ -475,7 +432,6 @@ func TestClosedTicketsSearchRespectsSectorsAndFilters(t *testing.T) {
 		t.Errorf("administrador no setor: %s", got)
 	}
 
-	// Os filtros continuam valendo junto com a busca.
 	for _, tc := range []struct {
 		query string
 		want  []string

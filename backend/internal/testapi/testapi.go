@@ -1,5 +1,3 @@
-// Package testapi starts the API on a real database for the integration tests,
-// with the helpers shared by the tests of every module.
 package testapi
 
 import (
@@ -34,16 +32,8 @@ import (
 
 const Password = "Cofre#Azul47"
 
-// LegacyRobotToken is the fixed service token of the end-to-end tests, the
-// same one in frontend/playwright.config.ts and scripts/verify/scripts/launch.sh.
-// The tests play the robot on the internal API.
 const LegacyRobotToken = "xet-e2e-robot-token"
 
-// passwordHash is the hash of Password shared by the users the tests create.
-// It uses the minimum bcrypt cost: at the default cost each hash and each
-// login take seconds under -race, and that made up most of the time of the
-// suites. The login checks the cost written in the hash, so it stays the
-// same code path; the users created through the API keep the default cost.
 var passwordHash = sync.OnceValues(func() (string, error) {
 	if err := users.ValidatePassword(Password); err != nil {
 		return "", err
@@ -59,43 +49,26 @@ type Env struct {
 	URL           string
 	Sectors       *sectors.Service
 	TicketService *helpdesk.Service
-	// WhatsApp simulates the phones of the sector numbers.
-	WhatsApp *fake.Adapter
-	// Files holds the attachments of the messages.
-	Files storage.Storage
-	// CNPJAPI takes the place of the CNPJ lookup API.
-	CNPJAPI *FakeCNPJAPI
-	// Transcriber takes the place of the transcription service; nil when the
-	// test starts the API with the feature off.
-	Transcriber *FakeTranscriber
+	WhatsApp      *fake.Adapter
+	Files         storage.Storage
+	CNPJAPI       *FakeCNPJAPI
+	Transcriber   *FakeTranscriber
 
 	stop func()
 }
 
-// Options changes what the test API starts with.
 type Options struct {
-	// WithoutTranscriber starts the API with the transcription feature off,
-	// as an empty TRANSCRIBER_URL does.
-	WithoutTranscriber bool
-	// TranscriptionTimeout shortens the time limit of one audio, so a test
-	// sees the failure.
+	WithoutTranscriber   bool
 	TranscriptionTimeout time.Duration
-	// Storage holds the message files; without it, a new temporary directory.
-	Storage storage.Storage
+	Storage              storage.Storage
 }
 
-// Stop shuts the server and the background work it started; it is safe to call
-// more than once.
 func (e *Env) Stop() { e.stop() }
 
-// RouterWith is the router of the API on the same database with another
-// provider, for a test of what a provider may not offer.
 func (e *Env) RouterWith(provider messaging.Provider) http.Handler {
 	return e.RouterWithOptions(server.Options{SecureCookie: true, Messaging: provider})
 }
 
-// RouterWithOptions is the router of the API on the same database with the
-// given server options, for a test of what a missing option changes.
 func (e *Env) RouterWithOptions(opts server.Options) http.Handler {
 	if opts.Messaging == nil {
 		opts.Messaging = e.WhatsApp
@@ -105,33 +78,25 @@ func (e *Env) RouterWithOptions(opts server.Options) http.Handler {
 	}, opts)
 }
 
-// RouterWithoutLegacyRobot is the router of the API with the internal legacy
-// routes off, as an empty LEGACY_ROBOT_TOKEN does.
 func (e *Env) RouterWithoutLegacyRobot() http.Handler {
 	return e.RouterWithOptions(server.Options{SecureCookie: true})
 }
 
-// New starts the API on a fresh database. extra registers routes used only by
-// the test, behind the same session middleware as the real ones.
 func New(t *testing.T, extra func(a *auth.Handler, r chi.Router)) *Env {
 	t.Helper()
 	return Start(t, testdb.New(t), extra)
 }
 
-// NewWith starts the API on a fresh database with the given options.
 func NewWith(t *testing.T, extra func(a *auth.Handler, r chi.Router), opts Options) *Env {
 	t.Helper()
 	return StartWith(t, testdb.New(t), extra, opts)
 }
 
-// Start starts the API on the database; a second call on the same database
-// simulates a restart of the service.
 func Start(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r chi.Router)) *Env {
 	t.Helper()
 	return StartWith(t, pool, extra, Options{})
 }
 
-// StartWith starts the API on the database with the given options.
 func StartWith(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r chi.Router), opts Options) *Env {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -145,8 +110,6 @@ func StartWith(t *testing.T, pool *pgxpool.Pool, extra func(a *auth.Handler, r c
 	whatsapp := fake.New(tickets.HandleEvent)
 	tickets.SetProvider(whatsapp)
 	t.Cleanup(tickets.Wait)
-	// The transcription is on with a fake service, as the end-to-end server
-	// with MESSAGING_PROVIDER=fake; a test may turn it off.
 	var transcription *FakeTranscriber
 	if !opts.WithoutTranscriber {
 		transcription = newFakeTranscriber(t)
@@ -238,7 +201,6 @@ func (e *Env) Do(method, path, token string, body any) Response {
 	return out
 }
 
-// Login returns the session token of a successful login.
 func (e *Env) Login(email, password string) string {
 	e.T.Helper()
 	resp := e.Do(http.MethodPost, "/api/auth/login", "", map[string]string{"email": email, "password": password})
@@ -254,7 +216,6 @@ func (e *Env) Login(email, password string) string {
 	return ""
 }
 
-// AuditChanges returns the actions and decoded changes recorded for an entity.
 func (e *Env) AuditChanges(entityType string, entityID int64) ([]string, []map[string]map[string]any) {
 	e.T.Helper()
 	logs, err := e.Q.ListAuditLogsByEntity(e.T.Context(), db.ListAuditLogsByEntityParams{EntityType: entityType, EntityID: entityID})
@@ -272,7 +233,6 @@ func (e *Env) AuditChanges(entityType string, entityID int64) ([]string, []map[s
 	return actions, changes
 }
 
-// DoList performs a request whose response is a JSON array.
 func (e *Env) DoList(method, path, token string) []map[string]any {
 	e.T.Helper()
 	req, err := http.NewRequestWithContext(e.T.Context(), method, e.URL+path, nil)
@@ -295,8 +255,6 @@ func (e *Env) DoList(method, path, token string) []map[string]any {
 	return out
 }
 
-// DoPage performs a GET on a paged list and returns the items of the page with
-// the whole response, for the total and the page returned.
 func (e *Env) DoPage(path, token string) ([]map[string]any, Response) {
 	e.T.Helper()
 	resp := e.Do(http.MethodGet, path, token, nil)
@@ -314,14 +272,12 @@ func (e *Env) DoPage(path, token string) ([]map[string]any, Response) {
 	return items, resp
 }
 
-// DoPageItems performs a GET on a paged list and returns the items of the page.
 func (e *Env) DoPageItems(path, token string) []map[string]any {
 	e.T.Helper()
 	items, _ := e.DoPage(path, token)
 	return items
 }
 
-// Municipality returns the ID of a municipality loaded by the migration.
 func (e *Env) Municipality(name string) int64 {
 	e.T.Helper()
 	var id int64
@@ -336,7 +292,6 @@ func (e *Env) Organization(token, name, cnpj string) int64 {
 	return e.OrganizationIn(token, name, cnpj, "Itu")
 }
 
-// OrganizationIn creates an organization in a municipality loaded by the migration.
 func (e *Env) OrganizationIn(token, name, cnpj, municipality string) int64 {
 	e.T.Helper()
 	resp := e.Do(http.MethodPost, "/api/organizations", token, map[string]any{"name": name, "cnpj": cnpj, "municipalityId": e.Municipality(municipality)})
@@ -355,7 +310,6 @@ func (e *Env) Contact(token, name, phone string, orgID, sectorID int64) int64 {
 	return ID(resp.Body)
 }
 
-// MediaFile stores a test image in media_files and returns its id.
 func (e *Env) MediaFile(key string) int64 {
 	e.T.Helper()
 	var id int64
@@ -367,7 +321,6 @@ func (e *Env) MediaFile(key string) int64 {
 	return id
 }
 
-// Count returns the number of rows of a table.
 func (e *Env) Count(table string) int {
 	e.T.Helper()
 	var n int
@@ -377,7 +330,6 @@ func (e *Env) Count(table string) int {
 	return n
 }
 
-// Names lists the names of a response array.
 func Names(list []map[string]any) []string {
 	out := make([]string, len(list))
 	for i, item := range list {
@@ -386,7 +338,6 @@ func Names(list []map[string]any) []string {
 	return out
 }
 
-// ID reads the id of a response body.
 func ID(body map[string]any) int64 {
 	v, _ := body["id"].(float64)
 	return int64(v)

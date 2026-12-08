@@ -12,8 +12,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// dashboardNumber tells "does not apply to the filter" (applicable false) from
-// "no data" (applicable true and value null).
 type dashboardNumber struct {
 	Applicable bool   `json:"applicable"`
 	Value      *int64 `json:"value"`
@@ -64,8 +62,6 @@ func toDashboardNumber(n helpdesk.DashboardNumber) dashboardNumber {
 	return dashboardNumber(n)
 }
 
-// dashboardPeriod reads ?period= (today, 7d or 30d) or ?from= and ?to=
-// (YYYY-MM-DD, both days included). Without any of them, it is today.
 func dashboardPeriod(r *http.Request) (from, to time.Time, ok bool) {
 	query := r.URL.Query()
 	period, rawFrom, rawTo := query.Get("period"), query.Get("from"), query.Get("to")
@@ -86,7 +82,6 @@ func dashboardPeriod(r *http.Request) (from, to time.Time, ok bool) {
 	return from, to, true
 }
 
-// dashboardFilterID reads an optional ID of the query string.
 func dashboardFilterID(r *http.Request, name string) (*int64, bool) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
@@ -99,8 +94,6 @@ func dashboardFilterID(r *http.Request, name string) (*int64, bool) {
 	return &id, true
 }
 
-// dashboardFilterChannel reads the optional ?channel= of the query, WhatsApp
-// or phone. Without it, the channel does not filter.
 func dashboardFilterChannel(r *http.Request) (*db.TicketChannel, bool) {
 	raw := r.URL.Query().Get("channel")
 	if raw == "" {
@@ -113,9 +106,6 @@ func dashboardFilterChannel(r *http.Request) (*db.TicketChannel, bool) {
 	return &channel, true
 }
 
-// dashboard returns the numbers and the table of the dashboard, with the
-// filters ?period= or ?from= and ?to=, ?sectorId=, ?channel=, ?assigneeId=,
-// ?moduleId= and ?organizationId=.
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	from, to, ok := dashboardPeriod(r)
 	if !ok {
@@ -180,7 +170,6 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// listDashboardAssignees returns the options of the assignee filter of the sector.
 func (h *Handler) listDashboardAssignees(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {

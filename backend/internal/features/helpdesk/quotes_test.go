@@ -31,8 +31,6 @@ func newQuoteCase(t *testing.T) quoteCase {
 	return quoteCase{testEnv: e, sector: contab, ana: ana, token: e.Login("ana@exemplo.com", testPassword)}
 }
 
-// quoting returns a text of the contact that cites the message with the
-// provider ID, with the snippet when one is given.
 func quoting(id, body, quoted string, snippet *messaging.QuoteSnippet) messaging.Message {
 	m := text(id, quoteContact, quotePhone, body)
 	m.Quote = &messaging.Quote{ExternalMessageID: quoted, Snippet: snippet}
@@ -43,8 +41,6 @@ func textSnippet(s string) *messaging.QuoteSnippet {
 	return &messaging.QuoteSnippet{Type: messaging.TypeText, Text: s}
 }
 
-// apiMessage returns the message with the provider ID as the messages API of
-// the ticket shows it.
 func (c quoteCase) apiMessage(ticketID int64, externalID string) map[string]any {
 	c.T.Helper()
 	id := c.messageID(ticketID, externalID)
@@ -67,7 +63,6 @@ func (c quoteCase) messageID(ticketID int64, externalID string) int64 {
 	return id
 }
 
-// quoteOf returns the quote of the message in the API; nil when it is null.
 func (c quoteCase) quoteOf(ticketID int64, externalID string) map[string]any {
 	c.T.Helper()
 	m := c.apiMessage(ticketID, externalID)
@@ -95,17 +90,14 @@ func TestQuoteOfMessageInTheSameTicketIsLinked(t *testing.T) {
 	c.receive(c.sector.ID, text("IN-1", quoteContact, quotePhone, "Qual o prazo?"))
 	c.sendOutside(c.sector.ID, text("OUT-1", quoteContact, quotePhone, "Até sexta"))
 
-	// O cliente cita a própria mensagem e a do setor; com trecho e só com o identificador.
 	c.receive(c.sector.ID, quoting("IN-2", "Isso mesmo", "IN-1", textSnippet("Qual o prazo?")))
 	c.receive(c.sector.ID, quoting("IN-3", "Combinado", "OUT-1", nil))
-	// O celular do setor também responde citando.
 	out := text("OUT-2", quoteContact, quotePhone, "Confirmado")
 	out.Quote = &messaging.Quote{ExternalMessageID: "IN-2", Snippet: textSnippet("Isso mesmo")}
 	c.sendOutside(c.sector.ID, out)
 
 	ticket := c.tickets(c.sector.ID)[0].ID
 	wantQuote(t, c.quoteOf(ticket, "IN-2"), float64(c.messageID(ticket, "IN-1")), "text", "Qual o prazo?")
-	// Sem trecho, a ligação basta: a tela mostra a mensagem ligada.
 	wantQuote(t, c.quoteOf(ticket, "IN-3"), float64(c.messageID(ticket, "OUT-1")), nil, nil)
 	wantQuote(t, c.quoteOf(ticket, "OUT-2"), float64(c.messageID(ticket, "IN-2")), "text", "Isso mesmo")
 	if m := c.apiMessage(ticket, "OUT-2"); m["origin"] != "phone" || m["body"] != "Confirmado" {
@@ -116,24 +108,18 @@ func TestQuoteOfMessageInTheSameTicketIsLinked(t *testing.T) {
 func TestQuoteOfMessageOutsideTheTicketIsNotLinked(t *testing.T) {
 	t.Parallel()
 	c := newQuoteCase(t)
-	// Conversa anterior, já encerrada, do mesmo contato.
 	c.receive(c.sector.ID, text("OLD-1", quoteContact, quotePhone, "Segredo do chamado anterior"))
 	org, err := c.Q.CreateOrganization(c.T.Context(), db.CreateOrganizationParams{Name: "Prefeitura", MunicipalityID: c.Municipality("Itu")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.closeTicket(c.tickets(c.sector.ID)[0].ID, c.ana.ID, org.ID)
-	// A mesma mensagem existe também noutro setor.
 	rh := c.Sector("RH")
 	c.receive(rh.ID, text("RH-1", quoteContact, quotePhone, "Conteúdo do RH"))
 
-	// Mensagem de outro chamado, com o trecho do WhatsApp.
 	c.receive(c.sector.ID, quoting("NEW-1", "Sobre aquilo", "OLD-1", textSnippet("Trecho do WhatsApp")))
-	// Mensagem que o XET não tem (de antes do XET), com trecho.
 	c.receive(c.sector.ID, quoting("NEW-2", "E isto?", "ANTES-DO-XET", textSnippet("Mensagem antiga")))
-	// Mensagem de outro setor, só com o identificador.
 	c.receive(c.sector.ID, quoting("NEW-3", "E aquilo?", "RH-1", nil))
-	// Só com o identificador, de mensagem que o XET não tem.
 	c.receive(c.sector.ID, quoting("NEW-4", "Oi?", "DESCONHECIDA", nil))
 
 	tickets := c.tickets(c.sector.ID)
@@ -146,7 +132,6 @@ func TestQuoteOfMessageOutsideTheTicketIsNotLinked(t *testing.T) {
 	wantQuote(t, c.quoteOf(ticket, "NEW-3"), nil, nil, nil)
 	wantQuote(t, c.quoteOf(ticket, "NEW-4"), nil, nil, nil)
 
-	// O conteúdo dos outros chamados não aparece na conversa deste.
 	for _, m := range c.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/messages", ticket), c.token) {
 		s := fmt.Sprint(m)
 		if strings.Contains(s, "Segredo") || strings.Contains(s, "Conteúdo do RH") {
@@ -162,7 +147,6 @@ func TestMessageWithoutQuoteIsUnchanged(t *testing.T) {
 	t.Parallel()
 	c := newQuoteCase(t)
 	c.receive(c.sector.ID, text("IN-1", quoteContact, quotePhone, "Oi"))
-	// Citação vazia (o provedor não identificou a citada) vale como sem citação.
 	empty := text("IN-2", quoteContact, quotePhone, "Tudo bem?")
 	empty.Quote = &messaging.Quote{}
 	c.receive(c.sector.ID, empty)
@@ -204,7 +188,6 @@ func TestQuoteOfMediaShowsTypeAndNameWithoutTheFile(t *testing.T) {
 		sn := tc.snippet
 		c.receive(c.sector.ID, quoting(tc.id, "Sobre isto", "MIDIA-"+tc.id, &sn))
 	}
-	// A própria resposta pode ser uma mídia: a citação vale para qualquer tipo.
 	reply := quoting("IMG-REPLY", "Veja", "IN-1", textSnippet("Oi"))
 	reply.Type = messaging.TypeImage
 	reply.Media = &messaging.Media{Data: []byte("bytes da imagem"), MimeType: "image/jpeg"}
@@ -219,7 +202,6 @@ func TestQuoteOfMediaShowsTypeAndNameWithoutTheFile(t *testing.T) {
 		t.Fatalf("image reply = %v", m)
 	}
 	wantQuote(t, m["quote"].(map[string]any), float64(c.messageID(ticket, "IN-1")), "text", "Oi")
-	// Só o arquivo da resposta foi guardado; a mídia citada não é baixada nem guardada.
 	if n := c.Count("media_files"); n != files+1 {
 		t.Fatalf("media files = %d, want %d", n, files+1)
 	}
@@ -231,7 +213,6 @@ func TestRepeatedQuotedMessageIsRecordedOnce(t *testing.T) {
 	c.receive(c.sector.ID, text("IN-1", quoteContact, quotePhone, "Oi"))
 	msg := quoting("IN-2", "Isso", "IN-1", textSnippet("Oi"))
 	c.receive(c.sector.ID, msg)
-	// A reentrega, mesmo com outra citação, não muda nem duplica nada.
 	again := quoting("IN-2", "Isso", "OUTRA", nil)
 	c.receive(c.sector.ID, again)
 
@@ -242,8 +223,6 @@ func TestRepeatedQuotedMessageIsRecordedOnce(t *testing.T) {
 	wantQuote(t, c.quoteOf(ticket, "IN-2"), float64(c.messageID(ticket, "IN-1")), "text", "Oi")
 }
 
-// The database refuses a link to a message of another ticket, even if the code
-// did not check it.
 func TestDatabaseRefusesQuoteLinkToAnotherTicket(t *testing.T) {
 	t.Parallel()
 	c := newQuoteCase(t)
@@ -259,7 +238,6 @@ func TestDatabaseRefusesQuoteLinkToAnotherTicket(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "messages_quote_same_ticket") {
 		t.Fatalf("cross-ticket link error = %v, want messages_quote_same_ticket", err)
 	}
-	// Ligação ou trecho sem o identificador da citada também é recusado.
 	_, err = c.Pool.Exec(c.T.Context(), "update messages set quoted_type = 'text' where id = $1", c.messageID(a, "A-1"))
 	if err == nil || !strings.Contains(err.Error(), "messages_quote_external_id") {
 		t.Fatalf("snippet without id error = %v, want messages_quote_external_id", err)

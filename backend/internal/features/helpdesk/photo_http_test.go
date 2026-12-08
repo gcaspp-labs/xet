@@ -13,8 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/storage"
 )
 
-// newPhotoEnv returns the environment and the session of an agent, for the
-// tests of the contact picture.
 func newPhotoEnv(t *testing.T) (*testEnv, string) {
 	t.Helper()
 	e := newTestEnv(t, nil)
@@ -23,8 +21,6 @@ func newPhotoEnv(t *testing.T) (*testEnv, string) {
 	return e, e.Login(user.Email, testPassword)
 }
 
-// storePhotoFile writes a generated picture file and records its media row, as
-// the profile picture lookup does.
 func (e *testEnv) storePhotoFile(data []byte, mimeType string) int64 {
 	e.T.Helper()
 	key := storage.NewKey(time.Now())
@@ -41,8 +37,6 @@ func (e *testEnv) storePhotoFile(data []byte, mimeType string) int64 {
 	return id
 }
 
-// newContact creates a contact without phone or organization, as the message
-// of an unknown number does.
 func (e *testEnv) newContact(name string) int64 {
 	e.T.Helper()
 	var id int64
@@ -53,8 +47,6 @@ func (e *testEnv) newContact(name string) int64 {
 	return id
 }
 
-// contactWithPicture stores the thumbnail and the full picture of a new
-// contact and records the references and the provider id.
 func (e *testEnv) contactWithPicture(thumbnail, picture []byte) int64 {
 	e.T.Helper()
 	contactID := e.newContact("Ana Foto")
@@ -68,15 +60,11 @@ func (e *testEnv) contactWithPicture(thumbnail, picture []byte) int64 {
 	return contactID
 }
 
-// photoRoutes returns the two routes of the picture of the contact.
 func photoRoutes(contactID int64) (thumbnail, picture string) {
 	return fmt.Sprintf("/api/contacts/%d/photo/thumbnail", contactID),
 		fmt.Sprintf("/api/contacts/%d/photo", contactID)
 }
 
-// TestContactPhotoRoutes proves the API delivers the two files of the picture
-// to any logged user, with the type of the file, inline and private caching
-// (spec #482).
 func TestContactPhotoRoutes(t *testing.T) {
 	e, token := newPhotoEnv(t)
 
@@ -115,13 +103,10 @@ func TestContactPhotoRoutes(t *testing.T) {
 		}
 	}
 
-	// The version only keys the cache: another value serves the same file.
 	if status, _, body := e.get(picturePath+"?v=outra", token); status != http.StatusOK || !bytes.Equal(body, picture) {
 		t.Fatalf("other version: status %d, body %d bytes", status, len(body))
 	}
 
-	// Any logged user sees the picture: the contact register is shared by
-	// every sector.
 	other := e.Sector("Outro setor")
 	otherUser := e.User("bia@exemplo.com", db.UserRoleAgent, &other.ID)
 	otherToken := e.Login(otherUser.Email, testPassword)
@@ -129,7 +114,6 @@ func TestContactPhotoRoutes(t *testing.T) {
 		t.Fatalf("other sector: status %d, body %d bytes", status, len(body))
 	}
 
-	// Without a session, both routes answer 401.
 	for _, path := range []string{thumbnailPath, picturePath} {
 		if status, _, _ := e.get(path, ""); status != http.StatusUnauthorized {
 			t.Fatalf("%s without session: status %d", path, status)
@@ -137,8 +121,6 @@ func TestContactPhotoRoutes(t *testing.T) {
 	}
 }
 
-// TestContactPhotoWithoutPicture proves a contact without a picture answers
-// 404 on both routes, as the expected case and not a failure of the server.
 func TestContactPhotoWithoutPicture(t *testing.T) {
 	e, token := newPhotoEnv(t)
 
@@ -150,7 +132,6 @@ func TestContactPhotoWithoutPicture(t *testing.T) {
 		}
 	}
 
-	// An unknown contact answers the same 404.
 	unknownThumbnail, unknownPicture := photoRoutes(999999)
 	for _, path := range []string{unknownThumbnail, unknownPicture} {
 		if status, _, _ := e.get(path, token); status != http.StatusNotFound {
@@ -159,8 +140,6 @@ func TestContactPhotoWithoutPicture(t *testing.T) {
 	}
 }
 
-// TestContactPhotoFileMissing proves a contact whose stored file is gone
-// answers 404 for that file, while the other one still comes.
 func TestContactPhotoFileMissing(t *testing.T) {
 	e, token := newPhotoEnv(t)
 
@@ -187,7 +166,6 @@ func TestContactPhotoFileMissing(t *testing.T) {
 	if status, _, body := e.get(thumbnailPath, token); status != http.StatusOK || !bytes.Equal(body, thumbnail) {
 		t.Fatalf("thumbnail with the picture missing: status %d, body %d bytes", status, len(body))
 	}
-	// Only the full picture is gone: the thumbnail is still stored.
 	if _, err := e.Files.Open(e.T.Context(), thumbnailKey); err != nil {
 		t.Fatalf("thumbnail %s: %v", thumbnailKey, err)
 	}

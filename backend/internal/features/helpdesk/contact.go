@@ -12,10 +12,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// lockTicketsOfContact locks every open and pending ticket of the contact, in
-// the order of the closing and of the registration: the open ones before the
-// contact, the pending ones after them. Every one of them is announced when
-// the contact changes, because each one shows the contact.
 func lockTicketsOfContact(ctx context.Context, q *db.Queries, contactID int64) (open, pending []db.Ticket, err error) {
 	open, err = db.AsTickets(q.GetOpenTicketsOfContactForUpdate(ctx, contactID))
 	if err != nil {
@@ -28,7 +24,6 @@ func lockTicketsOfContact(ctx context.Context, q *db.Queries, contactID int64) (
 	return open, pending, nil
 }
 
-// announceTickets tells the sectors the tickets of the contact changed.
 func (s *Service) announceTickets(open, pending []db.Ticket) {
 	for _, t := range open {
 		s.hub.Publish(TicketChanged(t.SectorID, t.ID))
@@ -38,15 +33,6 @@ func (s *Service) announceTickets(open, pending []db.Ticket) {
 	}
 }
 
-// RegisterContact saves the contact through the registration form and gives
-// its organization to the open tickets of the contact that have none yet,
-// such as the ticket of an unknown number (spec.md, Órgãos e contatos).
-// Tickets that already have an organization keep it. The open tickets are
-// locked before the contact, in the same order as the closing, so the two
-// never wait on each other, and the pending ones after them. Every open and
-// pending ticket is announced, because each one shows the contact; the
-// pending ones only get the announcement: a pending ticket takes the
-// organization of the contact when it is resumed.
 func (s *Service) RegisterContact(ctx context.Context, actor auth.User, contactID int64, in directory.ContactInput) (directory.Contact, error) {
 	var (
 		contact directory.Contact
@@ -87,9 +73,6 @@ func (s *Service) RegisterContact(ctx context.Context, actor auth.User, contactI
 	return contact, nil
 }
 
-// SaveContactName saves only the name of an unregistered contact and announces
-// its open and pending tickets, which show the name. The open tickets are
-// locked before the contact, as in RegisterContact.
 func (s *Service) SaveContactName(ctx context.Context, contactID int64, name string) (directory.Contact, error) {
 	var (
 		contact directory.Contact

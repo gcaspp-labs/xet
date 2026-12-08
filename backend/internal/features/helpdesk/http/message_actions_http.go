@@ -16,14 +16,10 @@ type editMessageRequest struct {
 }
 
 type deleteMessageRequest struct {
-	ClientRequestID string `json:"clientRequestId" validate:"required,uuid"`
-	// Scope is "everyone" (in WhatsApp too) or "local" (hidden in the
-	// system for the whole sector, without going to WhatsApp).
-	Scope db.MessageDeletionScope `json:"scope" validate:"required,oneof=everyone local"`
+	ClientRequestID string                  `json:"clientRequestId" validate:"required,uuid"`
+	Scope           db.MessageDeletionScope `json:"scope" validate:"required,oneof=everyone local"`
 }
 
-// changedMessageResponse is the message right after an edit or deletion; the
-// panel reloads the conversation for the rest.
 type changedMessageResponse struct {
 	ID       int64             `json:"id"`
 	TicketID int64             `json:"ticketId"`
@@ -40,8 +36,6 @@ func toChangedMessageResponse(m db.Message) changedMessageResponse {
 	return out
 }
 
-// editMessage replaces the text or caption of a message sent through the
-// system, keeping the nickname recorded in the send.
 func (h *Handler) editMessage(w http.ResponseWriter, r *http.Request) {
 	messageID, ok := httpx.URLID(w, r, "messageID", "Mensagem não encontrada.")
 	if !ok {
@@ -58,8 +52,6 @@ func (h *Handler) editMessage(w http.ResponseWriter, r *http.Request) {
 	h.changeMessage(w, r, messageID, change)
 }
 
-// deleteMessage deletes a message sent through the system for everyone or
-// only in the system; the content is kept for the history.
 func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request) {
 	messageID, ok := httpx.URLID(w, r, "messageID", "Mensagem não encontrada.")
 	if !ok {

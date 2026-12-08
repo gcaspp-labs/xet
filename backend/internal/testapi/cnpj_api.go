@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// FakeCNPJAPI stands in for the CNPJ lookup API: it answers 404 to a CNPJ with
-// no response set and never lets a test reach the real service.
 type FakeCNPJAPI struct {
 	srv       *httptest.Server
 	mu        sync.Mutex
@@ -27,7 +25,6 @@ func newFakeCNPJAPI(t *testing.T) *FakeCNPJAPI {
 
 func (f *FakeCNPJAPI) URL() string { return f.srv.URL }
 
-// Respond sets the status and raw body answered for the CNPJ.
 func (f *FakeCNPJAPI) Respond(cnpj string, status int, body string) {
 	f.set(cnpj, func(w http.ResponseWriter) {
 		w.WriteHeader(status)
@@ -35,12 +32,10 @@ func (f *FakeCNPJAPI) Respond(cnpj string, status int, body string) {
 	})
 }
 
-// Drop makes the API close the connection without answering for the CNPJ.
 func (f *FakeCNPJAPI) Drop(cnpj string) {
 	f.set(cnpj, func(http.ResponseWriter) { panic(http.ErrAbortHandler) })
 }
 
-// Calls returns the CNPJs asked of the API so far.
 func (f *FakeCNPJAPI) Calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

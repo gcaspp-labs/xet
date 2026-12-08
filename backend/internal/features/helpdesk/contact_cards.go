@@ -13,9 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/nullable"
 )
 
-// storedContactCard is a card of a contact message as messages.contact_cards
-// keeps it (docs/data-model.md): what came in the message, with no link to the
-// contacts of the system.
 type storedContactCard struct {
 	Name         string               `json:"name"`
 	Organization *string              `json:"organization"`
@@ -27,11 +24,6 @@ type storedContactPhone struct {
 	WhatsAppID *string `json:"wa_id"`
 }
 
-// encodeContactCards returns the cards of a contact message to record, in
-// order. Names are trimmed and phones keep only their digits; a card without
-// name and a phone without digits are left out. Without any card left, ok is
-// false: the message is recorded as unsupported, as before cards were read,
-// so a provider that delivers a bad card never stops the reception.
 func encodeContactCards(in []messaging.ContactCard) (cards []byte, ok bool, err error) {
 	var stored []storedContactCard
 	for _, c := range in {
@@ -61,22 +53,17 @@ func encodeContactCards(in []messaging.ContactCard) (cards []byte, ok bool, err 
 	return cards, true, nil
 }
 
-// ContactCard is a card of a contact message, as the database recorded it:
-// the data of the card, with no link to the contacts of the system.
 type ContactCard struct {
 	Name         string
 	Organization *string
 	Phones       []ContactPhone
 }
 
-// ContactPhone is a phone of a card, only with the digits.
 type ContactPhone struct {
 	Phone      string
 	WhatsAppID *string
 }
 
-// ReadContactCards reads the recorded cards of a contact message; nil without
-// cards.
 func ReadContactCards(raw []byte) ([]ContactCard, error) {
 	if raw == nil {
 		return nil, nil
@@ -105,12 +92,6 @@ func onlyDigits(s string) string {
 	return b.String()
 }
 
-// cardOf returns the card of a contact of the directory to record in a
-// message: the name, the phone and the organization with its municipality
-// ("Órgão — Município"), never the nickname of anyone. It is taken from the
-// registration at the send and recorded with the message, so changing the
-// registration later does not change it. Only a registered contact with a
-// phone has a card.
 func (s *Service) cardOf(ctx context.Context, contactID int64) ([]byte, error) {
 	c, err := s.q.GetContactWithOrganization(ctx, contactID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -139,7 +120,6 @@ func (s *Service) cardOf(ctx context.Context, contactID int64) ([]byte, error) {
 	return cards, nil
 }
 
-// decodeContactCards reads the recorded cards as neutral cards.
 func decodeContactCards(raw []byte) ([]messaging.ContactCard, error) {
 	var stored []storedContactCard
 	if err := json.Unmarshal(raw, &stored); err != nil {
@@ -162,8 +142,6 @@ func decodeContactCards(raw []byte) ([]messaging.ContactCard, error) {
 	return out, nil
 }
 
-// sentCard is the recorded card of a contact message to send, read from the
-// message so a retry sends the same card.
 func sentCard(raw []byte) (messaging.ContactCard, error) {
 	cards, err := decodeContactCards(raw)
 	if err != nil {
@@ -175,8 +153,6 @@ func sentCard(raw []byte) (messaging.ContactCard, error) {
 	return cards[0], nil
 }
 
-// firstCardName is the name of the first card, the snippet of a quoted
-// contact message.
 func firstCardName(raw []byte) (string, error) {
 	card, err := sentCard(raw)
 	if err != nil {

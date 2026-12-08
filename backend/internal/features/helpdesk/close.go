@@ -14,11 +14,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// Closing is the closing form filled by the assignee. A nil StartedAt keeps
-// the automatic start (arrival of the first message) and a nil EndedAt ends
-// the ticket at the moment it is saved. AddSubject also adds the subject to the
-// list of the sector, and AddSolution the resolution to the list of the
-// subject, with the form.
 type Closing struct {
 	Subject          string
 	Resolution       string
@@ -32,9 +27,6 @@ type Closing struct {
 	AddSolution      bool
 }
 
-// ClosingForm is what the closing form shows before the assignee fills it:
-// the active modules and the subjects of the sector with their solutions, the modules of the contact
-// among them, the suggested organization and the automatic start.
 type ClosingForm struct {
 	Modules          []db.Module
 	Subjects         []Subject
@@ -43,10 +35,6 @@ type ClosingForm struct {
 	StartedAt        time.Time
 }
 
-// closingFormData loads what every closing form shows before it is filled: the
-// active modules of the sector, the modules of the contact among them and the
-// subjects of the sector with their solutions. Who may open the form and which
-// organization is suggested stay with each flow.
 func (s *Service) closingFormData(ctx context.Context, sectorID, contactID int64, startedAt time.Time) (ClosingForm, error) {
 	modules, err := s.q.ListActiveModules(ctx, sectorID)
 	if err != nil {
@@ -63,9 +51,6 @@ func (s *Service) closingFormData(ctx context.Context, sectorID, contactID int64
 	return ClosingForm{Modules: modules, Subjects: subjects, ContactModuleIDs: contactModules, StartedAt: startedAt}, nil
 }
 
-// ClosingForm returns the defaults of the closing form. The organization is
-// the one of the ticket or, when it has none yet, the main organization of
-// the contact (spec.md, Formulário de encerramento).
 func (s *Service) ClosingForm(ctx context.Context, actor auth.User, ticketID int64) (ClosingForm, error) {
 	t, err := s.accessible(ctx, actor, ticketID)
 	if err != nil {
@@ -93,9 +78,6 @@ func (s *Service) ClosingForm(ctx context.Context, actor auth.User, ticketID int
 	return form, nil
 }
 
-// Close ends a ticket in progress with the closing form. Only the assignee
-// closes, even supervisors and admins (spec.md). The fields, the modules and
-// the audit go in one transaction.
 func (s *Service) Close(ctx context.Context, actor auth.User, ticketID int64, in Closing) (db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, err
@@ -120,8 +102,6 @@ func (s *Service) Close(ctx context.Context, actor auth.User, ticketID int64, in
 		if err := recordTicket(ctx, q, ticket.ID, "ticket_closed", actor.ID, changes); err != nil {
 			return err
 		}
-		// O lançamento entra na mesma transação do encerramento (#418); o robô
-		// só é acordado depois do commit e nunca segura a resposta.
 		return launch.enqueue(ctx, q, ticket.ID)
 	})
 	if err != nil {
@@ -132,7 +112,6 @@ func (s *Service) Close(ctx context.Context, actor auth.User, ticketID int64, in
 	return ticket, nil
 }
 
-// normalizeClosing trims the form and checks the required fields.
 func normalizeClosing(in Closing) (Closing, error) {
 	in.Subject, in.Resolution = strings.TrimSpace(in.Subject), strings.TrimSpace(in.Resolution)
 	in.ModuleIDs = slices.Clone(in.ModuleIDs)
@@ -144,10 +123,6 @@ func normalizeClosing(in Closing) (Closing, error) {
 	return in, nil
 }
 
-// closeLocked closes the ticket inside the caller's transaction and returns
-// the changes for the audit. The ticket is locked, so no message or transfer
-// crosses the closing, and the contact is locked for share, so its
-// registration does not change meanwhile.
 func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID int64, in Closing) (db.Ticket, audit.Changes, error) {
 	t, err := db.AsTicket(q.GetTicketForUpdate(ctx, ticketID))
 	if err != nil {
@@ -167,8 +142,6 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 	if in.StartedAt != nil {
 		startedAt = *in.StartedAt
 	}
-	// The database clock decides the automatic end; an informed end is
-	// checked here and again by the tickets_ended_after_started constraint.
 	end := time.Now()
 	if in.EndedAt != nil {
 		if in.EndedAt.After(end) {
@@ -190,7 +163,6 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 		EndedAt:        in.EndedAt,
 	}))
 	if isConstraint(err, "tickets_ended_after_started") {
-		// The database clock ran behind the start checked above.
 		return db.Ticket{}, nil, ErrInvalidPeriod
 	}
 	if err != nil {
@@ -215,7 +187,6 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 	return ticket, changes, nil
 }
 
-// Modules returns the modules recorded when the ticket was closed.
 func (s *Service) Modules(ctx context.Context, actor auth.User, ticketID int64) ([]db.ListTicketModulesRow, error) {
 	if _, err := s.viewable(ctx, actor, ticketID); err != nil {
 		return nil, err

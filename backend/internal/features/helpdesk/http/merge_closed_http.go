@@ -10,13 +10,10 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// mergeIntoPendingRequest chooses the pending ticket the closed one goes to.
 type mergeIntoPendingRequest struct {
 	PendingTicketID int64 `json:"pendingTicketId" validate:"required"`
 }
 
-// mergeIntoPendingResponse answers with the ticket A that received the closed
-// one, which the screen opens in /atendimentos/<A>.
 type mergeIntoPendingResponse struct {
 	ID          int64           `json:"id"`
 	Protocol    string          `json:"protocol"`
@@ -25,8 +22,6 @@ type mergeIntoPendingResponse struct {
 	AssigneeID  *int64          `json:"assigneeId"`
 }
 
-// mergeIntoPending merges a closed ticket into a pending one of the same
-// contact and sector (#341, spec #332).
 func (h *Handler) mergeIntoPending(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -66,10 +61,6 @@ func (h *Handler) mergeIntoPending(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// mayMergeIntoPending tells whether the user may merge the closed ticket into a
-// pending one (#341, spec #332): the same people who correct it, and only while
-// its situation is resolved or cancelled and it was not registered by phone
-// (helpdesk.MergeRefusal). The pending choices come only with it.
 func mayMergeIntoPending(t db.GetTicketDetailRow, actor auth.User) bool {
 	if t.Status != db.TicketStatusClosed || !t.ClosureType.Valid {
 		return false

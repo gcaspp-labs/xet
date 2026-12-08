@@ -14,9 +14,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// PhoneRegistration is the closing data of a service given by phone, with
-// the start and the end of the call. AddSubject and AddSolution add the items
-// to the lists, as in the closing form.
 type PhoneRegistration struct {
 	ContactID        int64
 	OrganizationID   int64
@@ -31,11 +28,6 @@ type PhoneRegistration struct {
 	AddSolution      bool
 }
 
-// PhoneForm returns what the phone registration window starts with for a
-// contact in a sector: the same data of the closing form (spec #311), without
-// a ticket, since the registration is born closed. A contact of another sector
-// is not refused: the call may come from any client, and the modules shown are
-// the active ones of the sector.
 func (s *Service) PhoneForm(ctx context.Context, actor auth.User, sectorID, contactID int64) (ClosingForm, error) {
 	if !actor.CanAccessSector(sectorID) {
 		return ClosingForm{}, ErrForbidden
@@ -66,13 +58,6 @@ func (s *Service) PhoneForm(ctx context.Context, actor auth.User, sectorID, cont
 	return form, nil
 }
 
-// RegisterPhone records a service given by phone as a ticket born closed,
-// with channel phone, in the sector (spec #311). It does not pass through the
-// queue, sends nothing to the messaging provider and does not need the sector
-// number connected. An open WhatsApp ticket of the contact in the sector stays
-// as it is: the record is born closed, out of reach of the one open ticket per
-// contact and sector index. The client_request_id makes a repeated request,
-// even a concurrent one, return the same record.
 func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID int64, requestID pgtype.UUID, in PhoneRegistration) (db.Ticket, error) {
 	if t, err := s.q.GetTicketByClientRequestID(ctx, requestID); err == nil {
 		return repeatedPhone(t, actor, sectorID)
@@ -103,8 +88,6 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 	var launch automaticLegacyLaunch
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		// The registration of the contact does not change meanwhile. A missing
-		// contact has its own refusal in this flow.
 		if err := lockClosingContact(ctx, q, in.ContactID, in.OrganizationID); errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnknownContact
 		} else if err != nil {
@@ -127,7 +110,6 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 			EndedAt:         &in.EndedAt,
 		}))
 		if errors.Is(err, pgx.ErrNoRows) {
-			// A concurrent request with the same client_request_id committed first.
 			return errDuplicate
 		}
 		if err != nil {
@@ -156,8 +138,6 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		if err := recordTicket(ctx, q, ticket.ID, "ticket_phone_registered", actor.ID, changes); err != nil {
 			return err
 		}
-		// O registro por telefone também entra na fila do legado na mesma
-		// transação, quando a chave do automático está ligada (#418).
 		return launch.enqueue(ctx, q, ticket.ID)
 	})
 	if errors.Is(err, errDuplicate) {
@@ -175,8 +155,6 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 	return ticket, nil
 }
 
-// repeatedPhone returns the record of a repeated registration, refusing a
-// request ID used by another author or in another sector.
 func repeatedPhone(t db.Ticket, actor auth.User, sectorID int64) (db.Ticket, error) {
 	if t.Channel != db.TicketChannelPhone || t.SectorID != sectorID || t.ClosedByID == nil || *t.ClosedByID != actor.ID {
 		return db.Ticket{}, ErrRequestReused

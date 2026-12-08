@@ -11,7 +11,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// connectBook connects the sector number with this address book.
 func (e *testEnv) connectBook(sectorID int64, contacts ...messaging.SavedContact) {
 	e.T.Helper()
 	if err := e.WhatsApp.Connect(e.T.Context(), messaging.Account{SectorID: sectorID}); err != nil {
@@ -90,7 +89,6 @@ func TestSavedContactsShowOnlyNameAndPhone(t *testing.T) {
 	if fmt.Sprint(names(list)) != "[ana Zélia]" || list[0]["phone"] != "5511988880001" {
 		t.Fatalf("list: %v", list)
 	}
-	// Listar não cadastra ninguém: a importação é sempre uma ação manual.
 	if n := e.contactCount(); n != 0 {
 		t.Fatalf("contacts after listing: %d", n)
 	}
@@ -98,7 +96,6 @@ func TestSavedContactsShowOnlyNameAndPhone(t *testing.T) {
 		t.Fatalf("exists before importing: %v", list)
 	}
 
-	// Quem já existe é indicado, também pela variante do nono dígito.
 	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
 	org := e.Organization(e.Login("admin@exemplo.com", testPassword), "Prefeitura", "")
 	e.Contact(token, "Cadastrada", "551188880001", org, contab.ID)
@@ -123,8 +120,6 @@ func TestImportContacts(t *testing.T) {
 		messaging.SavedContact{Name: "Sem órgão", Phone: "5511988880004"},
 	)
 
-	// Selecionados, com órgão: ficam cadastrados e no setor do número. O telefone
-	// fora da agenda é ignorado; o cliente não tem como informar o nome.
 	body := e.importContacts(token, contab.ID, org, "5511988880001", "5511988880002", "5511988880002", "5511977770000")
 	wantCounts(t, body, 2, 0, 1)
 	maria := e.contactByPhone("5511988880001")
@@ -138,20 +133,17 @@ func TestImportContacts(t *testing.T) {
 		t.Fatalf("contacts: %d", n)
 	}
 
-	// Sem órgão: fica não cadastrado, para completar antes do encerramento.
 	wantCounts(t, e.importContacts(token, contab.ID, 0, "5511988880004"), 1, 0, 0)
 	semOrgao := e.contactByPhone("5511988880004")
 	if semOrgao.Registered || semOrgao.OrganizationID != nil {
 		t.Fatalf("without organization: %+v", semOrgao)
 	}
 
-	// Todos, de novo: não duplica e cria só quem faltava.
 	wantCounts(t, e.importContacts(token, contab.ID, 0, "5511988880001", "5511988880002", "5511988880003", "5511988880004"), 1, 3, 0)
 	if n := e.contactCount(); n != 4 {
 		t.Fatalf("contacts after repeating: %d", n)
 	}
 
-	// Um registro por importação, na entidade do setor, com quem importou.
 	actions, changes := e.AuditChanges("sector", contab.ID)
 	if fmt.Sprint(actions) != "[sector_connected contacts_imported contacts_imported contacts_imported]" {
 		t.Fatalf("audit actions: %v", actions)
@@ -167,7 +159,6 @@ func TestImportContacts(t *testing.T) {
 	if *logs[1].ActorID != ana.ID {
 		t.Fatalf("audit actor: %d", *logs[1].ActorID)
 	}
-	// O vínculo só é auditado quando é novo.
 	if actions, _ := e.AuditChanges("contact", maria.ID); fmt.Sprint(actions) != "[contact_sector_linked]" {
 		t.Fatalf("contact audit: %v", actions)
 	}
@@ -226,13 +217,11 @@ func TestImportKeepsExistingContact(t *testing.T) {
 		t.Fatalf("audit actor: %d", *logs[1].ActorID)
 	}
 
-	// Importar de novo não muda nada: nem novo vínculo, nem nova auditoria.
 	wantCounts(t, e.importContacts(token, rh.ID, orgB, "551187650001"), 0, 1, 0)
 	if actions, _ := e.AuditChanges("contact", withNinth); len(actions) != 2 {
 		t.Fatalf("audit after repeating: %v", actions)
 	}
 
-	// O mesmo número com e sem o nono dígito na agenda vira um único contato.
 	e.WhatsApp.SetSavedContacts(rh.ID,
 		messaging.SavedContact{Name: "Nova com nono", Phone: "5511987650009"},
 		messaging.SavedContact{Name: "Nova sem nono", Phone: "551187650009"},
@@ -272,7 +261,6 @@ func TestImportContactsPermissions(t *testing.T) {
 		t.Errorf("anonymous import: status %d", resp.Status)
 	}
 
-	// O administrador escolhe o setor; atendente e supervisor usam o próprio.
 	wantCounts(t, e.importContacts(e.Login("admin@exemplo.com", testPassword), rh.ID, 0, book.Phone), 1, 0, 0)
 	e.connectBook(contab.ID, messaging.SavedContact{Name: "João", Phone: "5511988880002"}, messaging.SavedContact{Name: "Pedro", Phone: "5511988880003"})
 	wantCounts(t, e.importContacts(e.Login("ana@exemplo.com", testPassword), contab.ID, 0, "5511988880002"), 1, 0, 0)
@@ -289,7 +277,6 @@ func TestImportContactsRefusals(t *testing.T) {
 	importPath := listPath + "/import"
 	phone := "5511988880001"
 
-	// Número desconectado: nem lista, nem importa.
 	disconnected := "Número desconectado. Reconecte pelo QR code."
 	if resp := e.Do(http.MethodGet, listPath, token, nil); resp.Status != http.StatusConflict || resp.Body["error"] != disconnected {
 		t.Errorf("disconnected list: %d %v", resp.Status, resp.Body)
@@ -302,7 +289,6 @@ func TestImportContactsRefusals(t *testing.T) {
 	if resp := e.Do(http.MethodPost, importPath, token, map[string]any{"phones": []string{}}); resp.Status != http.StatusUnprocessableEntity {
 		t.Errorf("nothing chosen: %d %v", resp.Status, resp.Body)
 	}
-	// Órgão inexistente é recusado mesmo quando o telefone já existe.
 	if resp := e.Do(http.MethodPost, importPath, token, map[string]any{"phones": []string{phone}, "organizationId": 999999}); resp.Status != http.StatusNotFound {
 		t.Errorf("unknown organization: %d %v", resp.Status, resp.Body)
 	}
@@ -314,7 +300,6 @@ func TestImportContactsRefusals(t *testing.T) {
 	}
 }
 
-// Provider without an address book, like the official API may be: only the common contract.
 type providerWithoutBook struct{ messaging.Provider }
 
 func TestImportContactsWithoutContactBook(t *testing.T) {
@@ -339,7 +324,6 @@ func TestImportContactsWithoutContactBook(t *testing.T) {
 	}
 }
 
-// Uma falha no meio desfaz a importação inteira, inclusive a auditoria.
 func TestImportContactsIsAtomic(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -348,7 +332,6 @@ func TestImportContactsIsAtomic(t *testing.T) {
 	token := e.Login("ana@exemplo.com", testPassword)
 	e.connectBook(contab.ID,
 		messaging.SavedContact{Name: "Maria", Phone: "5511988880001"},
-		// O byte nulo não é aceito pelo PostgreSQL, e o telefone vem depois do de Maria.
 		messaging.SavedContact{Name: "João\x00", Phone: "5511988880002"},
 	)
 	resp := e.Do(http.MethodPost, fmt.Sprintf("/api/sectors/%d/saved-contacts/import", contab.ID), token,
@@ -403,8 +386,6 @@ func TestImportContactsConcurrently(t *testing.T) {
 	}
 }
 
-// O mesmo número, com e sem o nono dígito, importado em setores diferentes enquanto
-// uma mensagem chega, vira um único contato.
 func TestPhoneVariantsDoNotRace(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

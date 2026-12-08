@@ -31,11 +31,9 @@ func TestOrganizationsRequireSupervisorOrAdmin(t *testing.T) {
 	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/organizations/%d", orgID), agent, body); resp.Status != http.StatusForbidden {
 		t.Errorf("agent update: status %d, want 403", resp.Status)
 	}
-	// Atendentes consultam os órgãos para vincular contatos.
 	if list := e.DoPageItems("/api/organizations", agent); len(list) != 2 {
 		t.Errorf("agent list: %v", list)
 	}
-	// Também abrem um órgão pelo id, como o filtro de contatos guardado no endereço.
 	got := e.Do(http.MethodGet, fmt.Sprintf("/api/organizations/%d", orgID), agent, nil)
 	municipality, _ := got.Body["municipality"].(map[string]any)
 	if got.Status != http.StatusOK || got.Body["name"] != "Prefeitura de Itu" || municipality["name"] != "Itu" {
@@ -87,13 +85,13 @@ func TestOrganizationCNPJValidation(t *testing.T) {
 	}
 
 	invalid := []string{
-		"11.222.333/0001-82", // segundo dígito verificador errado
-		"11.222.333/0001-91", // primeiro dígito verificador errado
-		"12.ABC.345/01DE-3A", // dígito verificador com letra
+		"11.222.333/0001-82",
+		"11.222.333/0001-91",
+		"12.ABC.345/01DE-3A",
 		"00000000000000",
 		"11111111111111",
-		"1122233300018",   // 13 caracteres
-		"112223330001810", // 15 caracteres
+		"1122233300018",
+		"112223330001810",
 		"11.222.333/0001-8!",
 	}
 	for _, cnpj := range invalid {
@@ -103,7 +101,6 @@ func TestOrganizationCNPJValidation(t *testing.T) {
 		}
 	}
 
-	// CNPJ é opcional e único quando informado, mesmo com outra formatação.
 	noCNPJ := e.Do(http.MethodPost, "/api/organizations", token, map[string]any{"municipalityId": itu, "name": "Sem CNPJ", "cnpj": "  "})
 	if noCNPJ.Status != http.StatusCreated || noCNPJ.Body["cnpj"] != nil {
 		t.Fatalf("without cnpj: status %d, body %v", noCNPJ.Status, noCNPJ.Body)
@@ -200,7 +197,6 @@ func TestOrganizationRequiresExistingMunicipality(t *testing.T) {
 		t.Fatalf("change municipality: status %d, body %v", moved.Status, moved.Body)
 	}
 
-	// A auditoria guarda o município, no cadastro e na troca; salvar igual não grava.
 	same := e.Do(http.MethodPut, path, token, map[string]any{"name": "Prefeitura", "municipalityId": salto})
 	municipality, _ = same.Body["municipality"].(map[string]any)
 	if same.Status != http.StatusOK || municipality["name"] != "Salto" {
@@ -218,8 +214,6 @@ func TestOrganizationRequiresExistingMunicipality(t *testing.T) {
 	}
 }
 
-// O nome não se repete no município, sem diferenciar maiúsculas e acentos, e o
-// mesmo nome vale em outra cidade.
 func TestOrganizationNameIsUniqueInMunicipality(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -246,7 +240,6 @@ func TestOrganizationNameIsUniqueInMunicipality(t *testing.T) {
 		t.Fatalf("other city: status %d, body %v", other.Status, other.Body)
 	}
 
-	// Na edição, tanto pelo nome quanto pela troca de município.
 	path := fmt.Sprintf("/api/organizations/%d", id(other.Body))
 	if resp := e.Do(http.MethodPut, path, token, map[string]any{"name": "Câmara Municipal", "municipalityId": itu}); resp.Status != http.StatusConflict {
 		t.Errorf("move to a city with the name: status %d, want 409", resp.Status)
@@ -260,7 +253,6 @@ func TestOrganizationNameIsUniqueInMunicipality(t *testing.T) {
 		t.Errorf("rename to a repeated name: status %d, want 409", resp.Status)
 	}
 
-	// Pedidos simultâneos: o banco decide, e os demais recebem a resposta clara.
 	const attempts = 8
 	statuses := make([]int, attempts)
 	var wg sync.WaitGroup

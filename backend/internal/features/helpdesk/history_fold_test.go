@@ -7,11 +7,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/testdb"
 )
 
-// TestHistoryFoldMatchesUnaccent keeps the folded table in line with the
-// database. The excerpt of the search is found in the text as it was written,
-// so the app folds the characters itself; it has to fold them the same way
-// lower(unaccent()) does, or the term is found in the database and not in the
-// text.
 func TestHistoryFoldMatchesUnaccent(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := t.Context()
@@ -29,9 +24,6 @@ func TestHistoryFoldMatchesUnaccent(t *testing.T) {
 	}
 }
 
-// historyFoldRunes returns every character the test compares: the keys of the
-// folded table, the whole Latin-1 Supplement block and the whole Latin
-// Extended-A block.
 func historyFoldRunes() []rune {
 	seen := make(map[rune]bool, len(historyFolded)+256)
 	for r := range historyFolded {

@@ -9,8 +9,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// messageChangeResponse is a version of a message (kind "original" or "edit",
-// with its content) or its deletion (kind "deletion", with the scope).
 type messageChangeResponse struct {
 	ID     int64                    `json:"id"`
 	Kind   db.MessageChangeKind     `json:"kind"`
@@ -21,8 +19,6 @@ type messageChangeResponse struct {
 	At     time.Time                `json:"at"`
 }
 
-// listMessageChanges answers the history of versions and deletion of one
-// message, read only.
 func (h *Handler) listMessageChanges(w http.ResponseWriter, r *http.Request) {
 	messageID, ok := httpx.URLID(w, r, "messageID", "Mensagem não encontrada.")
 	if !ok {

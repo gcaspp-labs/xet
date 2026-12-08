@@ -15,11 +15,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
-// Organization is an organization with the name of its municipality.
 type Organization = db.GetOrganizationRow
 
-// OrganizationInput holds the editable fields of an organization. An empty
-// CNPJ means the organization has none; an empty legacy code clears it.
 type OrganizationInput struct {
 	Name           string
 	CNPJ           string
@@ -49,7 +46,6 @@ func (in OrganizationInput) normalize() (string, *string, *string, error) {
 	return name, &cnpj, legacyCode, nil
 }
 
-// ListMunicipalities returns the municipalities by name, for the organization form.
 func (s *Service) ListMunicipalities(ctx context.Context) ([]db.ListMunicipalitiesRow, error) {
 	rows, err := s.q.ListMunicipalities(ctx)
 	if err != nil {
@@ -58,8 +54,6 @@ func (s *Service) ListMunicipalities(ctx context.Context) ([]db.ListMunicipaliti
 	return rows, nil
 }
 
-// ListMunicipalitiesWithOrganizations returns the municipalities that have an
-// organization, for the contact filter.
 func (s *Service) ListMunicipalitiesWithOrganizations(ctx context.Context) ([]db.ListMunicipalitiesWithOrganizationsRow, error) {
 	rows, err := s.q.ListMunicipalitiesWithOrganizations(ctx)
 	if err != nil {
@@ -68,22 +62,14 @@ func (s *Service) ListMunicipalitiesWithOrganizations(ctx context.Context) ([]db
 	return rows, nil
 }
 
-// Columns the organization list sorts by: the name (the default), the
-// municipality and the CNPJ.
 const (
 	SortOrganizationName = "name"
 	SortMunicipality     = "municipality"
 	SortCNPJ             = "cnpj"
 )
 
-// OrganizationSortColumns are the columns the organization list accepts in ?sort=.
 var OrganizationSortColumns = []string{SortOrganizationName, SortMunicipality, SortCNPJ}
 
-// SearchOrganizations finds a page of the organizations by the words of the
-// query, each one matching the name, the municipality or the CNPJ, in the
-// municipality, if any; an empty query lists them all. It returns the total the
-// filter finds and the page actually returned: the last one when the request
-// goes past it.
 func (s *Service) SearchOrganizations(ctx context.Context, query string, municipalityID int64, page paging.Request) ([]Organization, int64, paging.Request, error) {
 	p := newOrganizationSearchPatterns(query)
 	total, err := s.q.CountOrganizations(ctx, db.CountOrganizationsParams{
@@ -114,8 +100,6 @@ func (s *Service) SearchOrganizations(ctx context.Context, query string, municip
 	return orgs, total, page, nil
 }
 
-// organizationConstraintError converts organization constraint violations
-// into domain errors.
 func organizationConstraintError(op string, err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -135,7 +119,6 @@ func organizationConstraintError(op string, err error) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// CreateOrganization registers an organization and its audit log in one transaction.
 func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in OrganizationInput) (Organization, error) {
 	name, cnpj, legacyCode, err := in.normalize()
 	if err != nil {
@@ -168,9 +151,6 @@ func (s *Service) CreateOrganization(ctx context.Context, actorID int64, in Orga
 	return org, nil
 }
 
-// UpdateOrganization changes the name, CNPJ and municipality of an
-// organization, locking its row and recording what changed in the same
-// transaction.
 func (s *Service) UpdateOrganization(ctx context.Context, actorID, id int64, in OrganizationInput) (Organization, error) {
 	name, cnpj, legacyCode, err := in.normalize()
 	if err != nil {
@@ -212,7 +192,6 @@ func (s *Service) UpdateOrganization(ctx context.Context, actorID, id int64, in 
 	return org, nil
 }
 
-// GetOrganization returns one organization with its municipality.
 func (s *Service) GetOrganization(ctx context.Context, id int64) (Organization, error) {
 	org, err := s.q.GetOrganization(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {

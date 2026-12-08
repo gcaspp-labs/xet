@@ -25,9 +25,7 @@ type historyResponse struct {
 	OrganizationName *string          `json:"organizationName"`
 	MunicipalityName *string          `json:"municipalityName"`
 	AssigneeName     *string          `json:"assigneeName"`
-	// Match tells where the search term of the history appeared; nil without
-	// a search.
-	Match *matchResponse `json:"match"`
+	Match            *matchResponse   `json:"match"`
 }
 
 type matchResponse struct {
@@ -53,7 +51,6 @@ func writeHistory(w http.ResponseWriter, rows []helpdesk.HistoryEntry, total int
 	httpx.WriteJSON(w, http.StatusOK, paging.NewPage(out, total, page))
 }
 
-// contactHistory lists the tickets of the contact in the sectors of the user.
 func (h *Handler) contactHistory(w http.ResponseWriter, r *http.Request) {
 	contactID, ok := httpx.URLID(w, r, "contactID", "Contato não encontrado.")
 	if !ok {
@@ -67,7 +64,6 @@ func (h *Handler) contactHistory(w http.ResponseWriter, r *http.Request) {
 	writeHistory(w, rows, total, page)
 }
 
-// organizationHistory lists the tickets of the organization in the sectors of the user.
 func (h *Handler) organizationHistory(w http.ResponseWriter, r *http.Request) {
 	organizationID, ok := httpx.URLID(w, r, "organizationID", "Órgão não encontrado.")
 	if !ok {

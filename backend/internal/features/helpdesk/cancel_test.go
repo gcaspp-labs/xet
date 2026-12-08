@@ -14,7 +14,6 @@ func (e *testEnv) cancel(ticketID int64, token, reason string) response {
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/cancel", ticketID), token, map[string]any{"reason": reason})
 }
 
-// cancelled reads the columns the cancellation writes.
 type cancelled struct {
 	status, closure      string
 	assignee, closedBy   *int64
@@ -43,7 +42,6 @@ func TestCancelFromTheQueueWithoutAssigning(t *testing.T) {
 	e := c.e
 	bia := e.userID("bia@exemplo.com")
 
-	// Contato não cadastrado e sem órgão, na fila: quem é do setor cancela sem assumir.
 	events := e.subscribe(c.supToken)
 	resp := e.cancel(c.ticket.ID, c.biaToken, "  Golpe do falso boleto.  ")
 	if resp.Status != http.StatusOK || resp.Body["status"] != "closed" {
@@ -64,7 +62,6 @@ func TestCancelFromTheQueueWithoutAssigning(t *testing.T) {
 		t.Fatalf("closing data recorded: %+v", got)
 	}
 
-	// A auditoria grava o motivo e a origem na fila.
 	actions, changes := c.ticketActions()
 	if len(actions) != 1 || actions[0] != "ticket_cancelled" {
 		t.Fatalf("audit actions = %v", actions)
@@ -76,13 +73,11 @@ func TestCancelFromTheQueueWithoutAssigning(t *testing.T) {
 		t.Fatalf("changes = %v", last)
 	}
 
-	// A conversa mostra quem cancelou e o motivo, sem espaços nas pontas.
 	logs := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/assignments", c.ticket.ID), c.anaToken)
 	if len(logs) != 1 || logs[0]["action"] != "ticket_cancelled" || logs[0]["reason"] != "Golpe do falso boleto." ||
 		logs[0]["actor"].(map[string]any)["id"] != float64(bia) {
 		t.Fatalf("logs = %v", logs)
 	}
-	// Detalhes, histórico e atendimentos identificam o cancelado.
 	detail := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", c.ticket.ID), c.anaToken, nil)
 	if detail.Status != http.StatusOK || detail.Body["closureType"] != "cancelled" {
 		t.Fatalf("detail: status %d, body %v", detail.Status, detail.Body)
@@ -149,7 +144,6 @@ func TestCancelPermissions(t *testing.T) {
 			if resp := e.cancel(c.ticket.ID, token(c), "Engano."); resp.Status != http.StatusOK {
 				t.Fatalf("status %d, body %v", resp.Status, resp.Body)
 			}
-			// O responsável continua o mesmo e quem cancelou fica registrado.
 			got := e.cancelled(c.ticket.ID)
 			if got.closure != "cancelled" || *got.assignee != c.ana.ID || !got.assignedSet {
 				t.Fatalf("ticket = %+v", got)
@@ -162,8 +156,6 @@ func TestCancelPermissions(t *testing.T) {
 	}
 }
 
-// O motivo do cancelamento é opcional (#395): a janela e o X da fila cancelam
-// sem motivo, e a auditoria grava o motivo só quando alguém escreve.
 func TestCancelReasonIsOptional(t *testing.T) {
 	t.Parallel()
 
@@ -182,8 +174,6 @@ func TestCancelReasonIsOptional(t *testing.T) {
 			if got := e.cancelled(c.ticket.ID); got.status != "closed" || got.closure != "cancelled" {
 				t.Fatalf("ticket = %+v", got)
 			}
-			// Sem motivo, a auditoria fica com o motivo vazio e a conversa mostra
-			// só quem cancelou e quando.
 			if reason := e.auditReason(c.ticket.ID, "ticket_cancelled"); reason != nil && *reason != "" {
 				t.Fatalf("audit reason = %q", *reason)
 			}
@@ -208,8 +198,6 @@ func TestCancelReasonIsOptional(t *testing.T) {
 	})
 }
 
-// O banco também aceita o cancelamento sem motivo e continua exigindo o motivo
-// na correção e no pendente.
 func TestCancelWithoutReasonInTheDatabase(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -228,7 +216,6 @@ func TestCancelWithoutReasonInTheDatabase(t *testing.T) {
 			t.Fatalf("%s without reason accepted by the database", action)
 		}
 	}
-	// E exige os dados do encerramento de quem não foi cancelado.
 	_, err := e.Pool.Exec(t.Context(), `
 		update tickets set status = 'closed', assignee_id = $2, closed_by_id = $2, closure_type = 'resolved', closed_at = now(), ended_at = now()
 		where id = $1`, c.ticket.ID, c.ana.ID)
@@ -294,8 +281,6 @@ func TestMessageAfterCancellingOpensNewTicket(t *testing.T) {
 	}
 }
 
-// Quem não é responsável só cancela se chegar antes de quem assume: sempre
-// exatamente uma das duas ações vence, e o chamado fica coerente com ela.
 func TestCancelDoesNotCrossAssigning(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -355,8 +340,6 @@ func TestConcurrentCancellingCancelsOnce(t *testing.T) {
 	}
 }
 
-// A mensagem que chega durante o cancelamento entra no chamado antes dele ou
-// abre outro; nunca entra no chamado cancelado depois de finalizado.
 func TestCancelDoesNotCrossNewMessage(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

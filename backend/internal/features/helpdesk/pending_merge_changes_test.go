@@ -15,10 +15,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// holdContact locks the contact, which the merge locks last: the merge then
-// waits with both tickets locked, and an action of the customer that arrives
-// meanwhile reads the message still in the new ticket. The returned function
-// releases the contact.
 func (e *testEnv) holdContact(contactID int64) func() {
 	e.T.Helper()
 	ctx := e.T.Context()
@@ -41,7 +37,6 @@ func (e *testEnv) holdContact(contactID int64) func() {
 	}
 }
 
-// waitTicketLock waits until someone holds the lock of the ticket.
 func (e *testEnv) waitTicketLock(ticketID int64) {
 	e.T.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -61,7 +56,6 @@ func (e *testEnv) waitTicketLock(ticketID int64) {
 	}
 }
 
-// eventCounts reads n events of the sector, counting each one.
 func (e *testEnv) eventCounts(conn *websocket.Conn, n int) map[helpdesk.Event]int {
 	e.T.Helper()
 	counts := map[helpdesk.Event]int{}
@@ -71,8 +65,6 @@ func (e *testEnv) eventCounts(conn *websocket.Conn, n int) map[helpdesk.Event]in
 	return counts
 }
 
-// A reação do cliente que chega enquanto a mesclagem move as mensagens é
-// gravada na mensagem, agora em A, e o aviso é o de A.
 func TestConcurrentCustomerReactionAndResumePending(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -90,8 +82,6 @@ func TestConcurrentCustomerReactionAndResumePending(t *testing.T) {
 			var merged response
 			errs := make(chan error, 1)
 			wg.Go(func() { merged = e.resumePending(b.ID, c.anaToken, a.ID) })
-			// A e B já estão travados pela mesclagem; a reação lê a mensagem
-			// ainda em B e espera o chamado.
 			e.waitTicketLock(b.ID)
 			wg.Go(func() {
 				errs <- e.WhatsApp.React(e.T.Context(), c.sector.ID, messaging.ReactionReceived{
@@ -121,7 +111,6 @@ func TestConcurrentCustomerReactionAndResumePending(t *testing.T) {
 				t.Fatalf("messages left in the merged ticket = %+v", got)
 			}
 
-			// A mesclagem avisa A e B; a reação avisa A, onde a mensagem está.
 			counts := e.eventCounts(events, 3)
 			toA, toB := helpdesk.TicketChanged(c.sector.ID, a.ID), helpdesk.TicketChanged(c.sector.ID, b.ID)
 			if counts[toA] != 2 || counts[toB] != 1 {
@@ -131,8 +120,6 @@ func TestConcurrentCustomerReactionAndResumePending(t *testing.T) {
 	}
 }
 
-// A edição do cliente que chega enquanto a mesclagem move as mensagens é
-// gravada na mensagem, agora em A, e o aviso é o de A.
 func TestConcurrentCustomerEditAndResumePending(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -179,7 +166,6 @@ func TestConcurrentCustomerEditAndResumePending(t *testing.T) {
 				t.Fatalf("messages left in the merged ticket = %+v", got)
 			}
 
-			// A mesclagem avisa A e B; a edição avisa A, onde a mensagem está.
 			counts := e.eventCounts(events, 3)
 			toA, toB := helpdesk.TicketChanged(c.sector.ID, a.ID), helpdesk.TicketChanged(c.sector.ID, b.ID)
 			if counts[toA] != 2 || counts[toB] != 1 {

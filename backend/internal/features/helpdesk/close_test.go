@@ -11,14 +11,12 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 )
 
-// closing is a conversation in progress with Ana, whose contact is not yet
-// registered, and the modules of the sector.
 type closing struct {
 	conversation
-	org      int64 // main organization used to register the contact
+	org      int64
 	modules  []int64
-	inactive int64 // inactive module of the sector
-	rhModule int64 // module of another sector
+	inactive int64
+	rhModule int64
 }
 
 func newClosing(t *testing.T) closing {
@@ -54,7 +52,6 @@ func newClosing(t *testing.T) closing {
 	return c
 }
 
-// register links the contact of the ticket to the organization.
 func (c closing) register() {
 	c.e.T.Helper()
 	resp := c.e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", c.ticket.ContactID), c.anaToken,
@@ -97,7 +94,6 @@ func TestCloseRecordsTheClosingForm(t *testing.T) {
 	c.register()
 	other := e.Organization(c.supToken, "Câmara de Campinas", "")
 
-	// O formulário começa com os módulos ativos do setor, o órgão do contato e o início automático.
 	resp := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d/closing-form", c.ticket.ID), c.anaToken, nil)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("closing form: status %d", resp.Status)
@@ -115,7 +111,6 @@ func TestCloseRecordsTheClosingForm(t *testing.T) {
 		t.Fatalf("form start = %v, arrived %v", form["startedAt"], c.ticket.ArrivedAt)
 	}
 
-	// O atendente troca o órgão só para o chamado e corrige o início e o fim.
 	newStart := c.ticket.ArrivedAt.Add(-30 * time.Minute).Truncate(time.Minute)
 	newEnd := time.Now().Add(-time.Minute).Truncate(time.Minute)
 	events := e.subscribe(c.supToken)
@@ -144,7 +139,6 @@ func TestCloseRecordsTheClosingForm(t *testing.T) {
 		t.Fatalf("closed ticket: org %d, by %d, type %s, subject %s, start %v, end %v, closed %v",
 			org, closedBy, closureType, subject, startedAt, endedAt, closedAt)
 	}
-	// A troca de órgão vale só para o chamado.
 	var contactOrg int64
 	if err := e.Pool.QueryRow(t.Context(), "select organization_id from contacts where id = $1", c.ticket.ContactID).Scan(&contactOrg); err != nil {
 		t.Fatal(err)
@@ -153,7 +147,6 @@ func TestCloseRecordsTheClosingForm(t *testing.T) {
 		t.Fatalf("contact organization changed to %d", contactOrg)
 	}
 
-	// Os módulos e os horários ficam no detalhe do chamado.
 	recorded := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/modules", c.ticket.ID), c.biaToken)
 	if len(recorded) != 2 || recorded[0]["name"] != "Folha" || recorded[1]["name"] != "Patrimônio" {
 		t.Fatalf("ticket modules = %v", recorded)
@@ -164,19 +157,16 @@ func TestCloseRecordsTheClosingForm(t *testing.T) {
 		t.Fatalf("detail = %v", detail)
 	}
 
-	// A conversa mostra o encerramento, com quem encerrou.
 	logs := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/assignments", c.ticket.ID), c.biaToken)
 	if len(logs) != 2 || logs[1]["action"] != "ticket_closed" || logs[1]["actor"].(map[string]any)["name"] != "ana@exemplo.com" {
 		t.Fatalf("timeline = %v", logs)
 	}
 
-	// A auditoria registra o encerramento com os horários e o órgão alterados.
 	actions, changes := c.ticketActions()
 	if len(actions) != 3 || actions[1] != "ticket_organization_linked" || actions[2] != "ticket_closed" {
 		t.Fatalf("audit actions = %v", actions)
 	}
 	closed := changes[2]
-	// O cadastro do contato deu ao chamado o órgão principal; o encerramento o trocou.
 	if closed["status"]["to"] != "closed" || closed["organization_id"]["from"] != float64(c.org) ||
 		closed["organization_id"]["to"] != float64(other) || closed["subject"]["to"] != "Contracheque" {
 		t.Fatalf("closing changes = %v", closed)
@@ -191,7 +181,6 @@ func TestCloseRecordsTheClosingForm(t *testing.T) {
 		t.Fatalf("module changes = %v", closed["module_ids"])
 	}
 
-	// Encerrado, ninguém responde nem encerra de novo.
 	if resp := e.sendText(c.ticket.ID, c.anaToken, requestA, "Mais alguma coisa?"); resp.Status != http.StatusConflict {
 		t.Fatalf("send after closing: status %d", resp.Status)
 	}
@@ -217,7 +206,6 @@ func TestCloseWithAutomaticTimes(t *testing.T) {
 	if !startedAt.Equal(c.ticket.ArrivedAt) || endedAt.Before(before.Add(-time.Second)) {
 		t.Fatalf("start %v (arrived %v), end %v", startedAt, c.ticket.ArrivedAt, endedAt)
 	}
-	// Sem alteração, o início não aparece como alterado nem o órgão como trocado.
 	_, changes := c.ticketActions()
 	if _, ok := changes[2]["started_at"]; ok {
 		t.Fatalf("unchanged start recorded: %v", changes[2])
@@ -261,7 +249,6 @@ func TestCloseRequiresTheCompleteForm(t *testing.T) {
 		t.Fatalf("ticket_modules rows = %d", n)
 	}
 
-	// Módulo repetido conta uma vez.
 	resp := e.closeForm(c.ticket.ID, c.anaToken, with(form, "moduleIds", []int64{c.modules[0], c.modules[0]}))
 	if resp.Status != http.StatusOK {
 		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
@@ -294,13 +281,11 @@ func TestOnlyTheAssigneeCloses(t *testing.T) {
 		t.Fatalf("without session: status %d", resp.Status)
 	}
 
-	// Chamado na fila não é encerrado: é assumido.
 	queued := e.queuedTicket(c.sector.ID, "MSG-2", "5511977776666")
 	if resp := e.closeForm(queued.ID, c.anaToken, c.form(c.org)); resp.Status != http.StatusConflict {
 		t.Fatalf("queued ticket: status %d", resp.Status)
 	}
 
-	// Após a transferência, encerra o novo responsável, e o anterior não.
 	bia := e.userID("bia@exemplo.com")
 	if resp := e.transfer(c.ticket.ID, bia, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d", resp.Status)
@@ -325,7 +310,6 @@ func TestUnknownNumberMustBeRegisteredBeforeClosing(t *testing.T) {
 	c := newClosing(t)
 	e := c.e
 
-	// Sem cadastro, o formulário não sugere órgão e o encerramento é recusado.
 	form := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d/closing-form", c.ticket.ID), c.anaToken, nil).Body
 	if form["organization"] != nil {
 		t.Fatalf("organization suggested for an unknown number: %v", form["organization"])
@@ -338,7 +322,6 @@ func TestUnknownNumberMustBeRegisteredBeforeClosing(t *testing.T) {
 		t.Fatalf("ticket = %+v", got)
 	}
 
-	// Cadastrado e vinculado a um órgão, o formulário sugere esse órgão e o chamado encerra.
 	c.register()
 	form = e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d/closing-form", c.ticket.ID), c.anaToken, nil).Body
 	if form["organization"] == nil || form["organization"].(map[string]any)["id"] != float64(c.org) {
@@ -363,7 +346,6 @@ func TestMessageAfterClosingByTheFormOpensNewTicket(t *testing.T) {
 	if len(tickets) != 2 || tickets[0].ID != c.ticket.ID || tickets[0].Status != "closed" || tickets[1].Status != "queued" {
 		t.Fatalf("tickets = %+v", tickets)
 	}
-	// O novo chamado já nasce com o órgão do contato cadastrado; o anterior fica no histórico.
 	if tickets[1].OrganizationID == nil || *tickets[1].OrganizationID != c.org {
 		t.Fatalf("new ticket organization = %v", tickets[1].OrganizationID)
 	}
@@ -421,7 +403,6 @@ func TestRegisteringContactLinksOpenTicketsWithoutOrganization(t *testing.T) {
 	}
 	events := e.subscribe(c.supToken)
 
-	// O cadastro dá o órgão ao chamado aberto, com auditoria e aviso ao setor.
 	c.register()
 	if ev := e.nextEvent(events); ev != helpdesk.TicketChanged(c.sector.ID, c.ticket.ID) {
 		t.Fatalf("event = %+v", ev)
@@ -454,13 +435,11 @@ func TestRegisteringContactLinksOpenTicketsWithoutOrganization(t *testing.T) {
 		detail["organization"].(map[string]any)["municipality"].(map[string]any)["name"] != "Itu" {
 		t.Fatalf("detail organization = %v", detail["organization"])
 	}
-	// O painel mostra o município ao lado do órgão.
 	open := e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", c.sector.ID), c.anaToken)
 	if len(open) == 0 || open[0]["organizationName"] != "Prefeitura de Campinas" || open[0]["municipalityName"] != "Itu" {
 		t.Fatalf("panel = %v", open)
 	}
 
-	// Chamado que já tem órgão não muda quando o cadastro troca o órgão principal.
 	rh, err := e.Q.GetUserByEmail(t.Context(), "rh@exemplo.com")
 	if err != nil {
 		t.Fatal(err)
@@ -486,7 +465,6 @@ func TestRegisteringContactLinksOpenTicketsWithoutOrganization(t *testing.T) {
 		t.Fatalf("audit actions = %v", actions)
 	}
 
-	// Cadastro inválido não grava nada.
 	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", c.ticket.ContactID), c.anaToken,
 		map[string]any{"name": "Maria", "phone": "5511988887777", "organizationId": 999999, "sectorIds": []int64{c.sector.ID}}); resp.Status == http.StatusOK {
 		t.Fatalf("unknown organization accepted: %v", resp.Body)
@@ -499,7 +477,6 @@ func TestRegisteringContactWhileClosingDoesNotDeadlock(t *testing.T) {
 	e := c.e
 	c.register()
 
-	// Encerramento e novo cadastro ao mesmo tempo travam na mesma ordem: os dois terminam.
 	var wg sync.WaitGroup
 	var closeStatus, registerStatus int
 	wg.Go(func() { closeStatus = e.closeForm(c.ticket.ID, c.anaToken, c.form(c.org)).Status })
@@ -513,7 +490,6 @@ func TestRegisteringContactWhileClosingDoesNotDeadlock(t *testing.T) {
 	}
 }
 
-// Os módulos do contato vêm marcados: só os ativos e do setor do chamado.
 func TestClosingFormReturnsTheModulesOfTheContact(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)
@@ -535,7 +511,6 @@ func TestClosingFormReturnsTheModulesOfTheContact(t *testing.T) {
 		t.Fatalf("contact without modules: %v", got)
 	}
 
-	// O contato tem um módulo do setor, e um do RH, que o administrador marcou.
 	var rhSector int64
 	if err := e.Pool.QueryRow(t.Context(), "select sector_id from modules where id = $1", c.rhModule).Scan(&rhSector); err != nil {
 		t.Fatal(err)
@@ -551,7 +526,6 @@ func TestClosingFormReturnsTheModulesOfTheContact(t *testing.T) {
 		t.Fatalf("marked = %v, want only %d", got, c.modules[0])
 	}
 
-	// Desativado depois, o módulo deixa de vir marcado.
 	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/sectors/%d/modules/%d", c.sector.ID, c.modules[0]), c.supToken,
 		map[string]any{"name": "Folha", "active": false}); resp.Status != http.StatusOK {
 		t.Fatalf("deactivate: status %d", resp.Status)
@@ -561,9 +535,6 @@ func TestClosingFormReturnsTheModulesOfTheContact(t *testing.T) {
 	}
 }
 
-// The closing checks the contact before the organization: with both wrong, the
-// contact refusal prevails, and the organization is only consulted for a
-// registered contact (#452).
 func TestCloseChecksTheContactBeforeTheOrganization(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)

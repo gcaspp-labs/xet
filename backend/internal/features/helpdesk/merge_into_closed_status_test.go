@@ -7,18 +7,11 @@ import (
 	"testing"
 )
 
-// TestMergeRefusesAStatusItDoesNotKnow keeps the merge failing closed: a status
-// this code does not know is refused, not treated as mergeable, on both routes
-// (#689). Today the database only has queued, in progress, pending and closed,
-// so the unknown status is written straight into the database, as a later
-// version could add it.
 func TestMergeRefusesAStatusItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
 	c.assign()
-	// O status não existe no código: entra no enum só neste banco de teste,
-	// como uma versão futura o traria.
 	if _, err := e.Pool.Exec(t.Context(), "alter type ticket_status add value if not exists 'archived'"); err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +33,6 @@ func TestMergeRefusesAStatusItDoesNotKnow(t *testing.T) {
 		t.Errorf("merge targets error = %v, want %q", body["error"], want)
 	}
 
-	// O status é recusado antes da elegibilidade do destino, então o próprio
-	// chamado serve de destino só para a rota chegar à checagem.
 	if resp := e.mergeIntoClosed(c.ticket.ID, c.anaToken, "assigned", c.ticket.ID); resp.Status != http.StatusConflict || resp.Body["error"] != want {
 		t.Errorf("merge from the attendance: status %d, body %v", resp.Status, resp.Body)
 	}

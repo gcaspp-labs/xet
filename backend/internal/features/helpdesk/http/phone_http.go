@@ -13,8 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// phoneTicketRequest is the closing form of a service given by phone, with
-// the start and the end of the call and the idempotency key of the window.
 type phoneTicketRequest struct {
 	ContactID        int64      `json:"contactId"`
 	OrganizationID   int64      `json:"organizationId" validate:"required"`
@@ -35,9 +33,6 @@ type phoneTicketResponse struct {
 	Protocol string `json:"protocol"`
 }
 
-// phoneForm returns what the window starts with for a contact in the sector:
-// the active modules and the subjects with their solutions, the modules of the
-// contact and the suggested organization.
 func (h *Handler) phoneForm(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -61,7 +56,6 @@ func (h *Handler) phoneForm(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// registerPhoneTicket records a service given by phone, born closed.
 func (h *Handler) registerPhoneTicket(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {

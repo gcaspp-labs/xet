@@ -10,21 +10,17 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// subjectPage reads a page of the subject list of the sector: the items, the
-// total the filter finds and the page returned.
 func (e *testEnv) subjectPage(sectorID int64, token, query string) ([]map[string]any, response) {
 	e.T.Helper()
 	return e.DoPage(subjectsPath(sectorID)+query, token)
 }
 
-// subjectPageNames lists the subjects of a page of the sector.
 func (e *testEnv) subjectPageNames(sectorID int64, token, query string) []string {
 	e.T.Helper()
 	items, _ := e.subjectPage(sectorID, token, query)
 	return names(items)
 }
 
-// subjectSolutions lists the solution bodies of each subject of a page, by name.
 func (e *testEnv) subjectSolutions(sectorID int64, token, query string) map[string][]string {
 	e.T.Helper()
 	items, _ := e.subjectPage(sectorID, token, query)
@@ -36,7 +32,6 @@ func (e *testEnv) subjectSolutions(sectorID int64, token, query string) map[stri
 	return out
 }
 
-// subjectCount returns how many solutions each subject of a page says it has.
 func (e *testEnv) subjectCount(sectorID int64, token, query string) map[string]float64 {
 	e.T.Helper()
 	items, _ := e.subjectPage(sectorID, token, query)
@@ -58,7 +53,6 @@ func solutionBodiesOf(item map[string]any) []string {
 	return out
 }
 
-// seedSubjectsPage inserts n subjects named "Assunto <nn>" in the sector.
 func (e *testEnv) seedSubjectsPage(sectorID int64, moduleID *int64, n int) {
 	e.T.Helper()
 	if _, err := e.Pool.Exec(e.T.Context(), `
@@ -69,12 +63,10 @@ func (e *testEnv) seedSubjectsPage(sectorID int64, moduleID *int64, n int) {
 	}
 }
 
-// numberedSubjects lists "Assunto <from>" to "Assunto <to>", up or down.
 func numberedSubjects(from, to int) []string {
 	return numberedNames("Assunto", from, to)
 }
 
-// numberedNames lists "<prefix> <from>" to "<prefix> <to>", up or down.
 func numberedNames(prefix string, from, to int) []string {
 	step := 1
 	if to < from {
@@ -87,8 +79,6 @@ func numberedNames(prefix string, from, to int) []string {
 	return out
 }
 
-// A lista de assuntos vem em páginas de 20, feitas no servidor (spec #125): a
-// resposta traz só os itens da página, o total filtrado e a página devolvida.
 func TestSubjectListPages(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -104,13 +94,11 @@ func TestSubjectListPages(t *testing.T) {
 		{"", numberedSubjects(1, 20), 45, 1},
 		{"?page=2", numberedSubjects(21, 40), 45, 2},
 		{"?page=3", numberedSubjects(41, 45), 45, 3},
-		// Página além da última devolve a última; página inválida, a primeira.
 		{"?page=9", numberedSubjects(41, 45), 45, 3},
 		{"?page=abc", numberedSubjects(1, 20), 45, 1},
 		{"?page=0", numberedSubjects(1, 20), 45, 1},
 		{"?direction=desc", numberedSubjects(45, 26), 45, 1},
 		{"?sort=name&direction=desc&page=3", numberedSubjects(5, 1), 45, 3},
-		// Coluna desconhecida cai na ordem padrão, com a direção padrão.
 		{"?sort=created&direction=desc", numberedSubjects(1, 20), 45, 1},
 		{"?sort=name&direction=sideways", numberedSubjects(1, 20), 45, 1},
 	} {
@@ -125,8 +113,6 @@ func TestSubjectListPages(t *testing.T) {
 	}
 }
 
-// Cada página conta assuntos, não soluções: sem busca, cada assunto vem com
-// todas as suas soluções.
 func TestSubjectListPagesCountSubjects(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -157,9 +143,6 @@ func TestSubjectListPagesCountSubjects(t *testing.T) {
 	}
 }
 
-// As colunas Assunto e Módulo ordenam nas duas direções, sem diferenciar
-// maiúsculas nem acentos e com o id desempatando na mesma direção; "Sem módulo"
-// fica por último por módulo.
 func TestSubjectListSorts(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -185,8 +168,6 @@ func TestSubjectListSorts(t *testing.T) {
 		{"", []string{"água", "Banana", "Câmara", "Sem módulo", "Zebra"}},
 		{"?sort=name&direction=asc", []string{"água", "Banana", "Câmara", "Sem módulo", "Zebra"}},
 		{"?sort=name&direction=desc", []string{"Zebra", "Sem módulo", "Câmara", "Banana", "água"}},
-		// Módulo crescente: IPTU, ISS e, por último, os assuntos sem módulo; dentro
-		// do mesmo módulo, o id desempata na mesma direção.
 		{"?sort=module", []string{"Zebra", "Banana", "água", "Câmara", "Sem módulo"}},
 		{"?sort=module&direction=desc", []string{"Câmara", "água", "Banana", "Zebra", "Sem módulo"}},
 	} {
@@ -196,9 +177,6 @@ func TestSubjectListSorts(t *testing.T) {
 	}
 }
 
-// O id desempata na mesma direção, inclusive quando o empate atravessa páginas:
-// "Câmara" e "camara" têm a mesma chave na coluna Assunto, e no mesmo módulo
-// empatam também na coluna Módulo. São 24 assuntos, em duas páginas.
 func TestSubjectListTieBreakIsStable(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -213,7 +191,6 @@ func TestSubjectListTieBreakIsStable(t *testing.T) {
 		}
 		return id
 	}
-	// Os ids crescem na ordem de inserção, um módulo por vez.
 	byModule := make([][]int64, 0, 12)
 	for n := 1; n <= 12; n++ {
 		module := e.subjectModuleNamed(sector, fmt.Sprintf("Módulo %02d", n))
@@ -226,7 +203,6 @@ func TestSubjectListTieBreakIsStable(t *testing.T) {
 	slices.Sort(all)
 	byNameDesc := slices.Clone(all)
 	slices.Reverse(byNameDesc)
-	// Ordem por módulo: os módulos na ordem do nome e, dentro de cada um, o id.
 	byModuleAsc, byModuleDesc := make([]int64, 0, 24), make([]int64, 0, 24)
 	for i, ids := range byModule {
 		byModuleAsc = append(byModuleAsc, ids...)
@@ -255,7 +231,6 @@ func TestSubjectListTieBreakIsStable(t *testing.T) {
 	}
 }
 
-// Sem assuntos, a lista é uma página vazia válida.
 func TestSubjectListEmpty(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -265,9 +240,6 @@ func TestSubjectListEmpty(t *testing.T) {
 	}
 }
 
-// A busca vale para o setor inteiro antes de contar e paginar, e se combina com
-// o filtro de módulo; pelo nome o assunto vem com todas as soluções, e por uma
-// solução, só as que batem.
 func TestSubjectListSearchAndModuleFilter(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -288,13 +260,11 @@ func TestSubjectListSearchAndModuleFilter(t *testing.T) {
 	create("Contracheque", &iptu, "Enviada a segunda via.", "Orientado a consultar o portal.")
 	create("Férias", &iss, "Agendadas pelo portal.", "Período confirmado.")
 	create("Admissão", &iss, "Documentos conferidos.")
-	// Sem módulo: só os assuntos antigos ficam assim, então entra direto no banco.
 	if _, err := e.Pool.Exec(t.Context(),
 		`insert into subjects (sector_id, name) values ($1, 'Licença')`, sector); err != nil {
 		t.Fatal(err)
 	}
 
-	// Pelo nome, sem acento e em maiúsculas: o assunto vem com todas as soluções.
 	query := "?q=" + url.QueryEscape("FERIAS")
 	if got := e.subjectPageNames(sector, c.supToken, query); !slices.Equal(got, []string{"Férias"}) {
 		t.Fatalf("search by name: %v", got)
@@ -303,8 +273,6 @@ func TestSubjectListSearchAndModuleFilter(t *testing.T) {
 		t.Fatalf("solutions found by name: %v", got)
 	}
 
-	// Pela solução: só os assuntos que a têm, cada um com as soluções que batem,
-	// e a contagem do assunto continua a da lista inteira.
 	query = "?q=" + url.QueryEscape("PORTAL")
 	if got := e.subjectPageNames(sector, c.supToken, query); !slices.Equal(got, []string{"Contracheque", "Férias"}) {
 		t.Fatalf("search by solution: %v", got)
@@ -316,7 +284,6 @@ func TestSubjectListSearchAndModuleFilter(t *testing.T) {
 		t.Fatalf("solution counts: %v", got)
 	}
 
-	// Acento na busca encontra o texto sem acento, e o contrário.
 	if got := e.subjectPageNames(sector, c.supToken, "?q="+url.QueryEscape("periodo")); !slices.Equal(got, []string{"Férias"}) {
 		t.Fatalf("search without accent: %v", got)
 	}
@@ -324,8 +291,6 @@ func TestSubjectListSearchAndModuleFilter(t *testing.T) {
 		t.Fatalf("search without accent on name: %v", got)
 	}
 
-	// Filtro de módulo, incluindo "Sem módulo", combinado com a busca e com a
-	// paginação: a busca filtra antes de contar e paginar.
 	if got := e.subjectPageNames(sector, c.supToken, fmt.Sprintf("?moduleId=%d", iptu)); !slices.Equal(got, []string{"Contracheque"}) {
 		t.Fatalf("module filter: %v", got)
 	}
@@ -344,8 +309,6 @@ func TestSubjectListSearchAndModuleFilter(t *testing.T) {
 	}
 }
 
-// A busca combinada com o filtro de módulo atravessa páginas: o total é o do
-// filtro, e cada página traz só os itens dele, na ordem da coluna.
 func TestSubjectListSearchAndModuleFilterPages(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -358,8 +321,6 @@ func TestSubjectListSearchAndModuleFilterPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 25 no módulo filtrado batem com a busca, 25 batem com a busca em outro
-	// módulo e 10 estão no módulo filtrado sem bater: só os primeiros contam.
 	for n := 1; n <= 25; n++ {
 		insert(&iptu, fmt.Sprintf("Férias %02d", n))
 		insert(&iss, fmt.Sprintf("Férias %02d", n))
@@ -386,8 +347,6 @@ func TestSubjectListSearchAndModuleFilterPages(t *testing.T) {
 		}
 	}
 
-	// A busca por uma solução também atravessa páginas com o filtro: as soluções
-	// dos assuntos de fora não entram na conta.
 	if _, err := e.Pool.Exec(t.Context(), `
 		insert into subject_solutions (subject_id, body)
 		select s.id, 'Férias pelo portal.'
@@ -405,8 +364,6 @@ func TestSubjectListSearchAndModuleFilterPages(t *testing.T) {
 	}
 }
 
-// Excluir um assunto da última página faz a lista recuar para a última página
-// válida, sem página vazia; excluir uma solução não muda a contagem de assuntos.
 func TestSubjectListRecoversAfterDeletion(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -428,7 +385,6 @@ func TestSubjectListRecoversAfterDeletion(t *testing.T) {
 		t.Fatalf("after deleting the last subject: %d items, body %v", len(items), resp.Body)
 	}
 
-	// Excluir uma solução do assunto da página não muda a contagem de assuntos.
 	subject := e.subjectID(sector, "Assunto 20")
 	if resp := e.Do(http.MethodPost, fmt.Sprintf("%s%d/solutions", subjectsPath(sector), subject), c.supToken, map[string]any{"body": "Outra solução."}); resp.Status != http.StatusCreated {
 		t.Fatalf("create solution: status %d", resp.Status)
@@ -442,8 +398,6 @@ func TestSubjectListRecoversAfterDeletion(t *testing.T) {
 	}
 }
 
-// O supervisor vê só o setor dele, e cada setor tem a própria lista, a própria
-// busca e o próprio total.
 func TestSubjectListPerSector(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

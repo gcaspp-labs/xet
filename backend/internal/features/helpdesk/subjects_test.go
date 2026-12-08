@@ -44,7 +44,6 @@ func (e *testEnv) createSubject(sectorID int64, token, name string) int64 {
 	return id(resp.Body)
 }
 
-// subjectNames lists the subjects of the sector straight from the database.
 func (e *testEnv) subjectNames(sectorID int64) []string {
 	e.T.Helper()
 	rows, err := e.Q.ListSubjects(e.T.Context(), sectorID)
@@ -58,7 +57,6 @@ func (e *testEnv) subjectNames(sectorID int64) []string {
 	return out
 }
 
-// subjectAudit returns the log of the only subject of the sector.
 func (e *testEnv) subjectAudit(sectorID int64) db.AuditLog {
 	e.T.Helper()
 	rows, err := e.Q.ListSubjects(e.T.Context(), sectorID)
@@ -115,7 +113,6 @@ func TestSupervisorManagesTheSubjectList(t *testing.T) {
 		t.Fatalf("list = %v", got)
 	}
 
-	// Salvar sem mudar nada não grava auditoria.
 	if resp := e.Do(http.MethodPut, subjectPath(sector, folha), c.supToken, map[string]any{"name": "Folha de pagamento", "moduleId": e.subjectModule(sector)}); resp.Status != http.StatusOK {
 		t.Fatalf("update without changes: status %d", resp.Status)
 	}
@@ -123,7 +120,6 @@ func TestSupervisorManagesTheSubjectList(t *testing.T) {
 	if resp.Status != http.StatusOK || resp.Body["name"] != "Folha" {
 		t.Fatalf("update: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Mudar só as maiúsculas do próprio nome não é repetição.
 	if resp := e.Do(http.MethodPut, subjectPath(sector, folha), c.supToken, map[string]any{"name": "FOLHA", "moduleId": e.subjectModule(sector)}); resp.Status != http.StatusOK {
 		t.Fatalf("update case: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -202,7 +198,6 @@ func TestSubjectListPermissionsBySector(t *testing.T) {
 	}
 	wantSubjects(t, e.subjectNames(sector), "Contracheque")
 
-	// O administrador gerencia todos os setores.
 	if got := names(e.DoPageItems(subjectsPath(sector), c.adminToken)); !slices.Equal(got, []string{"Contracheque"}) {
 		t.Fatalf("admin list = %v", got)
 	}
@@ -214,7 +209,6 @@ func TestSubjectListPermissionsBySector(t *testing.T) {
 		t.Fatalf("admin delete: status %d", resp.Status)
 	}
 
-	// O assunto precisa ser do setor da rota, e o setor precisa existir.
 	if resp := e.Do(http.MethodPut, subjectPath(sector, inRH), c.adminToken, map[string]string{"name": "X"}); resp.Status != http.StatusNotFound {
 		t.Fatalf("subject of another sector, update: status %d", resp.Status)
 	}
@@ -245,11 +239,9 @@ func TestSubjectNamesAreValidatedAndDoNotRepeatInTheSector(t *testing.T) {
 		t.Fatalf("update repeated: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O mesmo nome vale em outro setor.
 	rh := e.userSector("rh@exemplo.com")
 	e.createSubject(*rh, c.adminToken, "Contracheque")
 
-	// Em branco e acima do limite, contando caracteres e não bytes.
 	if resp := e.Do(http.MethodPost, subjectsPath(sector), c.supToken, map[string]string{"name": "   "}); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("blank: status %d", resp.Status)
 	}
@@ -304,7 +296,6 @@ func TestClosingFormReturnsTheSubjectsOfTheSectorOfTheTicket(t *testing.T) {
 	e.createSubject(c.sector.ID, c.supToken, "Contracheque")
 	e.createSubject(*e.userSector("rh@exemplo.com"), c.adminToken, "Admissão")
 
-	// O atendente não abre as rotas da lista: lê pelo formulário.
 	resp := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d/closing-form", c.ticket.ID), c.anaToken, nil)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("closing form: status %d, body %v", resp.Status, resp.Body)
@@ -416,7 +407,6 @@ func TestRefusedClosingAddsNothing(t *testing.T) {
 	e := c.e
 	form := with(c.form(c.org), "addSubject", true)
 
-	// Recusado pelo contato sem cadastro, e depois por quem não é o responsável.
 	if resp := e.closeForm(c.ticket.ID, c.anaToken, form); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("unregistered: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -424,7 +414,6 @@ func TestRefusedClosingAddsNothing(t *testing.T) {
 	if resp := e.closeForm(c.ticket.ID, c.biaToken, form); resp.Status != http.StatusForbidden {
 		t.Fatalf("not the assignee: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Recusado depois de o chamado já estar gravado na transação: módulo de outro setor.
 	if resp := e.closeForm(c.ticket.ID, c.anaToken, with(form, "moduleIds", []int64{c.rhModule})); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid module: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -489,7 +478,6 @@ func TestCorrectionWithAddSubjectAddsItToTheList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Sem addSubject, nada entra.
 	body := with(c.data("Assunto errado."), "subject", "Segunda via")
 	if resp := e.correct(c.ticket.ID, c.supToken, body); resp.Status != http.StatusOK {
 		t.Fatalf("correct: status %d, body %v", resp.Status, resp.Body)
@@ -498,7 +486,6 @@ func TestCorrectionWithAddSubjectAddsItToTheList(t *testing.T) {
 		t.Fatalf("subjects = %d", n)
 	}
 
-	// A correção recusada, aqui por não alterar nada, não deixa item.
 	if resp := e.correct(c.ticket.ID, c.supToken, with(body, "addSubject", true)); resp.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("no changes: status %d, body %v", resp.Status, resp.Body)
 	}

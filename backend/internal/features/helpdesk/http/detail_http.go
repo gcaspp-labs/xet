@@ -10,46 +10,32 @@ import (
 )
 
 type ticketDetailResponse struct {
-	ID           int64                   `json:"id"`
-	Protocol     string                  `json:"protocol"`
-	Status       db.TicketStatus         `json:"status"`
-	Sector       httpx.Ref               `json:"sector"`
-	ArrivedAt    time.Time               `json:"arrivedAt"`
-	AssignedAt   *time.Time              `json:"assignedAt"`
-	StartedAt    time.Time               `json:"startedAt"`
-	EndedAt      *time.Time              `json:"endedAt"`
-	ClosedAt     *time.Time              `json:"closedAt"`
-	Subject      *string                 `json:"subject"`
-	Resolution   *string                 `json:"resolution"`
-	Contact      ticketContactResponse   `json:"contact"`
-	Organization *httpx.OrganizationRef  `json:"organization"`
-	Assignee     *httpx.Ref              `json:"assignee"`
-	ClosedBy     *httpx.Ref              `json:"closedBy"`
-	ClosureType  *db.ClosureType         `json:"closureType"`
-	Channel      db.TicketChannel        `json:"channel"`
-	Previous     *previousTicketResponse `json:"previous"`
-	Next         *nextTicketResponse     `json:"next"`
-	Pending      *pendingDetailResponse  `json:"pending"`
-	// PendingTickets are the pendings of the same contact and sector: for a
-	// ticket in progress, the notice and the window of resuming one from it
-	// (#335, spec #332); for a closed one that may be merged, the choices of
-	// the merge (#341, spec #332).
-	PendingTickets []pendingChoiceResponse `json:"pendingTickets,omitempty"`
-	// CanMergeIntoPending tells whether the user may merge this closed ticket
-	// into a pending one of the same contact and sector; only then the choices
-	// come (#341, spec #332).
-	CanMergeIntoPending bool `json:"canMergeIntoPending,omitempty"`
-	// MergedInto is the ticket this one was merged into; only on a merged one.
-	MergedInto *mergedTicketResponse `json:"mergedInto,omitempty"`
-	// LegacyLaunch is the situation of the launch in the legacy 4R (#421),
-	// shown to the supervisor and the administrator; null when the ticket has
-	// no launch or the user is an attendant.
-	LegacyLaunch *legacyLaunchResponse `json:"legacyLaunch"`
+	ID                  int64                   `json:"id"`
+	Protocol            string                  `json:"protocol"`
+	Status              db.TicketStatus         `json:"status"`
+	Sector              httpx.Ref               `json:"sector"`
+	ArrivedAt           time.Time               `json:"arrivedAt"`
+	AssignedAt          *time.Time              `json:"assignedAt"`
+	StartedAt           time.Time               `json:"startedAt"`
+	EndedAt             *time.Time              `json:"endedAt"`
+	ClosedAt            *time.Time              `json:"closedAt"`
+	Subject             *string                 `json:"subject"`
+	Resolution          *string                 `json:"resolution"`
+	Contact             ticketContactResponse   `json:"contact"`
+	Organization        *httpx.OrganizationRef  `json:"organization"`
+	Assignee            *httpx.Ref              `json:"assignee"`
+	ClosedBy            *httpx.Ref              `json:"closedBy"`
+	ClosureType         *db.ClosureType         `json:"closureType"`
+	Channel             db.TicketChannel        `json:"channel"`
+	Previous            *previousTicketResponse `json:"previous"`
+	Next                *nextTicketResponse     `json:"next"`
+	Pending             *pendingDetailResponse  `json:"pending"`
+	PendingTickets      []pendingChoiceResponse `json:"pendingTickets,omitempty"`
+	CanMergeIntoPending bool                    `json:"canMergeIntoPending,omitempty"`
+	MergedInto          *mergedTicketResponse   `json:"mergedInto,omitempty"`
+	LegacyLaunch        *legacyLaunchResponse   `json:"legacyLaunch"`
 }
 
-// legacyLaunchResponse is the situation of the launch in the legacy, as the
-// details of the ticket show it: A lançar, Lançado with the number and the
-// date, or Erro with the reason in Portuguese (#421).
 type legacyLaunchResponse struct {
 	Status       db.LegacyLaunchStatus `json:"status"`
 	LegacyNumber *string               `json:"legacyNumber"`
@@ -57,8 +43,6 @@ type legacyLaunchResponse struct {
 	ErrorReason  *string               `json:"errorReason"`
 }
 
-// pendingChoiceResponse is a pending ticket the user may resume from a new
-// ticket: enough to choose it without opening it.
 type pendingChoiceResponse struct {
 	ID       int64     `json:"id"`
 	Protocol string    `json:"protocol"`
@@ -67,23 +51,18 @@ type pendingChoiceResponse struct {
 	At       time.Time `json:"at"`
 }
 
-// mergedTicketResponse is the ticket a merged one went to.
 type mergedTicketResponse struct {
 	ID       int64           `json:"id"`
 	Protocol string          `json:"protocol"`
 	Status   db.TicketStatus `json:"status"`
 }
 
-// pendingDetailResponse is why the ticket is pending, who marked it and
-// when; only while the ticket is pending.
 type pendingDetailResponse struct {
 	Reason string    `json:"reason"`
 	By     httpx.Ref `json:"by"`
 	At     time.Time `json:"at"`
 }
 
-// previousTicketResponse is the ticket of the origin sector, read by the
-// destination of a transfer between sectors.
 type previousTicketResponse struct {
 	ID         int64   `json:"id"`
 	Protocol   string  `json:"protocol"`
@@ -91,12 +70,9 @@ type previousTicketResponse struct {
 	Subject    *string `json:"subject"`
 	Resolution *string `json:"resolution"`
 	ClosedBy   *string `json:"closedByName"`
-	// Reason is the one written in the transfer, if any.
-	Reason *string `json:"reason"`
+	Reason     *string `json:"reason"`
 }
 
-// nextTicketResponse is the ticket the origin was transferred to; the origin
-// sees its sector and protocol, and the reason it wrote, only.
 type nextTicketResponse struct {
 	Protocol   string  `json:"protocol"`
 	SectorName string  `json:"sectorName"`
@@ -156,10 +132,6 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 			ID: *t.MergedIntoID, Protocol: *t.MergedIntoProtocol, Status: t.MergedIntoStatus.TicketStatus,
 		}
 	}
-	// A situação do lançamento é do supervisor do setor do chamado e do
-	// administrador, a mesma permissão do Tentar de novo (#421, spec #410):
-	// quem só vê o chamado pela cadeia de transferências não recebe o bloco,
-	// para a tela não oferecer um botão que a API recusaria com 403.
 	actor := auth.CurrentUser(r.Context())
 	if t.LegacyLaunchStatus.Valid && actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) && actor.CanAccessSector(t.SectorID) {
 		out.LegacyLaunch = &legacyLaunchResponse{
@@ -169,17 +141,9 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 			ErrorReason:  t.ErrorReason,
 		}
 	}
-	// O chamado em atendimento ou na fila traz os pendentes do mesmo contato e
-	// setor, para a tela avisar e oferecer Retomar chamado (#335 e #338, spec
-	// #332: na fila só o aviso, sem a ação); o encerrado ou cancelado que o
-	// usuário pode mesclar traz os mesmos pendentes, como as escolhas da janela
-	// Mesclar em pendente (#341, spec #332).
 	mergeable := mayMergeIntoPending(t, auth.CurrentUser(r.Context()))
 	if t.Status == db.TicketStatusInProgress || t.Status == db.TicketStatusQueued || mergeable {
 		out.CanMergeIntoPending = mergeable
-		// The notice of resuming lists every pending; the window of the merge
-		// only the ones that already existed when B ended (#440): those are the
-		// ones B continues in.
 		var startedUntil *time.Time
 		if mergeable {
 			startedUntil = t.EndedAt
@@ -194,9 +158,6 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// pendingChoices turns the pendings of the contact into the choices of the
-// screen: the notice of a ticket in progress and the window of the merge of a
-// closed one (#335 and #341, spec #332).
 func pendingChoices(rows []db.ListPendingTicketsOfContactInSectorRow) []pendingChoiceResponse {
 	out := make([]pendingChoiceResponse, len(rows))
 	for i, row := range rows {

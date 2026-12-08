@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// O aviso da mesclagem na conversa do atendimento que herdou o encerramento (spec #332, #343):
-// o registro ticket_closed_by_merge de A, com o protocolo de B. No encerrado (não cancelado) não
-// há motivo, e o aviso vem sem a linha. A lista de B e a de um atendimento comum não o trazem.
 func TestAssignmentLogsShowTheMergeOfTheClosedTicket(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -35,7 +32,6 @@ func TestAssignmentLogsShowTheMergeOfTheClosedTicket(t *testing.T) {
 		t.Fatalf("merge notices in A = %d", notices)
 	}
 
-	// A lista de B, que virou Mesclado, não repete o registro de A; um atendimento comum também não.
 	plain := e.queuedTicket(c.sector.ID, "MSG-30", "5511955554444")
 	for _, id := range []int64{b.ID, plain.ID} {
 		for _, entry := range e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/assignments", id), c.biaToken) {
@@ -46,7 +42,6 @@ func TestAssignmentLogsShowTheMergeOfTheClosedTicket(t *testing.T) {
 	}
 }
 
-// O cancelamento de B vai para o aviso da mesclagem de A como motivo, no mesmo registro.
 func TestAssignmentLogsShowTheCancellationReasonOfTheMerge(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

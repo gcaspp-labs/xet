@@ -1,10 +1,3 @@
-// Package architecture_test confere a regra de importação entre as camadas do
-// backend (docs/architecture.md, "Monólito modular"): o platform não importa o
-// core nem as features, o core não importa as features, uma feature não importa
-// outra feature e nenhuma das três camadas importa o server.
-//
-// O teste lê os imports direto dos arquivos, com a biblioteca padrão, então roda
-// no mesmo job "Testes do backend" do CI, sem ferramenta externa.
 package architecture_test
 
 import (
@@ -37,8 +30,6 @@ func TestImportRules(t *testing.T) {
 	}
 }
 
-// moduleInfo devolve o caminho do módulo e a raiz do backend, lidos do go.mod
-// acima do arquivo deste teste.
 func moduleInfo(t *testing.T) (module, root string) {
 	t.Helper()
 
@@ -61,7 +52,6 @@ func moduleInfo(t *testing.T) (module, root string) {
 	return "", ""
 }
 
-// goFiles lista os arquivos .go do módulo, sem vendor nem testdata.
 func goFiles(t *testing.T, root string) []string {
 	t.Helper()
 
@@ -89,8 +79,6 @@ func goFiles(t *testing.T, root string) []string {
 	return files
 }
 
-// internalImports devolve os imports do próprio módulo (stdlib e dependências
-// externas ficam de fora da regra).
 func internalImports(t *testing.T, module, file string) []string {
 	t.Helper()
 
@@ -111,8 +99,6 @@ func internalImports(t *testing.T, module, file string) []string {
 	return imports
 }
 
-// classify diz a camada de um arquivo pelo caminho relativo à raiz do módulo e,
-// nas features, o nome da feature (internal/features/<feature>/...).
 func classify(rel string) (layer, feature string) {
 	parts := strings.Split(rel, "/")
 	if len(parts) < 3 || parts[0] != "internal" {
@@ -130,8 +116,6 @@ func classify(rel string) (layer, feature string) {
 	return "", ""
 }
 
-// brokenRule devolve o problema quando o import quebra a regra da camada, ou
-// string vazia quando é permitido.
 func brokenRule(module, layer, feature, imp string) string {
 	rest, ok := strings.CutPrefix(imp, module+"/internal/")
 	if !ok {
@@ -160,13 +144,10 @@ func brokenRule(module, layer, feature, imp string) string {
 	return ""
 }
 
-// within diz se o caminho (já sem o módulo e o internal/) está na camada.
 func within(rest, layer string) bool {
 	return rest == layer || strings.HasPrefix(rest, layer+"/")
 }
 
-// importedFeature devolve a feature alcançada pelo import, se ele entra em
-// internal/features/<feature>.
 func importedFeature(rest string) string {
 	if !within(rest, "features") {
 		return ""

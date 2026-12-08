@@ -18,23 +18,12 @@ import (
 )
 
 const (
-	// profilePictureTimeout bounds one lookup of the profile picture of a
-	// contact, including the two downloads.
-	profilePictureTimeout = time.Minute
-	// profilePictureDownloadTimeout bounds each download of the picture.
+	profilePictureTimeout         = time.Minute
 	profilePictureDownloadTimeout = 20 * time.Second
-	// maxProfilePictureSize is the limit of each profile picture file, the
-	// thumbnail and the full image.
-	maxProfilePictureSize = 5 << 20
-	// maxProfilePictureRedirects is how many redirects one download follows.
-	maxProfilePictureRedirects = 3
+	maxProfilePictureSize         = 5 << 20
+	maxProfilePictureRedirects    = 3
 )
 
-// profilePictureClient downloads the files of the picture, in place of the
-// default client: each download has a deadline, follows at most
-// maxProfilePictureRedirects redirects and never follows one that leaves
-// https, so a link from the provider cannot lead the backend to another
-// scheme. The address itself is the one the provider returned.
 var profilePictureClient = &http.Client{
 	Timeout: profilePictureDownloadTimeout,
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -48,11 +37,6 @@ var profilePictureClient = &http.Client{
 	},
 }
 
-// refreshContactPhoto looks up the profile picture of the contact in the
-// provider and stores it, in the background: the ticket that brought the
-// contact is already committed and never waits for this work (spec #482).
-// A failure keeps the previous picture and only records the attempt and the
-// reason in the log; nothing reaches the agent.
 func (s *Service) refreshContactPhoto(sectorID, contactID int64) {
 	if s.provider == nil {
 		return
@@ -66,11 +50,7 @@ func (s *Service) refreshContactPhoto(sectorID, contactID int64) {
 	})
 }
 
-// lookupContactPhoto claims the attempt of the contact, at most once every 24
-// hours, and looks up its picture by the provider of the service. It returns an
-// error when the result is unknown, so the previous picture stays.
 func (s *Service) lookupContactPhoto(ctx context.Context, sectorID, contactID int64) error {
-	// No row means the last attempt is less than 24 hours old.
 	check, err := s.q.ClaimContactPhotoCheck(ctx, contactID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -91,14 +71,12 @@ func (s *Service) lookupContactPhoto(ctx context.Context, sectorID, contactID in
 		providerID, err = s.provider.ResolveContact(ctx, sectorID, *check.Phone)
 		switch {
 		case errors.Is(err, messaging.ErrContactNotFound):
-			// The phone has no WhatsApp account: there is no picture to show.
 			return s.clearContactPhoto(ctx, contactID, check)
 		case err != nil:
 			return fmt.Errorf("resolve contact: %w", err)
 		}
 	}
 	if providerID == "" {
-		// No identifier in the provider and no phone: nothing to look up.
 		return nil
 	}
 
@@ -110,7 +88,6 @@ func (s *Service) lookupContactPhoto(ctx context.Context, sectorID, contactID in
 	case messaging.ProfilePictureNone:
 		return s.clearContactPhoto(ctx, contactID, check)
 	case messaging.ProfilePictureUnchanged:
-		// The stored picture is still current: the attempt is enough.
 		return nil
 	case messaging.ProfilePictureFound:
 		return s.saveContactPhoto(ctx, contactID, check, picture)
@@ -119,9 +96,6 @@ func (s *Service) lookupContactPhoto(ctx context.Context, sectorID, contactID in
 	}
 }
 
-// saveContactPhoto downloads the two files of the picture, stores them as the
-// media files of the contact and records the references and the provider
-// identifier, replacing the previous picture.
 func (s *Service) saveContactPhoto(ctx context.Context, contactID int64, check db.ClaimContactPhotoCheckRow, picture messaging.ProfilePicture) error {
 	thumbnail, err := downloadProfilePicture(ctx, picture.ThumbnailURL)
 	if err != nil {
@@ -174,11 +148,8 @@ func (s *Service) saveContactPhoto(ctx context.Context, contactID int64, check d
 	return nil
 }
 
-// clearContactPhoto removes the picture of the contact, which the provider
-// says it no longer has or hides, and deletes its files.
 func (s *Service) clearContactPhoto(ctx context.Context, contactID int64, check db.ClaimContactPhotoCheckRow) error {
 	if check.PhotoMediaID == nil && check.PhotoThumbnailMediaID == nil && check.PhotoExternalID == nil {
-		// Already without a picture: the attempt alone is enough.
 		return nil
 	}
 	var previous []string
@@ -198,8 +169,6 @@ func (s *Service) clearContactPhoto(ctx context.Context, contactID int64, check 
 	return nil
 }
 
-// deleteContactPhotoFiles removes the media files of a replaced or cleared
-// picture and returns their storage keys, to be removed after the commit.
 func deleteContactPhotoFiles(ctx context.Context, q *db.Queries, ids ...*int64) ([]string, error) {
 	var keys []string
 	seen := map[int64]bool{}
@@ -220,9 +189,6 @@ func deleteContactPhotoFiles(ctx context.Context, q *db.Queries, ids ...*int64) 
 	return keys, nil
 }
 
-// removePhotoFiles deletes the stored files of a replaced picture. It runs
-// after the commit and never fails the lookup: a file left behind is only
-// garbage, and the next cleanup would not find it again.
 func (s *Service) removePhotoFiles(ctx context.Context, keys []string) {
 	for _, key := range keys {
 		if err := s.storage.Delete(ctx, key); err != nil {
@@ -231,9 +197,6 @@ func (s *Service) removePhotoFiles(ctx context.Context, keys []string) {
 	}
 }
 
-// downloadProfilePicture fetches one file of the picture. The file must be an
-// image of at most maxProfilePictureSize; the URLs expire, so the caller
-// stores the content right away.
 func downloadProfilePicture(ctx context.Context, url string) (messaging.Media, error) {
 	if url == "" {
 		return messaging.Media{}, errors.New("empty url")
@@ -259,8 +222,6 @@ func downloadProfilePicture(ctx context.Context, url string) (messaging.Media, e
 	if len(data) > maxProfilePictureSize {
 		return messaging.Media{}, fmt.Errorf("file larger than %d bytes", maxProfilePictureSize)
 	}
-	// The content decides: a link that answers with a page or a file that is
-	// not an image is a failure, whatever the header says.
 	sniffed := http.DetectContentType(data)
 	if !strings.HasPrefix(sniffed, "image/") {
 		return messaging.Media{}, fmt.Errorf("content type %q is not an image", sniffed)
