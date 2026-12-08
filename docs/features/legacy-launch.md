@@ -51,6 +51,10 @@ O **Setor do módulo tem prioridade** sobre o do setor do chamado. É o que sepa
 
 A **Solicitação** leva só o assunto, uma linha em branco e a linha `Protocolo: <protocolo>`. Nenhuma mensagem da conversa entra, nem a primeira recebida do contato nem a enviada pelo setor, e o registro por telefone sai igual. A linha do protocolo permite a operação _procurar_ do robô — que reconhece também o formato antigo, `Protocolo XET: <protocolo>`, dos chamados já lançados — e a conferência à mão.
 
+## Sem lançamento duplicado
+
+Antes de lançar, o robô **sempre procura o protocolo do XET** na lista do legado. Se achar, considera **Lançado** com o número encontrado e não lança de novo — é o que evita duplicar um lançamento feito à mão ou que caiu depois de clicar em Confirmar. O XET reserva um lançamento por vez com trava no banco, então dois robôs nunca pegam o mesmo; a reserva sem resposta por 10 minutos volta como resultado desconhecido, e a próxima tentativa procura antes de lançar. Lançamentos manuais antigos, feitos sem nenhuma das duas linhas do protocolo (`Protocolo:` ou `Protocolo XET:`), não são encontrados pela procura; por isso a data inicial do lote é a proteção principal contra duplicá-los.
+
 ## De-para faltando
 
 O de-para faltando **nunca chega ao robô**. O `Prepare` devolve o erro de domínio `MappingMissing`, o lançamento fica `failed` com `mapping_missing` e o motivo, sem tentativa automática e sem acionar a pausa por falhas seguidas. Depois de corrigir o cadastro, **Tentar de novo** reenvia.
@@ -139,7 +143,8 @@ Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente 
 
 ## Fora do escopo / limites conhecidos
 
-- O robô em si e o contêiner dele são outro ticket: aqui fica só a API que ele consome.
+- O robô em si (a navegação da tela do legado, o contêiner e as variáveis) está descrito em [architecture.md](../architecture.md#robô-do-legado), e o roteiro manual em [pilot-validation.md](../pilot-validation.md); aqui ficam as regras que o XET aplica à fila e aos dados.
+- No legado, o campo **Concluído (data e hora)** vem desabilitado mesmo com Status = Concluído; o próprio 4R o preenche ao confirmar, então o Fim do chamado do XET não chega nessa coluna.
 
 ## Relacionado
 
@@ -159,3 +164,4 @@ Chamado sem lançamento, aberto ou cancelado não mostra a área. O **atendente 
 - 2026-12-05: a lista de lançamentos com erro passou a paginar de 10 em 10, no navegador, com o rodapé do Painel e a página no endereço; quando um **Tentar de novo** esvazia a última página, a tela volta para a anterior. Na revisão, a página pedida deixou de cair para a 1 quando a primeira consulta falha, e o efeito que corrige o endereço passou a rodar só quando o valor muda. O backend e a chamada do `status` não mudaram. Ticket [#655](https://github.com/gcaspp-labs/xet/issues/655).
 - 2026-12-08: a Solicitação passou a levar só o assunto, uma linha em branco e `Protocolo: <protocolo>`, sem mensagem do chat, sem a linha `Outros módulos` e sem a palavra "XET". O robô continua reconhecendo o formato antigo (`Protocolo XET: <protocolo>`) para não lançar de novo um chamado já lançado. Ticket [#709](https://github.com/gcaspp-labs/xet/issues/709).
 - 2026-12-08: o chamado mesclado num atendimento encerrado também é não lançável; a reserva do robô no destino bloqueia a mesclagem com o aviso de envio; e a situação do lançamento do destino aparece na janela de mesclar, inclusive ao atendente. Mesclar em encerrado não cria nem reenvia lançamento. Spec [#681](https://github.com/gcaspp-labs/xet/issues/681), PRs [#688](https://github.com/gcaspp-labs/xet/pull/688), [#690](https://github.com/gcaspp-labs/xet/pull/690) e [#693](https://github.com/gcaspp-labs/xet/pull/693).
+- 2026-12-08: documentação da spec [#410](https://github.com/gcaspp-labs/xet/issues/410) conferida nas PRs [#481](https://github.com/gcaspp-labs/xet/pull/481), [#626](https://github.com/gcaspp-labs/xet/pull/626), [#628](https://github.com/gcaspp-labs/xet/pull/628), [#633](https://github.com/gcaspp-labs/xet/pull/633), [#634](https://github.com/gcaspp-labs/xet/pull/634), [#636](https://github.com/gcaspp-labs/xet/pull/636), [#637](https://github.com/gcaspp-labs/xet/pull/637), [#638](https://github.com/gcaspp-labs/xet/pull/638), [#641](https://github.com/gcaspp-labs/xet/pull/641), [#642](https://github.com/gcaspp-labs/xet/pull/642), [#643](https://github.com/gcaspp-labs/xet/pull/643), [#644](https://github.com/gcaspp-labs/xet/pull/644), [#645](https://github.com/gcaspp-labs/xet/pull/645), [#650](https://github.com/gcaspp-labs/xet/pull/650) e [#651](https://github.com/gcaspp-labs/xet/pull/651); nenhuma regra de comportamento mudou. Entraram a seção **Sem lançamento duplicado** (o robô procura o protocolo antes de lançar, como já fazia, e os lançamentos manuais antigos sem nenhuma das duas linhas do protocolo não são achados), o limite do **Concluído (data e hora)** (o 4R preenche sozinho, e o Fim do XET não chega na coluna), e a nota de que o robô era outro ticket virou a referência à arquitetura e ao roteiro manual.
