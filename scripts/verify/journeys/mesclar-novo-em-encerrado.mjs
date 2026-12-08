@@ -11,7 +11,7 @@ import {
 
 // O robô do legado, pelo contrato do adaptador falso: a jornada faz o papel dele, como o teste
 // ponta a ponta, sem tocar no 4R real (docs/agents/commands.md, Evidência).
-const backendURL = 'http://127.0.0.1:28090'
+const backendURL = process.env.VERIFY_APP_BACKEND_URL ?? 'http://127.0.0.1:28090'
 const robotToken = 'xet-e2e-robot-token'
 const robotHeaders = { Authorization: `Bearer ${robotToken}` }
 
