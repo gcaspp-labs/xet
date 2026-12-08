@@ -450,8 +450,6 @@ func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", c.ticket.ID).Scan(&protocol); err != nil {
 		t.Fatal(err)
 	}
-	// Um lançamento só, com os dois módulos: a Solicitação não ganha a linha
-	// dos outros módulos.
 	want := "Contracheque\n\nProtocolo: " + protocol
 	if data.Request != want {
 		t.Fatalf("request = %q, want %q", data.Request, want)
@@ -494,8 +492,6 @@ func TestLegacyLaunchPreparePhoneHasNoMessageLine(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchPreparePhoneWithOneModule proves the phone registration with
-// a single module also has only the subject and the protocol line.
 func TestLegacyLaunchPreparePhoneWithOneModule(t *testing.T) {
 	t.Parallel()
 	p := newPhone(t)

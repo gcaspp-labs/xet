@@ -676,12 +676,6 @@ describe('FourRAdapter: passo, hora e nomes da lista no log', () => {
   })
 })
 
-/**
- * A linha do protocolo na Solicitação mudou de "Protocolo XET: <protocolo>"
- * para "Protocolo: <protocolo>". Os chamados lançados antes da mudança
- * continuam na lista do 4R, e um reenvio não pode lançar de novo por não
- * reconhecer o formato antigo.
- */
 describe('FourRAdapter: formatos da linha do protocolo', () => {
   const seededLaunch = (request: string) => ({
     status: 'A',
@@ -726,10 +720,6 @@ describe('FourRAdapter: formatos da linha do protocolo', () => {
   })
 
   it('não confunde um protocolo que só começa igual', async () => {
-    // A busca da tela é por trecho e traz a linha do protocolo maior; a
-    // conferência da linha precisa recusá-la, senão um reenvio acharia que o
-    // chamado já foi lançado. O outro lançamento sai da lista quando o filtro
-    // é aplicado, então a grade muda — como na lista real, com mais linhas.
     const longer = `${sampleData.protocol}4`
     const other = 'XET-2026-999999'
     const site = await startFakeLegacySite({

@@ -130,12 +130,6 @@ const SEARCH_SETTLE_MS = 2_500
 const SEARCH_RECHECK_MS = 700
 /** Teto de páginas da "Pesquisa de Clientes"; evita laço infinito. */
 const MAX_CLIENT_PAGES = 100
-/**
- * Linha do protocolo na Solicitação. O robô reconhece o formato novo
- * ("Protocolo: <protocolo>") e o antigo ("Protocolo XET: <protocolo>"), porque
- * os chamados lançados antes da mudança continuam aparecendo na lista e um
- * reenvio não pode lançar de novo.
- */
 const PROTOCOL_LINE = (protocol: string): RegExp =>
   new RegExp(`Protocolo(?: XET)?: ${escapeRegExp(protocol)}(?![0-9])`)
 
@@ -670,9 +664,6 @@ export class FourRAdapter implements LegacyAdapter {
 
   private async findInList(page: Page, protocol: string): Promise<string | null> {
     this.step = 'busca'
-    // A busca da tela é por trecho: só o protocolo acha o chamado tanto no
-    // formato novo quanto no antigo. A linha inteira é conferida linha a linha
-    // na grade (`PROTOCOL_LINE`), para a busca não casar com outro lançamento.
     const needle = protocol
     const pattern = PROTOCOL_LINE(protocol).source
     await this.clearStatusFilter(page)
