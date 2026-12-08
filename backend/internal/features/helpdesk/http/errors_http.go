@@ -3,6 +3,8 @@ package helpdeskhttp
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
@@ -97,4 +99,19 @@ func (h *Handler) closingError(w http.ResponseWriter, r *http.Request, err error
 	default:
 		h.ticketError(w, r, err)
 	}
+}
+
+// withThousandsSeparator writes a number the way the texts of the app write it
+// (10.000), so the refusal texts follow the limit of the rule instead of
+// repeating the number.
+func withThousandsSeparator(n int) string {
+	digits := strconv.Itoa(n)
+	var b strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(digit)
+	}
+	return b.String()
 }

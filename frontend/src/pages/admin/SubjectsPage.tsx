@@ -44,6 +44,7 @@ import {
   useSubjects,
 } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
+import { MAX_TEXT_LENGTH } from '@/lib/limits'
 import { usePagedList, useQueryState } from '@/lib/paging'
 
 const schema = z.object({
@@ -281,7 +282,7 @@ function SolutionSheet({
         <FieldLabel htmlFor="solution-body">Solução</FieldLabel>
         <Textarea
           id="solution-body"
-          maxLength={10000}
+          maxLength={MAX_TEXT_LENGTH}
           aria-invalid={!!errors.body}
           {...register('body')}
         />

@@ -17,7 +17,6 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  MERGE_RESOLUTION_MAX_LENGTH,
   type MergeTarget,
   type MergeTargetLaunch,
   type TicketDetail,
@@ -25,6 +24,7 @@ import {
   useMergeTargets,
 } from '@/lib/conversation'
 import { formatDateTime } from '@/lib/format'
+import { MAX_TEXT_LENGTH } from '@/lib/limits'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
 // Uma linha da escolha: protocolo, encerramento, assunto, módulos, situação do lançamento e
@@ -405,7 +405,7 @@ export function MergeIntoClosedSheet({
                   <Textarea
                     id="merge-edit-resolution"
                     rows={3}
-                    maxLength={MERGE_RESOLUTION_MAX_LENGTH}
+                    maxLength={MAX_TEXT_LENGTH}
                     aria-invalid={missing}
                     value={resolution}
                     onChange={(event) => {

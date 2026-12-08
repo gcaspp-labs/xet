@@ -2,6 +2,7 @@ package helpdeskhttp
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -236,7 +237,9 @@ func (h *Handler) subjectError(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, helpdesk.ErrInvalidSolution):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o texto da solução.")
 	case errors.Is(err, helpdesk.ErrSolutionTooLong):
-		httpx.WriteError(w, http.StatusUnprocessableEntity, "A solução pode ter até 10.000 caracteres.")
+		httpx.WriteError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+			"A solução pode ter até %s caracteres.", withThousandsSeparator(helpdesk.MaxTextLength),
+		))
 	case errors.Is(err, helpdesk.ErrSolutionTaken):
 		httpx.WriteError(w, http.StatusConflict, "Esta solução já está na lista deste assunto.")
 	case errors.Is(err, helpdesk.ErrSolutionNotFound):

@@ -305,6 +305,21 @@ func TestSolutionsAreValidatedAndDoNotRepeatInTheSubject(t *testing.T) {
 	e.createSolution(sector, subject, c.supToken, strings.Repeat("é", 10000))
 }
 
+// TestSolutionOverTheLimitKeepsTheRefusalText guards the message of the
+// solution over the limit (#699): the text now comes from the limit of the
+// rule, and the clause the attendant reads stays the same.
+func TestSolutionOverTheLimitKeepsTheRefusalText(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e := c.e
+	subject := e.createSubject(c.sector.ID, c.supToken, "Contracheque")
+
+	resp := e.Do(http.MethodPost, solutionsPath(c.sector.ID, subject), c.supToken, map[string]string{"body": strings.Repeat("é", 10001)})
+	if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "A solução pode ter até 10.000 caracteres." {
+		t.Fatalf("over the limit: status %d, body %v", resp.Status, resp.Body)
+	}
+}
+
 func TestConcurrentSolutionCreationsLetOneThrough(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

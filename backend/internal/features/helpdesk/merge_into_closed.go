@@ -19,12 +19,6 @@ import (
 // #681).
 type MergeVia string
 
-// MaxResolutionLength is the longest resolution the merge window accepts,
-// counted in characters as the field of the app does (#685). The refusal text
-// and the field of the screen are built from it, so a request that bypasses the
-// form is refused with the same limit the form shows.
-const MaxResolutionLength = 10000
-
 const (
 	MergeViaQueue    MergeVia = "queue"
 	MergeViaAssigned MergeVia = "assigned"
@@ -199,7 +193,7 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 			// The limit applies to the new text: the same one of the current
 			// resolution counts as no edition, as in the field of the app (#685).
 			if a.Resolution == nil || edited != *a.Resolution {
-				if utf8.RuneCountInString(edited) > MaxResolutionLength {
+				if utf8.RuneCountInString(edited) > MaxTextLength {
 					return ErrResolutionTooLong
 				}
 				previous := a.Resolution
