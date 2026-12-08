@@ -15,8 +15,6 @@ import { roleLabels } from '@/lib/format'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 import { useWorkload } from '@/lib/tickets'
 
-// Janela de transferência entre atendentes: o destino é uma pessoa ativa do
-// setor do chamado (spec.md, Transferências). O backend confere de novo.
 export function TransferSheet({
   ticket,
   open,
@@ -62,7 +60,6 @@ export function TransferSheet({
     transfer.mutate(Number(target), {
       onSuccess: () => {
         toast.success('Chamado transferido')
-        // O chamado não é mais deste usuário: o que ficou com falha aqui não volta para ele.
         clearTicketOutbox(ticket.id)
         changeOpen(false)
         onSuccess?.()

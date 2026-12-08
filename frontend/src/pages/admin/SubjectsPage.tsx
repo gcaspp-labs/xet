@@ -159,7 +159,6 @@ function SubjectSheet({
 const solutionCount = (count: number) =>
   count === 0 ? 'Nenhuma solução' : count === 1 ? '1 solução' : `${count} soluções`
 
-// Quantas soluções saem junto com o assunto, para a confirmação avisar.
 const solutionsWarning = (count: number) =>
   count === 0
     ? ''
@@ -167,9 +166,6 @@ const solutionsWarning = (count: number) =>
       ? ' A solução dele também será apagada.'
       : ` As ${count} soluções dele também serão apagadas.`
 
-// Confirmação da exclusão, como a de desvincular número: apaga de verdade e não
-// pode ser desfeita, junto com as soluções do assunto; os chamados guardam o
-// próprio texto (spec.md, Assuntos e soluções).
 function DeleteSubjectSheet({
   sectorId,
   subject,
@@ -225,8 +221,6 @@ const solutionSchema = z.object({
 
 type SolutionValues = z.infer<typeof solutionSchema>
 
-// Começo do texto da solução, para os botões dizerem de qual se trata sem
-// repetir um texto de até 10.000 caracteres.
 const preview = (body: string) => (body.length > 60 ? `${body.slice(0, 60)}…` : body)
 
 function SolutionSheet({
@@ -292,8 +286,6 @@ function SolutionSheet({
   )
 }
 
-// Confirmação da exclusão da solução: apaga de verdade, e os chamados guardam o
-// próprio texto (spec.md, Assuntos e soluções).
 function DeleteSolutionSheet({
   sectorId,
   subject,
@@ -354,11 +346,9 @@ export default function SubjectsPage() {
   const { data: user } = useCurrentUser()
   const { data: sectors = [] } = useSectors()
   const { params, update } = useQueryState()
-  // O supervisor vê só o próprio setor; o administrador escolhe entre todos.
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
   const sector = sectors.find((s) => s.id === sectorId)
-  // Busca, filtro, página e ordem ficam no endereço: reabrir o link devolve a mesma lista.
   const query = params.get('busca') ?? ''
   const moduleFilter = params.get('modulo') ?? 'all'
   const deferredQuery = useDeferredValue(query)
@@ -373,7 +363,6 @@ export default function SubjectsPage() {
   const filtered = deferredQuery.trim() !== '' || moduleFilter !== 'all'
   const served = data && !isPlaceholderData ? data.page : undefined
   const { correctPage } = list
-  // Página além da última: o servidor devolve a última, e o endereço acompanha.
   useEffect(() => {
     if (served !== undefined) {
       correctPage(served)
@@ -390,9 +379,7 @@ export default function SubjectsPage() {
   const [open, setOpen] = useState(false)
   const [deleting, setDeleting] = useState<Subject | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  // Nova chave a cada abertura: o formulário começa sempre limpo.
   const [sheetKey, setSheetKey] = useState(0)
-  // Solução aberta para criar, editar ou excluir, com o assunto dela.
   const [solutionTarget, setSolutionTarget] = useState<{
     subject: Subject
     solution: Solution | null
@@ -451,7 +438,6 @@ export default function SubjectsPage() {
               onValueChange={(value) => {
                 if (value) {
                   setChosen(Number(value))
-                  // Outro setor recomeça: página 1, sem busca nem filtro.
                   update({ pagina: null, busca: null, modulo: null })
                 }
               }}
@@ -571,7 +557,6 @@ export default function SubjectsPage() {
                     {subject.solutions.map((solution) => (
                       <TableRow key={`solution-${solution.id}`} data-solution-of={subject.name}>
                         <TableCell className="w-full max-w-0 whitespace-normal">
-                          {/* Texto longo fica em até 3 linhas; o inteiro aparece ao editar. */}
                           <p
                             className="line-clamp-3 border-l-2 border-line pl-3 text-ink-soft [overflow-wrap:anywhere]"
                             title={solution.body}
@@ -607,8 +592,6 @@ export default function SubjectsPage() {
               </TableBody>
             </Table>
           ) : (
-            // Sem setor a consulta fica desabilitada e isPending nunca cai: o
-            // estado vazio precisa aparecer também nesse caso.
             (sectorId === undefined || !isPending) && (
               <Empty>
                 <EmptyMedia>

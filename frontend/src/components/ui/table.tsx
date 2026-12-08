@@ -1,7 +1,6 @@
 import * as React from "react"
 import { cn } from "cn"
 
-// Tabela do design system (design.md): cabeçalho table-head; números em mono à direita.
 
 function Table({
   className,

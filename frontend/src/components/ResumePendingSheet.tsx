@@ -6,9 +6,6 @@ import { FieldDescription, FieldError } from '@/components/ui/field'
 import { type TicketDetail, useResumePending } from '@/lib/conversation'
 import { formatElapsed } from '@/lib/format'
 
-// Janela "Retomar chamado": lista os pendentes do mesmo contato e setor, e as mensagens do chamado
-// atual passam para o escolhido, que volta ao atendimento; este fica Mesclado (spec #332). O
-// backend confere de novo quem pode retomar e se o pendente continua pendente.
 export function ResumePendingSheet({
   ticket,
   open,
@@ -23,8 +20,6 @@ export function ResumePendingSheet({
   const pendings = ticket.pendingTickets ?? []
   const [chosen, setChosen] = useState<number | null>(null)
   const [missing, setMissing] = useState(false)
-  // A lista recarrega depois de um erro (alguém retomou o pendente antes, por exemplo): a escolha
-  // que sumiu dá lugar à primeira que ainda existe.
   const selected = pendings.find((item) => item.id === chosen)?.id ?? pendings[0]?.id ?? null
 
   const changeOpen = (next: boolean) => {
@@ -50,7 +45,6 @@ export function ResumePendingSheet({
       onSuccess: (resumed) => {
         toast.success('Chamado retomado')
         changeOpen(false)
-        // A conversa continua no chamado retomado, com as mensagens dos dois.
         void navigate(`/chamados/${resumed.id}`)
       },
     })

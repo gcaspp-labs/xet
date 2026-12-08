@@ -13,17 +13,12 @@ import {
   useEditMessage,
 } from '@/lib/conversation'
 
-// O trecho da mensagem que identifica qual está sendo editada.
 function preview(message: Message) {
   const text = editableText(message).trim()
   if (text) return text
   return message.media?.fileName ?? 'Arquivo sem legenda'
 }
 
-// A edição no lugar do compositor: faixa "Editando" com a mensagem e Cancelar, e o campo já com o
-// texto (ou a legenda) atual, sem o apelido, que fica como foi enviado. O rascunho do compositor
-// fica guardado pelo pai e volta ao cancelar ou salvar. Salvar só vale com a resposta do servidor:
-// na falha, a faixa e o texto editado ficam para uma nova tentativa.
 export function MessageEditor({
   message,
   ticketId,
@@ -32,15 +27,12 @@ export function MessageEditor({
 }: {
   message: Message
   ticketId: number
-  // Há um rascunho guardado no compositor, que volta ao terminar.
   hasDraft: boolean
   onDone: () => void
 }) {
   const edit = useEditMessage(ticketId)
   const original = editableText(message)
   const [text, setText] = useState(original)
-  // Uma nova tentativa do mesmo texto devolve o resultado da primeira; mudar o texto, ou receber a
-  // resposta do servidor (recusa), pede um novo.
   const requestId = useRef<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
 

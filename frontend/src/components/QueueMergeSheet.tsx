@@ -34,16 +34,6 @@ import {
 import { formatDateTime } from '@/lib/format'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
-// O × do chamado na fila abre esta janela (#683, spec #681): o último atendimento encerrado do
-// mesmo contato, setor e canal WhatsApp, o que a mesclagem faz, e as ações Cancelar chamado e
-// Mesclar com este atendimento. Não é mais o cancelamento direto da #395. A janela mostra a
-// situação do único lançamento do destino no lugar do resumo por estado do protótipo (#667 fora).
-//
-// O destino é o que estava na tela quando a janela abriu: se outro atendimento for encerrado depois
-// dele com a janela aberta, o aviso aparece e o cartão não troca; a mesclagem manda esse id, e o
-// backend aceita se ele ainda for elegível. Enquanto o robô envia o destino ao 4R, a mesclagem fica
-// bloqueada.
-
 type LaunchStatusInfo = {
   label: string
   tone: 'success' | 'warning' | 'danger' | 'neutral'
@@ -58,8 +48,6 @@ const launchStatuses: Record<MergeTargetLaunch['status'], LaunchStatusInfo> = {
   none: { label: 'Sem lançamento', tone: 'neutral', icon: CircleSlash },
 }
 
-// O chip da situação do lançamento do destino, reaproveitado pela janela de depois de assumir
-// (#684). Lançado leva o número, e a data fica na linha abaixo do cartão.
 export function MergeTargetLaunchChip({ launch }: { launch: MergeTargetLaunch }) {
   const status = launchStatuses[launch.status]
   const Icon = status.icon
@@ -74,9 +62,6 @@ export function MergeTargetLaunchChip({ launch }: { launch: MergeTargetLaunch })
   )
 }
 
-// O cartão do atendimento encerrado que recebe a conversa: protocolo, encerramento, assunto,
-// módulos, responsável e a situação do lançamento, para confirmar o destino antes da ação que não
-// se desfaz.
 export function MergeTargetCard({
   target,
   latest = false,
@@ -141,7 +126,6 @@ const effects = (protocol: string) => [
   'O cliente não recebe nenhuma mensagem automática.',
 ]
 
-// A lista do que a mesclagem faz, também reaproveitada pela janela de depois de assumir (#684).
 export function MergeEffects({ protocol }: { protocol: string }) {
   return (
     <div className="flex flex-col gap-2 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
@@ -172,8 +156,6 @@ export type QueueMergeTicket = {
   sectorId: number
 }
 
-// Um atendimento encerrado depois do destino fixado, pelo horário de encerramento. Sem horário dos
-// dois lados, não dá para afirmar que foi depois: o aviso não aparece.
 const closedAfter = (candidate: MergeTarget, pinned: MergeTarget) =>
   candidate.closedAt !== null &&
   pinned.closedAt !== null &&
@@ -195,19 +177,12 @@ export function QueueMergeSheet({
   const [step, setStep] = useState<'merge' | 'cancel'>('merge')
   const [reason, setReason] = useState('')
   const targets = targetsQuery.data
-  // O destino é fixado no primeiro resultado que chega. A lista pode recarregar com a janela aberta
-  // (outro atendimento encerrado, robô reservando o envio), mas o cartão não troca; os dados do
-  // mesmo destino acompanham a recarga para o bloqueio do envio aparecer (#683). Ajuste de estado
-  // no render, como o resto do app, em vez de setState dentro de um effect.
   const [pinned, setPinned] = useState<MergeTarget | null>(null)
   if (open && pinned === null && targets && targets.length > 0) {
     setPinned(targets[0])
   }
-  // O destino é o fixado, com os dados atualizados da recarga quando ele ainda está na lista.
   const target = pinned ? (targets?.find((item) => item.id === pinned.id) ?? pinned) : null
   const sending = target?.launch.status === 'sending'
-  // O aviso de outro encerrado só aparece quando o destino fixado continua na lista e o primeiro da
-  // recarga foi encerrado depois dele. Se o destino sair da lista por outro motivo, nada de aviso.
   const targetListed = pinned ? (targets?.some((item) => item.id === pinned.id) ?? false) : false
   const first = targets?.[0] ?? null
   const other =
@@ -239,7 +214,6 @@ export function QueueMergeSheet({
         onSuccess: (result) => {
           toast.success('Chamado mesclado')
           close(false)
-          // A ficha do atendimento que recebeu a conversa abre no lugar da fila.
           void navigate(`/atendimentos/${result.id}`)
         },
       },
@@ -256,7 +230,6 @@ export function QueueMergeSheet({
       {
         onSuccess: () => {
           toast.success('Chamado cancelado')
-          // O chamado acabou: o que ficou com falha nele não fica guardado no navegador.
           clearTicketOutbox(ticket.id)
           close(false)
         },
@@ -271,7 +244,6 @@ export function QueueMergeSheet({
       open={open}
       disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
-        // Janela de ação: o Esc não fecha (interface.md, regra 4). A saída é Fechar ou Voltar.
         if (details.reason === 'escape-key') {
           details.cancel()
           return
@@ -452,8 +424,6 @@ export function QueueMergeSheet({
   )
 }
 
-// Abertura da janela do × a partir de um chamado da fila: o bloco que Chamados e a lista Fila do
-// Dashboard repetiam (chave, aberto, fechar limpando o estado). A #684 reusa.
 export function QueueMergeDialog({
   ticket,
   onClose,

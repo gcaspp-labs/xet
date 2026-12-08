@@ -114,9 +114,6 @@ type Action =
   | 'resume-pending'
   | 'merge-closed'
 
-// Ação principal visível (Assumir na fila, Encerrar em atendimento, Retomar no pendente) e o resto no
-// menu "Mais ações" (⋯), com Cancelar chamado no fim, depois de um divisor. Cada item aparece só para
-// quem pode.
 function TicketActions({
   ticket,
   user,
@@ -136,13 +133,9 @@ function TicketActions({
   onResume: () => void
   resuming: boolean
 }) {
-  // O responsável pelo chamado em atendimento mescla num atendimento já encerrado do contato; a
-  // ação só aparece quando há destino elegível, e a mesma leitura alimenta a janela (#684, spec
-  // #681).
   const canMergeIntoClosed = canClose(ticket, user)
   const mergeTargets = useMergeTargets(ticket.id, canMergeIntoClosed)
   const hasMergeTarget = canMergeIntoClosed && (mergeTargets.data?.length ?? 0) > 0
-  // O pendente é só leitura: no topo só o Retomar, e só para quem é do setor (spec #332).
   if (ticket.status === 'pending') {
     if (!canResume(ticket, user)) return null
     return (
@@ -166,8 +159,6 @@ function TicketActions({
     },
     canSubjects && { id: 'sector' as const, label: 'Outro setor', icon: ArrowRightLeft },
   ].filter((item) => !!item)
-  // Retomar chamado abre o menu, antes de Devolver à fila, e só o responsável pelo chamado em
-  // atendimento com pendentes do contato o vê (spec #332).
   const resumePending = canResumePending(ticket, user)
   const cancel = canCancel(ticket, user)
   const hasMenu = main.length > 0 || cancel || resumePending
@@ -230,9 +221,6 @@ function TicketActions({
   )
 }
 
-// O que, aberto por cima da tela, usa o Esc antes dela: janela, seletor, menu, barra de reações,
-// seletor de emojis e visualizador de imagem. As janelas com bloqueio não fecham nem com Esc
-// (regra 4 de interface.md), e o chamado continua aberto em todos esses casos.
 const openLayers = [
   '[data-slot="dialog-content"]',
   '[data-slot="sheet-content"]',
@@ -247,11 +235,8 @@ const openLayers = [
 ].join(', ')
 
 type SectorTicket = TicketSummary & { sectorId: number }
-// Abaixo de xl só um bloco aparece por vez; a partir de xl, os três ficam lado a lado.
 type Panel = 'mine' | 'conversation' | 'queue' | 'pending'
 
-// Contador de não lidas do item, junto do horário: a pílula do sino, "99+" acima de 99. O número
-// visível fica fora da leitura do leitor de tela, que recebe o texto com a quantidade real.
 function UnreadCount({ count }: { count: number }) {
   return (
     <span className="mono-num flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[calc(10.5px*var(--text-scale))] leading-none font-medium text-primary-foreground">
@@ -265,8 +250,6 @@ function UnreadCount({ count }: { count: number }) {
   )
 }
 
-// `hideUnread` esconde o contador do chamado aberto com a aba visível, que a tela já marcou como
-// lido; o negrito acompanha o contador.
 function TicketLine({
   ticket,
   hideUnread = false,
@@ -307,8 +290,6 @@ function TicketLine({
   )
 }
 
-// Linha da aba Pendentes: contato, órgão, protocolo, motivo em duas linhas, quem marcou, há quanto
-// tempo e o Retomar (spec #332). Para o administrador, o setor ao lado do protocolo.
 function PendingLine({
   ticket,
   admin,
@@ -384,8 +365,6 @@ function PendingLine({
   )
 }
 
-// Setor do "+" Novo chamado do administrador: vale o setor ativo escolhido no filtro; em Todos os
-// setores, ou com um setor desativado no filtro, a janela pede um dos ativos.
 function startSectorOf(sectors: Sector[], filterSectorId: number | undefined) {
   const sector = sectors.find((item) => item.id === filterSectorId)
   return sector?.active ? sector.id : undefined
@@ -393,7 +372,6 @@ function startSectorOf(sectors: Sector[], filterSectorId: number | undefined) {
 
 export default function ConversasPage() {
   const { ticketId: param } = useParams()
-  // Sem id é a tela sem seleção; com id que não é número, Não encontrado (sem chamar a API).
   const invalidId = param !== undefined && parseTicketId(param) === null
   const ticketId = parseTicketId(param) ?? undefined
   const { data: user } = useCurrentUser()
@@ -407,22 +385,16 @@ export default function ConversasPage() {
   const queryClient = useQueryClient()
   const assign = useAssignTicket()
   const resume = useResumeTicket()
-  // O chamado da Fila com a janela do × aberta (#683): mesclar no último encerrado ou cancelar.
   const [mergeTicket, setMergeTicket] = useState<QueueMergeTicket | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
-  // O chamado aberto pelo histórico (aba Histórico, da ficha ou de Contatos) oferece a seta
-  // de voltar para a tela de onde saiu, inclusive quando o chamado é ativo (#582).
   const origin = location.state as Partial<HistoryReturnState> | null
   const back = origin?.historyReturn
     ? { to: origin.historyReturn, label: 'Voltar ao histórico', state: origin.historyBefore }
     : undefined
-  // Abrir a tela já na aba Pendentes (o "Ver todos" do Dashboard): /chamados?aba=pendentes.
-  // A aba padrão continua Fila, e o parâmetro não é reaplicado ao trocar de chamado.
   const [tab, setTab] = useState(() =>
     new URLSearchParams(location.search).get('aba') === 'pendentes' ? 'pending' : 'queue',
   )
-  // Bloco visível abaixo de xl: com chamado aberto começa em Conversa; sem chamado, em Meus.
   const [panel, setPanel] = useState<Panel>(ticketId ? 'conversation' : 'mine')
   const [previousTicketId, setPreviousTicketId] = useState(ticketId)
   if (previousTicketId !== ticketId) {
@@ -431,26 +403,16 @@ export default function ConversasPage() {
     setPanel(ticketId ? 'conversation' : 'mine')
   }
   const [starting, setStarting] = useState(false)
-  // O seletor "Setor:" do administrador filtra a página inteira (#610): Fila, Pendentes, Meus
-  // chamados, os números das abas e o Novo chamado. "Todos os setores" é a ausência da escolha, e
-  // a tela abre nela. A escolha fica no endereço (?setor=), como em Atendimentos e Contatos; o
-  // estado guarda a escolha enquanto o chamado aberto por um link sem o parâmetro (sino, Dashboard)
-  // muda só o caminho.
   const { update } = useQueryState()
   const isAdmin = user?.role === 'admin'
-  // A escolha do seletor: o número do setor, ou null para Todos os setores. Ela nasce do endereço
-  // (?setor=) e volta a ele a cada troca.
   const [filterChoice, setFilterChoice] = useState<number | null>(
     () => positiveId(new URLSearchParams(location.search).get('setor')) ?? null,
   )
-  // Sem o parâmetro, com um setor que não existe, ou antes de os setores chegarem, a página fica em
-  // Todos os setores.
   const filter =
     isAdmin && filterChoice !== null && sectors.some((item) => item.id === filterChoice)
       ? filterChoice
       : null
   const filterSectorId = filter ?? undefined
-  // Para onde voltar ao fechar o chamado: o mesmo setor escolhido, sem o ?aba.
   const returnTo =
     isAdmin && filterSectorId !== undefined ? `/chamados?setor=${filterSectorId}` : '/chamados'
   const ticketLink = (id: number) =>
@@ -460,16 +422,11 @@ export default function ConversasPage() {
     ? startSectorOf(sectors, filterSectorId)
     : (user?.sectorId ?? undefined)
   const showNew = isAdmin || startSectorId !== undefined
-  // Enquanto a lista de setores não chega, o administrador não abre o "+" já com um setor no
-  // endereço: sem saber se ele está ativo, a janela pediria um setor à toa. O botão espera a lista.
   const waitingSectors = isAdmin && filterChoice !== null && sectorsPending
   const sectorItems = [
     { value: 'all', label: 'Todos os setores' },
     ...sectors.map((item) => ({ value: item.id.toString(), label: item.name })),
   ]
-  // O chamado aberto define o filtro uma vez: abrir um chamado de outro setor troca o seletor para o
-  // setor dele, e em Todos os setores nada muda. Trocar o seletor com o chamado aberto vale só para
-  // as listas em volta, sem fechar o chamado nem mudar o setor dele.
   const [filteredTicket, setFilteredTicket] = useState<number | null>(null)
   if (
     isAdmin &&
@@ -483,7 +440,6 @@ export default function ConversasPage() {
       setFilterChoice(ticket.sector.id)
     }
   }
-  // Voltar e avançar no histórico trazem a escolha do endereço de novo.
   useEffect(() => {
     const onPopState = () => {
       setFilterChoice(positiveId(new URLSearchParams(window.location.search).get('setor')) ?? null)
@@ -491,8 +447,6 @@ export default function ConversasPage() {
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
-  // A escolha fica no endereço (?setor=<id>); o parâmetro inválido ou de setor que não existe sai
-  // dele, e a página fica em Todos os setores.
   useEffect(() => {
     if (!isAdmin || sectors.length === 0) {
       return
@@ -510,8 +464,6 @@ export default function ConversasPage() {
   const [query, setQuery] = useConversasSearch(ticketId ?? 0)
   const [action, setAction] = useState('')
   const [closingKey, setClosingKey] = useState(0)
-  // O sino sabe qual chamado está aberto para não alertar mensagem nova com a aba visível
-  // (spec #310): a conversa aberta já é o aviso.
   useEffect(() => {
     setOpenTicket(ticketId ?? null)
     return () => setOpenTicket(null)
@@ -519,13 +471,10 @@ export default function ConversasPage() {
   const tickets: SectorTicket[] = visible.flatMap((sector, i) =>
     (results[i]?.data ?? []).map((item) => ({ ...item, sectorId: sector.id })),
   )
-  // Com um setor escolhido, as listas da página inteira mostram só ele (#610).
   const scopedTickets =
     filterSectorId === undefined
       ? tickets
       : tickets.filter((item) => item.sectorId === filterSectorId)
-  // O chamado aberto com a aba visível é marcado como lido: ao abrir, ao voltar à aba e ao chegar
-  // mensagem nova. O servidor ignora quem não é o responsável (spec #310).
   const tabVisible = useDocumentVisible()
   const { mutate: markRead } = useMarkTicketRead()
   const openUnread = tickets.find((item) => item.id === ticketId)?.unreadCount ?? 0
@@ -543,9 +492,6 @@ export default function ConversasPage() {
         new Date(b.lastMessage?.sentAt ?? b.arrivedAt).getTime() -
         new Date(a.lastMessage?.sentAt ?? a.arrivedAt).getTime(),
     )
-  // A fila do administrador em Todos os setores só tem os setores ativos, como o sino; com um setor
-  // escolhido, mostra o que espera naquele setor, como quem trabalha nele. Atendente e supervisor
-  // seguem com o próprio setor.
   const queue = scopedTickets.filter(
     (item) =>
       item.status === 'queued' &&
@@ -553,8 +499,6 @@ export default function ConversasPage() {
         filterSectorId !== undefined ||
         activeSectorIds.has(item.sectorId)),
   )
-  // Os pendentes de todos os setores que a pessoa vê (o administrador, os ativos), mais antigos
-  // primeiro, como a lista do servidor em cada setor.
   const pendings: (PendingTicket & { sectorId: number })[] = visible
     .flatMap((sector, i) =>
       (pendingResults[i]?.data ?? []).map((item) => ({ ...item, sectorId: sector.id })),
@@ -568,16 +512,11 @@ export default function ConversasPage() {
     )
     .sort((a, b) => Date.parse(a.pendingAt ?? '') - Date.parse(b.pendingAt ?? ''))
   const showSubjects = !!ticket && !!user && canClose(ticket, user)
-  // A aba Histórico só existe com um chamado aberto: sem chamado não há contato.
   const showHistory = !!ticket
-  // A aba Assuntos some quando o chamado aberto não pode ser encerrado, e a Histórico sem
-  // chamado; Fila e Pendentes ficam.
   const currentTab =
     (tab === 'subjects' && !showSubjects) || (tab === 'history' && !showHistory) ? 'queue' : tab
   const leave = () => void navigate(returnTo)
   const show = (which: Panel) => (panel === which ? undefined : 'max-xl:hidden')
-  // A coluna da direita é uma só: Fila, Pendentes e Assuntos são abas dela, e cada uma ocupa o bloco
-  // inteiro abaixo de xl.
   const rightPanel = panel === 'queue' || panel === 'pending'
   const resumeFromList = (item: PendingTicket & { sectorId: number }) =>
     resume.mutate(
@@ -589,8 +528,6 @@ export default function ConversasPage() {
           setPanel('conversation')
           void navigate(ticketLink(item.id))
         },
-        // O erro do Retomar aparece uma vez só, no aviso, pelo mesmo caminho da lista e do chamado
-        // aberto; a aba Pendentes não repete o alerta.
         onError: (err) => toast.error(err.message),
       },
     )
@@ -602,22 +539,12 @@ export default function ConversasPage() {
         onError: (err) => toast.error(err.message),
       },
     )
-  // Chamado encerrado (cancelado e transferido incluídos) não é desta tela: vai para Atendimentos,
-  // substituindo o endereço no histórico. Vale para link antigo e para quem está com o chamado aberto
-  // quando outra pessoa o encerra. Mas quem encerra, cancela ou transfere pela própria tela volta a
-  // /chamados, e isso prevalece: não redireciona com um formulário aberto (a consulta já veio
-  // encerrada antes de o formulário fechar) nem se a navegação da própria pessoa já foi pedida (o
-  // endereço do navegador muda na hora, a tela do roteador depois).
   const closed = ticket?.status === 'closed' && ticket.id === ticketId
   useEffect(() => {
     if (closed && action === '' && window.location.pathname === location.pathname) {
       void navigate(`/atendimentos/${ticketId}`, { replace: true })
     }
   }, [closed, action, ticketId, location.pathname, navigate])
-  // Com um chamado aberto e nada por cima, a tecla Esc volta para Chamados sem chamado aberto
-  // (regra 38 de queue.md). O texto digitado não se perde: o rascunho é guardado ao digitar
-  // (regra 43 de conversation.md). O que abriu por cima trata o Esc primeiro, e o que já o tratou
-  // marca o evento como tratado.
   useEffect(() => {
     if (ticketId === undefined) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -628,7 +555,6 @@ export default function ConversasPage() {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [ticketId, navigate, returnTo])
-  // O erro de uma retomada é só da tentativa anterior: trocar de chamado o apaga.
   const { reset: resetResume } = resume
   useEffect(() => resetResume(), [location.pathname, resetResume])
   if (invalidId || isNotFound(ticketError)) return <NotFoundPage />
@@ -688,7 +614,6 @@ export default function ConversasPage() {
         }
       />
       {ticket?.status === 'pending' && ticket.pending && (
-        // A faixa é do chamado inteiro: fica na largura toda, logo abaixo do topo (spec #332).
         <div className="flex shrink-0 items-start gap-2 border-b border-warning/40 bg-warning-soft px-4 py-2 text-warning-ink md:px-[30px]">
           <CirclePause strokeWidth={1.7} aria-hidden className="mt-0.5 size-[15px] shrink-0" />
           <p className="caption">
@@ -770,8 +695,6 @@ export default function ConversasPage() {
           onValueChange={(value) => {
             const next = value as Panel
             setPanel(next)
-            // Abaixo de xl, Fila e Pendentes abrem a aba certa na coluna da direita, sem trocar
-            // Assuntos por Fila quando a pessoa só quer voltar ao bloco.
             if (next === 'pending') setTab('pending')
             if (next === 'queue' && tab === 'pending') setTab('queue')
           }}
@@ -876,13 +799,10 @@ export default function ConversasPage() {
               onValueChange={(value) => {
                 const next = String(value)
                 setTab(next)
-                // Abaixo de xl, a coluna da direita acompanha a aba escolhida.
                 if (next === 'queue' || next === 'pending') setPanel(next)
               }}
               className="min-h-0 flex-1 p-5"
             >
-              {/* Quatro abas em 320px: o espaço entre elas é 12px e o contador fica sem
-                  margem extra, porque o gap do próprio botão já separa. */}
               <TabsList className="gap-3">
                 <TabsTrigger
                   value="queue"
@@ -1025,7 +945,6 @@ export default function ConversasPage() {
               )}
               {showHistory && (
                 <TabsContent value="history" className="flex min-h-0 flex-col">
-                  {/* A chave no chamado limpa a busca ao trocar de chamado. */}
                   <ContactHistoryTab key={ticket.id} ticket={ticket} />
                 </TabsContent>
               )}

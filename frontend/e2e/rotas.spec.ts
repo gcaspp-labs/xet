@@ -15,7 +15,6 @@ import {
 const sidebar = '[data-slot=sidebar-inner]'
 const notFound = (page: Page) => page.getByRole('heading', { name: 'Não encontrado' })
 
-// Chamado ativo de um setor novo: na fila, ou já assumido pelo atendente do setor.
 async function activeTicket(baseURL: string, { assigned }: { assigned: boolean }) {
   const { sector, agent, supervisor } = await seedSector(baseURL)
   const api = await apiRequest.newContext({ baseURL })
@@ -41,7 +40,6 @@ async function activeTicket(baseURL: string, { assigned }: { assigned: boolean }
   return { ticketId: ticket.id, name, agent, supervisor, sector, agentApi }
 }
 
-// Nenhum item do menu fica ativo (o roteador marca o ativo com aria-current).
 async function expectNoActiveMenuItem(page: Page) {
   await expect(page.locator(sidebar).getByRole('link', { name: 'Atendimentos' })).toBeVisible()
   await expect(page.locator(`${sidebar} [aria-current="page"]`)).toHaveCount(0)
@@ -79,7 +77,6 @@ test('chamado encerrado em /chamados/:id vai para /atendimentos/:id, trocando o 
     'data-active',
     '',
   )
-  // O endereço antigo foi substituído: voltar não passa por /chamados/:id.
   await page.goBack()
   await expect(page).toHaveURL(/\/chamados$/)
 })
@@ -92,7 +89,6 @@ test('quem está com o chamado aberto em Chamados vai para Atendimentos quando e
   await signIn(page, agent, userPassword)
   await page.goto(`/chamados/${ticketId}`)
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toBeVisible()
-  // Cancelado por outra sessão: o tempo real atualiza a tela aberta.
   ok(await agentApi.post(`/api/tickets/${ticketId}/cancel`, { data: { reason: 'Engano.' } }))
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ticketId}$`))
   await expect(page.getByText('Cancelado').first()).toBeVisible()
@@ -113,7 +109,6 @@ test('quem cancela pela própria tela volta a /chamados e não é levado a Atend
   await sheet.getByRole('button', { name: 'Cancelar chamado' }).click()
   await expect(page.getByText('Chamado cancelado')).toBeVisible()
   await expect(page).toHaveURL(/\/chamados$/)
-  // A volta de quem agiu prevalece: o endereço não troca depois.
   await page.waitForTimeout(1000)
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toHaveCount(0)
@@ -131,7 +126,6 @@ for (const old of ['/conversas', '/conversas/1', '/atendimento']) {
     await expect(page).toHaveURL(new RegExp(`${old}$`))
     await expect(page.getByRole('alert')).toContainText('Esta página não existe')
     await expectNoActiveMenuItem(page)
-    // Aberto direto, sem página anterior no app: Voltar vai ao início (a tela Chamados, para o atendente).
     await page.getByRole('button', { name: 'Voltar' }).click()
     await expect(page).toHaveURL(/\/chamados$/)
   })
@@ -145,7 +139,6 @@ test('endereço desconhecido, logado, mostra Não encontrado no layout e Voltar 
   await signIn(page, agent, userPassword)
   await page.getByRole('link', { name: 'Contatos' }).click()
   await expect(page).toHaveURL(/\/contatos$/)
-  // Entrada de histórico do próprio roteador, como a de um clique num link para um endereço desconhecido.
   await page.evaluate(() => {
     history.pushState({ usr: null, key: 'rota-desconhecida', idx: 99 }, '', '/qualquer-coisa')
     dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
@@ -158,7 +151,6 @@ test('endereço desconhecido, logado, mostra Não encontrado no layout e Voltar 
   await page.getByRole('button', { name: 'Voltar' }).click()
   await expect(page).toHaveURL(/\/contatos$/)
 
-  // Aberto direto, Voltar vai ao início.
   await page.goto('/qualquer-coisa')
   await expect(notFound(page)).toBeVisible()
   await page.getByRole('button', { name: 'Voltar' }).click()
@@ -189,14 +181,12 @@ test('chamado inexistente ou com id inválido mostra Não encontrado com o item 
     ['/atendimentos/abc', 'Atendimentos'],
   ]) {
     await page.goto(address)
-    // O 404 não é repetido: a tela aparece logo, sem os ~7 s de busca repetida.
     await expect(notFound(page)).toBeVisible({ timeout: 3000 })
     await expect(page).toHaveURL(new RegExp(`${address}$`))
     await expect(
       page.locator(sidebar).getByRole('link', { name: item, exact: true }),
     ).toHaveAttribute('data-active', '')
   }
-  // Uma consulta só para cada id numérico e nenhuma para o id inválido.
   expect(calls).toHaveLength(2)
   await page.getByRole('button', { name: 'Voltar' }).click()
   await expect(page).toHaveURL(/\/chamados$/)

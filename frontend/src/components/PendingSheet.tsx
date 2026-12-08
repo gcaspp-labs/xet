@@ -6,8 +6,6 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Textarea } from '@/components/ui/textarea'
 import { type TicketDetail, useMarkPending } from '@/lib/conversation'
 
-// Janela "Colocar como pendente": o responsável escreve o motivo obrigatório e o chamado vai para a
-// aba Pendentes do setor (spec #332). O backend confere de novo.
 export function PendingSheet({
   ticket,
   open,
@@ -47,7 +45,6 @@ export function PendingSheet({
       onSuccess: () => {
         toast.success('Chamado marcado como pendente')
         changeOpen(false)
-        // A próxima ação depois de marcar está no painel.
         void navigate(successTo)
       },
     })

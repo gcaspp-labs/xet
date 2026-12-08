@@ -7,13 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { useContactHistoryPages, type TicketDetail } from '@/lib/conversation'
 
-// Espera curta entre a digitação e a busca, para não pedir ao servidor a cada letra.
 const searchDelay = 250
 
-// A aba Histórico do painel da direita da tela Chamados: os chamados do contato do
-// chamado aberto, com busca por texto. O achado de cada resultado vem do backend
-// (mensagem → transcrição → assunto → resolução), que também aplica o filtro de setores
-// do usuário.
 export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
   const [term, setTerm] = useState('')
   const [search, setSearch] = useState('')
@@ -21,7 +16,6 @@ export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
     const timer = window.setTimeout(() => setSearch(term.trim()), searchDelay)
     return () => window.clearTimeout(timer)
   }, [term])
-  // Com menos de 2 caracteres a lista continua completa, como no backend.
   const active = search.length >= 2 ? search : ''
   const history = useContactHistoryPages(ticket.contact.id, active)
   const pages = history.data?.pages ?? []
@@ -42,8 +36,7 @@ export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
         placeholder="Buscar no histórico"
         className="max-w-none"
       />
-      {/* A região do leitor de tela fica sempre na página, mesmo vazia: criada só com o
-          resultado, o aviso às vezes não é anunciado. */}
+
       <p
         className={`caption -mt-1 text-ink-soft ${active && total > 0 ? '' : 'sr-only'}`}
         aria-live="polite"

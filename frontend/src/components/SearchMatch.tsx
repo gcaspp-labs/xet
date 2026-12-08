@@ -3,8 +3,6 @@ import type { HistoryMatch } from '@/lib/conversation'
 import { normalizeSearch } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-// Onde o termo está no trecho, sem diferenciar maiúscula nem acento, com a posição de
-// volta no texto original (que tem acentos). Serve para destacar o que a busca achou.
 function findTerm(text: string, term: string) {
   const wanted = normalizeSearch(term.trim())
   if (!wanted) return null
@@ -20,7 +18,6 @@ function findTerm(text: string, term: string) {
   return { start: origin[start], end: origin[start + wanted.length - 1] + 1 }
 }
 
-// O termo destacado dentro do trecho que o backend devolveu.
 export function Highlighted({ text, term }: { text: string; term: string }) {
   const found = findTerm(text, term)
   if (!found) return <>{text}</>
@@ -42,9 +39,6 @@ const matchLabels: Record<HistoryMatch['field'], { label: string; Icon: typeof T
   resolution: { label: 'Resolução', Icon: CircleCheck },
 }
 
-// O achado da busca numa linha: a origem e o trecho, cortado em duas linhas. A mensagem
-// vai entre aspas; transcrição, assunto e resolução, não. O mesmo componente serve ao
-// Histórico do contato e à lista de Atendimentos.
 export function MatchLine({
   match,
   term,

@@ -23,7 +23,6 @@ import {
 } from '@/lib/directory'
 import { formatPhone } from '@/lib/format'
 
-// Compara sem diferenciar maiúsculas nem acentos ("joao" encontra "João").
 function folded(text: string) {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
@@ -40,8 +39,6 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`
 }
 
-// Importação pela agenda do número do setor (spec.md, Importar contatos do
-// WhatsApp): atendente e supervisor usam o próprio setor; o administrador escolhe.
 export function ImportContactsSheet({
   open,
   onOpenChange,
@@ -67,7 +64,6 @@ export function ImportContactsSheet({
     .filter((sector) => sector.active)
     .map((sector) => ({ value: String(sector.id), label: sector.name }))
   const chosen = selected.filter((phone) => saved.some((contact) => contact.phone === phone))
-  // "Selecionar todos" vale para os mostrados; os demais continuam como estão.
   const visible = saved.filter((contact) => matches(contact, query))
   const visibleChosen = visible.filter((contact) => selected.includes(contact.phone))
   const allChosen = visible.length > 0 && visibleChosen.length === visible.length
@@ -187,7 +183,7 @@ export function ImportContactsSheet({
           </Field>
           <FieldSet>
             <FieldLegend variant="label">Contatos da agenda</FieldLegend>
-            {/* Enter na busca não envia a importação. */}
+
             <div onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}>
               <SearchBox
                 value={query}

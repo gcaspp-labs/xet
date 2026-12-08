@@ -57,8 +57,6 @@ async function simulateMessaging(
 
 const received = 'Bom dia, preciso de ajuda'
 
-// Setor conectado e pareado, com uma mensagem do cliente na fila. A reação do cliente e a do
-// celular do setor chegam pelas rotas de teste do adaptador falso.
 async function receiveCustomerMessage(
   request: APIRequestContext,
   baseURL: string,
@@ -89,15 +87,12 @@ async function receiveCustomerMessage(
 const listMessages = async (page: Page, ticketId: number) =>
   json<ApiMessage[]>(await page.request.get(`/api/tickets/${ticketId}/messages`))
 
-// As reações guardadas na mensagem recebida do chamado, como a API as entrega.
 async function storedReactions(page: Page, ticketId: number) {
   const message = (await listMessages(page, ticketId)).find((m) => m.body === received)
   expect(message).toBeTruthy()
   return message!.reactions
 }
 
-// A reação recebida chega pela API de mensagens do chamado, troca, some quando removida, e
-// sobrevive a recarregar a página.
 test('reação do cliente e do celular do setor chegam pela API e continuam depois de recarregar', async ({
   page,
   request,
@@ -114,7 +109,6 @@ test('reação do cliente e do celular do setor chegam pela API e continuam depo
   await react('👍')
   await expect.poll(async () => (await reactions()).customer?.emoji).toBe('👍')
 
-  // A troca substitui a anterior; a do celular do setor fica no outro lado, "pelo celular".
   await react('❤️')
   await react('🙏', true)
   await expect.poll(async () => (await reactions()).customer?.emoji).toBe('❤️')
@@ -126,16 +120,13 @@ test('reação do cliente e do celular do setor chegam pela API e continuam depo
   expect(afterReload.customer?.emoji).toBe('❤️')
   expect(afterReload.sector?.emoji).toBe('🙏')
 
-  // Reação vazia remove só o lado do cliente.
   await react('')
   await expect.poll(async () => (await reactions()).customer).toBeNull()
   expect((await reactions()).sector?.emoji).toBe('🙏')
 
-  // Nada foi gravado como mensagem: continua uma só, e o chamado é o mesmo.
   expect(await listMessages(page, ticketId)).toHaveLength(1)
 })
 
-// Chamado assumido pelo atendente, com uma mensagem do cliente.
 async function openAssignedConversation(
   page: Page,
   request: APIRequestContext,
@@ -187,21 +178,17 @@ test('reação do cliente e do celular do setor aparecem embaixo da mensagem, tr
   await customerReacts('👍')
   await expect(customerChip('👍')).toBeVisible()
   await expect(customerChip('👍')).toContainText('Cliente')
-  // A reação fica embaixo do balão, na mesma mensagem, e não vira outra mensagem nem aviso.
   await expect(conversation.getByRole('listitem', { name: 'Mensagem recebida' })).toHaveCount(1)
   await expect(conversation).not.toContainText('Tipo de mensagem não suportado')
 
-  // A troca pelo cliente substitui a anterior.
   await customerReacts('❤️')
   await expect(customerChip('❤️')).toBeVisible()
   await expect(customerChip('👍')).toHaveCount(0)
 
-  // A do celular do setor: sem apelido, aparece como "Setor, pelo celular".
   await customerReacts('🙏', true)
   await expect(sectorChip(message, '🙏')).toContainText('Setor, pelo celular')
   await expect(customerChip('❤️')).toBeVisible()
 
-  // A remoção pelo cliente apaga só a dele.
   await customerReacts('')
   await expect(customerChip('❤️')).toHaveCount(0)
   await expect(sectorChip(message, '🙏')).toBeVisible()
@@ -209,7 +196,6 @@ test('reação do cliente e do celular do setor aparecem embaixo da mensagem, tr
   await page.reload()
   await expect(sectorChip(message, '🙏')).toContainText('Setor, pelo celular')
 
-  // Nem sino, nem aviso na tela, nem mudança na última mensagem do painel.
   await expect(bell).toHaveAccessibleName('Notificações')
   expect((await toasts()).filter((text) => !text.includes('Chamado assumido'))).toEqual([])
   const preview = page
@@ -233,7 +219,6 @@ test('o responsável reage, troca e remove a reação, com a barra de 6 emojis e
   await expect(message.getByRole('button', { name: 'Reagir', exact: true })).toBeAttached()
   expect(await stored()).toBeNull()
 
-  // Reage: os 6 emojis rápidos e o "+"; a etiqueta mostra o apelido de quem reagiu.
   const bar = await openReactionBar(page, message)
   for (const emoji of ['👍', '❤️', '😂', '😮', '😢', '🙏']) {
     await expect(bar.getByRole('button', { name: `Reagir com ${emoji}` })).toBeVisible()
@@ -246,11 +231,9 @@ test('o responsável reage, troca e remove a reação, com a barra de 6 emojis e
   expect((await stored())?.viaPhone).toBe(false)
   expect((await stored())?.by).toMatchObject({ name: expect.stringMatching(/^agent \d+$/) })
 
-  // Continua depois de recarregar.
   await page.reload()
   await expect(sectorChip(message, '👍')).toBeVisible()
 
-  // Troca: a reação atual vem marcada, e outro emoji a substitui.
   const swap = await openReactionBar(page, message)
   await expect(swap.getByRole('button', { name: 'Remover reação 👍' })).toBeVisible()
   await swap.getByRole('button', { name: 'Reagir com ❤️' }).click()
@@ -258,7 +241,6 @@ test('o responsável reage, troca e remove a reação, com a barra de 6 emojis e
   await expect(message.getByRole('listitem', { name: /^Setor reagiu com 👍/ })).toHaveCount(0)
   await expect.poll(async () => (await stored())?.emoji).toBe('❤️')
 
-  // Qualquer emoji pelo "+": o mesmo seletor do campo de mensagem, com busca.
   const more = await openReactionBar(page, message)
   await more.getByRole('button', { name: 'Mais emojis' }).click()
   const search = page.getByRole('searchbox', { name: 'Buscar emoji' })
@@ -269,7 +251,6 @@ test('o responsável reage, troca e remove a reação, com a barra de 6 emojis e
   await expect(page.getByRole('searchbox', { name: 'Buscar emoji' })).toHaveCount(0)
   await expect.poll(async () => (await stored())?.emoji).toBe('🚀')
 
-  // Tocar no emoji atual remove, também pelo seletor completo.
   const remove = await openReactionBar(page, message)
   await expect(remove.getByRole('button', { name: /^Remover reação/ })).toHaveCount(0)
   await remove.getByRole('button', { name: 'Mais emojis' }).click()
@@ -278,7 +259,6 @@ test('o responsável reage, troca e remove a reação, com a barra de 6 emojis e
   await expect(message.getByRole('listitem', { name: /^Setor reagiu/ })).toHaveCount(0)
   await expect.poll(stored).toBeNull()
 
-  // Reagir de novo e remover pelo emoji marcado da barra.
   const again = await openReactionBar(page, message)
   await again.getByRole('button', { name: 'Reagir com 😂' }).click()
   await expect(sectorChip(message, '😂')).toBeVisible()
@@ -287,7 +267,6 @@ test('o responsável reage, troca e remove a reação, com a barra de 6 emojis e
   await expect(message.getByRole('listitem', { name: /^Setor reagiu/ })).toHaveCount(0)
   await expect.poll(stored).toBeNull()
 
-  // Mensagem enviada pelo setor, já com identificador, também aceita reação.
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Já estou vendo')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
   const sent = conversation
@@ -307,7 +286,6 @@ test('falha no envio desfaz a reação na tela e avisa, sem nova tentativa', asy
   const { message, sector, ticketId } = await openAssignedConversation(page, request, baseURL!)
   const stored = async () => (await storedReactions(page, ticketId)).sector?.emoji ?? null
 
-  // Sem reação antes: a escolha some da tela e aparece o aviso.
   await simulateMessaging(request, sector.id, 'fail-next-reaction')
   const first = await openReactionBar(page, message)
   await first.getByRole('button', { name: 'Reagir com 👍' }).click()
@@ -315,7 +293,6 @@ test('falha no envio desfaz a reação na tela e avisa, sem nova tentativa', asy
   await expect(message.getByRole('listitem', { name: /^Setor reagiu/ })).toHaveCount(0)
   expect(await stored()).toBeNull()
 
-  // Com reação antes: volta a anterior.
   const set = await openReactionBar(page, message)
   await set.getByRole('button', { name: 'Reagir com ❤️' }).click()
   await expect(sectorChip(message, '❤️')).toBeVisible()
@@ -329,7 +306,6 @@ test('falha no envio desfaz a reação na tela e avisa, sem nova tentativa', asy
   await expect(sectorChip(message, '❤️')).toBeVisible()
   await expect(message.getByRole('listitem', { name: /^Setor reagiu com 😮/ })).toHaveCount(0)
 
-  // E a remoção que falha também volta: a reação continua na tela e no servidor.
   await simulateMessaging(request, sector.id, 'fail-next-reaction')
   const remove = await openReactionBar(page, message)
   await remove.getByRole('button', { name: 'Remover reação ❤️' }).click()
@@ -359,7 +335,6 @@ test('quem não é o responsável e o chamado encerrado veem as reações sem po
   await customerReacts('👍')
   await expect(message.getByRole('listitem', { name: 'Cliente reagiu com 👍' })).toBeVisible()
 
-  // Supervisor que não é o responsável: vê as duas reações, sem botão de reagir.
   const otherContext = await browser.newContext()
   const other = await otherContext.newPage()
   await signIn(other, supervisor, userPassword)
@@ -371,12 +346,10 @@ test('quem não é o responsável e o chamado encerrado veem as reações sem po
   await expect(sectorChip(otherMessage, '🙏')).toContainText(/agent \d+/)
   await expect(other.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
   await expect(other.getByRole('button', { name: 'Reagir', exact: true })).toHaveCount(0)
-  // A troca do cliente chega a quem acompanha, sem recarregar.
   await customerReacts('❤️')
   await expect(otherMessage.getByRole('listitem', { name: 'Cliente reagiu com ❤️' })).toBeVisible()
   await otherContext.close()
 
-  // Mensagem que falhou não oferece reagir; a recebida do mesmo chamado continua oferecendo.
   await request.post(`/api/test/messaging/sectors/${sector.id}/drop`)
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Esta vai falhar')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
@@ -388,12 +361,10 @@ test('quem não é o responsável e o chamado encerrado veem as reações sem po
   await expect(failed.getByRole('button', { name: 'Reagir', exact: true })).toHaveCount(0)
   await expect(message.getByRole('button', { name: 'Reagir', exact: true })).toBeAttached()
 
-  // Chamado encerrado (aqui, cancelado): a ficha só leitura mostra as reações e não oferece reagir.
   const cancel = await page.request.post(`/api/tickets/${ticketId}/cancel`, {
     data: { reason: 'Engano.' },
   })
   expect(cancel.ok()).toBeTruthy()
-  // Pelo histórico: a linha do chamado em Atendimentos abre a ficha.
   await page.goto('/atendimentos')
   await page
     .getByRole('row', { name: /Clara Cliente/ })
@@ -406,11 +377,9 @@ test('quem não é o responsável e o chamado encerrado veem as reações sem po
   await expect(closed.getByRole('listitem', { name: 'Cliente reagiu com ❤️' })).toBeVisible()
   await expect(sectorChip(closed, '🙏')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Reagir', exact: true })).toHaveCount(0)
-  // O mesmo endereço do chamado encerrado leva ao atendimento: a reação não pode ser trocada.
   await page.goto(`/chamados/${ticketId}`)
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ticketId}$`))
   await expect(page.getByRole('button', { name: 'Reagir', exact: true })).toHaveCount(0)
-  // A API também recusa: o responsável de antes não reage a chamado encerrado.
   const target = (await listMessages(page, ticketId)).find((m) => m.body === received)!
   const refused = await page.request.put(`/api/messages/${target.id}/reaction`, {
     data: { emoji: '👍' },
@@ -428,7 +397,6 @@ test('teclado e leitor de tela: botão, barra, "+", seletor, reação e quem rea
   const customer = message.getByRole('listitem', { name: 'Cliente reagiu com 👍' })
   await expect(customer).toBeVisible()
 
-  // Só com o teclado: foca o botão ao lado do balão, abre a barra, escolhe e volta o foco.
   const trigger = message.getByRole('button', { name: 'Reagir', exact: true })
   await trigger.focus()
   await page.keyboard.press('Shift+Tab')
@@ -447,7 +415,6 @@ test('teclado e leitor de tela: botão, barra, "+", seletor, reação e quem rea
   await expect(bar).toHaveCount(0)
   await expect(trigger).toBeFocused()
 
-  // Do "+" ao seletor completo, também pelo teclado.
   await page.keyboard.press('Enter')
   await bar.getByRole('button', { name: 'Mais emojis' }).focus()
   await page.keyboard.press('Enter')
@@ -462,15 +429,12 @@ test('teclado e leitor de tela: botão, barra, "+", seletor, reação e quem rea
   await expect(message.getByRole('list', { name: 'Reações' })).toBeVisible()
 })
 
-// O cartão de contato de João Silva, nos dois sentidos.
 const joaoCard = {
   name: 'João Silva',
   organization: 'Prefeitura de Itu',
   phones: [{ phone: '5511988881234', whatsAppId: '5511988881234' }],
 }
 
-// Setor conectado e pareado, com um cartão de contato recebido do cliente, no chamado assumido.
-// Devolve o identificador externo do cartão, para a reação do cliente chegar pela rota de teste.
 async function openCardConversation(page: Page, request: APIRequestContext, baseURL: string) {
   const seed = await seedSector(baseURL)
   await connectSector(baseURL, seed.sector.id)
@@ -495,7 +459,6 @@ async function openCardConversation(page: Page, request: APIRequestContext, base
   return { ...seed, conversation, card, externalId, phone }
 }
 
-// As reações guardadas no cartão, como a API as entrega.
 async function cardReactions(page: Page, ticketId: number) {
   const messages = await json<ApiMessage[]>(
     await page.request.get(`/api/tickets/${ticketId}/messages`),
@@ -520,7 +483,6 @@ test('reação ao cartão de contato, recebido e enviado, e a do cliente embaixo
   const ticketId = Number(new URL(page.url()).pathname.split('/').pop())
   await expect(card).toBeVisible()
 
-  // A reação do cliente ao cartão aparece embaixo dele, como nas outras mensagens.
   await simulateMessaging(request, sector.id, 'react', {
     targetExternalMessageId: externalId,
     phone,
@@ -529,13 +491,11 @@ test('reação ao cartão de contato, recebido e enviado, e a do cliente embaixo
   await expect(card.getByRole('listitem', { name: 'Cliente reagiu com ❤️' })).toBeVisible()
   await expect.poll(async () => (await cardReactions(page, ticketId)).customer?.emoji).toBe('❤️')
 
-  // O responsável reage ao cartão recebido pela barra de reações.
   const onReceived = await openReactionBar(page, card)
   await onReceived.getByRole('button', { name: 'Reagir com 👍' }).click()
   await expect(sectorChip(card, '👍')).toContainText(/agent \d+/)
   await expect.poll(async () => (await cardReactions(page, ticketId)).sector?.emoji).toBe('👍')
 
-  // Um cartão enviado pelo setor, já com o identificador do WhatsApp, também aceita reação.
   const name = `Rita ${unique().id}`
   const { id: contactId } = await seedContact(baseURL!, sector.id, name, unique().phone)
   const api = await apiRequest.newContext({ baseURL })
@@ -553,8 +513,6 @@ test('reação ao cartão de contato, recebido e enviado, e a do cliente embaixo
     .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
   await expect(sent).toContainText('Enviada')
   const onSent = await openReactionBar(page, sent)
-  // A tela mostra a reação antes de o servidor responder: espera a resposta do PUT antes de
-  // conferir o estado gravado (#535).
   const reacted = page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' &&
@@ -564,7 +522,6 @@ test('reação ao cartão de contato, recebido e enviado, e a do cliente embaixo
   await expect(sectorChip(sent, '🙏')).toBeVisible()
   expect((await reacted).ok()).toBeTruthy()
 
-  // A reação ficou gravada no cartão enviado, sem virar outra mensagem.
   const stored = await json<ApiMessage[]>(
     await page.request.get(`/api/tickets/${ticketId}/messages`),
   )

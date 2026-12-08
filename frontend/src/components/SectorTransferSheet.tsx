@@ -14,9 +14,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { type TicketDetail, useSectorTransfer, useTransferSectors } from '@/lib/conversation'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
-// Janela "Outro setor": o responsável escolhe o setor de destino e, se quiser,
-// escreve o motivo; sem formulário de encerramento e sem exigir o cadastro do
-// contato (docs/features/transfers.md). O backend confere tudo de novo.
 export function SectorTransferSheet({
   ticket,
   open,
@@ -62,7 +59,6 @@ export function SectorTransferSheet({
       {
         onSuccess: () => {
           toast.success('Chamado transferido para outro setor')
-          // A etapa deste setor terminou: o que ficou com falha nele não serve mais.
           clearTicketOutbox(ticket.id)
           changeOpen(false)
           onSuccess?.()

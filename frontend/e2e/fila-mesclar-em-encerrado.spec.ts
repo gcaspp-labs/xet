@@ -11,10 +11,6 @@ import {
   userPassword,
 } from './fixtures'
 
-// A janela do × da Fila (#683, spec #681): mesclar o chamado novo no último atendimento encerrado
-// do mesmo contato, setor e canal WhatsApp, ou cancelar com o motivo opcional da #395. O cartão
-// mostra a situação do único lançamento do destino no lugar do resumo por estado do protótipo.
-
 type ListTicket = {
   id: number
   protocol: string
@@ -29,9 +25,6 @@ const agentNameOf = (email: string) => {
 
 const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
 
-// Um contato cadastrado com um atendimento encerrado e um chamado novo na fila, do mesmo setor e
-// canal: é o caso que a janela do × resolve. O encerrado é da atendente do teste, com um módulo e
-// um órgão, e o chamado novo chega depois dele.
 async function seedClosedThenQueued(baseURL: string) {
   const { sector, agent, supervisor } = await seedSector(baseURL)
   const { id, phone } = unique()
@@ -87,8 +80,6 @@ async function seedClosedThenQueued(baseURL: string) {
 
 type Seed = Awaited<ReturnType<typeof seedClosedThenQueued>>
 
-// A listagem de destinos com a situação do lançamento do encerrado do teste, para a tela mostrar
-// Lançado, Erro, Enviando e um segundo encerrado sem tocar na fila real do 4R dos testes.
 type MockLaunch = {
   status: string
   legacyNumber?: string | null
@@ -113,8 +104,6 @@ function targetJSON(seed: Seed, launch: MockLaunch = { status: 'pending' }) {
   }
 }
 
-// Uma mensagem nova no setor faz o aviso em tempo real recarregar a janela aberta, como quando
-// outro atendimento é encerrado (#683).
 async function ticketEvent(baseURL: string, seed: Seed) {
   const api = await apiRequest.newContext({ baseURL })
   ok(
@@ -146,7 +135,6 @@ test('a janela mostra o último encerrado e a mesclagem leva a conversa para ele
   await expect(sheet).toContainText('Segunda via do contracheque')
   await expect(sheet).toContainText(seed.module.name)
   await expect(sheet).toContainText(agentNameOf(seed.agent))
-  // Sem lançamento no legado, o chip diz Sem lançamento.
   await expect(sheet.getByText('Sem lançamento')).toBeVisible()
   await expect(sheet).toContainText(`A conversa deste chamado passa para o ${seed.closed.protocol}`)
   await expect(sheet).toContainText('A mesclagem não pode ser desfeita.')
@@ -154,14 +142,12 @@ test('a janela mostra o último encerrado e a mesclagem leva a conversa para ele
   await sheet.getByRole('button', { name: 'Mesclar com este atendimento' }).click()
   await expect(page.getByText('Chamado mesclado', { exact: true })).toBeVisible()
 
-  // A ficha do destino abre, com a conversa do chamado novo incorporada e o encerramento intacto.
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.closed.id}$`))
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
   await expect(details).toContainText('Encerrado')
   await expect(details).toContainText('Segunda via do contracheque')
   await expect(page.getByText('Deu certo, obrigado! Só preciso confirmar uma coisa.')).toBeVisible()
 
-  // O chamado novo some da fila.
   await page.goto('/chamados')
   await expect(queue.getByText(seed.contact)).toHaveCount(0)
 })
@@ -181,11 +167,9 @@ test('a janela mostra a situação do lançamento e bloqueia o envio ao 4R', asy
   const sheet = sheetOf(page)
   await expect(sheet.getByText('A lançar', { exact: true })).toBeVisible()
 
-  // Lançado leva o número e a data do lançamento.
   launch = {
     status: 'launched',
     legacyNumber: '004821',
-    // Sem fuso: a tela mostra no fuso do navegador, e o teste não depende do fuso do CI.
     launchedAt: '2026-12-05T18:06:00',
   }
   await ticketEvent(baseURL!, seed)
@@ -193,13 +177,11 @@ test('a janela mostra a situação do lançamento e bloqueia o envio ao 4R', asy
   await expect(sheet).toContainText('nº 004821')
   await expect(sheet).toContainText('Lançado em 05/12/2026 18:06')
 
-  // Erro leva o motivo.
   launch = { status: 'failed', errorReason: 'O 4R não respondeu a tempo na última tentativa.' }
   await ticketEvent(baseURL!, seed)
   await expect(sheet.getByText('Erro', { exact: true })).toBeVisible()
   await expect(sheet).toContainText('Motivo: O 4R não respondeu a tempo na última tentativa.')
 
-  // Enviando: o aviso aparece e a mesclagem fica desabilitada, mas cancelar continua.
   launch = { status: 'sending' }
   await ticketEvent(baseURL!, seed)
   await expect(sheet.getByText('Enviando', { exact: true })).toBeVisible()
@@ -214,7 +196,6 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   const target = targetJSON(seed)
-  // O outro foi encerrado de fato depois do destino fixado, pelo horário de encerramento.
   const other = {
     ...target,
     id: target.id + 1_000_000,
@@ -233,8 +214,6 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
   await expect(sheet).toBeVisible()
   await expect(sheet).toContainText(seed.closed.protocol)
 
-  // Outro atendimento do contato é encerrado com a janela aberta: a mensagem em tempo real
-  // recarrega a lista, o aviso aparece e o cartão continua no destino que estava na tela.
   targetList = [other, target]
   const api = await apiRequest.newContext({ baseURL })
   ok(
@@ -250,10 +229,8 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
   await api.dispose()
   await expect(sheet).toContainText('outro atendimento')
   await expect(sheet).toContainText('O destino continua o ' + seed.closed.protocol)
-  // O cartão e a lista de efeitos continuam no destino que estava na tela.
   await expect(sheet).toContainText(`A conversa deste chamado passa para o ${seed.closed.protocol}`)
 
-  // A mesclagem manda o id mostrado, e o backend aceita mesmo com o outro encerrado depois.
   await sheet.getByRole('button', { name: 'Mesclar com este atendimento' }).click()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.closed.id}$`))
 })
@@ -261,7 +238,6 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
 test('se o destino sair da lista, o aviso de outro encerrado some', async ({ page, baseURL }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   const target = targetJSON(seed)
-  // Encerrado de fato depois do destino fixado, pelo horário de encerramento.
   const other = {
     ...target,
     id: target.id + 1_000_000,
@@ -283,21 +259,17 @@ test('se o destino sair da lista, o aviso de outro encerrado some', async ({ pag
   await expect(sheet).toBeVisible()
   await expect(sheet).toContainText(seed.closed.protocol)
 
-  // Outro encerrado depois do destino: o aviso aparece.
   targetList = [other, target]
   let refreshed = nextList()
   await ticketEvent(baseURL!, seed)
   await refreshed
   await expect(sheet).toContainText('Enquanto esta janela estava aberta')
 
-  // O destino sai da lista por outro motivo, mesmo com o outro ainda na frente: o aviso não pode
-  // continuar dizendo que outro atendimento foi encerrado.
   targetList = [other]
   refreshed = nextList()
   await ticketEvent(baseURL!, seed)
   await refreshed
   await expect(sheet).not.toContainText('Enquanto esta janela estava aberta')
-  // O cartão e a lista de efeitos continuam no destino que estava na tela.
   await expect(sheet).toContainText(`A conversa deste chamado passa para o ${seed.closed.protocol}`)
 })
 
@@ -318,7 +290,6 @@ test('cancelar pela janela: com motivo, a conversa registra quem, quando e o mot
   await expect(page.getByText('Chamado cancelado', { exact: true })).toBeVisible()
   await expect(queue.getByText(seed.contact)).toHaveCount(0)
 
-  // Em Atendimentos, a conversa registra o cancelamento com o motivo e quem cancelou.
   await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
   await page
     .getByRole('row', { name: seed.contact })
@@ -384,7 +355,6 @@ test('a recusa do robô aparece na janela e nada muda', async ({ page, baseURL }
   await expect(sheet).toBeVisible()
   await expect(page).toHaveURL(/\/chamados$/)
 
-  // A janela continua aberta e nada mudou; fechada, o chamado ainda está na Fila.
   await sheet.getByRole('button', { name: 'Fechar', exact: true }).click()
   await expect(queue.getByText(seed.contact)).toBeVisible()
 })
@@ -399,7 +369,6 @@ test('se outra pessoa assumir o chamado, a mesclagem é recusada e nada muda', a
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = sheetOf(page)
 
-  // A supervisora assume o chamado enquanto a janela do × está aberta.
   const api = await apiRequest.newContext({ baseURL })
   ok(
     await api.post('/api/auth/login', { data: { email: seed.supervisor, password: userPassword } }),
@@ -425,14 +394,12 @@ test('a janela cabe no celular, no tema escuro e com o texto maior', async ({
   })
   const page = await context.newPage()
   await signIn(page, seed.agent, userPassword)
-  // Abaixo de xl, a Fila fica na aba "Mostrar"; sem chamado aberto, a tela começa em Meus.
   await page.getByRole('tab', { name: /^Fila/ }).click()
   await page.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Mesclar com este atendimento' })).toBeVisible()
 
-  // Sem rolagem para o lado, e a janela dentro da tela.
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )

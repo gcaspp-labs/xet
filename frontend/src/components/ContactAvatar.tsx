@@ -2,29 +2,21 @@ import { UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 
-// O mínimo do contato para a foto: o identificador, o nome e a versão da foto (spec #482).
 export type AvatarContact = {
   id: number
   name: string
   photoVersion: string | null
 }
 
-// Nome sem nenhuma letra é o telefone do contato sem cadastro: iniciais de números não ajudam.
 function isPhoneName(name: string) {
   return !/\p{L}/u.test(name)
 }
 
-// A primeira letra das duas primeiras palavras do nome.
 function contactInitials(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean)
   return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? '')).toUpperCase()
 }
 
-// A foto do contato nas listas: a miniatura quando existe, as iniciais quando não, e o ícone de
-// pessoa quando o nome é só o telefone (spec #482). Uma falha ao carregar a imagem cai nas
-// iniciais, sem espaço quebrado; a foto não é link nem abre nada.
-//
-// A foto tem o nome do contato como texto alternativo; iniciais e ícone são decorativos.
 export function ContactAvatar({
   contact,
   size = 32,
@@ -34,7 +26,6 @@ export function ContactAvatar({
   size?: number
   className?: string
 }) {
-  // Guarda a versão que falhou: quando a foto muda, a versão nova é tentada de novo.
   const [failedVersion, setFailedVersion] = useState<string | null>(null)
   const photo =
     contact.photoVersion !== null && contact.photoVersion !== failedVersion

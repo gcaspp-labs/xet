@@ -32,8 +32,6 @@ import { formatCnpj, formatPhone, organizationLabel } from '@/lib/format'
 import { usePagedList } from '@/lib/paging'
 
 export default function ContactsPage() {
-  // Busca, filtros, página e ordem ficam no endereço: voltar de um chamado ou reabrir
-  // o link devolve a mesma lista.
   const { query, setQuery, ...contactFilter } = useContactFilterInAddress()
   const deferredQuery = useDeferredValue(query)
   const list = usePagedList(contactColumns, defaultContactColumn)
@@ -45,7 +43,6 @@ export default function ContactsPage() {
   const contacts = data?.items
   const served = data && !isPlaceholderData ? data.page : undefined
   const { correctPage } = list
-  // Página além da última: o servidor devolve a última, e o endereço acompanha.
   useEffect(() => {
     if (served !== undefined) {
       correctPage(served)
@@ -53,7 +50,6 @@ export default function ContactsPage() {
   }, [served, correctPage])
   const [editing, setEditing] = useState<Contact | null>(null)
   const [open, setOpen] = useState(false)
-  // Nova chave a cada abertura: o formulário começa sempre limpo.
   const [sheetKey, setSheetKey] = useState(0)
   const history = useHistoryTarget()
   const [importOpen, setImportOpen] = useState(false)

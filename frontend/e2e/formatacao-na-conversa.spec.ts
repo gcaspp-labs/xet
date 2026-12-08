@@ -10,7 +10,6 @@ import {
   userPassword,
 } from './fixtures'
 
-// PNG de 1×1 pixel, para a legenda de uma imagem de verdade.
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
@@ -76,7 +75,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
   await expect(received).toHaveCount(12)
 
-  // Negrito, itálico e riscado: os símbolos somem e o texto continua o mesmo.
   const bold = received.nth(0)
   await expect(bold.locator('p.whitespace-pre-wrap')).toHaveText('urgente: o prazo é amanhã')
   await expect(bold.locator('strong')).toHaveText('urgente')
@@ -86,13 +84,11 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await expect(mixed.locator('em')).toHaveText('isso')
   await expect(mixed.locator('s')).toHaveText('aquilo')
 
-  // As marcações se combinam: negrito com itálico dentro, e itálico com negrito dentro.
   const combined = received.nth(2)
   await expect(combined.locator('strong').nth(0).locator('em')).toHaveText('combinado')
   await expect(combined.locator('strong').nth(1)).toHaveText('negrito com itálico junto')
   await expect(combined.locator('strong').nth(1).locator('em')).toHaveText('com itálico')
 
-  // Sem espaço dos dois lados e sem encostar na palavra seguinte, não formata.
   const loose = received.nth(3)
   await expect(loose.locator('p.whitespace-pre-wrap')).toHaveText(
     '2*3*4, * solto * e arquivo_v1_final.pdf ficam texto',
@@ -100,7 +96,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await expect(loose.locator('strong')).toHaveCount(0)
   await expect(loose.locator('em')).toHaveCount(0)
 
-  // O "_" dentro do link não vira itálico, e o endereço todo continua um link só.
   const linked = received.nth(4)
   const linkedAnchor = linked.getByRole('link')
   await expect(linkedAnchor).toHaveCount(1)
@@ -108,7 +103,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await expect(linkedAnchor).toHaveText('https://x.com/a_b_c')
   await expect(linked.locator('em')).toHaveCount(0)
 
-  // O bloco de monoespacado atravessa a quebra de linha, e dentro dele nada formata nem vira link.
   const block = received.nth(5)
   const blockCode = block.locator('code')
   await expect(blockCode).toHaveText('linha 1\nlinha 2')
@@ -122,21 +116,18 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await expect(blockNoLink.getByRole('link')).toHaveCount(0)
   await expect(blockNoLink.locator('strong')).toHaveCount(0)
 
-  // Código em linha: a crase some e o trecho sai em monoespaçado.
   const inline = received.nth(7)
   await expect(inline.locator('p.whitespace-pre-wrap')).toHaveText('use npm ci agora')
   const inlineCode = inline.locator('code')
   await expect(inlineCode).toHaveText('npm ci')
   expect(await inlineCode.evaluate((element) => getComputedStyle(element).display)).toBe('inline')
 
-  // Formatação não atravessa quebra de linha: os símbolos ficam no texto.
   const acrossLines = received.nth(8)
   expect(
     await acrossLines.locator('p.whitespace-pre-wrap').evaluate((element) => element.textContent),
   ).toBe('*a\nb*')
   await expect(acrossLines.locator('strong')).toHaveCount(0)
 
-  // A legenda de mídia formata como o texto do balão, com o bloco de monoespacado e o riscado.
   const caption = received.nth(9)
   await expect(caption.locator('p.whitespace-pre-wrap')).toHaveText(
     'Legenda com forte, calma, antiga e código',
@@ -148,14 +139,12 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await expect(captionCode).toHaveText('código')
   expect(await captionCode.evaluate((element) => getComputedStyle(element).display)).toBe('block')
 
-  // Texto sem marcador sai igual a hoje, com as quebras e os espaços.
   const plain = received.nth(10)
   expect(
     await plain.locator('p.whitespace-pre-wrap').evaluate((element) => element.textContent),
   ).toBe('Bom dia!\n\nTudo bem?  Sim.')
   await expect(plain.locator('strong')).toHaveCount(0)
 
-  // O "_" do marcador não entra no e-mail nem sobra solto: sai o e-mail em itálico, como no WhatsApp.
   const italicEmail = received.nth(11)
   const emailLink = italicEmail.getByRole('link')
   await expect(italicEmail.locator('p.whitespace-pre-wrap')).toHaveText('joao@x.com')
@@ -164,7 +153,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await expect(emailLink).toHaveAttribute('href', 'mailto:joao@x.com')
   await expect(emailLink).toHaveText('joao@x.com')
 
-  // Mensagem enviada: o texto guardado e enviado não muda, mas o balão mostra a formatação.
   const sentText = 'Mensagem *importante*, _calma_ e ~antiga~.'
   const sending = page.waitForRequest(
     (req) => req.url().endsWith('/messages') && req.method() === 'POST',
@@ -187,7 +175,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   await expect(sentBubble.locator('em')).toHaveText('calma')
   await expect(sentBubble.locator('s')).toHaveText('antiga')
 
-  // O bloco de três crases também aparece no balão enviado, e o texto enviado continua igual.
   const sentBlockText = '```bloco\nenviado```'
   const sendingBlock = page.waitForRequest(
     (req) => req.url().endsWith('/messages') && req.method() === 'POST',
@@ -198,14 +185,11 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   const sentBlock = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'bloco' })
-  // Espera a mensagem do servidor substituir o balão local: o elemento que a tela mede não pode
-  // ser o que está saindo da caixa de saída.
   await expect(sentBlock).not.toHaveAttribute('data-outbox')
   const sentBlockCode = sentBlock.locator('code')
   await expect(sentBlockCode).toHaveText('bloco\nenviado')
   expect(await sentBlockCode.evaluate((element) => getComputedStyle(element).display)).toBe('block')
 
-  // Recarregar não muda o que a conversa mostra.
   await page.reload()
   await expect(
     conversation
@@ -214,7 +198,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
       .locator('strong')
       .nth(1),
   ).toHaveText('importante')
-  // O bloco enviado continua desenhado depois de recarregar.
   await expect(
     conversation
       .getByRole('listitem', { name: 'Mensagem enviada' })
@@ -223,10 +206,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   ).toHaveText('bloco\nenviado')
 })
 
-// Uma mensagem longa sem espaços (um hash, um base64, uma chave colada) já congelou a
-// conversa: o scanner de link procurava o resto do texto a partir de cada letra e a tela
-// ficava parada por segundos a cada desenho. Aqui a conversa tem que abrir em tempo normal
-// e mostrar o texto inteiro, sem formatar nada.
 test('texto longo sem espaços abre a conversa em tempo normal', async ({
   page,
   request,
@@ -237,7 +216,7 @@ test('texto longo sem espaços abre a conversa em tempo normal', async ({
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
   const contact = `Lia Longa ${unique().id}`
-  const long = 'a1b2c3d4'.repeat(1000) // 8.000 caracteres, sem espaço nem marcador
+  const long = 'a1b2c3d4'.repeat(1000)
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
     phone: number,
@@ -249,9 +228,6 @@ test('texto longo sem espaços abre a conversa em tempo normal', async ({
   await signIn(page, agent, userPassword)
   const ticketId = await queuedTicketId(page, number, sector.id)
 
-  // A conversa desenha todas as mensagens ao abrir o chamado. O teto de 10 s é folgado para
-  // a máquina de desenvolvimento e para o CI, e muito abaixo dos 98 s que o defeito levava
-  // com este mesmo texto (medido no Node 24, com a expressão sem a flag "y").
   const started = Date.now()
   await page.goto(`/chamados/${ticketId}`)
   const bubble = page
@@ -265,10 +241,6 @@ test('texto longo sem espaços abre a conversa em tempo normal', async ({
   await expect(bubble.locator('em')).toHaveCount(0)
 })
 
-// Uma linha longa cheia de marcador solto (um "-_a-_a..." colado) também congelava a
-// conversa: a busca do fechamento de cada marcador varria a linha até o fim, e o custo
-// crescia com o quadrado do tamanho. Acima do limite, a linha sai como texto puro, mas o
-// texto todo aparece e o link continua clicável.
 test('linha longa com marcadores soltos aparece rápido e sem formatação', async ({
   page,
   request,
@@ -279,9 +251,6 @@ test('linha longa com marcadores soltos aparece rápido e sem formatação', asy
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
   const contact = `Lia Marcada ${unique().id}`
-  // 60.000 caracteres numa linha: cada "_" abre um itálico que nunca fecha, que é o pior
-  // caso do parser. Sem o limite, este texto levava ~8 s no Node 24 (medido com o próprio
-  // arquivo da PR); com o limite, alguns milissegundos.
   const body = `${'-_a'.repeat(20_000)} https://x.com/a_b_c`
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,
@@ -303,11 +272,9 @@ test('linha longa com marcadores soltos aparece rápido e sem formatação', asy
   await expect(bubble).toHaveText(body, { timeout: 10_000 })
   const elapsed = Date.now() - started
   expect(elapsed, 'linha longa com marcadores tem que desenhar em tempo normal').toBeLessThan(4_000)
-  // Nada formata na linha: os marcadores ficam visíveis, como vieram.
   await expect(bubble.locator('em')).toHaveCount(0)
   await expect(bubble.locator('strong')).toHaveCount(0)
   await expect(bubble.locator('s')).toHaveCount(0)
-  // O limite tira a formatação, mas o link da mesma linha continua funcionando.
   await expect(bubble.getByRole('link', { name: 'https://x.com/a_b_c' })).toHaveAttribute(
     'href',
     'https://x.com/a_b_c',

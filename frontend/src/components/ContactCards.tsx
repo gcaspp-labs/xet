@@ -5,12 +5,6 @@ import type { ContactCard } from '@/lib/conversation'
 import { formatPhone } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-// Um cartão de contato dentro do balão. O recebido fica sobre o fundo do balão e tem o botão de
-// copiar em cada telefone; o enviado fica sobre o fundo do cartão, como o cliente o recebeu, sem
-// botão nenhum. O nome acessível do grupo é "Contato: Nome, telefone".
-//
-// É o mesmo componente na conversa e na prévia da janela "Enviar contato", que mostra o cartão no
-// formato do enviado.
 export function ContactCardItem({ card, outbound }: { card: ContactCard; outbound: boolean }) {
   const phones = card.phones.map((entry) => entry.phone)
   const label =
@@ -68,8 +62,6 @@ export function ContactCardItem({ card, outbound }: { card: ContactCard; outboun
   )
 }
 
-// Os cartões de uma mensagem de contato, na ordem em que chegaram: cada um no seu cartão, todos
-// dentro do mesmo balão quando o cliente manda vários de uma vez.
 export function ContactCards({ cards, outbound }: { cards: ContactCard[]; outbound: boolean }) {
   return (
     <div className="flex flex-col gap-1.5">

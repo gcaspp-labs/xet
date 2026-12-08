@@ -1,9 +1,6 @@
 import { type ElementHandle, expect, type Locator, type Page } from '@playwright/test'
 import { seedSector, signIn, test, unique, userPassword } from './fixtures'
 
-// Altura da janela na tela Atendimentos: a página não rola, só a lista (e a conversa na ficha).
-// As medidas usam papéis, nomes acessíveis e posições, nunca nomes de classes CSS.
-
 type Ticket = { id: number; contact: { name: string } }
 
 const PAGE_SIZE = 20
@@ -21,7 +18,6 @@ async function receive(page: Page, sectorId: number, phone: string, name: string
   expect(response.ok()).toBeTruthy()
 }
 
-// Mais chamados encerrados do que cabem numa página da lista, e um deles com histórico longo.
 async function seedClosed(page: Page, sectorId: number) {
   const { id } = unique()
   for (let i = 0; i < CLOSED - 1; i++) {
@@ -66,7 +62,6 @@ async function pageScrolls(page: Page) {
   )
 }
 
-// À vista de verdade: dentro da janela e abaixo do cabeçalho fixo, não escondido atrás dele.
 async function expectBelowHeader(page: Page, locator: Locator) {
   const header = (await page.getByRole('banner').first().boundingBox())!
   const box = (await locator.boundingBox())!
@@ -81,8 +76,6 @@ async function expectInViewport(page: Page, locator: Locator) {
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height)
 }
 
-// A área que rola é o elemento mais próximo (ele mesmo ou um ancestral) com rolagem vertical pelo
-// estilo calculado, sem depender de nomes de classes.
 async function scrollerOf(locator: Locator) {
   const handle = await locator.evaluateHandle((element) => {
     for (let node: Element | null = element; node; node = node.parentElement) {
@@ -96,8 +89,6 @@ async function scrollerOf(locator: Locator) {
   return element as ElementHandle<HTMLElement>
 }
 
-// A área em volta de `inside` rola sozinha: tem conteúdo além do espaço e o último item é
-// alcançável sem deslocar a página.
 async function expectScrollsAlone(page: Page, inside: Locator, last: Locator) {
   const scroller = await scrollerOf(inside)
   const overflows = await scroller.evaluate(
@@ -117,8 +108,6 @@ async function chooseTextSize(page: Page, name: 'Padrão' | 'Grande' | 'Maior') 
   await page.keyboard.press('Escape')
 }
 
-// A lista com a página fixa: a lista rola dentro do painel e a paginação, a busca e os filtros
-// continuam à vista.
 async function expectListFixed(page: Page) {
   const rows = page.getByRole('table').locator('tbody').getByRole('row')
   await expect(rows).toHaveCount(PAGE_SIZE)
@@ -128,7 +117,6 @@ async function expectListFixed(page: Page) {
   await expectInViewport(page, pagination)
   await expectInViewport(page, page.getByRole('searchbox', { name: 'Buscar chamados' }))
   await expectScrollsAlone(page, rows.first(), rows.last())
-  // Rolar a lista não esconde a paginação nem o cabeçalho da tabela.
   await expectInViewport(page, pagination)
   await expectInViewport(page, page.getByRole('columnheader', { name: /Protocolo/ }))
 }
@@ -188,7 +176,6 @@ test.describe('tamanhos de texto', () => {
 test.describe('celular 390×844', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  // O tamanho vem do armazenamento: no celular o menu de Configurações fica dentro da barra lateral.
   for (const size of ['', 'large', 'larger']) {
     test(`a página não rola e a lista rola no painel, com o texto ${size || 'padrão'}`, async ({
       page,
@@ -200,7 +187,6 @@ test.describe('celular 390×844', () => {
       await prepare(page, baseURL!)
       await page.goto('/atendimentos')
       await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
-      // No celular a lista é de cartões, sem tabela.
       const cards = page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
       await expect(cards).toHaveCount(PAGE_SIZE)
       expect(await pageScrolls(page)).toBe(false)
@@ -208,15 +194,12 @@ test.describe('celular 390×844', () => {
         page,
         page.getByRole('banner').first().getByRole('button', { name: 'Abrir menu' }),
       )
-      // Sem rolar nada para alcançar: a paginação e a busca já estão à vista.
       await expectInViewport(page, page.getByRole('navigation', { name: 'Paginação' }))
       await expectInViewport(page, page.getByRole('searchbox', { name: 'Buscar chamados' }))
       expect(await pageScrolls(page)).toBe(false)
     })
   }
 
-  // Datas abre Início e Fim e deixa os filtros altos: a busca e a paginação continuam à vista, antes
-  // e depois de rolar a lista, sem rolar nenhum ancestral para passar.
   for (const size of ['', 'large', 'larger']) {
     test(`com Datas aberto, busca e paginação ficam à vista, com o texto ${size || 'padrão'}`, async ({
       page,
@@ -230,7 +213,6 @@ test.describe('celular 390×844', () => {
       await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
       await page.getByRole('button', { name: 'Datas' }).click()
       await expect(page.getByLabel('Início')).toBeVisible()
-      // No celular a lista é de cartões, sem tabela.
       const cards = page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
       await expect(cards).toHaveCount(PAGE_SIZE)
       const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
@@ -247,7 +229,6 @@ test.describe('celular 390×844', () => {
       await expectInViewport(page, search)
       await expectBelowHeader(page, search)
       await expectInViewport(page, pagination)
-      // Rolar a lista não desloca a busca nem a paginação.
       expect((await search.boundingBox())!.y).toBeCloseTo(searchBefore.y, 0)
       expect((await pagination.boundingBox())!.y).toBeCloseTo(paginationBefore.y, 0)
       expect(await pageScrolls(page)).toBe(false)

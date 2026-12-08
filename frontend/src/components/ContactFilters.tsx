@@ -28,7 +28,6 @@ export function ContactFilters({
   setOrganization,
 }: ContactFilterState) {
   const { data: sectors = [] } = useSectors()
-  // Sem setor escolhido, atendente e supervisor filtram pelos módulos do próprio setor.
   const { data: modules = [] } = useActiveModules(filter.sectorId ?? ownSector)
   const { data: municipalities = [] } = useOrganizationMunicipalities()
 
@@ -90,8 +89,6 @@ export function ContactFilters({
         />
       </div>
       <div className="w-[260px] max-w-full">
-        {/* Nova chave a cada município e órgão: o texto do campo acompanha o órgão que
-            restou ou o que chegou do endereço depois de a tela abrir. */}
         <OrganizationPicker
           key={`${filter.municipalityId ?? allContacts}-${organization?.id ?? allContacts}`}
           label="Filtrar por órgão"

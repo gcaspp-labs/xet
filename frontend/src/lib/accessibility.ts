@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 
 export type TextSize = 'default' | 'large' | 'larger'
 
-// As mesmas chaves são lidas pelo script de index.html, que aplica a escolha antes de pintar a tela.
 const textSizeKey = 'text-size'
 const contrastKey = 'contrast'
 const listeners = new Set<() => void>()
@@ -34,9 +33,7 @@ function write(key: string, value: string | null) {
     } else {
       localStorage.setItem(key, value)
     }
-  } catch {
-    // Sem acesso ao armazenamento do navegador, a escolha vale até recarregar a página.
-  }
+  } catch {}
 }
 
 function applyTextSize(size: TextSize) {
@@ -69,8 +66,6 @@ function setHighContrast(high: boolean) {
   applyContrast(high)
 }
 
-// Mantém as outras abas do navegador na mesma escolha. A escuta vale a sessão inteira, porque o
-// menu que usa estas escolhas só existe enquanto está aberto.
 window.addEventListener('storage', (event) => {
   if (event.key === textSizeKey || event.key === null) {
     applyTextSize(readTextSize())

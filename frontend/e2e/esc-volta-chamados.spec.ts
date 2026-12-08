@@ -15,16 +15,9 @@ import {
   userPassword,
 } from './fixtures'
 
-// Esc na tela Chamados: com um chamado aberto e nada por cima, volta para /chamados sem chamado
-// aberto. Com algo aberto por cima, fecha só aquilo (ou nada, nas janelas com bloqueio) e o
-// chamado continua aberto. O texto digitado fica guardado no rascunho do chamado.
-
-// PNG de 1×1 pixel, para a pré-visualização da imagem carregar de verdade.
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
-// Setor com o número ligado e um chamado na fila, aberto em Chamados e já assumido pelo atendente.
-// Com `image`, o cliente também manda uma imagem, que abre no visualizador.
 async function openTicket(
   page: Page,
   request: APIRequestContext,
@@ -89,11 +82,9 @@ test('com o chamado aberto e nada por cima, Esc volta para Chamados e o texto di
   await message.fill('Texto que não pode se perder')
   await message.press('Escape')
 
-  // Sem chamado aberto: a conversa sai da tela e o endereço é o de Chamados.
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toHaveCount(0)
 
-  // Ao reabrir o mesmo chamado, o rascunho está lá.
   await page.goto(ticketUrl)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveValue(
     'Texto que não pode se perder',
@@ -114,7 +105,6 @@ test('Esc com o seletor de emojis aberto fecha só o seletor e o chamado continu
   await expect(page.getByLabel('Emojis', { exact: true })).toHaveCount(0)
   await expect(page).toHaveURL(ticketUrl)
 
-  // Sem nada por cima, o Esc seguinte volta.
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/chamados$/)
 })
@@ -134,7 +124,6 @@ test('Esc com o visualizador de imagem aberto fecha só o visualizador e o chama
   await expect(viewer).toHaveCount(0)
   await expect(page).toHaveURL(ticketUrl)
 
-  // Sem nada por cima, o Esc seguinte volta.
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/chamados$/)
 })
@@ -147,14 +136,12 @@ test('Esc durante a edição de uma mensagem cancela a edição e não sai do ch
   const message = await openTicket(page, request, baseURL!, 'Cliente Edição Esc')
   const ticketUrl = page.url()
 
-  // Envia uma mensagem para editar.
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await message.fill('Preciso corrigir esta mensagem')
   await message.press('Enter')
   const bubble = conversation.getByRole('listitem', { name: 'Mensagem enviada' }).last()
   await expect(bubble).toContainText('Preciso corrigir esta mensagem')
 
-  // Abre a edição no lugar do compositor e muda o texto.
   await bubble.hover()
   await bubble.getByRole('button', { name: 'Ações da mensagem' }).click()
   await page.getByRole('menuitem', { name: 'Editar', exact: true }).click()
@@ -162,7 +149,6 @@ test('Esc durante a edição de uma mensagem cancela a edição e não sai do ch
   await expect(editor).toBeVisible()
   await editor.fill('Texto novo que vai ser descartado')
 
-  // O Esc cancela a edição: a faixa some, a mensagem continua como foi enviada e o chamado segue aberto.
   await editor.press('Escape')
   await expect(page.getByRole('group', { name: 'Editando mensagem' })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Mensagem', exact: true })).toBeVisible()
@@ -180,7 +166,6 @@ test('Esc com o menu da mensagem aberto fecha só o menu e o chamado continua ab
   const ticketUrl = page.url()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
 
-  // Envia uma mensagem e abre o menu dela pelo mouse.
   await message.fill('Mensagem com menu')
   await message.press('Enter')
   const bubble = conversation.getByRole('listitem', { name: 'Mensagem enviada' }).last()
@@ -191,13 +176,11 @@ test('Esc com o menu da mensagem aberto fecha só o menu e o chamado continua ab
   await expect(menu).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Responder', exact: true })).toBeVisible()
 
-  // O Esc fecha só o menu: o chamado continua aberto, com a conversa na tela.
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   await expect(page).toHaveURL(ticketUrl)
   await expect(conversation).toBeVisible()
 
-  // Sem nada por cima, o Esc seguinte volta.
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/chamados$/)
 })
@@ -217,7 +200,6 @@ test('Esc com uma janela com bloqueio aberta não fecha a janela nem volta para 
   await expect(drawer).toBeVisible()
   await expect(page).toHaveURL(ticketUrl)
 
-  // Fechada a janela pelo Cancelar, o chamado continua aberto e o Esc volta.
   await drawer.getByRole('button', { name: 'Cancelar', exact: true }).click()
   await expect(drawer).toHaveCount(0)
   await page.keyboard.press('Escape')

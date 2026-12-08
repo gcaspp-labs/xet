@@ -9,7 +9,6 @@ import {
   userPassword,
 } from './fixtures'
 
-// Liga o número do setor pelo adaptador falso: conectar e o celular ler o QR code.
 async function connectSector(baseURL: string, request: APIRequestContext, sectorId: number) {
   const api = await apiRequest.newContext({ baseURL })
   expect(
@@ -42,7 +41,6 @@ test('atendente busca um contato e inicia o chamado pelo número do setor', asyn
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
-  // O município aparece ao lado do órgão na busca, no painel e no chamado.
   await expect(sheet.getByRole('button', { name: new RegExp(name) })).toContainText(
     `Prefeitura ${id} — ${defaultMunicipality}`,
   )
@@ -50,7 +48,6 @@ test('atendente busca um contato e inicia o chamado pelo número do setor', asyn
   await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Bom dia, sua guia está pronta.')
   await sheet.getByRole('button', { name: 'Enviar' }).click()
 
-  // O chamado nasce com o atendente, que já conduz a conversa.
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   await expect(page.getByText('Chamado iniciado')).toBeVisible()
   await expect(page.getByRole('heading', { name })).toBeVisible()
@@ -64,20 +61,15 @@ test('atendente busca um contato e inicia o chamado pelo número do setor', asyn
     /agent \d+:\nBom dia, sua guia está pronta\./,
   )
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
-  // Iniciar o chamado conta como assumir o chamado e fica registrado, antes da
-  // primeira mensagem.
   await expect(conversation.getByRole('listitem').first()).toContainText(
     `${agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')} abriu e assumiu o chamado`,
   )
   const ticketUrl = page.url()
-  // O chamado já nasce com o órgão do contato.
   const detail = await page.request.get(`/api/tickets/${ticketUrl.split('/').pop()}`)
   const organization = ((await detail.json()) as { organization: { name: string } }).organization
   expect(organization.name).toBe(`Prefeitura ${id}`)
   await page.goto(ticketUrl)
 
-  // Outro integrante do setor que abre um chamado com o mesmo contato é levado ao
-  // chamado existente, sem permissão de resposta.
   const otherContext = await browser.newContext()
   const other = await otherContext.newPage()
   await signIn(other, supervisor, userPassword)
@@ -151,7 +143,6 @@ test('atendente cadastra o contato em "Novo chamado" e envia a primeira mensagem
   await expect(sheet.getByText('Nenhum contato encontrado.')).toBeVisible()
   await sheet.getByRole('button', { name: 'Novo contato' }).click()
 
-  // Telefone já cadastrado mostra o aviso, sem fechar o cadastro nem a conversa.
   const drawer = page.getByRole('dialog', { name: 'Novo contato' })
   await expect(drawer.getByRole('checkbox', { name: sector.name })).toBeChecked()
   await drawer.getByLabel('Nome').fill(`Marta ${id}`)
@@ -161,13 +152,11 @@ test('atendente cadastra o contato em "Novo chamado" e envia a primeira mensagem
   await drawer.getByRole('button', { name: 'Cadastrar contato' }).click()
   await expect(drawer.getByRole('alert')).toHaveText('Já existe um contato com este telefone.')
 
-  // Desistir do cadastro volta para a conversa, com a busca como estava.
   await drawer.getByRole('button', { name: 'Cancelar' }).click()
   await expect(drawer).toBeHidden()
   await expect(sheet).toBeVisible()
   await expect(sheet.getByRole('searchbox', { name: 'Buscar contato' })).toHaveValue(`Marta ${id}`)
 
-  // Com bloqueio: Esc e clique fora não fecham o cadastro nem a conversa.
   await sheet.getByRole('button', { name: 'Novo contato' }).click()
   await expect(drawer).toBeVisible()
   await page.keyboard.press('Escape')
@@ -177,7 +166,6 @@ test('atendente cadastra o contato em "Novo chamado" e envia a primeira mensagem
   await expect(drawer).toBeHidden()
   await expect(sheet).toBeVisible()
 
-  // Ao salvar, o novo contato fica escolhido para a primeira mensagem.
   const newPhone = `5531${id}`
   await sheet.getByRole('button', { name: 'Novo contato' }).click()
   await drawer.getByLabel('Nome').fill(`Marta ${id}`)
@@ -258,21 +246,18 @@ test('a busca de Novo chamado filtra por município e órgão', async ({ page, b
   await expect(results).toHaveCount(2)
   await expect(results.filter({ hasText: `Nina ${id}` })).toHaveCount(0)
 
-  // A lista de órgãos acompanha o município.
   await sheet.getByRole('combobox', { name: 'Filtrar por órgão' }).fill(id)
   await expect(page.getByRole('option')).toHaveCount(2)
   await page.getByRole('option', { name: new RegExp(`Prefeitura ${id}\\s*Iacanga`) }).click()
   await expect(results).toHaveCount(1)
   await expect(results.first()).toContainText(`Léo ${id}`)
 
-  // Combina com o texto digitado.
   const search = sheet.getByRole('searchbox', { name: 'Buscar contato' })
   await search.fill(`Kátia ${id}`)
   await expect(results).toHaveCount(0)
   await search.fill(`Léo ${id}`)
   await expect(results).toHaveCount(1)
 
-  // A busca pelo município, sem acento e sem filtros, encontra os contatos dos órgãos dele.
   await search.fill('iacanga')
   await sheet.getByRole('button', { name: 'Limpar órgão' }).click()
   await sheet.getByRole('button', { name: 'Limpar município' }).click()
@@ -286,14 +271,12 @@ test('a lista de Novo chamado carrega o resto dos contatos ao rolar até o fim',
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
   const { id } = unique()
-  // 23 contatos com o mesmo marcador: uma página cheia de 20 e mais 3.
   const names = Array.from(
     { length: 23 },
     (_, i) => `Contato ${id} ${String(i + 1).padStart(2, '0')}`,
   )
   await seedDirectory(
     baseURL!,
-    // O último contato é de um órgão em outro município, para o filtro.
     [{ name: `Prefeitura ${id}` }, { name: `Câmara ${id}`, municipality: 'Iacanga' }],
     names.map((name, i) => ({
       name,
@@ -312,27 +295,23 @@ test('a lista de Novo chamado carrega o resto dos contatos ao rolar até o fim',
   const scrollToEnd = () =>
     body.evaluate((element) => element.scrollTo({ top: element.scrollHeight }))
 
-  // A busca mostra os 20 primeiros, sem rodapé de contagem nem pedido para refinar.
   await search.fill(id)
   await expect(results).toHaveCount(20)
   await expect(results.last()).toContainText(names[19])
   await expect(sheet.getByText(/Mostrando \d+ de/)).toHaveCount(0)
   await expect(sheet.getByText(/refinar/i)).toHaveCount(0)
 
-  // Rolar até o fim traz o resto, e a lista para de crescer.
   await scrollToEnd()
   await expect(results).toHaveCount(23)
   await expect(results.last()).toContainText(names[22])
   await expect(sheet.getByText(/Mostrando \d+ de/)).toHaveCount(0)
 
-  // Mudar a busca recomeça na página 1, e a rolagem volta ao topo.
   await search.fill(`${id} 0`)
   await expect(results).toHaveCount(9)
   await search.fill(id)
   await expect(results).toHaveCount(20)
   expect(await body.evaluate((element) => element.scrollTop)).toBe(0)
 
-  // Mudar um filtro também recomeça na página 1, e limpá-lo volta à lista de 20.
   await scrollToEnd()
   await expect(results).toHaveCount(23)
   await sheet.getByRole('combobox', { name: 'Filtrar por município' }).fill('iacanga')
@@ -373,7 +352,6 @@ test('Novo chamado alcança e escolhe um contato depois do 20º só pelo teclado
   await search.fill(id)
   await expect(results).toHaveCount(20)
 
-  // Do campo de busca, Tab chega ao primeiro contato; as setas descem e voltam.
   await search.focus()
   for (
     let i = 0;
@@ -388,7 +366,6 @@ test('Novo chamado alcança e escolhe um contato depois do 20º só pelo teclado
   await page.keyboard.press('ArrowUp')
   await expect(results.first()).toBeFocused()
 
-  // Chegar ao 20º contato carrega o resto, e a seta seguinte chega ao 21º.
   for (let i = 0; i < 19; i++) {
     await page.keyboard.press('ArrowDown')
   }
@@ -400,7 +377,6 @@ test('Novo chamado alcança e escolhe um contato depois do 20º só pelo teclado
   await page.keyboard.press('ArrowDown')
   await expect(results.nth(22)).toBeFocused()
 
-  // Enter escolhe o 23º contato: a janela passa para a mensagem.
   await page.keyboard.press('Enter')
   await expect(sheet.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
   await expect(sheet.getByText(names[22])).toBeVisible()

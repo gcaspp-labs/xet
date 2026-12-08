@@ -12,13 +12,8 @@ import {
   userPassword,
 } from './fixtures'
 
-// Botão de copiar o telefone do cliente: no cabeçalho de /chamados/:id e na linha Contato da ficha
-// de /atendimentos/:id. Copia só números, 44 + 0 + DDD + número, sem o +55; número de fora do Brasil
-// copia só os dígitos. Sem telefone, sem botão.
-
 type Ticket = { id: number; contact: { name: string; phone: string | null } }
 
-// Recebe uma mensagem de `phone` e devolve o chamado assumido pelo atendente.
 async function seedActiveTicket(baseURL: string, sectorId: number, agent: string, phone: string) {
   const { id } = unique()
   const name = `Cliente ${id}`
@@ -36,7 +31,6 @@ async function seedActiveTicket(baseURL: string, sectorId: number, agent: string
   return { ticketId: ticket.id, name }
 }
 
-// Faz a API devolver o chamado sem telefone, como um contato que ainda não o tem.
 async function withoutPhone(page: Page, ticketId: number) {
   await page.route(`**/api/tickets/${ticketId}`, async (route) => {
     const response = await route.fetch()
@@ -50,7 +44,6 @@ async function withoutPhone(page: Page, ticketId: number) {
 
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText())
 
-// O `withoutPhone` deixa uma rota respondendo até o fim do teste.
 unrouteAfterEach()
 
 test('copia o telefone no cabeçalho do chamado, com o 44, só números e sem o +55', async ({
@@ -60,20 +53,17 @@ test('copia o telefone no cabeçalho do chamado, com o 44, só números e sem o 
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const { sector, agent } = await seedSector(baseURL!)
-  // 55 + DDD 61 + número de 9 dígitos → 44 + 0 + DDD + número.
   const phone = `5561${unique().id}`
   const { ticketId, name } = await seedActiveTicket(baseURL!, sector.id, agent, phone)
   await signIn(page, agent, userPassword)
   await page.goto(`/chamados/${ticketId}`)
   await expect(page.getByRole('heading', { name })).toBeVisible()
 
-  // A tela continua mostrando o telefone formatado; só a cópia muda.
   const header = page.locator('header').filter({ has: page.getByRole('heading', { name }) })
   await expect(header).toContainText(`+55 (61) ${phone.slice(4, 9)}-${phone.slice(9)}`)
   const button = header.getByRole('button', { name: 'Copiar telefone' })
   await expect(button).toHaveAttribute('title', 'Copiar telefone')
 
-  // Alcançável e acionável pelo teclado.
   await button.focus()
   await expect(button).toBeFocused()
   await page.keyboard.press('Enter')
@@ -157,7 +147,6 @@ test('a ficha do atendimento copia o telefone na linha Contato, e sem telefone n
   await expect(details).toContainText('Contato')
   await details.getByRole('button', { name: 'Copiar telefone' }).click()
   await expect(page.getByText('Telefone copiado')).toBeVisible()
-  // 5511NNNNNNNNN → 44011NNNNNNNNN, sem o nome do contato.
   expect(await copied(page)).toBe(`440${contact.phone!.slice(2)}`)
 
   await withoutPhone(page, ticketId)

@@ -22,11 +22,8 @@ import {
   userPassword,
 } from './fixtures'
 
-// As capacidades do WhatsApp falso (prazos) valem para o processo todo: os testes deste arquivo, que
-// as mudam, rodam um de cada vez.
 test.describe.configure({ mode: 'serial' })
 
-// Testes deste arquivo interceptam requisições com `page.route()`.
 unrouteAfterEach()
 
 type ApiMessage = {
@@ -56,7 +53,6 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
   expect(response.ok()).toBeTruthy()
 }
 
-// Setor conectado e pareado, com uma mensagem do cliente na fila (dados fictícios).
 async function seedCustomer(request: APIRequestContext, baseURL: string, contactName: string) {
   const seed = await seedSector(baseURL)
   await connectSector(baseURL, seed.sector.id)
@@ -72,7 +68,6 @@ async function seedCustomer(request: APIRequestContext, baseURL: string, contact
   return { ...seed, number, customerMessageId }
 }
 
-// Assume o chamado do cliente e devolve a conversa aberta.
 async function openAssigned(page: Page, agent: string, contactName: string, phone: string) {
   await signIn(page, agent, userPassword)
   await openQueued(page, contactName, phone)
@@ -86,10 +81,7 @@ const ticketIdOf = (page: Page) => Number(new URL(page.url()).pathname.split('/'
 const sentIn = (conversation: Locator) =>
   conversation.getByRole('listitem', { name: 'Mensagem enviada' })
 
-// Envia um texto pelo compositor e devolve o balão e o identificador de envio, que dá o id da
-// mensagem no WhatsApp falso (`fake-msg-<clientRequestId>`).
 async function sendText(page: Page, conversation: Locator, text: string) {
-  // O balão é achado pela posição: o texto muda com a edição.
   const position = await sentIn(conversation).count()
   const sending = page.waitForRequest(
     (req) => req.url().endsWith('/messages') && req.method() === 'POST',
@@ -119,7 +111,6 @@ const listMessages = async (page: Page, ticketId: number) =>
 const agentMessages = async (page: Page, ticketId: number) =>
   (await listMessages(page, ticketId)).filter((m) => m.origin === 'agent')
 
-// Conta as chamadas de edição e exclusão que o navegador faz, para provar o que não chama a API.
 function countChangeRequests(page: Page) {
   const calls: string[] = []
   page.on('request', (req) => {
@@ -134,7 +125,6 @@ async function setCapabilities(request: APIRequestContext, data?: object) {
   expect((await request.post('/api/test/messaging/capabilities', { data })).ok()).toBeTruthy()
 }
 
-// Outra sessão do mesmo responsável, em outro navegador, aberta no mesmo chamado.
 async function secondSession(browser: Browser, email: string, url: string) {
   const context = await browser.newContext()
   const page = await context.newPage()
@@ -160,13 +150,11 @@ test('responsável edita o texto enviado: a mesma mensagem muda nas duas sessõe
   const other = await secondSession(browser, agent, page.url())
   await expect(other.conversation).toContainText('Segue o boleto de setembro')
 
-  // O menu da mensagem oferece Responder, Editar e Excluir, nessa ordem; não há botão Responder solto.
   await openMenu(bubble)
   await expect(page.getByRole('menuitem')).toHaveText(['Responder', 'Editar', 'Excluir'])
   await page.keyboard.press('Escape')
   await expect(bubble.getByRole('button', { name: 'Responder', exact: true })).toHaveCount(0)
 
-  // A faixa identifica a mensagem; o campo traz só o texto, sem o apelido.
   await chooseInMenu(bubble, 'Editar')
   const banner = page.getByRole('group', { name: 'Editando mensagem' })
   await expect(banner).toContainText('Editando')
@@ -185,13 +173,11 @@ test('responsável edita o texto enviado: a mesma mensagem muda nas duas sessõe
   await expect(page.getByRole('textbox', { name: 'Mensagem', exact: true })).toBeFocused()
   await expect(sentIn(conversation)).toHaveCount(1)
 
-  // A outra sessão recebe a edição sem recarregar.
   const otherBubble = sentIn(other.conversation)
   await expect(otherBubble).toContainText('Segue o boleto de outubro')
   await expect(otherBubble).toContainText('Editada')
   await expect(otherBubble).toHaveCount(1)
 
-  // Mesma mensagem, mesmo apelido gravado no envio, horário original.
   const [after] = await agentMessages(page, ticketId)
   expect(after.id).toBe(before.id)
   expect(after.body).toMatch(/^\*agent \d+:\*\nSegue o boleto de outubro$/)
@@ -205,7 +191,6 @@ test('responsável edita o texto enviado: a mesma mensagem muda nas duas sessõe
   await expect(sentIn(other.conversation)).toContainText('Editada')
   await other.context.close()
 
-  // Quem não é o responsável vê a edição, mas não tem menu nem botão de responder.
   const watcher = await secondSession(browser, supervisor, page.url())
   const watched = sentIn(watcher.conversation)
   await expect(watched).toContainText('Segue o boleto de outubro')
@@ -268,7 +253,6 @@ test('cancelar a edição não chama a API e devolve o rascunho que já existia'
   const { bubble } = await sendText(page, conversation, 'Primeira resposta')
   const calls = countChangeRequests(page)
 
-  // Rascunho em andamento: texto e citação.
   const composer = page.getByRole('textbox', { name: 'Mensagem', exact: true })
   await composer.fill('Rascunho do atendente')
   await expect(composer).toHaveValue('Rascunho do atendente')
@@ -282,7 +266,6 @@ test('cancelar a edição não chama a API e devolve o rascunho que já existia'
   await expect(composer).toHaveValue('Rascunho do atendente')
   await expect(composer).toBeFocused()
 
-  // Esc também cancela, pelo teclado.
   await chooseInMenu(bubble, 'Editar')
   const field = page.getByRole('textbox', { name: 'Editar mensagem' })
   await field.fill('Texto que não será salvo')
@@ -295,7 +278,6 @@ test('cancelar a edição não chama a API e devolve o rascunho que já existia'
   const [message] = await agentMessages(page, ticketId)
   expect(message.editedAt).toBeNull()
 
-  // Salvar também devolve o rascunho.
   await chooseInMenu(bubble, 'Editar')
   await page.getByRole('textbox', { name: 'Editar mensagem' }).fill('Primeira resposta corrigida')
   await page.getByRole('button', { name: 'Salvar edição' }).click()
@@ -329,7 +311,6 @@ test('falha na edição mantém a mensagem anterior e o texto editado, e a nova 
   await expect(bubble).not.toContainText('Editada')
   expect((await agentMessages(page, ticketId))[0].editedAt).toBeNull()
 
-  // Resultado incerto: o aviso manda conferir a conversa; nada aparece como feito.
   await phone(request, sector.id, 'fail-next-change', { result: 'uncertain' })
   await page.getByRole('button', { name: 'Salvar edição' }).click()
   await expect(
@@ -372,7 +353,6 @@ test('confirmação em andamento não pode ser duplicada', async ({ page, reques
   await expect(bubble).toContainText('Editada')
   expect(calls).toBe(1)
 
-  // Na exclusão: a janela não fecha nem repete enquanto confirma.
   calls = 0
   await chooseInMenu(bubble, 'Excluir')
   const dialog = page.getByRole('dialog', { name: 'Excluir mensagem' })
@@ -396,7 +376,6 @@ test('prazo: depois de 15 minutos o menu explica e não oferece editar; o servid
   const conversation = await openAssigned(page, agent, 'Paulo Prazo', number)
   const { bubble } = await sendText(page, conversation, 'Mensagem do prazo')
 
-  // Prazo expirado na tela (o servidor confere de novo com o relógio dele).
   await page.clock.setFixedTime(Date.now() + 16 * 60 * 1000)
   await openMenu(bubble)
   await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toHaveCount(0)
@@ -405,7 +384,6 @@ test('prazo: depois de 15 minutos o menu explica e não oferece editar; o servid
   await page.keyboard.press('Escape')
   await page.clock.setFixedTime(Date.now())
 
-  // Prazo que expira depois de a edição abrir: o servidor recusa e o texto fica para outra via.
   try {
     await setCapabilities(request, {
       editWindowSeconds: 3,
@@ -439,12 +417,10 @@ test('indisponibilidade: mensagem do cliente, em envio e com falha não oferecem
   const { agent, sector, number } = await seedCustomer(request, baseURL!, 'Isa Indisponível')
   const conversation = await openAssigned(page, agent, 'Isa Indisponível', number)
 
-  // Mensagem do cliente: nada de menu.
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
   await received.hover()
   await expect(received.getByRole('button', { name: 'Ações da mensagem' })).toHaveCount(0)
 
-  // Em envio: o menu só explica.
   await phone(request, sector.id, 'hold')
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem em envio')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
@@ -459,7 +435,6 @@ test('indisponibilidade: mensagem do cliente, em envio e com falha não oferecem
   await phone(request, sector.id, 'release')
   await expect(sending).toContainText('Enviada')
 
-  // Com falha: só excluir para mim.
   await phone(request, sector.id, 'drop')
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem que falha')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
@@ -513,7 +488,6 @@ test('excluir para mim: cancelar não chama a API; confirmar oculta o conteúdo 
   await bubble.hover()
   await expect(bubble.getByRole('button', { name: 'Ações da mensagem' })).toHaveCount(0)
   await expect(bubble.getByRole('button', { name: 'Responder' })).toHaveCount(0)
-  // A lista Meus chamados não mostra o conteúdo ocultado.
   const preview = page
     .getByRole('navigation', { name: 'Meus chamados' })
     .getByRole('link', { name: /Lia Local/ })
@@ -523,7 +497,6 @@ test('excluir para mim: cancelar não chama a API; confirmar oculta o conteúdo 
   const [stored] = await agentMessages(page, ticketId)
   expect(stored.deletion).toMatchObject({ scope: 'local', origin: 'agent' })
 
-  // A outra sessão vê o aviso sem recarregar, e a página recarregada o mantém.
   await expect(other.conversation).toContainText('Mensagem excluída no XET')
   await expect(other.conversation).not.toContainText('Mensagem enviada por engano')
   await page.reload()
@@ -550,7 +523,6 @@ test('excluir para todos: falha mantém a janela e a mensagem; a nova tentativa 
     'O WhatsApp não aceitou a alteração. Tente novamente.',
   )
   await expect(dialog).toBeVisible()
-  // Com a janela aberta o restante da página fica fora da árvore de acessibilidade.
   await expect(page.locator('li[id^="message-"]', { hasText: 'Mensagem para todos' })).toHaveCount(
     1,
   )
@@ -597,7 +569,6 @@ test('alterações do cliente e do celular do setor mostram o conteúdo conhecid
   const conversation = await openAssigned(page, agent, 'Edu Externo', number)
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
 
-  // O cliente edita a mensagem dele: o texto novo, com "Editada", sem novo balão.
   await phone(request, sector.id, 'edit', {
     targetExternalMessageId: customerMessageId,
     phone: number,
@@ -607,7 +578,6 @@ test('alterações do cliente e do celular do setor mostram o conteúdo conhecid
   await expect(received).toContainText('Editada')
   await expect(received).toHaveCount(1)
 
-  // O cliente exclui: o conteúdo conhecido continua, com "Excluída".
   await phone(request, sector.id, 'revoke', {
     targetExternalMessageId: customerMessageId,
     phone: number,
@@ -617,7 +587,6 @@ test('alterações do cliente e do celular do setor mostram o conteúdo conhecid
   await received.hover()
   await expect(received.getByRole('button', { name: 'Ações da mensagem' })).toHaveCount(0)
 
-  // O celular do setor edita e depois exclui uma mensagem enviada pelo XET.
   const { bubble, externalId } = await sendText(page, conversation, 'Mensagem do setor')
   await phone(request, sector.id, 'edit', {
     targetExternalMessageId: externalId,
@@ -666,7 +635,6 @@ test('exclusão para todos pelo celular do setor amplia a exclusão para mim e m
   const ticketId = ticketIdOf(page)
   const { bubble, externalId } = await sendText(page, conversation, 'Boleto de setembro')
 
-  // O responsável exclui a mensagem só para o setor.
   await chooseInMenu(bubble, 'Excluir')
   await page
     .getByRole('dialog', { name: 'Excluir mensagem' })
@@ -674,7 +642,6 @@ test('exclusão para todos pelo celular do setor amplia a exclusão para mim e m
     .click()
   await expect(bubble).toContainText('Mensagem excluída no XET')
 
-  // O celular do setor exclui a mesma mensagem para todos: o alcance passa a "para todos".
   await phone(request, sector.id, 'revoke', {
     targetExternalMessageId: externalId,
     phone: sender,
@@ -683,7 +650,6 @@ test('exclusão para todos pelo celular do setor amplia a exclusão para mim e m
   await expect
     .poll(async () => (await agentMessages(page, ticketId))[0].deletion)
     .toMatchObject({ scope: 'everyone', origin: 'agent' })
-  // Em Chamados continua o aviso do XET, sem o conteúdo, e a prévia da lista também o mantém.
   await expect(bubble).toContainText('Mensagem excluída no XET')
   await expect(conversation).not.toContainText('Boleto de setembro')
   await expect(
@@ -692,7 +658,6 @@ test('exclusão para todos pelo celular do setor amplia a exclusão para mim e m
       .getByRole('link', { name: new RegExp(`Nara ${id}`) }),
   ).toContainText('Mensagem excluída no XET')
 
-  // Em Atendimentos, o conteúdo preservado aparece com as duas exclusões e o alcance "para todos".
   const admins = await adminApi(baseURL!)
   const module = await json<{ id: number }>(
     await admins.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Sistema ${id}` } }),
@@ -750,7 +715,6 @@ test('teclado e foco: menu, edição e janela de exclusão funcionam sem o mouse
 
   await trigger.focus()
   await page.keyboard.press('Enter')
-  // O menu abre depois do Enter: as setas só andam quando o foco já chegou ao primeiro item.
   await expect(page.getByRole('menuitem', { name: 'Responder', exact: true })).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
@@ -764,7 +728,6 @@ test('teclado e foco: menu, edição e janela de exclusão funcionam sem o mouse
   await expect(dialog).toHaveCount(0)
   await expect(trigger).toBeFocused()
 
-  // Responder pelo menu, só com o teclado: a citação entra em preparo e o foco vai para o campo.
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menuitem', { name: 'Responder', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -785,13 +748,11 @@ test('responder pelo menu: excluir a mensagem citada, nesta ou em outra sessão,
   const first = await sendText(page, conversation, 'Primeira para citar')
   const second = await sendText(page, conversation, 'Segunda para citar')
 
-  // Responder pelo menu prepara a citação com o conteúdo e leva o foco ao campo.
   await chooseInMenu(first.bubble, 'Responder')
   await expect(draft).toContainText('Primeira para citar')
   await expect(composer).toBeFocused()
   await composer.fill('Rascunho desta sessão')
 
-  // Excluir para mim a mensagem citada: a citação sai, com o conteúdo, e o texto digitado fica.
   await chooseInMenu(first.bubble, 'Excluir')
   await page
     .getByRole('dialog', { name: 'Excluir mensagem' })
@@ -802,7 +763,6 @@ test('responder pelo menu: excluir a mensagem citada, nesta ou em outra sessão,
   await expect(page.getByText('Primeira para citar')).toHaveCount(0)
   await expect(composer).toHaveValue('Rascunho desta sessão')
 
-  // Outra sessão do mesmo responsável cita a segunda; a exclusão para todos feita aqui chega lá.
   const other = await secondSession(browser, agent, page.url())
   const otherDraft = other.page.getByRole('group', { name: /^Respondendo a / })
   const otherComposer = other.page.getByRole('textbox', { name: 'Mensagem', exact: true })
@@ -820,7 +780,6 @@ test('responder pelo menu: excluir a mensagem citada, nesta ou em outra sessão,
   await expect(other.page.getByText('Segunda para citar')).toHaveCount(0)
   await expect(otherComposer).toHaveValue('Rascunho da outra sessão')
 
-  // O envio seguinte sai sem citação, com o texto que ficou.
   const sending = other.page.waitForRequest(
     (req) => req.url().endsWith('/messages') && req.method() === 'POST',
   )
@@ -867,7 +826,6 @@ test('supervisor já conectado vê a edição e a exclusão sem recarregar e sem
   const conversation = await openAssigned(page, agent, 'Sônia Supervisão', number)
   const { bubble } = await sendText(page, conversation, 'Mensagem vista pelo supervisor')
 
-  // O supervisor abre o chamado antes de qualquer alteração e fica conectado.
   const watcher = await secondSession(browser, supervisor, page.url())
   const watched = sentIn(watcher.conversation)
   await expect(watched).toContainText('Mensagem vista pelo supervisor')
@@ -894,9 +852,6 @@ test('supervisor já conectado vê a edição e a exclusão sem recarregar e sem
 
 test('mensagem originada no celular do setor não tem menu', async ({ page, request, baseURL }) => {
   const { agent, sector, number } = await seedCustomer(request, baseURL!, 'Cássio Celular')
-  // O celular do setor manda no mesmo contato antes de o chamado ser assumido: o adaptador falso
-  // grava a mensagem no chamado aberto, com origin phone e sem autor, como o backend faz com o
-  // aparelho de verdade.
   const outsideBody = 'Respondida pelo celular do setor'
   await phone(request, sector.id, 'send-outside', {
     externalMessageId: `E2E-PHONE-${unique().id}`,
@@ -907,31 +862,26 @@ test('mensagem originada no celular do setor não tem menu', async ({ page, requ
   const conversation = await openAssigned(page, agent, 'Cássio Celular', number)
   const ticketId = ticketIdOf(page)
 
-  // A mensagem chega do backend com origin phone...
   const fromPhone = (await listMessages(page, ticketId)).find((m) => m.body === outsideBody)
   expect(fromPhone?.origin).toBe('phone')
 
-  // ...e aparece como "Enviada fora do sistema", sem menu nem botão de excluir.
   const outside = sentIn(conversation).filter({ hasText: outsideBody })
   await expect(outside).toContainText('Enviada fora do sistema')
   await outside.hover()
   await expect(outside.getByRole('button', { name: 'Ações da mensagem' })).toHaveCount(0)
   await expect(outside.getByRole('button', { name: 'Excluir' })).toHaveCount(0)
 
-  // A mensagem enviada pelo XET no mesmo chamado tem o menu: é a diferença que o teste prova.
   const xet = await sendText(page, conversation, 'Enviada pelo XET')
   await xet.bubble.hover()
   await expect(xet.bubble.getByRole('button', { name: 'Ações da mensagem' })).toHaveCount(1)
 })
 
-// O balão que tem um cartão de contato enviado, pelo nome do contato no nome acessível do cartão.
 const sentCard = (page: Page, name: string) =>
   page
     .getByRole('region', { name: 'Conversa', exact: true })
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
 
-// Envia um cartão do cadastro pela API, como a janela "Enviar contato".
 async function sendCard(page: Page, ticketId: number, contactId: number) {
   const response = await page.request.post(`/api/tickets/${ticketId}/messages/contact`, {
     data: { clientRequestId: crypto.randomUUID(), contactId },
@@ -947,7 +897,6 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
   const { id, phone: sender } = unique()
-  // O contato do chamado precisa estar cadastrado para o encerramento; o cartão vem de outro contato.
   await seedContact(baseURL!, sector.id, `Clara ${id}`, sender)
   const carla = await seedContact(baseURL!, sector.id, `Carla ${id}`, `551197${id.slice(-6)}`)
   await connectSector(baseURL!, sector.id)
@@ -964,7 +913,6 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
   expect(sent.status).toBe('sent')
   await page.reload()
 
-  // O menu não oferece Editar e explica por quê; a exclusão continua lá.
   const card = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id},`) })
   const bubble = sentIn(conversation).filter({ has: card })
   await expect(bubble).toContainText('Enviada')
@@ -973,7 +921,6 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
   await expect(page.getByRole('menu')).toContainText('Contato não pode ser editado.')
   await page.getByRole('menuitem', { name: 'Excluir', exact: true }).click()
 
-  // "Excluir para todos" pede a exclusão no WhatsApp e o balão vira o aviso.
   const dialog = page.getByRole('dialog', { name: 'Excluir mensagem' })
   await expect(dialog.getByRole('button', { name: 'Excluir para todos' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Excluir para todos' }).click()
@@ -984,7 +931,6 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
       .getByRole('group', { name: /^Contato:/ }),
   ).toHaveCount(0)
 
-  // Em Atendimentos, o cartão continua guardado, com a etiqueta e a janela de exclusão.
   const admins = await adminApi(baseURL!)
   const module = await json<{ id: number }>(
     await admins.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Sistema' } }),
@@ -1026,7 +972,6 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
   const { id, phone: sender } = unique()
-  // O contato do chamado precisa estar cadastrado para o encerramento.
   const nina = await seedContact(baseURL!, sector.id, `Nina ${id}`, sender)
   const cardPhone = `551196${id.slice(-6)}`
   await connectSector(baseURL!, sector.id)
@@ -1037,7 +982,6 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
     contactName: `Nina ${id}`,
     body: 'Segue o contato do meu filho',
   })
-  // O cliente compartilha um cartão e depois o apaga: o cartão continua guardado.
   const cardMessageId = `E2E-328-CARD-${id}`
   await phone(request, sector.id, 'receive', {
     externalMessageId: cardMessageId,
@@ -1075,8 +1019,6 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
     }),
   )
 
-  // Em Atendimentos, o cartão recebido excluído abre a janela com o conteúdo preservado do jeito
-  // recebido: sem o formato do enviado e com o botão de copiar telefone.
   await page.goto(`/atendimentos/${ticketId}`)
   const received = page
     .getByRole('listitem', { name: 'Mensagem recebida' })
@@ -1104,7 +1046,6 @@ test('cartão de contato com falha só aceita excluir para mim', async ({
   const conversation = await openAssigned(page, agent, 'Nina Cartão', number)
   const ticketId = ticketIdOf(page)
 
-  // Número desconectado: o cartão fica com falha, como as outras mensagens.
   await phone(request, sector.id, 'drop')
   const sent = await sendCard(page, ticketId, bruno.id)
   expect(sent.status).toBe('failed')
@@ -1123,7 +1064,6 @@ test('cartão de contato com falha só aceita excluir para mim', async ({
   await expect(sentIn(conversation).first()).toContainText('Mensagem excluída no XET')
 })
 
-// Cor do texto e do fundo mais próximo que o pinta, para medir o contraste do elemento.
 const contrastOf = (locator: Locator) =>
   locator.evaluate((element) => {
     const canvas = document.createElement('canvas')
@@ -1177,7 +1117,6 @@ for (const { name, stored, minimum } of themes) {
     const conversation = await openAssigned(page, agent, contactName, number)
     const first = await sendText(page, conversation, 'Mensagem do tema')
 
-    // Menu aberto.
     await openMenu(first.bubble)
     await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toBeVisible()
     await testInfo.attach(`menu-${name}`, {
@@ -1186,7 +1125,6 @@ for (const { name, stored, minimum } of themes) {
     })
     await page.getByRole('menuitem', { name: 'Editar', exact: true }).click()
 
-    // Edição no compositor.
     const field = page.getByRole('textbox', { name: 'Editar mensagem' })
     await expect(field).toBeVisible()
     await testInfo.attach(`edicao-${name}`, {
@@ -1204,7 +1142,6 @@ for (const { name, stored, minimum } of themes) {
     await expect(label).toBeVisible()
     expect(await contrastOf(label)).toBeGreaterThanOrEqual(minimum)
 
-    // Janela de exclusão e aviso no lugar do conteúdo.
     await chooseInMenu(first.bubble, 'Excluir')
     const dialog = page.getByRole('dialog', { name: 'Excluir mensagem' })
     await expect(dialog).toBeVisible()

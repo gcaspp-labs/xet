@@ -10,13 +10,8 @@ import {
   userPassword,
 } from './fixtures'
 
-// Ações do cabeçalho de Chamados: a principal fica visível (Assumir na fila, Encerrar em
-// atendimento) e o resto vai no menu "Mais ações" (⋯), com Cancelar chamado em vermelho no fim,
-// depois de um divisor. As medidas e as conferências usam papéis e nomes acessíveis.
-
 type Ticket = { id: number; contact: { name: string } }
 
-// Recebe uma mensagem e devolve o chamado na fila; opcionalmente já o assume como `assignee`.
 async function seedTicket(
   baseURL: string,
   sectorId: number,
@@ -68,7 +63,6 @@ test('responsável vê Encerrar e o ⋯ com as ações, e Cancelar chamado fica 
   await expect(page.getByRole('heading', { name: ticket.name })).toBeVisible()
 
   await expect(page.getByRole('button', { name: 'Encerrar', exact: true })).toBeVisible()
-  // As ações movidas para o ⋯ não ficam mais soltas no cabeçalho.
   for (const name of ['Devolver à fila', 'Transferir', 'Outro setor', 'Cancelar chamado']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
@@ -82,7 +76,6 @@ test('responsável vê Encerrar e o ⋯ com as ações, e Cancelar chamado fica 
     'Outro setor',
     'Cancelar chamado',
   ])
-  // Um divisor só, entre Outro setor e Cancelar chamado.
   const separator = menu.getByRole('separator')
   await expect(separator).toHaveCount(1)
   const [before, line, after] = await Promise.all([
@@ -92,11 +85,9 @@ test('responsável vê Encerrar e o ⋯ com as ações, e Cancelar chamado fica 
   ])
   expect(line!.y).toBeGreaterThanOrEqual(before!.y + before!.height - 1)
   expect(after!.y).toBeGreaterThanOrEqual(line!.y)
-  // Cancelar chamado é o único item em vermelho.
   const colorOf = (name: string) =>
     menu.getByRole('menuitem', { name }).evaluate((element) => getComputedStyle(element).color)
   const cancelColor = await colorOf('Cancelar chamado')
-  // A cor esperada é a do token destrutivo (--danger), resolvida pelo navegador em rgb(...).
   const dangerColor = await page.evaluate(() => {
     const probe = document.createElement('span')
     probe.style.color = 'var(--danger)'
@@ -110,7 +101,6 @@ test('responsável vê Encerrar e o ⋯ com as ações, e Cancelar chamado fica 
   expect(await colorOf('Transferir')).not.toBe(cancelColor)
   expect(await colorOf('Devolver à fila')).not.toBe(cancelColor)
 
-  // Escolher um item abre a janela existente, que mantém o bloqueio.
   await menu.getByRole('menuitem', { name: 'Cancelar chamado' }).click()
   await expect(page.getByRole('dialog', { name: 'Cancelar chamado' })).toBeVisible()
 })
@@ -158,11 +148,9 @@ test('na fila, Assumir fica visível e Cancelar chamado fica no ⋯', async ({ p
   await expectNoOldActions(page)
   const menu = await openMenu(page)
   expect(await itemNames(menu)).toEqual(['Cancelar chamado'])
-  // Com um só item, não há o que separar.
   await expect(menu.getByRole('separator')).toHaveCount(0)
   await page.keyboard.press('Escape')
 
-  // A supervisão vê o mesmo na fila.
   await page.context().clearCookies()
   await signIn(page, supervisor, userPassword)
   await page.goto(`/chamados/${ticket.id}`)
@@ -184,7 +172,6 @@ test('o "+" de Meus chamados abre Novo chamado, e o botão do topo saiu', async 
   )
   await signIn(page, agent, userPassword)
   await page.goto('/chamados')
-  // Um só elemento com o nome "Novo chamado" na tela, e ele está em Meus chamados, não no topo.
   const open = page.getByRole('button', { name: 'Novo chamado', exact: true })
   await expect(open).toHaveCount(1)
   const mine = page.getByRole('region', { name: /^Meus chamados/ })
@@ -193,7 +180,6 @@ test('o "+" de Meus chamados abre Novo chamado, e o botão do topo saiu', async 
     0,
   )
 
-  // Cancelar a janela deixa a tela como estava.
   await open.click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado', exact: true })
   await expect(sheet).toBeVisible()
@@ -201,7 +187,6 @@ test('o "+" de Meus chamados abre Novo chamado, e o botão do topo saiu', async 
   await expect(sheet).toBeHidden()
   await expect(page).toHaveURL(/\/chamados$/)
 
-  // Criar abre o chamado em /chamados/:id.
   await open.click()
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
   await sheet.getByRole('button', { name: new RegExp(name) }).click()
@@ -218,10 +203,6 @@ test('o "+" de Meus chamados abre Novo chamado, e o botão do topo saiu', async 
 test.describe('desktop 1440×900', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  // As ações do cabeçalho cabem em uma linha: cerca de 72 px sem chamado aberto, e cerca de 90 px
-  // com ele, por causa da linha do telefone do cliente abaixo do nome (#239); com o seletor Setor do
-  // administrador a altura é a mesma, porque o texto à esquerda é mais alto que o seletor. Sem
-  // altura fixa: a medida é a do conteúdo.
   const headerOf = (page: Page) =>
     page.getByRole('heading', { level: 1 }).locator('xpath=ancestor::header[1]')
 
@@ -260,8 +241,6 @@ test.describe('desktop 1440×900', () => {
   })
 })
 
-// Seletor de setor do administrador (#222): na mesma linha do Encerrar, com "Setor: <nome>" dentro
-// dele e sem rótulo acima. As medidas usam papéis, nomes acessíveis e posições.
 test.describe('seletor de setor do administrador', () => {
   const centerY = async (locator: Locator) => {
     const box = (await locator.boundingBox())!
@@ -285,11 +264,9 @@ test.describe('seletor de setor do administrador', () => {
 
       const picker = page.getByRole('combobox', { name: 'Setor' })
       await expect(picker).toBeVisible()
-      // O administrador é compartilhado entre testes: escolhe o setor do teste para conferir o texto.
       await picker.click()
       await page.getByRole('option', { name: sector.name }).click()
       await expect(picker).toContainText(`Setor:${sector.name}`)
-      // Sem rótulo "Setor" separado acima do seletor.
       await expect(page.locator('label', { hasText: /^Setor$/ })).toHaveCount(0)
 
       const close = page.getByRole('button', { name: 'Encerrar', exact: true })
@@ -370,14 +347,11 @@ test('o X da fila abre a janela; sem destino, só oferece cancelar, e o motivo �
   const x = queue.getByRole('button', { name: `Cancelar chamado de ${ticket.name}` })
   await expect(x).toBeVisible()
 
-  // O X fica no fim da linha de ações, à direita do Assumir, e não junto do horário.
   const assumir = queue.getByRole('button', { name: `Assumir chamado de ${ticket.name}` })
   const xBox = (await x.boundingBox())!
   const assumirBox = (await assumir.boundingBox())!
   expect(xBox.x).toBeGreaterThanOrEqual(assumirBox.x + assumirBox.width)
 
-  // O clique não cancela: abre a janela no centro, com o foco dentro dela, e sem encerrado
-  // elegível ela só oferece cancelar (#683).
   await x.click()
   const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
   await expect(sheet).toBeVisible()
@@ -388,17 +362,14 @@ test('o X da fila abre a janela; sem destino, só oferece cancelar, e o motivo �
   )
   expect(focusInDialog).toBe(true)
 
-  // Janela de ação: o Esc não fecha.
   await page.keyboard.press('Escape')
   await expect(sheet).toBeVisible()
   await expect(page).toHaveURL(/\/chamados$/)
 
-  // Fechar volta à fila sem cancelar nada.
   await sheet.getByRole('button', { name: 'Fechar', exact: true }).click()
   await expect(sheet).toBeHidden()
   await expect(assumir).toBeVisible()
 
-  // "Cancelar chamado" abre a confirmação de hoje, com o motivo opcional; o Voltar volta à janela.
   await x.click()
   await sheet.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
   const confirm = page.getByRole('dialog', { name: 'Cancelar chamado' })
@@ -407,13 +378,11 @@ test('o X da fila abre a janela; sem destino, só oferece cancelar, e o motivo �
   await confirm.getByRole('button', { name: 'Voltar', exact: true }).click()
   await expect(sheet).toBeVisible()
 
-  // Sem motivo, o chamado é cancelado e some da Fila.
   await sheet.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
   await confirm.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
   await expect(page.getByText('Chamado cancelado', { exact: true })).toBeVisible()
   await expect(queue.getByText(ticket.name)).toHaveCount(0)
 
-  // Em Atendimentos o chamado aparece como Cancelado, e o registro na conversa fica sem "Motivo:".
   await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
   const row = page.getByRole('row', { name: ticket.name })
   await expect(row).toContainText('Cancelado')
@@ -439,7 +408,6 @@ test('com um chamado aberto, o Esc não fecha a janela do X da fila', async ({ p
   await expect(sheet).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // A janela continua aberta e o chamado aberto também (regra 38 de queue.md).
   await expect(sheet).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/chamados/${mine.id}$`))
   await sheet.getByRole('button', { name: 'Fechar', exact: true }).click()

@@ -1,6 +1,5 @@
 import * as React from 'react'
 
-// Abaixo de 760px a barra lateral vira gaveta (design.md); igual a --breakpoint-md.
 const MOBILE_BREAKPOINT = 760
 const query = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`
 

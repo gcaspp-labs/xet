@@ -1,7 +1,6 @@
 import { expect, request as apiRequest, test, type Locator, type Page } from '@playwright/test'
 import { admin, seedSector, signIn, userPassword } from './fixtures'
 
-// Um setor com três módulos: lista curta, que cabe abaixo do campo no desktop.
 async function sectorWithModules(baseURL: string) {
   const seed = await seedSector(baseURL)
   const api = await apiRequest.newContext({ baseURL })
@@ -17,7 +16,6 @@ async function sectorWithModules(baseURL: string) {
   return seed
 }
 
-// As animações de abertura mudam as posições por um instante: confere até elas assentarem.
 async function expectListBelow(page: Page, trigger: Locator) {
   const list = page.getByRole('listbox')
   await expect(async () => {
@@ -26,7 +24,6 @@ async function expectListBelow(page: Page, trigger: Locator) {
   }).toPass()
 }
 
-// A lista termina acima do campo, sem cobri-lo, e cabe inteira na tela.
 async function expectListAbove(page: Page, trigger: Locator) {
   const list = page.getByRole('listbox')
   await expect(async () => {
@@ -49,20 +46,16 @@ test('em tela cheia, a lista abre abaixo do campo e escolhe por clique e por tec
   const { supervisor } = await sectorWithModules(baseURL!)
   const trigger = await openDashboard(page, supervisor)
 
-  // Com item escolhido por clique, a lista continua abaixo do campo.
   await trigger.click()
   await expectListBelow(page, trigger)
   await page.getByRole('option', { name: 'Folha' }).click()
   await expect(trigger).toHaveText(/Folha/)
   await trigger.click()
   await expectListBelow(page, trigger)
-  // O Escape só é ouvido depois que a lista termina de abrir, quando o foco chega ao item
-  // escolhido: um Escape logo no quadro da abertura é ignorado e a lista continua aberta.
   await expect(page.getByRole('option', { name: 'Folha' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('listbox')).toHaveCount(0)
 
-  // Por teclado: Enter abre, a seta anda a partir do item escolhido e Enter escolhe.
   await trigger.focus()
   await page.keyboard.press('Enter')
   await expectListBelow(page, trigger)
@@ -86,7 +79,6 @@ test('com o campo no fim da tela, a lista abre acima, sem cobrir o campo', async
   await trigger.click()
   await page.getByRole('option', { name: 'Folha' }).click()
 
-  // Sobra pouco espaço abaixo do campo, menos que a altura da lista.
   const field = (await trigger.boundingBox())!
   await page.setViewportSize({ width: 1280, height: Math.ceil(field.y + field.height + 24) })
   await expect

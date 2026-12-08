@@ -14,19 +14,11 @@ import {
   userPassword,
 } from './fixtures'
 
-// Os testes deste arquivo compartilham a fila do robô e a pausa do lançamento no
-// mesmo banco: o lote pega os chamados encerrados de todos eles. Em série, um
-// drain não responde a reserva do outro e não derruba o teste que está lançando.
 test.describe.configure({ mode: 'serial' })
 
-// A API interna com o robô não passa pelo proxy do frontend: fala direto com o
-// backend da suíte, na mesma porta do playwright.config.ts.
 const backendURL = e2eBackendURL
-// Token fixo do ambiente de teste, o mesmo de playwright.config.ts e de
-// internal/testapi: o teste faz o papel do robô.
 const robotToken = 'xet-e2e-robot-token'
 
-// Hoje no fuso de Brasília, o mesmo corte do lote. O input de data espera AAAA-MM-DD.
 const today = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date())
 
@@ -44,8 +36,6 @@ async function statusOf(page: Page) {
   return (await response.json()) as Status
 }
 
-// Um lançamento com erro como o status devolve, para as rotas interceptadas dos
-// testes de paginação, que precisam de mais itens do que o banco do teste teria.
 type FakeLaunchError = {
   ticketId: number
   protocol: string
@@ -68,9 +58,6 @@ const fakeLaunchError = (n: number): FakeLaunchError => ({
   maxAttempts: 5,
 })
 
-// Deixa o setor do teste conectado, como o celular do setor: o sino do
-// supervisor mostraria o número desconectado e a contagem deixaria de medir só
-// a pausa do lançamento.
 async function connectTestSector(baseURL: string, sectorId: number) {
   const api = await apiRequest.newContext({ baseURL })
   const login = await api.post('/api/auth/login', {
@@ -79,7 +66,6 @@ async function connectTestSector(baseURL: string, sectorId: number) {
   expect(login.ok()).toBeTruthy()
   expect((await api.post(`/api/sectors/${sectorId}/connection`)).ok()).toBeTruthy()
   expect((await api.post(`/api/test/messaging/sectors/${sectorId}/pair`)).ok()).toBeTruthy()
-  // O sino do supervisor considera desconectado enquanto a conexão não fecha.
   let status = ''
   for (let i = 0; i < 50 && status !== 'connected'; i++) {
     const sectors = (await (await api.get('/api/sectors')).json()) as {
@@ -93,10 +79,6 @@ async function connectTestSector(baseURL: string, sectorId: number) {
   expect(status).toBe('connected')
 }
 
-// Completa o de-para que o robô exige para entregar o lançamento de verdade: o
-// código do órgão, o setor no legado, o sistema dos módulos do setor e o nome
-// de quem encerrou. Só assim a fila entrega o chamado em vez de registrar o
-// erro de cadastro (mapping_missing).
 async function configureLegacyMappings(
   baseURL: string,
   seed: Awaited<ReturnType<typeof seedClosedTicket>>,
@@ -124,8 +106,6 @@ async function configureLegacyMappings(
       }),
     )
   }
-  // Quem encerra é o atendente do setor; o PUT substitui o cadastro, então o
-  // corpo devolve os campos atuais junto do vínculo novo.
   type AdminUser = { id: number; name: string; email: string; role: string; sectorId: number }
   const users = await json<{ items: AdminUser[] }>(
     await api.get(`/api/users?q=${encodeURIComponent(seed.agent)}`),
@@ -147,10 +127,6 @@ async function configureLegacyMappings(
   await api.dispose()
 }
 
-// Faz o papel do robô até a fila não ter mais o que entregar: as reservas que
-// saem e não são do teste recebem um erro de campo recusado, que não conta para
-// a pausa por falhas seguidas (#422), para não ficarem presas. Com `launch`, a
-// reserva do protocolo combinado volta como Lançado com o número do legado.
 async function drainRobotQueue(launch?: { protocol: string; legacyNumber: string }) {
   const api = await apiRequest.newContext({
     baseURL: backendURL,
@@ -197,18 +173,15 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   const { ticketId } = await seedClosedTicket(baseURL!)
   await signIn(page, admin.email, admin.password)
 
-  // O item novo fica no menu Configurações, logo depois de Usuários.
   await page.getByRole('button', { name: 'Configurações' }).click()
   await page.getByRole('menuitem', { name: 'Sistema legado' }).click()
   await expect(page).toHaveURL(/\/admin\/legado$/)
   await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
 
-  // Sem data, o Subir lote fica desabilitado e a tela convida a escolher.
   const upload = page.getByRole('button', { name: 'Subir lote' })
   await expect(upload).toBeDisabled()
   await expect(page.getByText('Escolha a data para ver quantos chamados')).toBeVisible()
 
-  // Escolher a data mostra a contagem antes de confirmar.
   await page.getByLabel('Encerrados desde').fill(today())
   await expect(
     page.getByText(/chamado(s)? encerrado(s)? desde .* ainda não lançad[oa]s?\./),
@@ -222,11 +195,9 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   await expect(page.getByText('Lote enviado')).toBeVisible()
   await expect(dialog).toBeHidden()
 
-  // O andamento passa a mostrar o lote, com tudo A lançar.
   await expect(page.getByText(/chamados? no lote/)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('img', { name: /a lançar, de/ })).toBeVisible({ timeout: 15_000 })
 
-  // O robô pega a fila: sem o de-para, o lançamento vira erro de cadastro.
   await drainRobotQueue()
   await expect
     .poll(async () => (await statusOf(page)).errors.some((item) => item.ticketId === ticketId), {
@@ -237,20 +208,17 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   expect(withError.kind).toBe('mapping_missing')
   expect(withError.reason).toContain('Usuário não encontrado no legado')
 
-  // A lista de erros mostra o protocolo, o motivo e "—" nas tentativas.
   const row = page.getByRole('row', { name: new RegExp(withError.protocol) })
   await expect(row).toBeVisible({ timeout: 15_000 })
   await expect(row).toContainText(withError.reason)
   await expect(row.getByText('Não tentado no legado')).toHaveCount(1)
 
-  // Tentar de novo devolve o chamado para A lançar e tira a linha da lista.
   await row
     .getByRole('button', { name: `Tentar de novo o protocolo ${withError.protocol}` })
     .click()
   await expect(page.getByText('Chamado de volta para A lançar')).toBeVisible()
   await expect(page.getByRole('row', { name: new RegExp(withError.protocol) })).toHaveCount(0)
 
-  // Estado final pela API: o chamado saiu dos erros e voltou para A lançar.
   await expect
     .poll(async () => (await statusOf(page)).errors.some((item) => item.ticketId === ticketId))
     .toBe(false)
@@ -260,8 +228,6 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
 test('a lista de erros pagina de 10 em 10 e recua quando a última página esvazia', async ({
   page,
 }) => {
-  // O status vem inteiro e a paginação é só da tela: a rota é interceptada para
-  // montar 11 erros, mais do que um banco real teria num teste só.
   let errors = Array.from({ length: 11 }, (_, index) => fakeLaunchError(index + 1))
   let statusCalls = 0
   const status = () => ({
@@ -287,26 +253,22 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/legado')
 
-  // 11 erros: a página 1 mostra 10 e o rodapé informa o total.
   await expect(row(1)).toBeVisible()
   await expect(row(10)).toBeVisible()
   await expect(row(11)).toHaveCount(0)
   await expect(page.getByText('Página 1 de 2 · 11 lançamentos')).toBeVisible()
 
-  // A página 2 mostra o resto e fica no endereço.
   await page.getByRole('button', { name: 'Página 2' }).click()
   await expect(row(11)).toBeVisible()
   await expect(row(1)).toHaveCount(0)
   await expect(page.getByText('Página 2 de 2 · 11 lançamentos')).toBeVisible()
   await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
 
-  // A atualização de 5 s não troca a página escolhida.
   const callsOnPage2 = statusCalls
   await expect.poll(() => statusCalls, { timeout: 10_000 }).toBeGreaterThan(callsOnPage2)
   await expect(row(11)).toBeVisible()
   await expect(page.getByText('Página 2 de 2 · 11 lançamentos')).toBeVisible()
 
-  // No celular os cartões paginam com o mesmo rodapé e os mesmos 10 por página.
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('table')).toHaveCount(0)
   await expect(page.getByText('Contato 11', { exact: true })).toBeVisible()
@@ -317,8 +279,6 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
   await page.getByRole('button', { name: 'Página 2' }).click()
   await expect(page.getByText('Contato 11', { exact: true })).toBeVisible()
 
-  // O Tentar de novo do único item da página 2 esvazia a última página: a tela
-  // volta para a página 1 com os 10 restantes, sem rodapé de paginação.
   await page.getByRole('button', { name: 'Tentar de novo o protocolo 2026120300011' }).click()
   await expect(page.getByText('Contato 11', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Contato 10', { exact: true })).toBeVisible()
@@ -327,9 +287,6 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
 })
 
 test('a página pedida no endereço se mantém quando a primeira consulta falha', async ({ page }) => {
-  // Abrir direto o link em ?pagina=2 com a primeira consulta falhando não pode
-  // corrigir o endereço para a página 1 antes de qualquer dado chegar: a página
-  // pedida fica, e a consulta seguinte já mostra a página 2.
   const errors = Array.from({ length: 11 }, (_, index) => fakeLaunchError(index + 1))
   let statusCalls = 0
   await page.route('**/api/legacy-launch/status', (route) => {
@@ -354,12 +311,9 @@ test('a página pedida no endereço se mantém quando a primeira consulta falha'
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/legado?pagina=2')
 
-  // A falha aparece, e o endereço continua na página pedida.
   await expect(page.getByText('A lista de erros não pôde ser atualizada.')).toBeVisible()
   await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
 
-  // A consulta volta sozinha na atualização de 5 s: a página 2 é a que aparece,
-  // com o rodapé dela, sem o endereço pular para a 1.
   await expect(row(11)).toBeVisible({ timeout: 10_000 })
   await expect(row(1)).toHaveCount(0)
   await expect(page.getByText('Página 2 de 2 · 11 lançamentos')).toBeVisible()
@@ -367,9 +321,6 @@ test('a página pedida no endereço se mantém quando a primeira consulta falha'
 })
 
 test('a chave do automático salva na hora e funciona durante a pausa', async ({ page }) => {
-  // A chave e a pausa são separadas: durante a pausa ela mostra o estado real e
-  // continua funcionando. A rota é interceptada para não ligar o automático no
-  // banco compartilhado pelos outros testes.
   type Settings = {
     automaticEnabled: boolean
     paused: boolean
@@ -403,18 +354,15 @@ test('a chave do automático salva na hora e funciona durante a pausa', async ({
   await page.goto('/admin/legado')
   await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
 
-  // Pausada e desligada: a chave mostra o estado real e não fica travada.
   await expect(page.getByText('A chave salva assim que você muda.')).toBeVisible()
   const off = page.getByRole('switch', { name: 'Desligado' })
   await expect(off).toBeEnabled()
 
-  // Ligar salva na hora, sem deploy.
   await off.click()
   await expect(page.getByRole('switch', { name: 'Ligado' })).toBeVisible()
   await expect.poll(() => puts.at(-1)).toEqual({ automaticEnabled: true })
   await expect(page.getByText('Lançamento automático ligado')).toBeVisible()
 
-  // Desligar também, e o estado real continua à mostra durante a pausa.
   await page.getByRole('switch', { name: 'Ligado' }).click()
   await expect(page.getByRole('switch', { name: 'Desligado' })).toBeVisible()
   await expect.poll(() => puts.at(-1)).toEqual({ automaticEnabled: false })
@@ -424,9 +372,6 @@ test('a chave do automático salva na hora e funciona durante a pausa', async ({
 })
 
 test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({ page }) => {
-  // A etiqueta é decidida pelo estado que a API devolve; a rota é interceptada
-  // para montar a espera de nova tentativa, que um teste com banco real não
-  // consegue prender no momento certo.
   type Progress = {
     launched: number
     failed: number
@@ -459,11 +404,9 @@ test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({
   await page.route('**/api/legacy-launch/status', (route) => route.fulfill({ json: progress }))
   await page.goto('/admin/legado')
 
-  // Um chamado A lançar: em andamento.
   await expect(page.getByText('Em andamento', { exact: true })).toBeVisible()
   await expect(page.getByText('Concluído', { exact: true })).toHaveCount(0)
 
-  // Nada A lançar, mas um erro passageiro ainda volta sozinho: continua em andamento.
   progress = {
     launched: 2,
     failed: 0,
@@ -489,7 +432,6 @@ test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({
   await expect(page.getByText('1 aguardando nova tentativa automática (2ª de 5)')).toBeVisible()
   await expect(page.getByText('Concluído', { exact: true })).toHaveCount(0)
 
-  // Sem A lançar e sem nova tentativa: concluído.
   progress = { ...progress, waitingRetry: 0, waitingRetryAttempt: 0, errors: [] }
   await page.reload()
   await expect(page.getByText('Concluído', { exact: true })).toBeVisible()
@@ -512,7 +454,6 @@ test('atendente e supervisor não abrem a tela do sistema legado', async ({ page
   await page.goto('/admin/legado')
   await expect(page).toHaveURL(/\/dashboard$/)
 
-  // O backend recusa a API mesmo chamando direto.
   expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(403)
 })
 
@@ -524,8 +465,6 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   const { sector, agent, supervisor } = await seedSector(baseURL!)
   await connectTestSector(baseURL!, sector.id)
 
-  // O estado da pausa é montado nas rotas: o banco é compartilhado pelos testes
-  // em paralelo, e pausar de verdade aqui pararia o robô dos outros.
   type Settings = {
     automaticEnabled: boolean
     paused: boolean
@@ -536,7 +475,6 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   const pausedAt = '2026-12-03T11:41:00.000Z'
   const date = new Date(pausedAt)
   const pad = (n: number) => String(n).padStart(2, '0')
-  // A tela usa a data e a hora locais do navegador, como o resto do XET.
   const expectedPausedAt = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} às ${pad(date.getHours())}:${pad(date.getMinutes())}`
   let settings: Settings = {
     automaticEnabled: false,
@@ -579,26 +517,21 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
       },
     }),
   )
-  // Só o setor do teste no sino: a pausa é o único item possível, e o
-  // supervisor não vê número desconectado de outro teste.
   await onlySectors(sector.id)
 
   await signIn(page, admin.email, admin.password)
   const bell = page.getByRole('banner').getByRole('button', { name: /^Notificações/ })
   await expect(bell).toHaveAccessibleName('Notificações, 1 pendente')
 
-  // O item fixo do sino leva à tela do sistema legado.
   await bell.click()
   const popover = page.getByRole('dialog')
   await popover.getByRole('link', { name: /Lançamento no legado pausado/ }).click()
   await expect(page).toHaveURL(/\/admin\/legado$/)
 
-  // O alerta mostra o motivo e a data da pausa.
   const alert = page.getByRole('alert').filter({ hasText: 'Lançamento pausado' })
   await expect(alert).toContainText(`O login no legado foi recusado em ${expectedPausedAt}`)
   await expect(alert).toContainText('Nada foi perdido')
 
-  // A pausa é só do administrador: o atendente não vê o item nem a contagem.
   await clearSession(page)
   await signIn(page, agent, userPassword)
   await expect(bell).toHaveAccessibleName('Notificações')
@@ -609,7 +542,6 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   ).toHaveCount(0)
   await page.keyboard.press('Escape')
 
-  // O supervisor também não, mesmo com o setor dele no sino.
   await clearSession(page)
   await signIn(page, supervisor, userPassword)
   await expect(bell).toHaveAccessibleName('Notificações')
@@ -620,7 +552,6 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   ).toHaveCount(0)
   await page.keyboard.press('Escape')
 
-  // O administrador volta e retoma: a pausa sai do alerta e do sino.
   await clearSession(page)
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/legado')
@@ -638,8 +569,6 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
 }) => {
   const { ticketId, agent, supervisor } = await seedClosedTicket(baseURL!)
 
-  // O administrador põe o chamado no lote e o robô (o teste) o pega: sem o
-  // de-para, o lançamento vira erro de cadastro.
   await signIn(page, admin.email, admin.password)
   const batch = await page.request.post('/api/legacy-launch/batch', { data: { since: today() } })
   expect(batch.ok()).toBeTruthy()
@@ -652,7 +581,6 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
     .toBeTruthy()
   const reason = (await statusOf(page)).errors.find((item) => item.ticketId === ticketId)!.reason
 
-  // O supervisor vê a faixa no topo de Detalhes, com o motivo e o Tentar de novo.
   await clearSession(page)
   await signIn(page, supervisor, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
@@ -662,11 +590,9 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   await expect(banner).toContainText(reason)
   await banner.getByRole('button', { name: 'Tentar de novo' }).click()
 
-  // O item volta a A lançar na hora, sem recarregar a tela.
   await expect(banner).toContainText('A lançar')
   await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
 
-  // O atendente não vê a situação.
   await clearSession(page)
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
@@ -674,7 +600,6 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   await expect(ficha).toBeVisible()
   await expect(ficha.getByRole('status', { name: 'Lançamento no 4R' })).toHaveCount(0)
 
-  // O atendente e o supervisor de outro setor recebem 403 no retry, mesmo pela API.
   expect((await page.request.post(`/api/legacy-launch/${ticketId}/retry`)).status()).toBe(403)
   const other = await seedSector(baseURL!)
   await clearSession(page)
@@ -686,17 +611,12 @@ test('a ficha mostra o número e a data do lançamento concluído', async ({ pag
   const seed = await seedClosedTicket(baseURL!)
   await configureLegacyMappings(baseURL!, seed)
 
-  // O administrador põe o chamado no lote e o robô (o teste) o lança de verdade,
-  // com o número que o legado devolveria.
   await signIn(page, admin.email, admin.password)
   const detail = await json<{ protocol: string }>(
     await page.request.get(`/api/tickets/${seed.ticketId}`),
   )
   const batch = await page.request.post('/api/legacy-launch/batch', { data: { since: today() } })
   expect(batch.ok()).toBeTruthy()
-  // Número único por execução: o legado não repete número e o retry do teste
-  // cria outro chamado no mesmo banco, que receberia o mesmo 9001 e colidiria
-  // com o índice único de legacy_number (500 no robô).
   const legacyNumber = unique().id
   await drainRobotQueue({ protocol: detail.protocol, legacyNumber })
   await expect
@@ -713,7 +633,6 @@ test('a ficha mostra o número e a data do lançamento concluído', async ({ pag
     )
     .toBe(legacyNumber)
 
-  // O supervisor vê a faixa verde com o número do legado e a data.
   await clearSession(page)
   await signIn(page, seed.supervisor, userPassword)
   await page.goto(`/atendimentos/${seed.ticketId}`)

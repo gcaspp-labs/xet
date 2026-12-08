@@ -16,7 +16,6 @@ import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
 
-// Rotas que exigem sessão; sem sessão, vai para o login.
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
   if (isPending) {
@@ -33,7 +32,6 @@ function Home() {
   return <Navigate to={user?.role === 'agent' ? '/chamados' : '/dashboard'} replace />
 }
 
-// Rotas restritas a papéis; os demais voltam ao início. O backend também recusa.
 function RequireRole({ roles }: { roles: Role[] }) {
   const { data: user } = useCurrentUser()
   if (!user || !roles.includes(user.role)) {
@@ -66,7 +64,7 @@ export default function App() {
             <Route path="/admin/usuarios" element={<UsersPage />} />
             <Route path="/admin/legado" element={<LegacyLaunchPage />} />
           </Route>
-          {/* Endereço desconhecido, logado (inclusive os antigos, sem alias): Não encontrado no layout. */}
+
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

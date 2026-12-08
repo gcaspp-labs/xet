@@ -24,11 +24,6 @@ const schema = z.object(closingShape).superRefine(checkPeriod)
 type FormValues = z.input<typeof schema>
 type Values = z.output<typeof schema>
 
-// Janela de encerramento (spec.md, Formulário de encerramento): assunto,
-// resolução e módulos obrigatórios; contato, atendente e setor automáticos;
-// órgão, início e fim sugeridos e editáveis. O backend confere tudo de novo.
-// A transferência para outro setor não passa por aqui: tem janela própria
-// (SectorTransferSheet).
 export function ClosingSheet({
   ticket,
   open,
@@ -45,7 +40,6 @@ export function ClosingSheet({
   const { data: form, refetch: refetchForm } = useClosingForm(ticket.id, open)
   const close = useCloseTicket(ticket.id, ticket.sector.id)
   const [registering, setRegistering] = useState(false)
-  // Horários sugeridos na abertura; só os alterados vão ao backend.
   const [suggested] = useState(() => ({
     startedAt: localInput(new Date(ticket.startedAt)),
     endedAt: localInput(new Date()),
@@ -63,15 +57,12 @@ export function ClosingSheet({
   })
   const { handleSubmit, getValues, setValue, setError } = methods
 
-  // O órgão sugerido chega com o formulário ou depois do cadastro do contato.
   useEffect(() => {
     if (form?.organization && getValues('organization') === null) {
       setValue('organization', { ...form.organization, cnpj: null })
     }
   }, [form?.organization, getValues, setValue])
 
-  // Os módulos do contato vêm marcados, com o formulário ou depois do cadastro,
-  // sem desfazer o que a pessoa já marcou.
   const contactModules = useRef('')
   useEffect(() => {
     const ids = form?.contactModuleIds ?? []
@@ -111,13 +102,10 @@ export function ClosingSheet({
     }
     const onSuccess = () => {
       toast.success('Chamado encerrado')
-      // O chamado terminou: o que ficou com falha nele não fica guardado no navegador.
       clearTicketOutbox(ticket.id)
       onOpenChange(false)
-      // A próxima ação depois de encerrar está no painel.
       void navigate(successTo)
     }
-    // Se o servidor recusar, o aviso aparece no formulário.
     const onError = async (error: Error) => {
       if (error.message !== 'Escolha módulos ativos do setor do chamado.') {
         questions.reset()
@@ -146,8 +134,6 @@ export function ClosingSheet({
     close.mutate(body, { onSuccess, onError })
   }
 
-  // Assunto fora da lista do setor e resolução fora da lista do assunto:
-  // pergunta antes de gravar.
   const questions = useClosingQuestions<Values>({
     subjects: form?.subjects ?? [],
     modules: form?.modules ?? [],

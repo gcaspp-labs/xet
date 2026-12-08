@@ -52,7 +52,6 @@ test('administrador cadastra a Contabilidade e seus usuários', async ({ page, b
     await userDrawer.getByLabel('Senha inicial').fill(userPassword)
     await userDrawer.getByRole('button', { name: 'Cadastrar usuário' }).click()
     await expect(userDrawer).toBeHidden()
-    // A lista vem em páginas: a busca acha o usuário em qualquer uma.
     await page.getByRole('searchbox', { name: 'Buscar usuários' }).fill(person.email)
     const userRow = page.getByRole('row', { name: new RegExp(person.email) })
     await expect(userRow).toContainText(person.role)
@@ -60,7 +59,6 @@ test('administrador cadastra a Contabilidade e seus usuários', async ({ page, b
     await expect(userRow).toContainText('Ativo')
   }
 
-  // Os usuários cadastrados entram com a senha inicial.
   for (const person of people) {
     const context = await browser.newContext()
     const userPage = await context.newPage()
@@ -246,7 +244,6 @@ test('usuário com chamado em atendimento só é desativado ou trocado de setor 
   })
   expect(received.ok()).toBeTruthy()
 
-  // O atendente assume pela API; o teste é da tela de usuários.
   const agentApi = await apiRequest.newContext({ baseURL })
   await agentApi.post('/api/auth/login', { data: { email: agent, password: userPassword } })
   const tickets = (await (await agentApi.get(`/api/sectors/${sector.id}/tickets`)).json()) as {
@@ -262,12 +259,10 @@ test('usuário com chamado em atendimento só é desativado ou trocado de setor 
   const refusal =
     'O usuário tem 1 chamado em atendimento. Transfira antes de desativar ou trocar de setor.'
 
-  // Desativar é recusado, e o aviso aparece no formulário, que continua aberto.
   await drawer.getByRole('switch', { name: 'Ativo' }).click()
   await drawer.getByRole('button', { name: 'Salvar' }).click()
   await expect(drawer.getByRole('alert')).toHaveText(refusal)
 
-  // Trocar de setor também.
   await drawer.getByRole('switch', { name: 'Ativo' }).click()
   await chooseOption(page, 'Setor', other.sector.name)
   await drawer.getByRole('button', { name: 'Salvar' }).click()
@@ -276,7 +271,6 @@ test('usuário com chamado em atendimento só é desativado ou trocado de setor 
   await expect(row).toContainText('Ativo')
   await expect(row).toContainText(sector.name)
 
-  // Editar o nome continua livre.
   await row.getByRole('button', { name: /^Editar/ }).click()
   await drawer.getByLabel('Nome').fill('Atendente renomeado')
   await drawer.getByRole('button', { name: 'Salvar' }).click()
@@ -284,7 +278,6 @@ test('usuário com chamado em atendimento só é desativado ou trocado de setor 
   const renamed = page.getByRole('row', { name: new RegExp(agent) })
   await expect(renamed).toContainText('Atendente renomeado')
 
-  // Depois de transferir, a desativação passa.
   const workload = (await (await agentApi.get(`/api/sectors/${sector.id}/workload`)).json()) as {
     id: number
     name: string
@@ -408,7 +401,6 @@ test('supervisor cadastra e desativa módulos do próprio setor', async ({ page,
   await expect(page.getByText('Módulo salvo').last()).toBeVisible()
   await expect(page.getByRole('row', { name: /Folha de pagamento/ })).toContainText('Inativo')
 
-  // Ativos primeiro: o módulo desativado vai para o fim da lista.
   await expect(page.getByRole('row').last()).toContainText('Folha de pagamento')
 
   await page.goto('/admin/usuarios')
@@ -443,7 +435,6 @@ test('atendente não acessa a administração', async ({ page, baseURL }) => {
     await expect(page).toHaveURL(/\/chamados$/)
   }
 
-  // O backend recusa mesmo chamando a API diretamente.
   expect((await page.request.get('/api/users')).status()).toBe(403)
   expect((await page.request.post('/api/sectors', { data: { name: 'X' } })).status()).toBe(403)
 })
@@ -479,13 +470,11 @@ test('apelido acompanha o nome no cadastro e não muda na edição', async ({ pa
   const nickname = drawer.getByLabel('Apelido')
   await expect(drawer.getByText('O cliente vê este nome nas mensagens.')).toBeVisible()
 
-  // A sugestão acompanha o nome digitado: primeiro e último nome.
   await drawer.getByLabel('Nome').fill('Ana')
   await expect(nickname).toHaveValue('Ana')
   await drawer.getByLabel('Nome').fill(`Ana Maria ${id}`)
   await expect(nickname).toHaveValue(`Ana ${id}`)
 
-  // Editado à mão, o apelido para de acompanhar o nome, mesmo depois de ficar vazio.
   await nickname.fill(`Aninha ${id}`)
   await drawer.getByLabel('Nome').fill(`Ana Maria Souza ${id}`)
   await expect(nickname).toHaveValue(`Aninha ${id}`)
@@ -493,7 +482,6 @@ test('apelido acompanha o nome no cadastro e não muda na edição', async ({ pa
   await drawer.getByLabel('Nome').fill(`Ana Clara ${id}`)
   await expect(nickname).toHaveValue('')
 
-  // Vazio grava o primeiro e o último nome.
   await drawer.getByLabel('E-mail').fill(`ana.${id}@e2e.test`)
   await chooseOption(page, 'Setor', sector.name)
   await drawer.getByLabel('Senha inicial').fill(userPassword)
@@ -501,7 +489,6 @@ test('apelido acompanha o nome no cadastro e não muda na edição', async ({ pa
   await expect(page.getByText('Usuário salvo')).toBeVisible()
   await page.getByRole('searchbox', { name: 'Buscar usuários' }).fill(`ana.${id}@e2e.test`)
 
-  // Na edição, mudar o nome não muda o apelido.
   await page.getByRole('button', { name: `Editar Ana Clara ${id}` }).click()
   const edit = page.getByRole('dialog', { name: 'Editar usuário' })
   await expect(edit.getByLabel('Apelido')).toHaveValue(`Ana ${id}`)
@@ -536,11 +523,9 @@ test('apelido repetido é recusado no formulário', async ({ page, baseURL }) =>
   await expect(page.getByText('Usuário salvo')).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'Novo usuário' })).toHaveCount(0)
 
-  // O segundo, com o mesmo nome, recebe o mesmo apelido e fica na janela com o aviso.
   const drawer = await register(`rui2.${id}@e2e.test`)
   await expect(drawer.getByText('Já existe um usuário com este apelido.')).toBeVisible()
 
-  // Trocando o apelido, o cadastro passa.
   await drawer.getByLabel('Apelido').fill(`Rui D ${id}`)
   await drawer.getByRole('button', { name: 'Cadastrar usuário' }).click()
   await expect(drawer).toHaveCount(0)
@@ -553,7 +538,6 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   const { sector } = await seedSector(baseURL!)
   const { id } = unique()
   const api = await adminApi(baseURL!)
-  // 23 atendentes com o mesmo marcador; os três últimos, inativos.
   const names = Array.from(
     { length: 23 },
     (_, i) => `Lista ${id} ${String(i + 1).padStart(2, '0')}`,
@@ -592,7 +576,6 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
   await expect(search).toHaveAttribute('placeholder', 'Nome, apelido ou e-mail')
 
-  // A busca vai ao servidor antes de paginar: ordem inicial pelo nome, crescente.
   await search.fill(`LISTA ${id}`)
   await expect(page).toHaveURL(/busca=/)
   await expect(rows).toHaveCount(20)
@@ -604,7 +587,6 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   )
   await expect(pagination.getByRole('button', { name: 'Anterior' })).toBeDisabled()
 
-  // Próxima página: o endereço guarda a página e a busca.
   await pagination.getByRole('button', { name: 'Próxima' }).click()
   await expect(page).toHaveURL(/pagina=2/)
   await expect(rows).toHaveCount(3)
@@ -612,7 +594,6 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   await expect(rows.last()).toContainText('Inativo')
   await expect(pagination.getByRole('button', { name: 'Próxima' })).toBeDisabled()
 
-  // Ordenar volta à página 1 e mantém a busca: Situação decrescente põe os inativos primeiro.
   await page.getByRole('button', { name: 'Situação', exact: true }).click()
   await expect(page).toHaveURL(/ordem=situacao/)
   await expect(page).not.toHaveURL(/pagina=/)
@@ -627,7 +608,6 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
     'descending',
   )
 
-  // O endereço reabre a mesma lista; página além da última vira a última.
   await page.goto(
     `/admin/usuarios?busca=${encodeURIComponent(`lista ${id}`)}&ordem=situacao&direcao=desc&pagina=9`,
   )
@@ -635,7 +615,6 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   await expect(rows).toHaveCount(3)
   await expect(page.getByText('Página 2 de 2 · 23 usuários')).toBeVisible()
 
-  // Mudar a busca volta à página 1 e mantém a coluna e a direção; com tudo numa página, a faixa some.
   await search.fill(`lista2.${id}@e2e`)
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page).toHaveURL(/ordem=situacao/)
@@ -644,17 +623,14 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   await expect(rows.first()).toContainText(names[2])
   await expect(pagination).toBeHidden()
 
-  // Editar continua a partir da lista paginada.
   await page.getByRole('button', { name: `Editar ${names[2]}` }).click()
   await expect(page.getByRole('dialog', { name: 'Editar usuário' })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // Busca sem resultado.
   await search.fill(`ninguém ${id}`)
   await expect(page.getByText('Nenhum usuário encontrado.')).toBeVisible()
   await expect(rows).toHaveCount(0)
 
-  // No celular, Papel e Setor viram legenda embaixo do nome, e Editar cabe na tela.
   await page.setViewportSize({ width: 390, height: 844 })
   await search.fill(`lista2.${id}@e2e`)
   await expect(rows.first()).toContainText(`Atendente · ${sector.name}`)
@@ -684,7 +660,6 @@ test('administrador grava, troca e limpa o Usuário no legado', async ({ page, b
   await chooseOption(page, 'Papel', 'Atendente')
   await chooseOption(page, 'Setor', sector.name)
   await drawer.getByLabel('Senha inicial').fill(userPassword)
-  // O campo vem no fim, depois de "Senha inicial".
   await drawer.getByLabel('Usuário no legado').fill('  fulana.legado  ')
   await drawer.getByRole('button', { name: 'Cadastrar usuário' }).click()
   await expect(drawer).toBeHidden()
@@ -693,7 +668,6 @@ test('administrador grava, troca e limpa o Usuário no legado', async ({ page, b
   const row = page.getByRole('row', { name: new RegExp(email) })
   await expect(row).toContainText('No legado: fulana.legado')
 
-  // Só espaço é recusado: a janela continua aberta com o aviso.
   await page.getByRole('button', { name: `Editar Fulana ${id}` }).click()
   const editDrawer = page.getByRole('dialog', { name: 'Editar usuário' })
   await expect(editDrawer.getByLabel('Usuário no legado')).toHaveValue('fulana.legado')
@@ -703,13 +677,11 @@ test('administrador grava, troca e limpa o Usuário no legado', async ({ page, b
     'O Usuário no legado não pode ficar em branco.',
   )
 
-  // Trocar o valor atualiza a linha da lista.
   await editDrawer.getByLabel('Usuário no legado').fill('fulana.nova')
   await editDrawer.getByRole('button', { name: 'Salvar' }).click()
   await expect(editDrawer).toBeHidden()
   await expect(row).toContainText('No legado: fulana.nova')
 
-  // Limpar tira a linha "No legado" sem deixar "—".
   await page.getByRole('button', { name: `Editar Fulana ${id}` }).click()
   await expect(editDrawer.getByLabel('Usuário no legado')).toHaveValue('fulana.nova')
   await editDrawer.getByLabel('Usuário no legado').fill('')
@@ -731,7 +703,6 @@ test('administrador grava, troca e limpa o Setor no legado do setor', async ({ p
     drawer.getByText('Opcional. Setor correspondente no legado; o robô preenche o campo Setor.'),
   ).toBeVisible()
   await drawer.getByLabel('Nome').fill(name)
-  // O campo vem no fim, depois do e-mail.
   await drawer.getByLabel('Setor no legado').fill('  RECEITA  ')
   await drawer.getByRole('button', { name: 'Cadastrar setor' }).click()
   await expect(drawer).toBeHidden()
@@ -750,7 +721,6 @@ test('administrador grava, troca e limpa o Setor no legado do setor', async ({ p
   await expect(edit).toBeHidden()
   await expect(row).toContainText('No legado: Fazenda')
 
-  // Limpar tira a linha "No legado" sem deixar "—".
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   await expect(edit.getByLabel('Setor no legado')).toHaveValue('Fazenda')
   await edit.getByLabel('Setor no legado').fill('')
@@ -789,10 +759,8 @@ test('administrador grava o de-para do módulo e o supervisor continua sem vê-l
   await expect(drawer).toBeHidden()
 
   const row = page.getByRole('row', { name: new RegExp(name) })
-  // Variante A: os dois valores numa linha só.
   await expect(row).toContainText('No legado: Sistema SISTEMA · Setor SOCIAL')
 
-  // Com só um preenchido, a linha mostra só ele.
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   const edit = page.getByRole('dialog', { name: 'Editar módulo' })
   await expect(edit.getByLabel('Sistema no legado')).toHaveValue('SISTEMA')
@@ -803,8 +771,6 @@ test('administrador grava o de-para do módulo e o supervisor continua sem vê-l
   await expect(row).toContainText('No legado: Sistema SISTEMA')
   await expect(row).not.toContainText('SOCIAL')
 
-  // Só espaço é recusado no formulário, antes de qualquer chamada, com a
-  // mensagem do campo.
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   await edit.getByLabel('Sistema no legado').fill('   ')
   await edit.getByRole('button', { name: 'Salvar' }).click()
@@ -814,7 +780,6 @@ test('administrador grava o de-para do módulo e o supervisor continua sem vê-l
   await expect(edit).toBeHidden()
   await expect(row).not.toContainText('No legado')
 
-  // O supervisor não vê os campos nem a linha, e salvar preserva o de-para.
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   await edit.getByLabel('Sistema no legado').fill('SISTEMA')
   await edit.getByLabel('Setor no legado').fill('SOCIAL')
@@ -839,7 +804,6 @@ test('administrador grava o de-para do módulo e o supervisor continua sem vê-l
   await supDrawer.getByRole('button', { name: 'Salvar' }).click()
   await expect(supDrawer).toBeHidden()
 
-  // A API recusa o de-para para supervisor e atendente.
   const systemPath = `/api/sectors/${sector.id}/modules/${moduleID}/legacy-system`
   const sectorPath = `/api/sectors/${sector.id}/modules/${moduleID}/legacy-sector`
   expect((await supPage.request.put(systemPath, { data: { legacySystem: 'X' } })).status()).toBe(
@@ -849,7 +813,6 @@ test('administrador grava o de-para do módulo e o supervisor continua sem vê-l
     403,
   )
 
-  // O administrador vê os valores preservados depois do salvamento do supervisor.
   await page.reload()
   await chooseOption(page, 'Setor', sector.name)
   const renamed = page.getByRole('row', { name: new RegExp(`${name} revisado`) })
@@ -873,7 +836,6 @@ test('salvar o módulo só chama o de-para quando o valor muda', async ({ page, 
   await page.goto('/modulos')
   await chooseOption(page, 'Setor', sector.name)
 
-  // Só o Sistema mudou: uma chamada do de-para.
   await page.getByRole('button', { name: 'Novo módulo' }).click()
   const drawer = page.getByRole('dialog', { name: 'Novo módulo' })
   await drawer.getByLabel('Nome').fill(name)
@@ -882,7 +844,6 @@ test('salvar o módulo só chama o de-para quando o valor muda', async ({ page, 
   await expect(drawer).toBeHidden()
   await expect.poll(() => legacyCalls).toBe(1)
 
-  // Salvar só o nome não chama nenhuma rota do de-para.
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   const edit = page.getByRole('dialog', { name: 'Editar módulo' })
   await edit.getByLabel('Nome').fill(`${name} revisado`)
@@ -903,7 +864,6 @@ test('falha no de-para do módulo mantém a janela aberta e o reenvio completa',
   await page.goto('/modulos')
   await chooseOption(page, 'Setor', sector.name)
 
-  // O módulo é salvo, mas a primeira gravação do Sistema cai antes de chegar.
   let failNext = true
   await page.route('**/legacy-system', async (route) => {
     if (failNext) {
@@ -920,13 +880,11 @@ test('falha no de-para do módulo mantém a janela aberta e o reenvio completa',
   await drawer.getByLabel('Sistema no legado').fill('SISTEMA')
   await drawer.getByRole('button', { name: 'Cadastrar módulo' }).click()
 
-  // A janela continua aberta, com o aviso e o que foi digitado.
   await expect(drawer.getByRole('alert')).toContainText(
     'O módulo foi salvo, mas o de-para com o legado não. Salve de novo para completar.',
   )
   await expect(drawer.getByLabel('Sistema no legado')).toHaveValue('SISTEMA')
 
-  // Salvar de novo completa o de-para do mesmo módulo, sem criar outro.
   await drawer.getByRole('button', { name: 'Salvar' }).click()
   await expect(drawer).toBeHidden()
   const rows = page.getByRole('row', { name: new RegExp(name) })

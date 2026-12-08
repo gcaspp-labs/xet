@@ -1,5 +1,3 @@
-// Confere se saiu uma versão nova do app e recarrega sozinho (#623).
-// O build grava dist/version.json com o mesmo id embutido no bundle; em `vite dev` nada roda.
 declare const __APP_VERSION__: string
 
 const versionUrl = '/version.json'
@@ -10,11 +8,8 @@ function runningVersion(): string | null {
   return typeof __APP_VERSION__ === 'string' && __APP_VERSION__ !== '' ? __APP_VERSION__ : null
 }
 
-// Qualquer problema na conferência é silencioso: a tela segue como está.
 async function publishedVersion(): Promise<string | null> {
   try {
-    // /version.json precisa ficar fora de qualquer regra de cache (Cloudflare ou Caddy):
-    // se ele for servido do cache, o app não percebe a versão nova.
     const response = await fetch(versionUrl, { cache: 'no-store' })
     if (!response.ok) return null
     const body: unknown = await response.json()
@@ -26,7 +21,6 @@ async function publishedVersion(): Promise<string | null> {
   }
 }
 
-// Sem sessionStorage não há como evitar um laço de recargas, então não recarrega.
 function alreadyReloaded(id: string): boolean {
   try {
     return sessionStorage.getItem(reloadedKey) === id
@@ -38,9 +32,7 @@ function alreadyReloaded(id: string): boolean {
 function rememberReload(id: string) {
   try {
     sessionStorage.setItem(reloadedKey, id)
-  } catch {
-    // Sem storage a conferência seguinte trata como já recarregada.
-  }
+  } catch {}
 }
 
 export function startVersionCheck() {

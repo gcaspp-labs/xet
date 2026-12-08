@@ -1,8 +1,6 @@
 import * as React from "react"
 import { cn } from "cn"
 
-// Adaptado ao design system (design.md): mesma aparência do Input, raio radius-7
-// e foco trocando a borda para accent.
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (
     <textarea

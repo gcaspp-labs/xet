@@ -5,10 +5,8 @@ import { isHiddenByXet, type Message, type MessageQuote as Quote } from '@/lib/c
 import type { MessageType } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
 
-// O apelido que o setor põe no início do texto enviado ("*Ana:*") não entra no trecho mostrado.
 const senderPrefix = /^\*([^*\n]+:)\*(?:\n|$)/
 
-// Tipo e nome ou legenda, como na citação do WhatsApp; áudio e arquivo não tocam nem abrem aqui.
 function describe(type: MessageType | null, text: string | null, seconds?: number | null) {
   switch (type) {
     case 'audio':
@@ -18,14 +16,12 @@ function describe(type: MessageType | null, text: string | null, seconds?: numbe
     case 'image':
       return text ? `🖼️ Imagem · ${text}` : '🖼️ Imagem'
     case 'sticker':
-      // A figurinha não tem legenda: a citação mostra só o tipo, como o áudio.
       return '🖼️ Figurinha'
     case 'video':
       return text ? `🎬 Vídeo · ${text}` : '🎬 Vídeo'
     case 'media_unavailable':
       return `📎 ${text ?? 'Arquivo não pôde ser baixado'}`
     case 'contact':
-      // A citação de um cartão mostra o nome do primeiro cartão ("👤 Nome"), como a prévia das listas.
       return text ? `👤 ${text}` : '👤 Contato'
     case 'unsupported':
       return 'Tipo de mensagem não suportado'
@@ -34,9 +30,7 @@ function describe(type: MessageType | null, text: string | null, seconds?: numbe
   }
 }
 
-// O conteúdo de uma mensagem do XET como a citação o mostra.
 function quotedPreview(message: Message) {
-  // O cartão de contato não tem texto: o trecho é o nome do primeiro cartão.
   if (message.type === 'contact') {
     return describe('contact', message.contactCards?.[0]?.name ?? null)
   }
@@ -48,12 +42,10 @@ function quotedPreview(message: Message) {
   return describe(message.type, text || null, message.media?.durationSeconds)
 }
 
-// Quem escreveu a mensagem: o cliente, ou o atendente do setor (o celular do setor não tem nome).
 function quotedAuthor(message: Message) {
   return message.direction === 'inbound' ? 'Cliente' : (message.author?.name ?? 'Setor')
 }
 
-// Rola até a mensagem original e a pisca, a não ser que a pessoa peça menos movimento.
 function showOriginal(messageId: number) {
   const element = document.getElementById(`message-${messageId}`)
   if (!element) return
@@ -62,9 +54,6 @@ function showOriginal(messageId: number) {
   if (!calm) element.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 700 })
 }
 
-// A citação dentro do balão, com a faixa à esquerda: autor e trecho da mensagem do XET, ou o trecho
-// que veio do WhatsApp, ou "Mensagem indisponível" quando não há nenhum dos dois. Clicar numa
-// citação de mensagem do XET leva à original. `quoted` é a mensagem ligada, quando está na conversa.
 export function QuoteBlock({
   quote,
   quoted,
@@ -73,9 +62,7 @@ export function QuoteBlock({
 }: {
   quote: Quote
   quoted: Message | undefined
-  // Balão do setor com fundo de destaque: a faixa troca para o tom do texto sobre ele.
   onPrimary: boolean
-  // Em Chamados, a mensagem citada que o XET excluiu mostra um aviso, não o conteúdo.
   hideDeleted?: boolean
 }) {
   const style = cn(
@@ -119,7 +106,6 @@ export function QuoteBlock({
   )
 }
 
-// Botão ao lado do balão que prepara a citação; aparece ao passar o mouse ou ao focar, como o de reagir.
 export function ReplyButton({ onReply }: { onReply: () => void }) {
   return (
     <Button
@@ -134,7 +120,6 @@ export function ReplyButton({ onReply }: { onReply: () => void }) {
   )
 }
 
-// A citação em preparo, na faixa acima do campo de mensagem, com o botão para cancelá-la.
 export function DraftQuote({ message, onCancel }: { message: Message; onCancel: () => void }) {
   const author = quotedAuthor(message)
   return (

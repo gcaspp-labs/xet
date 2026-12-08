@@ -122,7 +122,6 @@ for (const theme of [
     const logo = page.getByRole('img', { name: 'GCASPP' })
     await expect(logo).toHaveCount(1)
     await expect(logo).toBeVisible()
-    // O build de produção acrescenta um hash de 8 caracteres ao nome do arquivo.
     await expect(logo).toHaveAttribute('src', new RegExp(`/${theme.logo}(-[\\w-]{8})?\\.svg$`))
   })
 }
@@ -130,7 +129,6 @@ for (const theme of [
 test('favicon é o símbolo GCASPP novo, num endereço com versão', async ({ page, request }) => {
   await page.goto('/')
   const href = await page.locator('link[rel="icon"]').getAttribute('href')
-  // O endereço muda quando o ícone muda, para o navegador não reaproveitar o favicon antigo.
   expect(href).toMatch(/^\/favicon\.svg\?v=\d+$/)
   expect(href).not.toBeNull()
 
@@ -140,13 +138,10 @@ test('favicon é o símbolo GCASPP novo, num endereço com versão', async ({ pa
   expect(svg).toContain('aria-label="GCASPP"')
   expect(svg).not.toContain('GCASPP LAB')
 
-  // O arquivo servido é igual ao do design system na versão instalada.
   const designSystemIcon = new URL(
     '../node_modules/@gcaspp-labs/glab-design-system/assets/logos/favicon/favicon.svg',
     import.meta.url,
   )
-  // Se o pacote do design system mudar o ícone de lugar, avisa que o problema é o
-  // caminho de onde o teste lê a referência, e não o ícone servido.
   expect(
     existsSync(designSystemIcon),
     `o ícone de referência não existe em ${fileURLToPath(designSystemIcon)}; confira o caminho do pacote @gcaspp-labs/glab-design-system`,

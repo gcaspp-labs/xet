@@ -5,9 +5,6 @@ import { Slider } from '@/components/ui/slider'
 import { formatDuration } from '@/lib/format'
 import { cn } from 'cn'
 
-// Player sobre um <audio> sem os controles nativos, usado na gravação e nas
-// mensagens. `durationSeconds` vale enquanto o navegador não informa a duração:
-// antes de carregar o arquivo e nas gravações em WebM, que não a registram.
 export function AudioPlayer({
   src,
   label,
@@ -35,12 +32,10 @@ export function AudioPlayer({
       element.pause()
       return
     }
-    // Depois de uma falha, tenta carregar o arquivo de novo.
     if (failed) {
       setFailed(false)
       element.load()
     }
-    // Uma falha ao carregar chega pelo evento de erro do elemento.
     void element.play().catch(() => {})
   }
 

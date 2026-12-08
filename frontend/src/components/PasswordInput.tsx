@@ -5,8 +5,6 @@ import { Input } from '@/components/ui/input'
 
 type PasswordInputProps = Omit<React.ComponentProps<'input'>, 'type'>
 
-// Campo de senha com o botão de olho dentro, à direita. A senha começa escondida e
-// volta a ficar escondida quando o formulário do campo é enviado.
 export function PasswordInput({ className, disabled, ref, ...props }: PasswordInputProps) {
   const [visible, setVisible] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement | null>(null)
@@ -33,12 +31,10 @@ export function PasswordInput({ className, disabled, ref, ...props }: PasswordIn
         ref={setRefs}
         type={visible ? 'text' : 'password'}
         disabled={disabled}
-        // 36px à direita: 28px do botão + 3px de folga + 5px até o texto. O olho nativo
-        // do Edge some para não aparecer em dobro.
         className={cn('pr-9 [&::-ms-reveal]:hidden', className)}
         {...props}
       />
-      {/* O nome vem do texto sr-only, não de aria-label, para getByLabel('Senha') achar só o campo. */}
+
       <button
         type="button"
         disabled={disabled}

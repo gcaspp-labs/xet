@@ -26,7 +26,6 @@ const json = async <T>(response: Response) => {
   return (await response.json()) as T
 }
 
-// Nomes da lista de assuntos do setor, lida como administrador.
 async function subjectNames(baseURL: string, sectorId: number) {
   const api = await adminApi(baseURL)
   const page = await json<{ items: { name: string }[] }>(
@@ -36,7 +35,6 @@ async function subjectNames(baseURL: string, sectorId: number) {
   return page.items.map((subject) => subject.name)
 }
 
-// Soluções da lista de cada assunto do setor, lidas como administrador.
 async function solutionBodies(baseURL: string, sectorId: number) {
   const api = await adminApi(baseURL)
   const page = await json<{ items: { name: string; solutions: { body: string }[] }[] }>(
@@ -48,8 +46,6 @@ async function solutionBodies(baseURL: string, sectorId: number) {
   )
 }
 
-// Setor com número ligado, um módulo, os assuntos dados e um chamado por contato
-// cadastrado, já assumido pelo atendente. Devolve os nomes dos contatos.
 async function prepare(baseURL: string, subjects: string[], tickets: number) {
   const { sector, agent, supervisor } = await seedSector(baseURL)
   const { id } = unique()
@@ -109,7 +105,6 @@ async function prepare(baseURL: string, subjects: string[], tickets: number) {
   return { sector, agent, supervisor, contacts }
 }
 
-// Antecipa o início em um minuto: uma alteração que não mexe no assunto nem na resolução.
 async function startEarlier(sheet: Locator) {
   const start = sheet.getByLabel('Início')
   const earlier = new Date(new Date(await start.inputValue()).getTime() - 60_000)
@@ -425,7 +420,6 @@ test('aba respeita responsável, setor e tela estreita', async ({ page, browser,
   await card.getByRole('tab', { name: 'Assuntos' }).click()
   await expect(card).toContainText('Solução exclusiva do primeiro setor.')
   await page.setViewportSize({ width: 375, height: 812 })
-  // Em tela estreita, um bloco por vez: a Conversa aberta e o painel "Fila, pendentes, assuntos e histórico", pelo seletor.
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation).toBeVisible()
   await expect(card).toBeHidden()
@@ -511,21 +505,17 @@ test('o campo Assunto sugere a lista do módulo marcado e um assunto da lista n�
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   const subject = sheet.getByLabel('Assunto')
 
-  // Nenhum assunto vem marcado.
   await expect(subject).toHaveValue('')
 
-  // As sugestões aparecem depois de marcar o módulo.
   await sheet.getByRole('checkbox', { name: 'Folha' }).check()
   await subject.fill('contr')
   const options = page.getByRole('option')
   await expect(options).toHaveText(['ContrachequeFolha', 'Contrato de estágioFolha'])
-  // Esc fecha só a lista: o texto e a janela continuam; outro Esc também não apaga o texto.
   await page.keyboard.press('Escape')
   await expect(options).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(sheet).toBeVisible()
   await expect(subject).toHaveValue('contr')
-  // Texto sem nenhum assunto parecido não abre lista vazia por cima do formulário.
   await subject.fill('xyz')
   await expect(options).toHaveCount(0)
   await subject.fill('contr')
@@ -535,8 +525,6 @@ test('o campo Assunto sugere a lista do módulo marcado e um assunto da lista n�
 
   await sheet.getByLabel('Resolução').fill('Enviada a segunda via.')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
-  // Da lista, não pergunta sobre o assunto; só sobre a resolução, que não está
-  // na lista do assunto (ainda sem soluções).
   await expect(sheet).not.toContainText('Este assunto não está na lista do setor.')
   await expect(sheet).toContainText('Esta resolução não está na lista de soluções do assunto')
   await sheet.getByRole('button', { name: 'Não adicionar' }).click()
@@ -567,22 +555,18 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
     return sheet
   }
 
-  // A pergunta aparece na mesma janela, com o texto em questão.
   const sheet = await fill(contacts[0], '  Férias vencidas ')
   await expect(page.getByRole('dialog')).toHaveCount(1)
   await expect(sheet).toContainText('Este assunto não está na lista do setor. Deseja adicioná-lo?')
   await expect(sheet).toContainText('Férias vencidas')
   await expect(sheet.getByLabel('Resolução')).toBeHidden()
 
-  // Voltar retorna ao formulário com tudo preenchido, sem salvar nada.
   await sheet.getByRole('button', { name: 'Voltar' }).click()
   await expect(sheet.getByLabel('Assunto')).toHaveValue('  Férias vencidas ')
   await expect(sheet.getByLabel('Resolução')).toHaveValue('Orientado por telefone.')
   await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
   expect(await subjectNames(baseURL!, sector.id)).toEqual(['Contracheque'])
 
-  // Adicionar salva o chamado e põe o assunto na lista, sem os espaços das pontas.
-  // Antes de salvar, vem a pergunta da solução, aqui sem adicioná-la.
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
   await sheet.getByRole('button', { name: 'Adicionar', exact: true }).click()
   await expect(sheet).toContainText('Esta resolução não está na lista de soluções do assunto')
@@ -590,7 +574,6 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
   expect(await subjectNames(baseURL!, sector.id)).toEqual(['Contracheque', 'Férias vencidas'])
 
-  // Não adicionar salva o chamado e deixa a lista como está.
   const second = await fill(contacts[1], 'Rescisão')
   await second.getByRole('button', { name: 'Não adicionar' }).click()
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
@@ -612,7 +595,6 @@ test('a correção só pergunta quando o assunto é alterado', async ({ page, ba
   await closing.getByRole('button', { name: 'Não adicionar' }).click()
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
 
-  // Chamado antigo com assunto fora da lista: corrigir outro campo não pergunta.
   await page.goto(ticketUrl)
   await page.getByRole('button', { name: 'Corrigir' }).click()
   const sheet = page.getByRole('dialog', { name: 'Corrigir atendimento' })
@@ -623,7 +605,6 @@ test('a correção só pergunta quando o assunto é alterado', async ({ page, ba
   await expect(sheet).toHaveCount(0)
   expect(await subjectNames(baseURL!, sector.id)).toEqual([])
 
-  // Alterando o assunto, pergunta.
   await page.getByRole('button', { name: 'Corrigir' }).click()
   await sheet.getByLabel('Assunto').fill('Segunda via do contracheque')
   await sheet.getByLabel('Motivo da correção').fill('Assunto registrado errado.')
@@ -646,7 +627,6 @@ test('o supervisor cadastra, edita e exclui assuntos do setor, e o repetido é r
   await page.getByRole('link', { name: 'Assuntos' }).click()
   await expect(page.getByRole('heading', { name: 'Assuntos' })).toBeVisible()
   await expect(page.getByText('Nenhum assunto cadastrado.')).toBeVisible()
-  // O supervisor não escolhe o setor: vê só o próprio.
   await expect(page.getByRole('combobox', { name: 'Setor' })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Novo assunto' }).click()
@@ -659,7 +639,6 @@ test('o supervisor cadastra, edita e exclui assuntos do setor, e o repetido é r
   const table = page.getByRole('table')
   await expect(table).toContainText('Contracheque')
 
-  // Repetido, com outras maiúsculas, é recusado com aviso no formulário.
   await page.getByRole('button', { name: 'Novo assunto' }).click()
   await sheet.getByRole('combobox', { name: 'Módulo' }).click()
   await page.getByRole('option', { name: 'Sistema' }).click()
@@ -678,7 +657,6 @@ test('o supervisor cadastra, edita e exclui assuntos do setor, e o repetido é r
   await expect(edit).toHaveCount(0)
   await expect(table).toContainText('Férias e licenças')
 
-  // Excluir pede confirmação; Cancelar mantém o assunto.
   await page.getByRole('button', { name: 'Excluir Contracheque' }).click()
   const confirm = page.getByRole('dialog', { name: 'Excluir assunto' })
   await expect(confirm).toContainText('A exclusão não pode ser desfeita')
@@ -698,8 +676,6 @@ test('filtro Sem módulo encontra assuntos legados e combina com a busca', async
   baseURL,
 }) => {
   const { sector, supervisor } = await seedSector(baseURL!)
-  // A API não cria mais assuntos sem módulo; reproduz o estado deixado pela migração
-  // no banco isolado criado por make test-e2e.
   expect(Number.isSafeInteger(sector.id)).toBeTruthy()
   execFileSync('docker', [
     'exec',
@@ -733,7 +709,6 @@ test('filtro Sem módulo encontra assuntos legados e combina com a busca', async
   const search = page.getByRole('searchbox', { name: 'Buscar assuntos' })
   await expect(table).toContainText('Classificado folha')
   await expect(table).toContainText('Legado folha')
-  // O aviso antigo sai da tela: o filtro "Sem módulo" cobre o caso.
   await expect(page.getByText('Há assuntos sem módulo')).toHaveCount(0)
 
   await filter.click()
@@ -796,7 +771,6 @@ test('o administrador escolhe o setor na tela Assuntos', async ({ page, baseURL 
   await expect(table).toContainText('Assunto do segundo')
   await expect(table).not.toContainText('Assunto do primeiro')
 
-  // Novo assunto entra no setor escolhido.
   await page.getByRole('button', { name: 'Novo assunto' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo assunto' })
   await sheet.getByRole('combobox', { name: 'Módulo' }).click()
@@ -812,7 +786,6 @@ test('o administrador escolhe o setor na tela Assuntos', async ({ page, baseURL 
 })
 
 test('sem setores, a tela Assuntos pede um setor em vez de ficar carregando', async ({ page }) => {
-  // Sem setor a consulta de assuntos nem sai; o aviso depende só da lista de setores.
   await page.route(/\/api\/sectors(\?.*)?$/, (route) => route.fulfill({ json: [] }))
   await login(page, admin.email, admin.password)
   await expect(page).not.toHaveURL(/\/login$/)
@@ -866,7 +839,6 @@ test('a confirmação de exclusão do assunto diz quantas soluções serão apag
   await confirm.getByRole('button', { name: 'Cancelar' }).click()
   await expect(confirm).toBeHidden()
 
-  // Sem soluções, a confirmação não fala delas.
   await page.getByRole('button', { name: 'Excluir Admissão' }).click()
   await expect(confirm).toContainText('A exclusão não pode ser desfeita')
   await expect(confirm).not.toContainText('soluç')
@@ -878,7 +850,6 @@ test('a confirmação de exclusão do assunto diz quantas soluções serão apag
   })
 })
 
-// Abre o encerramento do chamado do contato e preenche o módulo.
 async function openClosing(
   page: import('@playwright/test').Page,
   contact: { name: string; phone: string },
@@ -904,12 +875,10 @@ test('Soluções sugeridas aparecem só em assunto com soluções e preenchem a 
   const suggested = sheet.getByLabel('Soluções sugeridas')
   const resolution = sheet.getByLabel('Resolução')
 
-  // Sem assunto, ou com assunto sem soluções, não aparece.
   await expect(suggested).toHaveCount(0)
   await sheet.getByLabel('Assunto').fill('Férias')
   await expect(suggested).toHaveCount(0)
 
-  // Assunto da lista com soluções, mesmo com outras maiúsculas.
   await sheet.getByLabel('Assunto').fill('contracheque')
   await page.keyboard.press('Escape')
   await suggested.click()
@@ -920,7 +889,6 @@ test('Soluções sugeridas aparecem só em assunto com soluções e preenchem a 
   await page.getByRole('option', { name: 'Orientado a acessar o portal.' }).click()
   await expect(resolution).toHaveValue('Orientado a acessar o portal.')
 
-  // Escolher outra substitui o texto, que continua editável.
   await resolution.fill('Texto digitado antes.')
   await suggested.click()
   await page.getByRole('option', { name: 'Enviada a segunda via.' }).click()
@@ -928,7 +896,6 @@ test('Soluções sugeridas aparecem só em assunto com soluções e preenchem a 
   await resolution.fill('Enviada a segunda via por e-mail.')
   await expect(resolution).toHaveValue('Enviada a segunda via por e-mail.')
 
-  // Trocar de assunto não apaga a Resolução.
   await sheet.getByLabel('Assunto').fill('Férias')
   await expect(suggested).toHaveCount(0)
   await expect(resolution).toHaveValue('Enviada a segunda via por e-mail.')
@@ -942,7 +909,6 @@ test('solução da lista sem alteração salva sem pergunta; texto alterado perg
   await addSolutions(baseURL!, sector.id, 'Contracheque', ['Enviada a segunda via.'])
   await signIn(page, agent, userPassword)
 
-  // Da lista, sem alterar o texto: salva direto.
   let sheet = await openClosing(page, contacts[0])
   await sheet.getByLabel('Assunto').fill('Contracheque')
   await page.keyboard.press('Escape')
@@ -952,7 +918,6 @@ test('solução da lista sem alteração salva sem pergunta; texto alterado perg
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
   await expect(sheet).toHaveCount(0)
 
-  // Texto da lista alterado: pergunta na mesma janela, com o texto em questão.
   sheet = await openClosing(page, contacts[1])
   await sheet.getByLabel('Assunto').fill('Contracheque')
   await page.keyboard.press('Escape')
@@ -967,7 +932,6 @@ test('solução da lista sem alteração salva sem pergunta; texto alterado perg
   await expect(sheet).toContainText('Enviada a segunda via pelo correio.')
   await expect(sheet).not.toContainText('Este assunto não está na lista do setor.')
 
-  // Voltar retorna ao formulário com tudo preenchido, sem salvar nada.
   await sheet.getByRole('button', { name: 'Voltar' }).click()
   await expect(sheet.getByLabel('Resolução')).toHaveValue('Enviada a segunda via pelo correio.')
   await expect(sheet.getByLabel('Assunto')).toHaveValue('Contracheque')
@@ -975,7 +939,6 @@ test('solução da lista sem alteração salva sem pergunta; texto alterado perg
     Contracheque: ['Enviada a segunda via.'],
   })
 
-  // Adicionar salva o chamado e põe a solução na lista.
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
   await sheet.getByRole('button', { name: 'Adicionar', exact: true }).click()
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
@@ -983,7 +946,6 @@ test('solução da lista sem alteração salva sem pergunta; texto alterado perg
     Contracheque: ['Enviada a segunda via pelo correio.', 'Enviada a segunda via.'],
   })
 
-  // Texto novo, Não adicionar: salva o chamado e deixa a lista como está.
   sheet = await openClosing(page, contacts[2])
   await sheet.getByLabel('Assunto').fill('Contracheque')
   await sheet.getByLabel('Resolução').fill('  Orientado por telefone. ')
@@ -1004,7 +966,6 @@ test('assunto não adicionado não tem pergunta da solução; adicionado, as dua
   const { sector, agent, contacts } = await prepare(baseURL!, [], 2)
   await signIn(page, agent, userPassword)
 
-  // Não adicionar o assunto salva sem perguntar sobre a solução.
   let sheet = await openClosing(page, contacts[0])
   await sheet.getByLabel('Assunto').fill('Rescisão')
   await sheet.getByLabel('Resolução').fill('Calculada a rescisão.')
@@ -1015,7 +976,6 @@ test('assunto não adicionado não tem pergunta da solução; adicionado, as dua
   await expect(sheet).toHaveCount(0)
   expect(await solutionBodies(baseURL!, sector.id)).toEqual({})
 
-  // Adicionar o assunto leva à pergunta da solução; Voltar ainda não salva nada.
   sheet = await openClosing(page, contacts[1])
   await sheet.getByLabel('Assunto').fill('Férias vencidas')
   await sheet.getByLabel('Resolução').fill('Agendadas para março.')
@@ -1052,7 +1012,6 @@ test('a correção só pergunta sobre a solução quando a resolução é altera
   await closing.getByRole('button', { name: 'Não adicionar' }).click()
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
 
-  // Resolução fora da lista, mas sem alteração: corrigir outro campo não pergunta.
   await page.goto(ticketUrl)
   await page.getByRole('button', { name: 'Corrigir' }).click()
   const sheet = page.getByRole('dialog', { name: 'Corrigir atendimento' })
@@ -1063,7 +1022,6 @@ test('a correção só pergunta sobre a solução quando a resolução é altera
   await expect(sheet).toHaveCount(0)
   expect(await solutionBodies(baseURL!, sector.id)).toEqual({ Contracheque: [] })
 
-  // Alterando a resolução, pergunta.
   await page.getByRole('button', { name: 'Corrigir' }).click()
   await sheet.getByLabel('Resolução').fill('Enviada a segunda via por e-mail.')
   await sheet.getByLabel('Motivo da correção').fill('Resolução incompleta.')
@@ -1076,7 +1034,6 @@ test('a correção só pergunta sobre a solução quando a resolução é altera
   })
 })
 
-// Textos da tabela na ordem: assunto em uma linha, soluções nas seguintes.
 async function tableRows(page: import('@playwright/test').Page) {
   return page
     .getByRole('table')
@@ -1101,7 +1058,6 @@ test('o supervisor adiciona, edita e exclui uma solução, e a repetida é recus
   await expect(page.getByRole('table')).toContainText('Nenhuma solução')
 
   const sheet = page.getByRole('dialog', { name: 'Nova solução' })
-  // Janela de fechamento normal: X, Esc e clique fora fecham.
   await expectClosableDialog(page, sheet, () =>
     page.getByRole('button', { name: 'Nova solução para Contracheque' }).click(),
   )
@@ -1115,7 +1071,6 @@ test('o supervisor adiciona, edita e exclui uma solução, e a repetida é recus
   await expect(sheet).toHaveCount(0)
   await expect(page.getByRole('table')).toContainText('1 solução')
 
-  // Repetida, com outras maiúsculas e espaços, é recusada com aviso no formulário.
   await page.getByRole('button', { name: 'Nova solução para Contracheque' }).click()
   await sheet.getByLabel('Solução').fill('  ENVIADA A SEGUNDA VIA. ')
   await sheet.getByRole('button', { name: 'Cadastrar solução' }).click()
@@ -1124,13 +1079,11 @@ test('o supervisor adiciona, edita e exclui uma solução, e a repetida é recus
   await sheet.getByRole('button', { name: 'Cadastrar solução' }).click()
   await expect(sheet).toHaveCount(0)
 
-  // Editar mostra o texto inteiro e grava a troca.
   await page
     .getByRole('button', { name: 'Editar solução: Orientado a consultar o portal.' })
     .click()
   const edit = page.getByRole('dialog', { name: 'Editar solução' })
   await expect(edit.getByLabel('Solução')).toHaveValue('Orientado a consultar o portal.')
-  // Trocar para o texto de outra solução do assunto também é recusado.
   await edit.getByLabel('Solução').fill('enviada a segunda via.')
   await edit.getByRole('button', { name: 'Salvar' }).click()
   await expect(edit).toContainText('Esta solução já está na lista deste assunto.')
@@ -1139,7 +1092,6 @@ test('o supervisor adiciona, edita e exclui uma solução, e a repetida é recus
   await expect(edit).toHaveCount(0)
   await expect(page.getByRole('table')).toContainText('Orientado a consultar o portal do servidor.')
 
-  // Excluir pede confirmação; Cancelar mantém a solução.
   const confirm = page.getByRole('dialog', { name: 'Excluir solução' })
   await page.getByRole('button', { name: 'Excluir solução: Enviada a segunda via.' }).click()
   await expect(confirm).toContainText('A exclusão não pode ser desfeita')
@@ -1171,13 +1123,11 @@ test('a busca filtra assuntos e soluções sem diferenciar acentos nem maiúscul
   const search = page.getByRole('searchbox', { name: 'Buscar assuntos' })
   await expect(page.getByRole('table')).toContainText('Documentos conferidos.')
 
-  // Pelo nome, sem acento e em maiúsculas: o assunto vem com todas as soluções.
   await search.fill('FERIAS')
   await expect
     .poll(() => tableRows(page))
     .toEqual(['# Férias', 'Agendadas pelo portal.', 'Período confirmado.'])
 
-  // Por uma solução: só as soluções que batem, em cada assunto encontrado.
   await search.fill('PORTAL')
   await expect
     .poll(() => tableRows(page))
@@ -1187,16 +1137,13 @@ test('a busca filtra assuntos e soluções sem diferenciar acentos nem maiúscul
       '# Férias',
       'Agendadas pelo portal.',
     ])
-  // A contagem do assunto continua a da lista inteira.
   await expect(page.locator('[data-subject=Contracheque]')).toContainText('2 soluções')
 
-  // Acento na busca encontra o texto sem acento, e o contrário.
   await search.fill('periodo')
   await expect.poll(() => tableRows(page)).toEqual(['# Férias', 'Período confirmado.'])
   await search.fill('admissao')
   await expect.poll(() => tableRows(page)).toEqual(['# Admissão', 'Documentos conferidos.'])
 
-  // Sem resultado: EmptyState.
   await search.fill('rescisão')
   await expect(page.getByRole('table')).toHaveCount(0)
   await expect(page.getByText('Nenhum assunto encontrado.')).toBeVisible()
@@ -1236,7 +1183,6 @@ test('o supervisor vê só o próprio setor, e o administrador troca de setor e 
   await expect(page.getByRole('table')).toContainText('Solução do segundo.')
   await expect.poll(() => tableRows(page)).toEqual(['# Assunto do segundo', 'Solução do segundo.'])
 
-  // Nova solução entra no assunto do setor escolhido.
   await page.getByRole('button', { name: 'Nova solução para Assunto do segundo' }).click()
   const sheet = page.getByRole('dialog', { name: 'Nova solução' })
   await sheet.getByLabel('Solução').fill('Outra do segundo.')
@@ -1250,8 +1196,6 @@ test('o supervisor vê só o próprio setor, e o administrador troca de setor e 
   })
 })
 
-// Solução com texto longo, com e sem espaços, não alarga a tabela nem a tela; o
-// texto inteiro aparece ao editar. Capturas para a revisão visual.
 for (const theme of ['light', 'dark'] as const) {
   for (const [device, width, height] of [
     ['desktop', 1280, 800],
@@ -1290,7 +1234,6 @@ for (const theme of ['light', 'dark'] as const) {
           ]
         })
       expect(await overflow()).toEqual([0, 0])
-      // O texto longo fica em poucas linhas na tabela.
       const cell = table.locator('p', { hasText: 'Fim do texto.' })
       expect((await cell.boundingBox())!.height).toBeLessThan(100)
       await page.screenshot({ path: testInfo.outputPath(`assuntos-${name}.png`), fullPage: true })

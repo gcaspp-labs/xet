@@ -13,17 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import { FieldGroup } from '@/components/ui/field'
 
-// Janela de cadastro e edição (design.md): rodapé com Cancelar e a ação primária.
-// Erros do servidor aparecem como Note, no topo do formulário. Com `locked`, a saída é
-// concluir ou usar o botão do rodapé: sem X, e Esc e clique fora não fecham
-// (spec.md, Janelas de formulário).
-//
-// Com `question`, a janela mostra uma pergunta antes de gravar, como uma etapa
-// no lugar do formulário, sem abrir outra janela por cima: Voltar volta ao
-// formulário, sem salvar nada (design.md, Assunto do formulário). O formulário
-// continua montado, escondido, para não perder o que foi preenchido.
 export type FormQuestion = {
-  // Identifica a pergunta: ao passar de uma para outra, o foco vai para a nova.
   id?: string
   body: ReactNode
   onBack: () => void
@@ -52,25 +42,19 @@ export function FormDialog({
   onOpenChange: (open: boolean) => void
   title: string
   description?: string
-  // Sem rótulo, não há ação primária: a janela só informa.
   submitLabel?: string
   cancelLabel?: string
   pending: boolean
-  // Desliga o envio sem uma gravação em andamento: quando o formulário não tem o que enviar,
-  // como a mesclagem sem nenhum pendente para escolher (#448).
   submitDisabled?: boolean
   error?: string
   onSubmit: FormEventHandler<HTMLFormElement>
   children: ReactNode
   extra?: ReactNode
-  // Etapa anterior na mesma janela, no rodapé antes de Cancelar (design.md, Assunto do formulário).
   back?: { label: string; onClick: () => void }
   locked?: boolean
   question?: FormQuestion | null
 }) {
-  // Id próprio: duas janelas abertas (uma sobre a outra) não enviam o formulário errado.
   const formId = useId()
-  // A pergunta recebe o foco, para o leitor de tela anunciá-la.
   const questionRef = useRef<HTMLDivElement>(null)
   const asking = !!question
   const questionId = question ? (question.id ?? 'question') : null
@@ -93,7 +77,6 @@ export function FormDialog({
     >
       <DialogContent
         showCloseButton={!locked}
-        // O navegador limpa o campo de busca com Esc, e o texto digitado precisa continuar.
         onKeyDown={(event) => locked && event.key === 'Escape' && event.preventDefault()}
       >
         <DialogHeader className={locked ? undefined : 'pr-12'}>

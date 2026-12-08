@@ -6,12 +6,6 @@ import { type AvatarContact, ContactAvatar } from '@/components/ContactAvatar'
 import { Button } from '@/components/ui/button'
 import { formatPhone } from '@/lib/format'
 
-// A foto do contato no cabeçalho do chamado, na ficha do atendimento e na ficha do contato (spec
-// #482, #490, #491): a mesma foto das listas, no tamanho do cabeçalho, com o selo de lupa. Só com
-// foto o clique abre a foto inteira, na janela desenhada como o visualizador das imagens da
-// conversa, sem zoom.
-//
-// Sem foto, as iniciais ou o ícone continuam decorativos: não há o que ampliar e nada abre.
 export function ContactPhotoButton({
   contact,
   size = 40,
@@ -51,17 +45,10 @@ export function ContactPhotoButton({
         </span>
       </DialogPrimitive.Trigger>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop
-          // Numa janela aberta por cima de outra (a ficha do contato), o Base UI dispensaria o véu;
-          // aqui ele precisa escurecer a janela de trás também.
-          forceRender
-          className="fixed inset-0 z-50 bg-(--overlay)"
-        />
+        <DialogPrimitive.Backdrop forceRender className="fixed inset-0 z-50 bg-(--overlay)" />
         <DialogPrimitive.Popup
           aria-label={label}
           className="fixed inset-0 z-50 flex flex-col outline-none"
-          // Fecha só a foto grande, mesmo aberta por cima de uma janela bloqueada (a ficha do
-          // contato): sem isso, o Esc da janela de baixo impediria este de fechar.
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault()

@@ -70,7 +70,6 @@ const baseSchema = z.object({
   legacyUser: z.string(),
 })
 
-// Atendentes e supervisores pertencem a um setor; o administrador não tem setor.
 function schemaFor(creating: boolean) {
   return baseSchema.superRefine((values, ctx) => {
     if (values.role !== 'admin' && values.sectorId === '') {
@@ -91,7 +90,6 @@ function schemaFor(creating: boolean) {
 
 type FormValues = z.infer<typeof baseSchema>
 
-// Primeiro e último nome, a mesma regra do backend para o apelido vazio.
 function suggestNickname(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean)
   return words.length > 1 ? `${words[0]} ${words[words.length - 1]}` : (words[0] ?? '')
@@ -184,7 +182,6 @@ function UserSheet({
     },
   })
   const role = useWatch({ control, name: 'role' })
-  // No cadastro, o apelido acompanha o nome até ser editado à mão.
   const [nicknameEdited, setNicknameEdited] = useState(false)
   const sectorItems = sectors.map((s) => ({ value: s.id.toString(), label: s.name }))
 
@@ -345,7 +342,7 @@ function UserSheet({
           <FieldError errors={[errors.password]} />
         </Field>
       )}
-      {/* No fim do formulário: depois da senha inicial ao criar, depois do Ativo ao editar. */}
+
       <Field data-invalid={!!errors.legacyUser}>
         <FieldLabel htmlFor="user-legacy">Usuário no legado</FieldLabel>
         <Input
@@ -366,7 +363,6 @@ function UserSheet({
 
 export default function UsersPage() {
   const { params, update } = useQueryState()
-  // Busca, página e ordem ficam no endereço: reabrir o link devolve a mesma lista.
   const query = params.get('busca') ?? ''
   const deferredQuery = useDeferredValue(query)
   const list = usePagedList(userColumns, defaultUserColumn)
@@ -375,7 +371,6 @@ export default function UsersPage() {
   const users = data?.items ?? []
   const served = data && !isPlaceholderData ? data.page : undefined
   const { correctPage } = list
-  // Página além da última: o servidor devolve a última, e o endereço acompanha.
   useEffect(() => {
     if (served !== undefined) {
       correctPage(served)
@@ -383,7 +378,6 @@ export default function UsersPage() {
   }, [served, correctPage])
   const [editing, setEditing] = useState<AdminUser | null>(null)
   const [open, setOpen] = useState(false)
-  // Nova chave a cada abertura: o formulário começa sempre limpo.
   const [sheetKey, setSheetKey] = useState(0)
   const sectorNames = new Map(sectors.map((s) => [s.id, s.name]))
   const sectorLabel = (user: AdminUser) =>
@@ -441,7 +435,6 @@ export default function UsersPage() {
               <TableBody>
                 {users.map((user) => (
                   <TableRow key={user.id}>
-                    {/* No celular, a coluna encolhe e quebra o texto, para Editar caber na tela. */}
                     <TableCell className="w-full max-w-0 whitespace-normal [overflow-wrap:anywhere] sm:w-auto sm:max-w-none">
                       <p className="body-strong">{user.name}</p>
                       <p className="caption text-ink-faint">{user.email}</p>

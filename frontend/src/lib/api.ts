@@ -7,11 +7,8 @@ export class ApiError extends Error {
   }
 }
 
-// O endereço pede algo que não existe (404): vira a tela Não encontrado, não um erro solto.
 export const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404
 
-// Chama a API do backend; erros chegam como { error: "mensagem" } em português.
-// Um FormData (envio de arquivo) vai como multipart; o resto, como JSON.
 export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const json = init?.body !== undefined && !(init.body instanceof FormData)
   const response = await fetch(`/api${path}`, {

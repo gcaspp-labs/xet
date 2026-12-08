@@ -9,7 +9,6 @@ import {
 import type { MunicipalityRef } from '@/lib/directory'
 import { normalizeSearch } from '@/lib/format'
 
-// São até 645 municípios: a lista vem inteira e é filtrada na tela, sem diferenciar acentos.
 export function MunicipalityPicker({
   id,
   label,

@@ -52,21 +52,12 @@ import {
 } from '@/lib/legacy-launch'
 import { cn } from '@/lib/utils'
 
-// Configurações › Sistema legado (spec #410, lote fase 1; protótipo aprovado na
-// variante A, seções empilhadas). A chave do lançamento automático (#418) é o
-// primeiro cartão; o alerta de pausa (#422) é o topo da página.
-
-// Data do lote no formato da tela, sem passar por fuso: o valor já é AAAA-MM-DD.
 const formatDay = (day: string) => day.split('-').reverse().join('/')
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-// Ordinal das tentativas: 1ª, 2ª…
 const ordinal = (n: number) => `${n}ª`
 
-// A lista de lançamentos com erro pagina no navegador, de 10 em 10 (exceção à
-// regra 7 de interface.md, decidida na #655). A página fica no endereço, como as
-// listas do Painel (regra 9).
 const pageSize = 10
 const pageParam = 'pagina'
 
@@ -317,8 +308,6 @@ function CartaoAndamento({
   const total = launched + comErro + aLancar
   const started = total > 0
   const waiting = status?.waitingRetry ?? 0
-  // Concluído só quando não sobra nada A lançar nem esperando nova tentativa
-  // automática: um erro passageiro ainda vai voltar sozinho.
   const done = aLancar === 0 && waiting === 0
   const waitAttempts = Math.max(1, status?.waitingRetryAttempt ?? 0)
 
@@ -419,12 +408,6 @@ function CartaoErros({
   const { params, update } = useQueryState()
   const asked = Math.max(1, Math.trunc(Number(params.get(pageParam))) || 1)
   const totalPages = Math.max(1, Math.ceil(errors.length / pageSize))
-  // Página além da última mostra a última; fora isso, a página escolhida se
-  // mantém quando o status é atualizado a cada 5 s. Quando um Tentar de novo
-  // esvazia a última página, o endereço é corrigido para a anterior, sem nova
-  // entrada no histórico (regra 9 de interface.md). A espera de carregar e a
-  // consulta que falhou antes do primeiro dado não corrigem nada: a lista ainda
-  // não chegou, e a página pedida no endereço fica como está.
   const current = Math.min(asked, totalPages)
   const shown = errors.slice((current - 1) * pageSize, current * pageSize)
   useEffect(() => {
@@ -572,9 +555,6 @@ function AlertaRede({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-// Alerta de pausa (#422): o robô parou de lançar por falhas seguidas, e a fila
-// fica parada até o administrador retomar. Nada foi perdido: o que faltava
-// continua A lançar.
 function AlertaPausa({
   paused,
   resuming,

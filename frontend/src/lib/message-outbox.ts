@@ -2,10 +2,6 @@ import { useSyncExternalStore } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { messagesKey, newRequestId, sendMessage, type MessageStatus } from '@/lib/conversation'
 
-// Caixa de saída da conversa: tudo o que o responsável enviou e ainda não foi confirmado pelo
-// servidor. O balão aparece na hora, o texto e a citação ficam no localStorage e o arquivo ou o
-// áudio no IndexedDB, por usuário e por chamado. Só sai do registro quando o envio dá certo ou
-// quando a pessoa exclui para mim; ao reabrir, um envio que ficou "Enviando" volta como falha.
 export type OutboxItem = {
   requestId: string
   userId: number
@@ -18,17 +14,12 @@ export type OutboxItem = {
   sizeBytes?: number
   durationSeconds?: number
   createdAt: string
-  // Ordem de criação, para os envios do mesmo instante aparecerem na ordem da fila.
   sequence: number
   status: 'sending' | 'failed' | 'confirmed'
-  // Resultado do POST: liga o balão local à mensagem que o servidor gravou.
   serverId?: number
   serverStatus?: MessageStatus
   failureReason: string | null
-  // O chamado deixou de ser deste usuário (encerrado, transferido, cancelado, devolvido) ou a
-  // conta saiu: o item foi descartado e um envio que ainda estava na fila não deve sair.
   cancelled?: boolean
-  // Só enquanto a página está aberta: o conteúdo binário e o endereço temporário para mostrá-lo.
   blob?: Blob
   url?: string
 }
@@ -55,8 +46,6 @@ const keyOf = (userId: number, ticketId: number) => `${userId}.${ticketId}`
 const storageKey = (userId: number, ticketId: number) => `${prefix}.${keyOf(userId, ticketId)}`
 
 const items = new Map<string, OutboxItem[]>()
-// O snapshot que a tela lê entre dois avisos: uma cópia por chave, para o React ver a lista mudar
-// quando um envio muda de estado (o mesmo array mutado não re-renderiza).
 const snapshots = new Map<string, OutboxItem[]>()
 const listeners = new Set<() => void>()
 const queues = new Map<string, Promise<void>>()
@@ -80,7 +69,6 @@ function nextSequence() {
 
 function persist(userId: number, ticketId: number) {
   const list = items.get(keyOf(userId, ticketId)) ?? []
-  // Envio confirmado já está no servidor e não volta depois de recarregar.
   const stored: StoredItem[] = list
     .filter((item) => item.status !== 'confirmed')
     .map((item) => ({
@@ -105,9 +93,7 @@ function persist(userId: number, ticketId: number) {
     } else {
       localStorage.removeItem(storageKey(userId, ticketId))
     }
-  } catch {
-    // Sem armazenamento, o balão vale só enquanto a tela estiver aberta.
-  }
+  } catch {}
 }
 
 function readStored(userId: number, ticketId: number): OutboxItem[] {
@@ -120,7 +106,6 @@ function readStored(userId: number, ticketId: number): OutboxItem[] {
       .filter((item) => item && typeof item.requestId === 'string')
       .map((item) => ({
         ...item,
-        // Um envio que ficou "Enviando" quando a página saiu não está mais acontecendo.
         status: item.status === 'sending' ? 'failed' : item.status,
         failureReason: item.status === 'sending' ? interrupted : item.failureReason,
       }))
@@ -157,9 +142,6 @@ export function useOutbox(userId: number, ticketId: number): OutboxItem[] {
   return useSyncExternalStore(subscribe, () => outboxItems(userId, ticketId))
 }
 
-// A mensagem do servidor que é o eco de um balão local: enquanto o POST não confirma, a mensagem
-// que o backend gravou já pode ter chegado pela atualização da conversa. Esconder esse eco evita o
-// balão duplicado; depois da confirmação é o `serverId` que faz a ligação.
 const nickname = /^\*[^*\n]+:\*(?:\n|$)/
 
 function withoutNickname(body: string | null) {
@@ -216,7 +198,6 @@ export function isLocalEcho(
   return false
 }
 
-// Tira da tela os balões confirmados que a conversa já carregou do servidor.
 export function pruneConfirmed(userId: number, ticketId: number, serverIds: Set<number>) {
   const key = keyOf(userId, ticketId)
   const list = items.get(key)
@@ -258,10 +239,7 @@ function fail(item: OutboxItem, reason: string) {
 }
 
 async function deliver(item: OutboxItem, queryClient: QueryClient) {
-  // O chamado saiu deste usuário (ou a conta saiu) antes da vez: a mensagem não deve mais sair.
   if (item.cancelled) return
-  // O binário sai do IndexedDB (ou é guardado nele) antes de o POST sair; o conteúdo não pode
-  // depender de a página continuar aberta.
   if (item.kind !== 'text' && !item.blob) {
     const stored = await getMedia(item)
     if (stored) {
@@ -294,12 +272,8 @@ async function deliver(item: OutboxItem, queryClient: QueryClient) {
     item.serverId = sent.id
     item.serverStatus = sent.status
     item.failureReason = sent.failureReason
-    // Confirmado não volta depois de recarregar; fica só na tela até a conversa carregar o servidor.
     persist(item.userId, item.ticketId)
     notify()
-    // O conteúdo binário já está no servidor depois da confirmação, inclusive quando o WhatsApp
-    // recusou a mensagem (o reenvio usa o que o servidor guardou): o IndexedDB não precisa dele e,
-    // sem isso, fechar a página antes do balão sair deixaria o arquivo órfão.
     void deleteMedia(item)
     void queryClient.invalidateQueries({ queryKey: messagesKey(item.ticketId) })
   } catch (error) {
@@ -310,7 +284,6 @@ async function deliver(item: OutboxItem, queryClient: QueryClient) {
 function enqueueDelivery(item: OutboxItem, queryClient: QueryClient) {
   const key = keyOf(item.userId, item.ticketId)
   const previous = queues.get(key) ?? Promise.resolve()
-  // Os envios do mesmo chamado saem um de cada vez, na ordem em que foram pedidos.
   const next = previous.catch(() => undefined).then(() => deliver(item, queryClient))
   queues.set(key, next)
   void next.finally(() => {
@@ -339,17 +312,12 @@ export function sendNow(input: NewOutboxMessage): OutboxItem {
     blob: voice ?? file ?? undefined,
   }
   if (item.blob) item.url = URL.createObjectURL(item.blob)
-  // O arquivo ou o áudio vai para o IndexedDB já na entrada da fila, e não só quando chega a vez
-  // dele: com a página fechada antes da vez, o balão volta como falha e o "Reenviar" ainda acha o
-  // conteúdo. Gravar não segura a fila, que continua na ordem dos envios.
   if (item.kind !== 'text') void saveMedia(item)
   const key = keyOf(userId, ticketId)
   load(userId, ticketId)
   items.set(key, [...(items.get(key) ?? []), item])
   persist(userId, ticketId)
   notify()
-  // Entra na fila deste chamado na hora: o arquivo é guardado e enviado dentro da vez dele, para
-  // um anexo lento não deixar a mensagem seguinte passar na frente.
   enqueueDelivery(item, queryClient)
   return item
 }
@@ -369,14 +337,10 @@ export function retryOutbox(
   enqueueDelivery(item, queryClient)
 }
 
-// "Excluir para mim" do balão local: a mensagem nunca chegou ao servidor, então só o registro
-// guardado neste navegador sai, sem chamar a API.
 export function deleteOutbox(userId: number, ticketId: number, requestId: string) {
   remove(userId, ticketId, requestId)
 }
 
-// IndexedDB para o arquivo e o áudio: blob não cabe no localStorage. Sem IndexedDB (bloqueado),
-// nada quebra; o balão vale só enquanto a tela estiver aberta.
 const dbName = 'xet-outbox'
 const storeName = 'media'
 
@@ -461,8 +425,6 @@ async function hydrateMedia(item: OutboxItem) {
   notify()
 }
 
-// Um item descartado não volta mais à tela nem sai: o envio em andamento já partiu, e o que ainda
-// esperava a vez para aqui.
 function discard(userId: number, ticketId: number) {
   const key = keyOf(userId, ticketId)
   for (const item of items.get(key) ?? []) {
@@ -486,13 +448,9 @@ function dropStored(match: (userId: number, ticketId: number) => boolean) {
       if (match(userId, ticketId)) doomed.push(key)
     }
     for (const key of doomed) localStorage.removeItem(key)
-  } catch {
-    // Sem acesso ao armazenamento, só o que está na memória sai.
-  }
+  } catch {}
 }
 
-// Apaga do IndexedDB os arquivos e áudios dos itens que casam, inclusive os que ficaram órfãos de
-// um registro já removido do localStorage.
 async function dropMedia(match: (userId: number, ticketId: number) => boolean) {
   const db = await openDb()
   if (!db) return
@@ -537,14 +495,10 @@ function clearWhere(match: (userId: number, ticketId: number) => boolean) {
   notify()
 }
 
-// O chamado encerrou, foi transferido, cancelado ou devolvido: o que ficou com falha nele não serve
-// mais a ninguém, e um envio que ainda esperava a vez não deve mais sair.
 export function clearTicketOutbox(ticketId: number) {
   clearWhere((_userId, storedTicketId) => storedTicketId === ticketId)
 }
 
-// Sair da conta apaga os balões do usuário, como os rascunhos: num computador compartilhado, o que
-// ele escreveu e não chegou a sair não fica no navegador.
 export function clearUserOutbox(userId: number) {
   clearWhere((storedUserId) => storedUserId === userId)
 }

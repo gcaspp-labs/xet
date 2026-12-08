@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { admin } from './fixtures'
 
-// Cria o administrador de teste pelo mesmo comando usado na implantação.
 export default function globalSetup() {
   const result = spawnSync(
     'go',

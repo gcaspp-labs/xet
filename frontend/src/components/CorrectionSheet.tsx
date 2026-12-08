@@ -21,10 +21,6 @@ const schema = z
 type FormValues = z.input<typeof schema>
 type Values = z.output<typeof schema>
 
-// Janela de correção do atendimento encerrado (spec.md, Encerramento, retorno
-// e correções): os dados do encerramento, com motivo
-// obrigatório. Só é montado aberto, já com os módulos gravados; o backend
-// confere quem pode corrigir e as regras de novo.
 export function CorrectionSheet({
   ticket,
   recorded,
@@ -36,12 +32,10 @@ export function CorrectionSheet({
 }) {
   const { data: form, refetch: refetchForm } = useClosingForm(ticket.id, true)
   const correct = useCorrectTicket(ticket.id)
-  // Horários como estavam; sem alteração, vão com a precisão original.
   const [original] = useState(() => ({
     startedAt: localInput(new Date(ticket.startedAt)),
     endedAt: localInput(new Date(ticket.endedAt ?? ticket.closedAt ?? Date.now())),
   }))
-  // Módulos gravados continuam selecionáveis mesmo se desativados depois.
   const modules = [
     ...recorded,
     ...(form?.modules ?? []).filter((module) => !recorded.some((r) => r.id === module.id)),
@@ -101,7 +95,6 @@ export function CorrectionSheet({
           toast.success('Atendimento corrigido')
           onOpenChange(false)
         },
-        // Se o servidor recusar, o aviso aparece no formulário.
         onError: async (error) => {
           if (error.message !== 'Escolha módulos ativos do setor do chamado.') {
             questions.reset()
@@ -134,8 +127,6 @@ export function CorrectionSheet({
     )
   }
 
-  // Só pergunta sobre o assunto e a resolução alterados nesta correção, para
-  // não perguntar sobre textos que já estavam no chamado.
   const questions = useClosingQuestions<Values>({
     subjects: form?.subjects ?? [],
     modules: form?.modules ?? [],

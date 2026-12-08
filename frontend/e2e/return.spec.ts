@@ -55,7 +55,6 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   })
   expect(received.ok()).toBeTruthy()
 
-  // Na fila, a ação não aparece: o chamado é assumido.
   const toasts = await recordToasts(page)
   await signIn(page, agent, userPassword)
   await openQueued(page, 'Joana Devolvida', number)
@@ -64,7 +63,6 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   await openMenuAndWait(page.getByRole('button', { name: 'Mais ações' }))
   await expect(page.getByRole('menuitem', { name: 'Devolver à fila' })).toHaveCount(0)
   await closeMenuWithEsc(page)
-  // O Esc fechou o menu, e não a tela: o chamado continua aberto no mesmo endereço.
   await expect(page).toHaveURL(url)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
@@ -74,7 +72,6 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   const assignedAt = await assignedAtOf()
   expect(assignedAt).toBeTruthy()
 
-  // Outro atendente acompanha sem poder devolver.
   const colleagueContext = await browser.newContext()
   const colleague = await colleagueContext.newPage()
   await signIn(colleague, colleagueEmail, userPassword)
@@ -83,7 +80,6 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   await expect(colleagueConversation).toContainText('Peça a transferência')
   await expect(colleague.getByRole('button', { name: 'Mais ações' })).toHaveCount(0)
 
-  // No celular, as ações continuam na tela, sem rolagem lateral.
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.getByRole('button', { name: 'Mais ações' })).toBeInViewport()
   expect(
@@ -91,7 +87,6 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   ).toBeTruthy()
   await page.setViewportSize({ width: 1280, height: 720 })
 
-  // O responsável devolve e volta a Chamados sem chamado aberto.
   await chooseAction(page, 'Devolver à fila')
   const sheet = page.getByRole('dialog', { name: 'Devolver à fila' })
   await sheet.getByRole('button', { name: 'Devolver à fila' }).click()
@@ -99,7 +94,6 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toHaveCount(0)
 
-  // O colega vê a devolução sem recarregar e assume.
   const returnedText = `${agentName} devolveu o chamado à fila`
   await expect(
     colleagueConversation
@@ -112,12 +106,10 @@ test('chamado devolvido volta à fila, e outra pessoa assume', async ({
   await expect(colleagueConversation).toContainText(`${colleagueName} assumiu o chamado`)
   await expect(colleague.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
 
-  // O momento em que foi assumido pela primeira vez não muda.
   await page.goto(url)
   expect(await assignedAtOf()).toBe(assignedAt)
   await expect(page.getByRole('button', { name: 'Mais ações' })).toHaveCount(0)
 
-  // O supervisor devolve o chamado de outro atendente.
   const supContext = await browser.newContext()
   const sup = await supContext.newPage()
   const supToasts = await recordToasts(sup)
