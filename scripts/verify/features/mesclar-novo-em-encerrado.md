@@ -44,6 +44,7 @@ scripts/verify/scripts/drive.sh mesclar-novo-em-encerrado
 - O campo da resolução só é preenchido com o texto do destino quando ele muda; numa recusa, o texto digitado continua no campo.
 - O lançamento **Lançado** do destino não é atualizado nem reenviado ao 4R; a edição da resolução fica só no XET e o aviso da tela diz isso. Um lançamento **A lançar** ou com **Erro** lê a resolução nova no próximo envio.
 - `t.sql` é só leitura; o estado do lançamento vem do robô falso, não de escrita direta no banco.
+- O atendimento A fica reservado pelo robô do primeiro passo até a janela de depois de assumir; a reserva vence em 10 min (`LegacyLaunchClaimStaleAfter` em `backend/internal/db/legacy_launch_claim.go`). Numa máquina lenta, se a jornada passar disso, o `results` de A é recusado e a jornada falha alto, sem esconder nada.
 
 ## Estado final observável
 
