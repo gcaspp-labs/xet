@@ -12,11 +12,11 @@ Issues, specs e PRs do xet ficam no GitHub, em `gcaspp-labs/xet`. Use o `gh` em 
 - **Contar bloqueios abertos**: `gh api repos/gcaspp-labs/xet/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 quer dizer que pode começar).
 - **Comentar**: `gh issue comment <número> --body "..."`.
 - **Rótulos**: `gh issue edit <número> --add-label "..."` / `--remove-label "..."`.
-- **Fechar**: comente o motivo com `gh issue comment` e depois rode `gh issue close <número>`. Agentes nunca fecham issues com o papel `spec`.
+- **Fechar**: comente o motivo com `gh issue comment` e depois rode `gh issue close <número>`. Agentes nunca fecham à mão issues com o papel `spec`: a spec fecha com o merge do PR de docs dela, que leva `Closes #<spec>`; sem nada a documentar, a pessoa fecha.
 
 ## Pull requests
 
-- **Abrir**: `gh pr create --base develop --title "..." --body "..."`, com `Closes #<ticket>` na primeira linha do corpo, e só esse. Nenhum agente abre PR para a `main`.
+- **Abrir**: `gh pr create --base develop --title "..." --body "..."`, com `Closes #<ticket>` na primeira linha do corpo, e só esse. O PR de docs de uma spec leva `Closes #<spec>`. Nenhum agente abre PR para a `main`.
 - **Ler**: `gh pr view <número> --json number,title,body,state,isDraft,headRefOid,mergeable`, `gh pr diff <número>` e `gh pr checks <número>`.
 - **Comentar**: `gh pr comment <número> --body "..."`.
 - **Merge**: só pela `merge-gate`. Nenhum agente roda `gh pr merge` direto.
