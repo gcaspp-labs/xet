@@ -39,12 +39,12 @@ type FormValues = z.input<typeof schema>
 
 function SectorSheet({
   sector,
-  admin,
+  canEditAll,
   open,
   onOpenChange,
 }: {
   sector: Sector | null
-  admin: boolean
+  canEditAll: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -68,7 +68,7 @@ function SectorSheet({
       toast.success('Setor salvo')
       onOpenChange(false)
     }
-    if (!admin && sector) {
+    if (!canEditAll && sector) {
       saveLegacy.mutate({ id: sector.id, legacySector: values.legacySector }, { onSuccess })
       return
     }
@@ -81,8 +81,8 @@ function SectorSheet({
       onOpenChange={onOpenChange}
       title={sector ? 'Editar setor' : 'Novo setor'}
       submitLabel={sector ? 'Salvar' : 'Cadastrar setor'}
-      pending={admin ? save.isPending : saveLegacy.isPending}
-      error={admin ? save.error?.message : saveLegacy.error?.message}
+      pending={canEditAll ? save.isPending : saveLegacy.isPending}
+      error={canEditAll ? save.error?.message : saveLegacy.error?.message}
       onSubmit={onSubmit}
     >
       <Field data-invalid={!!errors.name}>
@@ -90,10 +90,12 @@ function SectorSheet({
         <Input
           id="sector-name"
           aria-invalid={!!errors.name}
-          disabled={!admin}
+          disabled={!canEditAll}
           {...register('name')}
         />
-        {!admin && <FieldDescription>Só o administrador altera o nome do setor.</FieldDescription>}
+        {!canEditAll && (
+          <FieldDescription>Só o administrador altera o nome do setor.</FieldDescription>
+        )}
         <FieldError errors={[errors.name]} />
       </Field>
       <Field data-invalid={!!errors.email}>
@@ -102,7 +104,7 @@ function SectorSheet({
           id="sector-email"
           type="email"
           aria-invalid={!!errors.email}
-          disabled={!admin}
+          disabled={!canEditAll}
           {...register('email')}
         />
         <FieldDescription>Opcional. E-mail universal do setor.</FieldDescription>
@@ -128,7 +130,7 @@ function SectorSheet({
 
 export default function SectorsPage() {
   const { data: user } = useCurrentUser()
-  const admin = user?.role === 'admin'
+  const canEditAll = user?.role === 'admin'
   const { data: sectors, isPending } = useSectors()
   const [editing, setEditing] = useState<Sector | null>(null)
   const [open, setOpen] = useState(false)
@@ -146,7 +148,7 @@ export default function SectorsPage() {
         breadcrumb="Cadastro"
         title="Setores"
         action={
-          admin && (
+          canEditAll && (
             <Button onClick={() => openSheet(null)}>
               <Plus strokeWidth={1.7} aria-hidden />
               Novo setor
@@ -225,7 +227,7 @@ export default function SectorsPage() {
       <SectorSheet
         key={sheetKey}
         sector={editing}
-        admin={admin}
+        canEditAll={canEditAll}
         open={open}
         onOpenChange={setOpen}
       />
