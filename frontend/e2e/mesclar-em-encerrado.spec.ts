@@ -25,6 +25,13 @@ const agentNameOf = (email: string) => {
 
 const sheetOf = (page: Page) => page.getByRole('dialog')
 
+async function openMergeSheet(page: Page) {
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
+}
+
 async function mergeWithoutEditing(page: Page) {
   const sheet = sheetOf(page)
   await sheet.getByRole('button', { name: 'Continuar' }).click()
@@ -158,9 +165,25 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
 
-  const action = page.getByRole('button', { name: 'Mesclar em encerrado', exact: true })
-  await expect(action).toBeVisible()
-  await action.click()
+  await expect(page.getByRole('button', { name: 'Mesclar em encerrado', exact: true })).toHaveCount(
+    0,
+  )
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(
+    menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }),
+  ).toBeVisible()
+  expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
+    'Mesclar em encerrado',
+    'Devolver à fila',
+    'Colocar como pendente',
+    'Transferir',
+    'Outro setor',
+    'Cancelar chamado',
+  ])
+  await expect(menu.getByRole('separator')).toHaveCount(1)
+  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
 
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
@@ -205,6 +228,58 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   ).toBeVisible()
 })
 
+test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrado vem logo depois', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedClosedTargets(baseURL!)
+  const api = await apiRequest.newContext({ baseURL })
+  ok(await api.post('/api/auth/login', { data: { email: seed.agent, password: userPassword } }))
+  ok(
+    await api.post(`/api/tickets/${seed.newTicket.id}/pending`, {
+      data: { reason: 'Aguardando o cliente' },
+    }),
+  )
+  ok(
+    await api.post(`/api/test/messaging/sectors/${seed.sector.id}/receive`, {
+      data: {
+        externalMessageId: `E2E-${unique().id}`,
+        phone: seed.phone,
+        contactName: seed.contact,
+        body: 'Voltei com outra dúvida',
+      },
+    }),
+  )
+  const tickets = await json<ListTicket[]>(await api.get(`/api/sectors/${seed.sector.id}/tickets`))
+  const queued = tickets.find(
+    (ticket) => ticket.status === 'queued' && ticket.contact.name === seed.contact,
+  )
+  expect(queued).toBeTruthy()
+  ok(await api.post(`/api/tickets/${queued!.id}/assign`))
+  await api.dispose()
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto(`/chamados/${queued!.id}`)
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
+    'Retomar chamado',
+    'Mesclar em encerrado',
+    'Devolver à fila',
+    'Colocar como pendente',
+    'Transferir',
+    'Outro setor',
+    'Cancelar chamado',
+  ])
+  await expect(menu.getByRole('separator')).toHaveCount(2)
+
+  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
+  const sheet = sheetOf(page)
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('radio')).toHaveCount(2)
+})
+
 test('o responsável escolhe outro destino e a ficha dele abre com a conversa', async ({
   page,
   baseURL,
@@ -212,7 +287,7 @@ test('o responsável escolhe outro destino e a ficha dele abre com a conversa', 
   const seed = await seedClosedTargets(baseURL!)
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
 
   const sheet = sheetOf(page)
   const other = sheet.locator('label').filter({ hasText: seed.firstClosed.protocol })
@@ -265,7 +340,7 @@ test('cada destino mostra a situação do lançamento, de Lançado a Sem lançam
 
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
 
   const sheet = sheetOf(page)
   await expect(sheet).toContainText('Lançado')
@@ -291,7 +366,7 @@ test('destino sendo enviado ao 4R: o aviso aparece e a confirmação fica desabi
 
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
 
   const sheet = sheetOf(page)
   await expect(sheet).toContainText('Enviando')
@@ -308,7 +383,7 @@ test('se o chamado for encerrado antes da confirmação, a mesclagem é recusada
   const seed = await seedClosedTargets(baseURL!)
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
 
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
@@ -348,7 +423,7 @@ test('se a mesclagem falhar, a janela recarrega a lista de encerrados', async ({
 
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
 
   const sheet = sheetOf(page)
   await expect(sheet.getByRole('radio')).toHaveCount(1)
@@ -377,9 +452,13 @@ test('supervisor que não é o responsável não vê a ação, e a API recusa a 
   await page.goto(`/chamados/${seed.newTicket.id}`)
   await expect(page.getByRole('heading', { name: seed.contact })).toBeVisible()
 
-  await expect(page.getByRole('button', { name: 'Mesclar em encerrado', exact: true })).toHaveCount(
-    0,
-  )
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(
+    menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }),
+  ).toHaveCount(0)
+  await page.keyboard.press('Escape')
   const response = await page.request.get(`/api/tickets/${seed.newTicket.id}/merge-targets`)
   expect(response.status()).toBe(403)
 })
@@ -392,7 +471,7 @@ test('editar a resolução mescla com o texto novo e o histórico do destino mos
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
 
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
   const sheet = sheetOf(page)
   await sheet.getByRole('button', { name: 'Continuar' }).click()
   const question = page.getByRole('dialog', { name: 'Editar a resolução?' })
@@ -461,7 +540,7 @@ test('a edição avisa o efeito em cada situação do lançamento', async ({ pag
   await page.goto(`/chamados/${seed.newTicket.id}`)
 
   const openEdit = async (protocol: string) => {
-    await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+    await openMergeSheet(page)
     const sheet = sheetOf(page)
     await sheet.locator('label').filter({ hasText: protocol }).getByRole('radio').check()
     await sheet.getByRole('button', { name: 'Continuar' }).click()
@@ -514,7 +593,7 @@ test('a recusa da mesclagem mantém o texto digitado no campo', async ({ page, b
 
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
   const sheet = sheetOf(page)
   await sheet.getByRole('button', { name: 'Continuar' }).click()
   await page
@@ -553,7 +632,7 @@ test('no celular, no tema escuro e com texto grande a janela abre, prende o foco
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
 
-  await page.getByRole('button', { name: 'Mesclar em encerrado', exact: true }).click()
+  await openMergeSheet(page)
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
   await expect(sheet.getByRole('radio').first()).toBeFocused()
