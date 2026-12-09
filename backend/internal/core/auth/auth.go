@@ -48,6 +48,7 @@ var (
 type User struct {
 	ID       int64
 	Name     string
+	Nickname string
 	Email    string
 	Role     db.UserRole
 	SectorID *int64
@@ -220,7 +221,7 @@ func (s *Service) openSession(ctx context.Context, tx pgx.Tx, q *db.Queries, u d
 		return "", User{}, time.Time{}, fmt.Errorf("commit login: %w", err)
 	}
 
-	return token, User{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, SectorID: u.SectorID}, expiresAt, nil
+	return token, User{ID: u.ID, Name: u.Name, Nickname: u.Nickname, Email: u.Email, Role: u.Role, SectorID: u.SectorID}, expiresAt, nil
 }
 
 func (s *Service) countIPCheck(ctx context.Context, ip string) error {
@@ -327,7 +328,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, time.Ti
 	if err != nil {
 		return User{}, time.Time{}, fmt.Errorf("touch session: %w", err)
 	}
-	return User{ID: row.ID, Name: row.Name, Email: row.Email, Role: row.Role, SectorID: row.SectorID}, row.ExpiresAt, nil
+	return User{ID: row.ID, Name: row.Name, Nickname: row.Nickname, Email: row.Email, Role: row.Role, SectorID: row.SectorID}, row.ExpiresAt, nil
 }
 
 func (s *Service) CheckSession(ctx context.Context, token string) (User, error) {
@@ -341,7 +342,7 @@ func (s *Service) CheckSession(ctx context.Context, token string) (User, error) 
 	if err != nil {
 		return User{}, fmt.Errorf("get session: %w", err)
 	}
-	return User{ID: row.ID, Name: row.Name, Email: row.Email, Role: row.Role, SectorID: row.SectorID}, nil
+	return User{ID: row.ID, Name: row.Name, Nickname: row.Nickname, Email: row.Email, Role: row.Role, SectorID: row.SectorID}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {

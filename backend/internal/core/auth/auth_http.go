@@ -46,6 +46,7 @@ func CurrentUser(ctx context.Context) User {
 type UserResponse struct {
 	ID       int64       `json:"id"`
 	Name     string      `json:"name"`
+	Nickname string      `json:"nickname"`
 	Email    string      `json:"email"`
 	Role     db.UserRole `json:"role"`
 	SectorID *int64      `json:"sectorId"`
