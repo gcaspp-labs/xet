@@ -217,7 +217,7 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   await row
     .getByRole('button', { name: `Tentar de novo o protocolo ${withError.protocol}` })
     .click()
-  await expect(page.getByText('Chamado de volta para A lançar')).toBeVisible()
+  await expect(page.getByText('Chamado de volta para Na fila')).toBeVisible()
   await expect(page.getByRole('row', { name: new RegExp(withError.protocol) })).toHaveCount(0)
 
   await expect

@@ -92,19 +92,19 @@ function Metrica({
 function BarraAndamento({
   lancados,
   comErro,
-  aLancar,
+  naFila,
   total,
 }: {
   lancados: number
   comErro: number
-  aLancar: number
+  naFila: number
   total: number
 }) {
   const pct = (n: number) => (total > 0 ? `${(n / total) * 100}%` : '0%')
   return (
     <div
       role="img"
-      aria-label={`${lancados} lançados, ${comErro} com erro e ${aLancar} na fila, de ${total}`}
+      aria-label={`${lancados} lançados, ${comErro} com erro e ${naFila} na fila, de ${total}`}
       className="flex h-2 w-full overflow-hidden rounded-(--radius-pill) bg-surface-2"
     >
       <div className="h-full bg-success" style={{ width: pct(lancados) }} />
@@ -304,11 +304,11 @@ function CartaoAndamento({
 }) {
   const launched = status?.launched ?? 0
   const comErro = (status?.failed ?? 0) + (status?.waitingRetry ?? 0)
-  const aLancar = status?.pending ?? 0
-  const total = launched + comErro + aLancar
+  const naFila = status?.pending ?? 0
+  const total = launched + comErro + naFila
   const started = total > 0
   const waiting = status?.waitingRetry ?? 0
-  const done = aLancar === 0 && waiting === 0
+  const done = naFila === 0 && waiting === 0
   const waitAttempts = Math.max(1, status?.waitingRetryAttempt ?? 0)
 
   return (
@@ -355,9 +355,9 @@ function CartaoAndamento({
             <div className="grid grid-cols-3 gap-3">
               <Metrica rotulo="Lançado" valor={launched} cor="success" />
               <Metrica rotulo="Erro" valor={comErro} cor="danger" />
-              <Metrica rotulo="Na fila" valor={aLancar} cor="neutral" />
+              <Metrica rotulo="Na fila" valor={naFila} cor="neutral" />
             </div>
-            <BarraAndamento lancados={launched} comErro={comErro} aLancar={aLancar} total={total} />
+            <BarraAndamento lancados={launched} comErro={comErro} naFila={naFila} total={total} />
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <p className="caption text-ink-faint">
                 {plural(total, 'chamado no lote', 'chamados no lote')}
@@ -421,7 +421,7 @@ function CartaoErros({
       <CardHeader>
         <CardTitle>Lançamentos com erro</CardTitle>
         <CardDescription>
-          Corrija o cadastro e clique em Tentar de novo. O chamado volta para A lançar.
+          Corrija o cadastro e clique em Tentar de novo. O chamado volta para Na fila.
         </CardDescription>
       </CardHeader>
       {loading ? (
@@ -622,7 +622,7 @@ export default function LegacyLaunchPage() {
   const retryLaunch = (ticketId: number) => {
     setRetryError(undefined)
     retry.mutate(ticketId, {
-      onSuccess: () => toast.success('Chamado de volta para A lançar'),
+      onSuccess: () => toast.success('Chamado de volta para Na fila'),
       onError: (error) => setRetryError(error.message),
     })
   }
