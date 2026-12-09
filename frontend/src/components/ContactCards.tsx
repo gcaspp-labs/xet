@@ -149,12 +149,12 @@ export function ContactCardItem({
         )}
         <div className="flex flex-col">
           {card.phones.map((entry) => (
-            <span key={entry.phone} className="flex items-center gap-1">
+            <div key={entry.phone} className="flex flex-col gap-0.5 py-0.5">
               <span className={cn('mono-num', outbound ? 'text-ink-soft' : 'text-ink')}>
                 {formatPhone(entry.phone)}
               </span>
               {!outbound && (
-                <>
+                <span className="flex items-center gap-1">
                   <Button
                     variant="ghost"
                     size="icon"
@@ -173,9 +173,9 @@ export function ContactCardItem({
                       canStart={actions.canStart}
                     />
                   )}
-                </>
+                </span>
               )}
-            </span>
+            </div>
           ))}
         </div>
       </div>
