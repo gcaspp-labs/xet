@@ -131,10 +131,10 @@ func TestClosedTicketsLegacyLaunchStateOnEachRow(t *testing.T) {
 	rhSupToken := e.Login("rh-sup@exemplo.com", testPassword)
 	rhItems := e.DoPageItems("/api/closed-tickets", rhSupToken)
 	if len(rhItems) != 1 || rhItems[0]["protocol"] != "9001-000005" {
-		t.Fatalf("other sector supervisor page = %v", rhItems)
+		t.Fatalf("rh supervisor page = %v", rhItems)
 	}
 	if block := legacyLaunchBlock(t, rhItems, "9001-000005"); block["state"] != "launched" {
-		t.Errorf("other sector supervisor launched = %v", block)
+		t.Errorf("rh supervisor launched = %v", block)
 	}
 }
 
