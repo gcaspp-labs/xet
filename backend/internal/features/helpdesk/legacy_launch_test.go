@@ -786,14 +786,16 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 		t.Fatalf("administrator retry: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	for name, resp := range map[string]response{
-		"preview":  e.legacyLaunchBatchPreview(c.supToken, batchSince(1)),
-		"batch":    e.legacyLaunchBatch(c.supToken, batchSince(1)),
-		"status":   e.legacyLaunchStatus(c.supToken),
-		"settings": e.legacyLaunchSettings(c.supToken),
-	} {
-		if resp.Status != http.StatusForbidden {
-			t.Fatalf("%s as the supervisor: status %d, want 403", name, resp.Status)
-		}
+	if resp := e.legacyLaunchBatchPreview(c.supToken, batchSince(1)); resp.Status != http.StatusOK {
+		t.Fatalf("preview as the supervisor: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := e.legacyLaunchStatus(c.supToken); resp.Status != http.StatusOK {
+		t.Fatalf("status as the supervisor: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := e.legacyLaunchBatch(c.supToken, batchSince(1)); resp.Status != http.StatusOK || countOf(t, resp.Body, "created") != 0 {
+		t.Fatalf("batch as the supervisor: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := e.legacyLaunchSettings(c.supToken); resp.Status != http.StatusForbidden {
+		t.Fatalf("settings as the supervisor: status %d, want 403", resp.Status)
 	}
 }
