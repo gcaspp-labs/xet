@@ -52,7 +52,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useParams } from 'react-router'
 import { AudioPlayer } from '@/components/AudioPlayer'
-import { ContactCards } from '@/components/ContactCards'
+import { ContactCards, type ContactCardActions } from '@/components/ContactCards'
 import { LinkPreviewCard } from '@/components/LinkPreviewCard'
 import { EmojiPicker } from '@/components/EmojiPicker'
 import { DeleteMessageDialog, MessageMenu } from '@/components/MessageActions'
@@ -640,6 +640,7 @@ function MessageBubble({
   modern = false,
   localSrc,
   local = false,
+  contactCardActions,
 }: {
   message: Message
   canRetry: boolean
@@ -657,6 +658,7 @@ function MessageBubble({
   modern?: boolean
   localSrc?: string
   local?: boolean
+  contactCardActions?: ContactCardActions
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
@@ -760,7 +762,11 @@ function MessageBubble({
             <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
           ) : message.type === 'contact' ? (
             message.contactCards && message.contactCards.length > 0 ? (
-              <ContactCards cards={message.contactCards} outbound={outbound} />
+              <ContactCards
+                cards={message.contactCards}
+                outbound={outbound}
+                actions={contactCardActions}
+              />
             ) : (
               <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
             )
@@ -1248,6 +1254,10 @@ export function ConversationCard({
   const transcribe = useTranscribeMessage(ticket.id)
   const list = useRef<HTMLDivElement>(null)
   const canReply = conducts(ticket, user)
+  const contactCardActions: ContactCardActions = {
+    sectorId: ticket.sector.id,
+    canStart: user.role === 'admin' || user.sectorId === ticket.sector.id,
+  }
   const pendings = ticket.pendingTickets ?? []
   const showPendingNotice =
     (ticket.status === 'in_progress' || ticket.status === 'queued') && pendings.length > 0
@@ -1605,6 +1615,7 @@ export function ConversationCard({
                       localSrc={local.url}
                       local
                       hideDeleted
+                      contactCardActions={contactCardActions}
                     />
                   )
                 }
@@ -1633,6 +1644,7 @@ export function ConversationCard({
                     onTranscribe={() => transcribe.mutate(item.message.id)}
                     transcribing={transcribe.isPending && transcribe.variables === item.message.id}
                     hideDeleted
+                    contactCardActions={contactCardActions}
                   />
                 )
               })}

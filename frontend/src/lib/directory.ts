@@ -10,6 +10,7 @@ import { useId, useEffect, useRef, useState } from 'react'
 import type { Module } from '@/lib/admin'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
+import { normalizePhone, normalizeSearch, organizationLabel } from '@/lib/format'
 import { type Page, type PageRequest, pageParams, useQueryState } from '@/lib/paging'
 
 export type MunicipalityRef = { id: number; name: string }
@@ -254,6 +255,63 @@ export function useContactOptions(query: string, filter: ContactFilter = {}) {
     placeholderData: keepPreviousData,
     gcTime: 0,
   })
+}
+
+export function useContactByPhone(phone: string) {
+  const digits = normalizePhone(phone)
+  return useQuery({
+    queryKey: [...contactsKey, 'by-phone', digits],
+    queryFn: () =>
+      api<Page<Contact>>(
+        searchPath(
+          '/contacts',
+          digits,
+          {},
+          pageParams({ page: 1, sort: 'name', direction: 'asc' }),
+        ),
+      ),
+    enabled: digits.length >= 10,
+    select: (page) =>
+      page.items.find(
+        (contact) => contact.phone !== null && normalizePhone(contact.phone) === digits,
+      ) ?? null,
+  })
+}
+
+export function useOrganizationMatch(text: string | null) {
+  const namePart = text?.split(' — ')[0]?.trim() ?? ''
+  const query = useQuery({
+    queryKey: [...organizationsKey, 'match', namePart],
+    queryFn: () =>
+      api<Page<Organization>>(
+        searchPath(
+          '/organizations',
+          namePart,
+          {},
+          pageParams({ page: 1, sort: 'name', direction: 'asc' }),
+        ),
+      ),
+    enabled: namePart !== '',
+    select: (page) => {
+      if (!text) {
+        return null
+      }
+      const target = normalizeSearch(text)
+      const labelMatch = page.items.find(
+        (organization) =>
+          normalizeSearch(organizationLabel(organization.name, organization.municipality.name)) ===
+          target,
+      )
+      if (labelMatch) {
+        return labelMatch
+      }
+      const matches = page.items.filter(
+        (organization) => normalizeSearch(organization.name) === normalizeSearch(namePart),
+      )
+      return matches.length === 1 ? matches[0] : null
+    },
+  })
+  return { organization: query.data ?? null, ready: namePart === '' || query.isFetched }
 }
 
 export function useContactPagination({
