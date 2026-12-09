@@ -35,7 +35,7 @@ set claimed_at = now(),
     next_attempt_at = null
 from candidate c
 where l.ticket_id = c.ticket_id
-returning l.ticket_id, l.status, l.legacy_number, l.launched_at, l.error_kind, l.error_reason, l.attempts, l.claimed_at, l.claim_id, l.next_attempt_at, l.created_at, c.stale_claim
+returning l.ticket_id, l.status, l.legacy_number, l.launched_at, l.error_kind, l.error_reason, l.attempts, l.claimed_at, l.claim_id, l.next_attempt_at, l.created_at, l.marked_by_id, l.marked_at, c.stale_claim
 `
 
 type ClaimLegacyLaunchRow struct {
@@ -50,6 +50,8 @@ type ClaimLegacyLaunchRow struct {
 	ClaimID       pgtype.UUID
 	NextAttemptAt *time.Time
 	CreatedAt     time.Time
+	MarkedByID    *int64
+	MarkedAt      *time.Time
 	StaleClaim    *bool
 }
 
@@ -68,6 +70,8 @@ func (q *Queries) ClaimLegacyLaunch(ctx context.Context, staleAfter time.Duratio
 		&i.ClaimID,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
 		&i.StaleClaim,
 	)
 	return i, err
@@ -124,7 +128,7 @@ func (q *Queries) CountLegacyLaunchesByStatus(ctx context.Context) ([]CountLegac
 
 const countLegacyLaunchesOverview = `-- name: CountLegacyLaunchesOverview :one
 select
-    count(*) filter (where status = 'launched')::bigint as launched,
+    count(*) filter (where status in ('launched', 'manual'))::bigint as launched,
     count(*) filter (where status = 'failed'
         and not (error_kind in ('unavailable', 'unknown_result')
                  and attempts < $1::int))::bigint as failed,
@@ -152,6 +156,20 @@ func (q *Queries) CountLegacyLaunchesOverview(ctx context.Context, maxAttempts i
 		&i.WaitingRetry,
 	)
 	return i, err
+}
+
+const deleteLegacyLaunchManual = `-- name: DeleteLegacyLaunchManual :execrows
+delete from legacy_launches
+where ticket_id = $1
+  and status = 'manual'
+`
+
+func (q *Queries) DeleteLegacyLaunchManual(ctx context.Context, ticketID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteLegacyLaunchManual, ticketID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteUnlaunchedLegacyLaunch = `-- name: DeleteUnlaunchedLegacyLaunch :execrows
@@ -208,7 +226,7 @@ func (q *Queries) EnqueueLegacyLaunchBatch(ctx context.Context, since *time.Time
 }
 
 const getLegacyLaunch = `-- name: GetLegacyLaunch :one
-select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at from legacy_launches
+select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at from legacy_launches
 where ticket_id = $1
 `
 
@@ -227,12 +245,14 @@ func (q *Queries) GetLegacyLaunch(ctx context.Context, ticketID int64) (LegacyLa
 		&i.ClaimID,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
 	)
 	return i, err
 }
 
 const getLegacyLaunchByClaimID = `-- name: GetLegacyLaunchByClaimID :one
-select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at from legacy_launches
+select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at from legacy_launches
 where claim_id = $1
 `
 
@@ -251,12 +271,14 @@ func (q *Queries) GetLegacyLaunchByClaimID(ctx context.Context, claimID pgtype.U
 		&i.ClaimID,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
 	)
 	return i, err
 }
 
 const getLegacyLaunchForUpdate = `-- name: GetLegacyLaunchForUpdate :one
-select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at from legacy_launches
+select ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at from legacy_launches
 where ticket_id = $1
 for update
 `
@@ -276,6 +298,8 @@ func (q *Queries) GetLegacyLaunchForUpdate(ctx context.Context, ticketID int64) 
 		&i.ClaimID,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
 	)
 	return i, err
 }
@@ -329,8 +353,41 @@ func (q *Queries) GetLegacyLaunchTicket(ctx context.Context, ticketID int64) (Ge
 	return i, err
 }
 
+const insertLegacyLaunchManual = `-- name: InsertLegacyLaunchManual :one
+insert into legacy_launches (ticket_id, status, legacy_number, marked_by_id, marked_at)
+values ($1, 'manual', $2, $3, now())
+returning ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at
+`
+
+type InsertLegacyLaunchManualParams struct {
+	TicketID     int64
+	LegacyNumber *string
+	MarkedByID   *int64
+}
+
+func (q *Queries) InsertLegacyLaunchManual(ctx context.Context, arg InsertLegacyLaunchManualParams) (LegacyLaunch, error) {
+	row := q.db.QueryRow(ctx, insertLegacyLaunchManual, arg.TicketID, arg.LegacyNumber, arg.MarkedByID)
+	var i LegacyLaunch
+	err := row.Scan(
+		&i.TicketID,
+		&i.Status,
+		&i.LegacyNumber,
+		&i.LaunchedAt,
+		&i.ErrorKind,
+		&i.ErrorReason,
+		&i.Attempts,
+		&i.ClaimedAt,
+		&i.ClaimID,
+		&i.NextAttemptAt,
+		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
+	)
+	return i, err
+}
+
 const listFailedLegacyLaunches = `-- name: ListFailedLegacyLaunches :many
-select l.ticket_id, l.status, l.legacy_number, l.launched_at, l.error_kind, l.error_reason, l.attempts, l.claimed_at, l.claim_id, l.next_attempt_at, l.created_at, t.protocol, c.name as contact_name, o.name as organization_name
+select l.ticket_id, l.status, l.legacy_number, l.launched_at, l.error_kind, l.error_reason, l.attempts, l.claimed_at, l.claim_id, l.next_attempt_at, l.created_at, l.marked_by_id, l.marked_at, t.protocol, c.name as contact_name, o.name as organization_name
 from legacy_launches l
 join tickets t on t.id = l.ticket_id
 join contacts c on c.id = t.contact_id
@@ -351,6 +408,8 @@ type ListFailedLegacyLaunchesRow struct {
 	ClaimID          pgtype.UUID
 	NextAttemptAt    *time.Time
 	CreatedAt        time.Time
+	MarkedByID       *int64
+	MarkedAt         *time.Time
 	Protocol         string
 	ContactName      string
 	OrganizationName *string
@@ -377,6 +436,8 @@ func (q *Queries) ListFailedLegacyLaunches(ctx context.Context) ([]ListFailedLeg
 			&i.ClaimID,
 			&i.NextAttemptAt,
 			&i.CreatedAt,
+			&i.MarkedByID,
+			&i.MarkedAt,
 			&i.Protocol,
 			&i.ContactName,
 			&i.OrganizationName,
@@ -428,6 +489,49 @@ func (q *Queries) ListLaunchableTicketsSince(ctx context.Context, since *time.Ti
 	return items, nil
 }
 
+const markLegacyLaunchManual = `-- name: MarkLegacyLaunchManual :one
+update legacy_launches
+set status = 'manual',
+    legacy_number = $1,
+    marked_by_id = $2,
+    marked_at = now(),
+    error_kind = null,
+    error_reason = null,
+    attempts = 0,
+    next_attempt_at = null
+where ticket_id = $3
+  and status = 'failed'
+  and claimed_at is null
+returning ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at
+`
+
+type MarkLegacyLaunchManualParams struct {
+	LegacyNumber *string
+	MarkedByID   *int64
+	TicketID     int64
+}
+
+func (q *Queries) MarkLegacyLaunchManual(ctx context.Context, arg MarkLegacyLaunchManualParams) (LegacyLaunch, error) {
+	row := q.db.QueryRow(ctx, markLegacyLaunchManual, arg.LegacyNumber, arg.MarkedByID, arg.TicketID)
+	var i LegacyLaunch
+	err := row.Scan(
+		&i.TicketID,
+		&i.Status,
+		&i.LegacyNumber,
+		&i.LaunchedAt,
+		&i.ErrorKind,
+		&i.ErrorReason,
+		&i.Attempts,
+		&i.ClaimedAt,
+		&i.ClaimID,
+		&i.NextAttemptAt,
+		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
+	)
+	return i, err
+}
+
 const recordLegacyLaunchFailed = `-- name: RecordLegacyLaunchFailed :one
 update legacy_launches
 set status = 'failed',
@@ -438,7 +542,7 @@ set status = 'failed',
     next_attempt_at = $3
 where ticket_id = $4
   and claim_id = $5
-returning ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at
+returning ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at
 `
 
 type RecordLegacyLaunchFailedParams struct {
@@ -470,6 +574,8 @@ func (q *Queries) RecordLegacyLaunchFailed(ctx context.Context, arg RecordLegacy
 		&i.ClaimID,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
 	)
 	return i, err
 }
@@ -486,7 +592,7 @@ set status = 'launched',
     next_attempt_at = null
 where ticket_id = $3
   and claim_id = $4
-returning ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at
+returning ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at
 `
 
 type RecordLegacyLaunchLaunchedParams struct {
@@ -516,6 +622,8 @@ func (q *Queries) RecordLegacyLaunchLaunched(ctx context.Context, arg RecordLega
 		&i.ClaimID,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+		&i.MarkedByID,
+		&i.MarkedAt,
 	)
 	return i, err
 }

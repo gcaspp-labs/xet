@@ -42,6 +42,7 @@ const (
 	LegacyLaunchStateQueued        LegacyLaunchState = "queued"
 	LegacyLaunchStateSending       LegacyLaunchState = "sending"
 	LegacyLaunchStateLaunched      LegacyLaunchState = "launched"
+	LegacyLaunchStateManual        LegacyLaunchState = "manual"
 	LegacyLaunchStateFailed        LegacyLaunchState = "failed"
 	LegacyLaunchStateNotApplicable LegacyLaunchState = "notApplicable"
 )
@@ -51,6 +52,9 @@ type ClosedTicketLegacyLaunch struct {
 	LegacyNumber *string
 	LaunchedAt   *time.Time
 	ErrorReason  *string
+	MarkedByID   *int64
+	MarkedByName *string
+	MarkedAt     *time.Time
 }
 
 func closedTicketLegacyLaunch(row db.ListClosedTicketsPageRow) *ClosedTicketLegacyLaunch {
@@ -63,6 +67,14 @@ func closedTicketLegacyLaunch(row db.ListClosedTicketsPageRow) *ClosedTicketLega
 	switch row.LegacyStatus.LegacyLaunchStatus {
 	case db.LegacyLaunchStatusLaunched:
 		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateLaunched, LegacyNumber: row.LegacyNumber, LaunchedAt: row.LegacyLaunchedAt}
+	case db.LegacyLaunchStatusManual:
+		return &ClosedTicketLegacyLaunch{
+			State:        LegacyLaunchStateManual,
+			LegacyNumber: row.LegacyNumber,
+			MarkedByID:   row.LegacyMarkedByID,
+			MarkedByName: row.LegacyMarkedByName,
+			MarkedAt:     row.LegacyMarkedAt,
+		}
 	case db.LegacyLaunchStatusFailed:
 		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateFailed, ErrorReason: row.LegacyErrorReason}
 	default:

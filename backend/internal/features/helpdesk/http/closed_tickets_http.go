@@ -36,6 +36,8 @@ type legacyLaunchRowResponse struct {
 	LegacyNumber *string                    `json:"legacyNumber"`
 	LaunchedAt   *time.Time                 `json:"launchedAt"`
 	ErrorReason  *string                    `json:"errorReason"`
+	MarkedBy     *httpx.Ref                 `json:"markedBy"`
+	MarkedAt     *time.Time                 `json:"markedAt"`
 }
 
 func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.ClosedTicketsFilter, bool) {
@@ -152,6 +154,10 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 				LegacyNumber: t.LegacyLaunch.LegacyNumber,
 				LaunchedAt:   t.LegacyLaunch.LaunchedAt,
 				ErrorReason:  t.LegacyLaunch.ErrorReason,
+				MarkedAt:     t.LegacyLaunch.MarkedAt,
+			}
+			if t.LegacyLaunch.MarkedByID != nil && t.LegacyLaunch.MarkedByName != nil {
+				item.LegacyLaunch.MarkedBy = &httpx.Ref{ID: *t.LegacyLaunch.MarkedByID, Name: *t.LegacyLaunch.MarkedByName}
 			}
 		}
 		out[i] = item

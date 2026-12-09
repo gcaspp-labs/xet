@@ -95,6 +95,31 @@ where ticket_id = @ticket_id
   and status = 'failed'
   and claimed_at is null;
 
+-- name: InsertLegacyLaunchManual :one
+insert into legacy_launches (ticket_id, status, legacy_number, marked_by_id, marked_at)
+values (@ticket_id, 'manual', sqlc.narg('legacy_number'), @marked_by_id, now())
+returning *;
+
+-- name: MarkLegacyLaunchManual :one
+update legacy_launches
+set status = 'manual',
+    legacy_number = sqlc.narg('legacy_number'),
+    marked_by_id = @marked_by_id,
+    marked_at = now(),
+    error_kind = null,
+    error_reason = null,
+    attempts = 0,
+    next_attempt_at = null
+where ticket_id = @ticket_id
+  and status = 'failed'
+  and claimed_at is null
+returning *;
+
+-- name: DeleteLegacyLaunchManual :execrows
+delete from legacy_launches
+where ticket_id = @ticket_id
+  and status = 'manual';
+
 -- name: GetLegacyLaunch :one
 select * from legacy_launches
 where ticket_id = @ticket_id;
@@ -161,7 +186,7 @@ on conflict (ticket_id) do nothing;
 
 -- name: CountLegacyLaunchesOverview :one
 select
-    count(*) filter (where status = 'launched')::bigint as launched,
+    count(*) filter (where status in ('launched', 'manual'))::bigint as launched,
     count(*) filter (where status = 'failed'
         and not (error_kind in ('unavailable', 'unknown_result')
                  and attempts < sqlc.arg('max_attempts')::int))::bigint as failed,

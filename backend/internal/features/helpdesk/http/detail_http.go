@@ -41,6 +41,8 @@ type legacyLaunchResponse struct {
 	LegacyNumber *string               `json:"legacyNumber"`
 	LaunchedAt   *time.Time            `json:"launchedAt"`
 	ErrorReason  *string               `json:"errorReason"`
+	MarkedBy     *httpx.Ref            `json:"markedBy"`
+	MarkedAt     *time.Time            `json:"markedAt"`
 }
 
 type pendingChoiceResponse struct {
@@ -139,6 +141,10 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 			LegacyNumber: t.LegacyNumber,
 			LaunchedAt:   t.LaunchedAt,
 			ErrorReason:  t.ErrorReason,
+			MarkedAt:     t.LegacyMarkedAt,
+		}
+		if t.LegacyMarkedByID != nil && t.LegacyMarkedByName != nil {
+			out.LegacyLaunch.MarkedBy = &httpx.Ref{ID: *t.LegacyMarkedByID, Name: *t.LegacyMarkedByName}
 		}
 	}
 	mergeable := mayMergeIntoPending(t, auth.CurrentUser(r.Context()))
