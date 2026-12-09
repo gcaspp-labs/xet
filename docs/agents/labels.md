@@ -25,7 +25,7 @@ As issues fechadas até a #103 com `ready-for-agent` eram tasks do fluxo antigo 
 
 | Papel | Rótulo no xet | Significado |
 |---|---|---|
-| `spec` | `spec` | issue mãe de uma spec. Os tickets dela são as sub-issues. **Só a pessoa fecha.** |
+| `spec` | `spec` | issue mãe de uma spec. Os tickets dela são as sub-issues. **Fecha com o merge do PR de docs** (`Closes #<spec>`); sem nada a documentar, só a pessoa fecha. |
 
 ## Andamento
 

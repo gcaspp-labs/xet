@@ -2,7 +2,7 @@
 
 O que a `merge-gate` confere antes de um merge sem a pessoa, e como classificar o risco de cada ticket. Na dúvida, a trava chama a pessoa.
 
-O script da `merge-gate` lê os **blocos de código com nome** deste arquivo (`checks`, `sensitive-paths`, `auto-merge-risk`, `command-mode-risk`, `command-mode-locked-paths`, `marker`, `merge-method`). Edite o conteúdo dos blocos, mas mantenha os nomes.
+O script da `merge-gate` lê os **blocos de código com nome** deste arquivo (`checks`, `sensitive-paths`, `auto-merge-risk`, `command-mode-risk`, `command-mode-locked-paths`, `docs-spec-labels`, `docs-paths`, `marker`, `merge-method`). Edite o conteúdo dos blocos, mas mantenha os nomes.
 
 ## Checks obrigatórios
 
@@ -83,6 +83,21 @@ Método de merge (`merge`, `squash` ou `rebase`):
 
 ```merge-method
 merge
+```
+
+## PR de docs de uma spec
+
+O PR de docs da `to-docs` fecha a spec (`Closes #<spec>`) e entra sem rótulo de risco quando a issue fechada tem os dois rótulos abaixo e o PR só mexe nos caminhos de `docs-paths`. CI verde, veredito válido e caminhos sensíveis continuam valendo; `docs/agents/` está fora de propósito, porque é regra dos agentes e espera a pessoa. Um PR de docs em rascunho (com divergências) nunca entra sozinho.
+
+```docs-spec-labels
+spec
+to-docs
+```
+
+```docs-paths
+^docs/features/
+^docs/adr/
+^GLOSSARY\.md$
 ```
 
 ## Parecer do revisor
