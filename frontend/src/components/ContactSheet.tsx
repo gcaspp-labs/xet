@@ -184,8 +184,15 @@ export function OrganizationPicker({
 
 const noModule = 'none'
 
+export type ContactDraft = {
+  name: string
+  phone: string
+  organization: Organization | null
+}
+
 export function ContactSheet({
   contact,
+  draft,
   open,
   onOpenChange,
   onSaved,
@@ -193,6 +200,7 @@ export function ContactSheet({
   locked = false,
 }: {
   contact: Contact | null
+  draft?: ContactDraft
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaved?: (saved: Contact) => void
@@ -216,9 +224,9 @@ export function ContactSheet({
         ? nameOnlyResolver(values, context, options)
         : fullResolver(values, context, options),
     defaultValues: {
-      name: contact?.name ?? '',
-      phone: contact?.phone ?? '',
-      organization: contact?.organization ?? null,
+      name: draft?.name ?? contact?.name ?? '',
+      phone: draft?.phone ?? contact?.phone ?? '',
+      organization: draft ? draft.organization : (contact?.organization ?? null),
       sectorIds: contact?.sectors.length
         ? contact.sectors.map((sector) => sector.id)
         : user?.sectorId
