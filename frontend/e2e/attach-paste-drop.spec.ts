@@ -9,6 +9,7 @@ import {
 } from '@playwright/test'
 import {
   admin,
+  agentDisplayName,
   seedClosedTicket,
   seedSector,
   signIn,
@@ -75,8 +76,14 @@ async function openOwnTicket(
   page: Page,
   request: APIRequestContext,
   baseURL: string,
-): Promise<{ conversation: Locator; sector: { id: number }; supervisor: string }> {
+): Promise<{
+  conversation: Locator
+  sector: { id: number }
+  supervisor: string
+  agentName: string
+}> {
   const { sector, agent, supervisor } = await seedSector(baseURL)
+  const agentName = agentDisplayName(agent)
   await connectSector(baseURL, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
@@ -91,7 +98,7 @@ async function openOwnTicket(
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
-  return { conversation, sector, supervisor }
+  return { conversation, sector, supervisor, agentName }
 }
 
 test('colar uma imagem anexa como o botão de anexo e envia; colar só texto não anexa', async ({
@@ -99,7 +106,7 @@ test('colar uma imagem anexa como o botão de anexo e envia; colar só texto nã
   request,
   baseURL,
 }) => {
-  const { conversation } = await openOwnTicket(page, request, baseURL!)
+  const { conversation, agentName } = await openOwnTicket(page, request, baseURL!)
   const box = page.getByRole('textbox', { name: 'Mensagem' })
 
   const textPaste = await paste(box, page, [], 'texto colado')
@@ -127,7 +134,28 @@ test('colar uma imagem anexa como o botão de anexo e envia; colar só texto nã
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Segue a captura' })
   await expect(sent).toContainText('Enviada')
+  await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
+  await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
   await expect(sent.getByRole('img', { name: 'Imagem' })).toBeVisible()
+})
+
+test('vídeo enviado sem legenda sai sem a linha do nome e com o apelido no conteúdo', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { conversation, agentName } = await openOwnTicket(page, request, baseURL!)
+  await page.getByLabel('Arquivo para enviar').setInputFiles({
+    name: 'video.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('AAAA'),
+  })
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+  const sent = conversation.locator('li[aria-label="Mensagem enviada"]:has(video)')
+  await expect(sent).toContainText('Enviada')
+  await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
+  await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
+  await expect(sent.locator('video')).toBeVisible()
 })
 
 test('soltar um arquivo na conversa acende o destaque, anexa só o primeiro e substitui o anterior', async ({

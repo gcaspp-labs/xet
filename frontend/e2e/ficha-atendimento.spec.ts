@@ -1,6 +1,7 @@
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
+  agentDisplayName,
   clearSession,
   defaultMunicipality,
   json,
@@ -88,7 +89,7 @@ test('a ficha do atendimento encerrado é só leitura e o Corrigir fica visível
   baseURL,
 }) => {
   const { ticketId, agent, otherAgent, supervisor } = await seedClosedTicket(baseURL!)
-  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const agentName = agentDisplayName(agent)
 
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
@@ -157,7 +158,7 @@ test('a ficha do chamado cancelado é só leitura e nunca oferece Corrigir', asy
   baseURL,
 }) => {
   const { ticketId, agent, supervisor } = await seedCancelledTicket(baseURL!)
-  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const agentName = agentDisplayName(agent)
 
   for (const [email, password] of [
     [agent, userPassword],
@@ -226,7 +227,7 @@ test('a ficha mostra a cadeia de transferências e o destino lê o chamado anter
     }),
   )
   await originApi.dispose()
-  const originName = origin.agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const originName = agentDisplayName(origin.agent)
 
   await signIn(page, origin.agent, userPassword)
   await page.goto(`/atendimentos/${originTicket.id}`)
@@ -338,4 +339,71 @@ test('o cabeçalho da ficha mostra o órgão do chamado e, sem órgão, só o no
   await signIn(page, cancelled.agent, userPassword)
   await page.goto(`/atendimentos/${cancelled.ticketId}`)
   await expect(page.getByRole('heading', { name: 'Golpe', exact: true })).toBeVisible()
+})
+
+test('a ficha do atendimento encerrado mantém a linha com o nome no balão enviado', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id, phone } = unique()
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: `Rita ${id}`, phone, organization: 0, sector: sector.id }],
+  )
+  const admins = await apiRequest.newContext({ baseURL })
+  ok(
+    await admins.post('/api/auth/login', {
+      data: { email: admin.email, password: admin.password },
+    }),
+  )
+  ok(await admins.post(`/api/sectors/${sector.id}/connection`))
+  ok(await admins.post(`/api/test/messaging/sectors/${sector.id}/pair`))
+  const module = await json<{ id: number }>(
+    await admins.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+  ok(
+    await admins.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+      data: {
+        externalMessageId: `E2E-${id}`,
+        phone,
+        contactName: `Rita ${id}`,
+        body: 'Contracheque',
+      },
+    }),
+  )
+  await admins.dispose()
+
+  const agentApi = await apiRequest.newContext({ baseURL })
+  ok(await agentApi.post('/api/auth/login', { data: { email: agent, password: userPassword } }))
+  const [ticket] = await json<{ id: number }[]>(
+    await agentApi.get(`/api/sectors/${sector.id}/tickets`),
+  )
+  ok(await agentApi.post(`/api/tickets/${ticket.id}/assign`))
+  ok(
+    await agentApi.post(`/api/tickets/${ticket.id}/messages`, {
+      data: { clientRequestId: crypto.randomUUID(), body: 'Segunda via enviada.' },
+    }),
+  )
+  ok(
+    await agentApi.post(`/api/tickets/${ticket.id}/close`, {
+      data: {
+        subject: 'Contracheque',
+        resolution: 'Enviada a segunda via.',
+        moduleIds: [module.id],
+        organizationId: organization.id,
+      },
+    }),
+  )
+  await agentApi.dispose()
+
+  const agentName = agentDisplayName(agent)
+  await signIn(page, agent, userPassword)
+  await page.goto(`/atendimentos/${ticket.id}`)
+  const sent = conversation(page)
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Segunda via enviada.' })
+  await expect(sent.getByText(agentName, { exact: true })).toBeVisible()
+  await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
 })
