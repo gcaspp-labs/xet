@@ -161,19 +161,14 @@ function TicketActions({
   ].filter((item) => !!item)
   const resumePending = canResumePending(ticket, user)
   const cancel = canCancel(ticket, user)
-  const hasMenu = main.length > 0 || cancel || resumePending
+  const hasMenu = main.length > 0 || cancel || resumePending || hasMergeTarget
+  const resumePendingAlone = !hasMergeTarget && main.length === 0 && !cancel
   return (
     <div className="flex items-center gap-2">
       {ticket.status === 'queued' && (
         <Button disabled={assigning} onClick={onAssign}>
           <UserCheck strokeWidth={1.7} aria-hidden />
           Assumir
-        </Button>
-      )}
-      {hasMergeTarget && (
-        <Button variant="outline" onClick={() => onAction('merge-closed')}>
-          <Merge strokeWidth={1.7} aria-hidden />
-          Mesclar em encerrado
         </Button>
       )}
       {canSubjects && (
@@ -198,8 +193,14 @@ function TicketActions({
                   <CirclePlay strokeWidth={1.7} aria-hidden />
                   Retomar chamado
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
+                {!resumePendingAlone && <DropdownMenuSeparator />}
               </>
+            )}
+            {hasMergeTarget && (
+              <DropdownMenuItem onClick={() => onAction('merge-closed')}>
+                <Merge strokeWidth={1.7} aria-hidden />
+                Mesclar em encerrado
+              </DropdownMenuItem>
             )}
             {main.map((item) => (
               <DropdownMenuItem key={item.id} onClick={() => onAction(item.id)}>
@@ -207,7 +208,7 @@ function TicketActions({
                 {item.label}
               </DropdownMenuItem>
             ))}
-            {cancel && main.length > 0 && <DropdownMenuSeparator />}
+            {cancel && (main.length > 0 || hasMergeTarget) && <DropdownMenuSeparator />}
             {cancel && (
               <DropdownMenuItem variant="destructive" onClick={() => onAction('cancel')}>
                 <Ban strokeWidth={1.7} aria-hidden />
