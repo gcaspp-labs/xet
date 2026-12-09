@@ -1,9 +1,11 @@
-import { type FormEvent, useRef, useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ContactSearch, ContactSummary } from '@/components/ContactSearch'
 import { ContactSheet } from '@/components/ContactSheet'
 import { FormDialog } from '@/components/FormDialog'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import {
@@ -20,13 +22,17 @@ import { type Contact } from '@/lib/directory'
 import { openTicketOf, useStartConversation } from '@/lib/tickets'
 
 const existingNotice = 'O contato já tem um chamado aberto no setor.'
+const noPhoneNotice =
+  'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.'
 
 export function NewConversationSheet({
   sectorId: fixedSectorId,
+  initialContact,
   open,
   onOpenChange,
 }: {
   sectorId?: number
+  initialContact?: Contact | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -36,44 +42,68 @@ export function NewConversationSheet({
   const [chosenSector, setChosenSector] = useState<number>()
   const sectorId = fixedSectorId ?? chosenSector
   const start = useStartConversation(sectorId)
-  const [contact, setContact] = useState<Contact | null>(null)
+  const [contact, setContact] = useState<Contact | null>(initialContact ?? null)
+  const [checkedKey, setCheckedKey] = useState<string | null>(null)
   const [body, setBody] = useState('')
-  const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string>()
   const [registering, setRegistering] = useState(false)
   const requestId = useRef<string | null>(null)
+  const noPhone = contact !== null && !contact.phone
+  const checkKey = contact !== null && sectorId !== undefined ? `${sectorId}:${contact.id}` : null
+  const awaitingCheck = checkKey !== null && checkedKey !== checkKey
 
-  const goTo = (ticketId: number) => {
-    onOpenChange(false)
-    void navigate(`/chamados/${ticketId}`)
-  }
+  const goTo = useCallback(
+    (ticketId: number) => {
+      onOpenChange(false)
+      void navigate(`/chamados/${ticketId}`)
+    },
+    [navigate, onOpenChange],
+  )
 
-  const choose = async (chosen: Contact) => {
-    if (sectorId === undefined) {
+  useEffect(() => {
+    if (!open || contact === null || sectorId === undefined || checkKey === null) {
       return
     }
-    setChecking(true)
-    setError(undefined)
-    try {
-      const { ticketId } = await openTicketOf(sectorId, chosen.id)
-      if (ticketId !== null) {
-        toast(existingNotice)
-        goTo(ticketId)
-        return
-      }
-      requestId.current = null
-      setContact(chosen)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setChecking(false)
+    if (checkedKey === checkKey) {
+      return
     }
+    let cancelled = false
+    openTicketOf(sectorId, contact.id)
+      .then(({ ticketId }) => {
+        if (cancelled) {
+          return
+        }
+        setCheckedKey(checkKey)
+        if (ticketId !== null) {
+          toast(existingNotice)
+          goTo(ticketId)
+        }
+      })
+      .catch((err: Error) => {
+        if (!cancelled) {
+          setCheckedKey(checkKey)
+          setError(err.message)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, contact, sectorId, checkKey, checkedKey, goTo])
+
+  const choose = (chosen: Contact) => {
+    requestId.current = null
+    setContact(chosen)
+    setError(undefined)
   }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const text = body.trim()
-    if (!contact || sectorId === undefined || start.isPending) {
+    if (!contact || sectorId === undefined || start.isPending || awaitingCheck) {
+      return
+    }
+    if (!contact.phone) {
+      setError(noPhoneNotice)
       return
     }
     if (!text) {
@@ -98,6 +128,30 @@ export function NewConversationSheet({
     )
   }
 
+  if (noPhone) {
+    return (
+      <FormDialog
+        locked
+        open={open}
+        onOpenChange={onOpenChange}
+        title="Novo chamado"
+        description="A mensagem sai pelo número do setor e o chamado fica com você."
+        cancelLabel="Fechar"
+        pending={false}
+        onSubmit={() => {}}
+      >
+        <Alert variant="warning">
+          <TriangleAlert strokeWidth={1.7} aria-hidden />
+          <AlertDescription>{noPhoneNotice}</AlertDescription>
+        </Alert>
+        <Field>
+          <FieldLabel>Contato</FieldLabel>
+          <ContactSummary contact={contact} />
+        </Field>
+      </FormDialog>
+    )
+  }
+
   return (
     <>
       <FormDialog
@@ -108,7 +162,7 @@ export function NewConversationSheet({
         description="A mensagem sai pelo número do setor e o chamado fica com você."
         submitLabel="Enviar"
         pending={start.isPending}
-        submitDisabled={!contact || sectorId === undefined}
+        submitDisabled={!contact || sectorId === undefined || awaitingCheck}
         error={error}
         onSubmit={submit}
       >
@@ -126,7 +180,6 @@ export function NewConversationSheet({
                   return
                 }
                 setChosenSector(Number(value))
-                setContact(null)
                 setError(undefined)
               }}
             >
@@ -144,49 +197,52 @@ export function NewConversationSheet({
             <FieldDescription>O chamado sai pelo número do setor escolhido.</FieldDescription>
           </Field>
         )}
-        {sectorId !== undefined &&
-          (contact ? (
-            <>
-              <Field>
-                <FieldLabel>Contato</FieldLabel>
-                <div className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <ContactSummary contact={contact} />
-                  </div>
+        {contact ? (
+          <>
+            <Field>
+              <FieldLabel>Contato</FieldLabel>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <ContactSummary contact={contact} />
+                </div>
+                {sectorId !== undefined && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={() => {
                       setContact(null)
+                      setCheckedKey(null)
                       setError(undefined)
                     }}
                   >
                     Trocar
                   </Button>
-                </div>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="new-conversation-body">Mensagem</FieldLabel>
-                <Textarea
-                  id="new-conversation-body"
-                  value={body}
-                  autoFocus
-                  onChange={(event) => {
-                    requestId.current = null
-                    setBody(event.target.value)
-                  }}
-                />
-              </Field>
-            </>
-          ) : (
+                )}
+              </div>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-conversation-body">Mensagem</FieldLabel>
+              <Textarea
+                id="new-conversation-body"
+                value={body}
+                autoFocus
+                onChange={(event) => {
+                  requestId.current = null
+                  setBody(event.target.value)
+                }}
+              />
+            </Field>
+          </>
+        ) : (
+          sectorId !== undefined && (
             <ContactSearch
               variant="new-conversation"
-              checking={checking}
-              onChoose={(chosen) => void choose(chosen)}
+              onChoose={choose}
               onRegister={() => setRegistering(true)}
             />
-          ))}
+          )
+        )}
       </FormDialog>
       {registering && sectorId !== undefined && (
         <ContactSheet
@@ -194,7 +250,7 @@ export function NewConversationSheet({
           contact={null}
           open={registering}
           onOpenChange={setRegistering}
-          onSaved={(saved) => void choose(saved)}
+          onSaved={choose}
         />
       )}
     </>
