@@ -20,55 +20,59 @@ var (
 )
 
 func (s *Service) MarkLegacyLaunchManual(ctx context.Context, actor auth.User, ticketID int64, legacyNumber *string) error {
-	ticket, err := s.legacyManualTicket(ctx, ticketID)
-	if err != nil {
-		return err
-	}
-	if !mayMarkLegacyLaunchManual(actor, ticket) {
-		return ErrForbidden
-	}
 	number := legacyManualNumber(legacyNumber)
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		ticket, err := legacyManualTicket(ctx, q, ticketID)
+		if err != nil {
+			return err
+		}
+		if !mayMarkLegacyLaunchManual(actor, ticket) {
+			return ErrForbidden
+		}
 		launch, err := q.GetLegacyLaunchForUpdate(ctx, ticketID)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			if !legacyLaunchable(ticket) {
 				return ErrLegacyLaunchNotLaunchable
 			}
-			_, err = q.InsertLegacyLaunchManual(ctx, db.InsertLegacyLaunchManualParams{
+			inserted, err := q.InsertLegacyLaunchManual(ctx, db.InsertLegacyLaunchManualParams{
 				TicketID: ticketID, LegacyNumber: number, MarkedByID: &actor.ID,
 			})
-			return legacyLaunchManualWriteError(err)
+			if err != nil {
+				return legacyLaunchManualWriteError(err)
+			}
+			if inserted > 0 {
+				return nil
+			}
+			// Another launch for this ticket won the race (robot, batch or
+			// individual enqueue): decide from the row that exists now.
+			launch, err = q.GetLegacyLaunchForUpdate(ctx, ticketID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrLegacyLaunchNotLaunchable
+			}
+			if err != nil {
+				return fmt.Errorf("lock legacy launch: %w", err)
+			}
+			return markLockedLegacyLaunchManual(ctx, q, ticketID, actor.ID, number, launch)
 		case err != nil:
 			return fmt.Errorf("lock legacy launch: %w", err)
-		case launch.ClaimedAt != nil:
-			return ErrLegacyLaunchInProgress
-		case launch.Status != db.LegacyLaunchStatusFailed:
-			return ErrLegacyLaunchManualRefused
 		default:
-			_, err = q.MarkLegacyLaunchManual(ctx, db.MarkLegacyLaunchManualParams{
-				TicketID: ticketID, LegacyNumber: number, MarkedByID: &actor.ID,
-			})
-			return legacyLaunchManualWriteError(err)
+			return markLockedLegacyLaunchManual(ctx, q, ticketID, actor.ID, number, launch)
 		}
 	})
-	if err != nil {
-		return err
-	}
-	return nil
 }
 
 func (s *Service) UnmarkLegacyLaunchManual(ctx context.Context, actor auth.User, ticketID int64) error {
-	ticket, err := s.legacyManualTicket(ctx, ticketID)
-	if err != nil {
-		return err
-	}
-	if !mayUndoLegacyLaunchManual(actor, ticket) {
-		return ErrForbidden
-	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		ticket, err := legacyManualTicket(ctx, q, ticketID)
+		if err != nil {
+			return err
+		}
+		if !mayUndoLegacyLaunchManual(actor, ticket) {
+			return ErrForbidden
+		}
 		launch, err := q.GetLegacyLaunchForUpdate(ctx, ticketID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrLegacyLaunchNotManual
@@ -79,19 +83,19 @@ func (s *Service) UnmarkLegacyLaunchManual(ctx context.Context, actor auth.User,
 		if launch.Status != db.LegacyLaunchStatusManual {
 			return ErrLegacyLaunchNotManual
 		}
-		deleted, err := q.DeleteLegacyLaunchManual(ctx, ticketID)
-		if err != nil {
+		if _, err := q.DeleteLegacyLaunchManual(ctx, ticketID); err != nil {
 			return fmt.Errorf("delete the manual legacy launch: %w", err)
-		}
-		if deleted == 0 {
-			return ErrLegacyLaunchNotManual
 		}
 		return nil
 	})
 }
 
-func (s *Service) legacyManualTicket(ctx context.Context, ticketID int64) (db.Ticket, error) {
-	ticket, err := db.AsTicket(s.q.GetTicket(ctx, ticketID))
+// legacyManualTicket locks the ticket inside the caller's transaction, so the
+// permission check, the eligibility check and the write see the same ticket: a
+// merge into a closed ticket that runs in between cannot leave a manual launch
+// on a ticket that is no longer resolved.
+func legacyManualTicket(ctx context.Context, q *db.Queries, ticketID int64) (db.Ticket, error) {
+	ticket, err := db.AsTicket(q.GetTicketForUpdate(ctx, ticketID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.Ticket{}, ErrNotFound
 	}
@@ -114,6 +118,25 @@ func mayMarkLegacyLaunchManual(actor auth.User, ticket db.Ticket) bool {
 func mayUndoLegacyLaunchManual(actor auth.User, ticket db.Ticket) bool {
 	return actor.HasRole(db.UserRoleAdmin) ||
 		(actor.HasRole(db.UserRoleSupervisor) && actor.CanAccessSector(ticket.SectorID))
+}
+
+// markLockedLegacyLaunchManual marks the launch the caller already locked,
+// refusing from the row itself instead of from a decision taken in Go.
+func markLockedLegacyLaunchManual(ctx context.Context, q *db.Queries, ticketID, markedBy int64, number *string, launch db.LegacyLaunch) error {
+	if launch.ClaimedAt != nil {
+		return ErrLegacyLaunchInProgress
+	}
+	switch launch.Status {
+	case db.LegacyLaunchStatusFailed:
+		_, err := q.MarkLegacyLaunchManual(ctx, db.MarkLegacyLaunchManualParams{
+			TicketID: ticketID, LegacyNumber: number, MarkedByID: &markedBy,
+		})
+		return legacyLaunchManualWriteError(err)
+	case db.LegacyLaunchStatusManual:
+		return ErrLegacyLaunchManualSet
+	default:
+		return ErrLegacyLaunchManualRefused
+	}
 }
 
 func legacyManualNumber(number *string) *string {

@@ -353,10 +353,10 @@ func (q *Queries) GetLegacyLaunchTicket(ctx context.Context, ticketID int64) (Ge
 	return i, err
 }
 
-const insertLegacyLaunchManual = `-- name: InsertLegacyLaunchManual :one
+const insertLegacyLaunchManual = `-- name: InsertLegacyLaunchManual :execrows
 insert into legacy_launches (ticket_id, status, legacy_number, marked_by_id, marked_at)
 values ($1, 'manual', $2, $3, now())
-returning ticket_id, status, legacy_number, launched_at, error_kind, error_reason, attempts, claimed_at, claim_id, next_attempt_at, created_at, marked_by_id, marked_at
+on conflict (ticket_id) do nothing
 `
 
 type InsertLegacyLaunchManualParams struct {
@@ -365,25 +365,12 @@ type InsertLegacyLaunchManualParams struct {
 	MarkedByID   *int64
 }
 
-func (q *Queries) InsertLegacyLaunchManual(ctx context.Context, arg InsertLegacyLaunchManualParams) (LegacyLaunch, error) {
-	row := q.db.QueryRow(ctx, insertLegacyLaunchManual, arg.TicketID, arg.LegacyNumber, arg.MarkedByID)
-	var i LegacyLaunch
-	err := row.Scan(
-		&i.TicketID,
-		&i.Status,
-		&i.LegacyNumber,
-		&i.LaunchedAt,
-		&i.ErrorKind,
-		&i.ErrorReason,
-		&i.Attempts,
-		&i.ClaimedAt,
-		&i.ClaimID,
-		&i.NextAttemptAt,
-		&i.CreatedAt,
-		&i.MarkedByID,
-		&i.MarkedAt,
-	)
-	return i, err
+func (q *Queries) InsertLegacyLaunchManual(ctx context.Context, arg InsertLegacyLaunchManualParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertLegacyLaunchManual, arg.TicketID, arg.LegacyNumber, arg.MarkedByID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const listFailedLegacyLaunches = `-- name: ListFailedLegacyLaunches :many

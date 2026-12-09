@@ -292,3 +292,65 @@ func TestLegacyLaunchManualMarkedAtIsTheMoment(t *testing.T) {
 		t.Fatalf("marked at = %v, want now", launch.MarkedAt)
 	}
 }
+
+// waitLegacyLaunchInsertBlocked waits until some transaction of this test
+// database is waiting for a lock, which is the mark stuck on the insert while
+// another launch for the same ticket is still uncommitted.
+func waitLegacyLaunchInsertBlocked(t *testing.T, e *testEnv) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting bool
+		if err := e.Pool.QueryRow(t.Context(), `
+			select exists (
+				select 1
+				from pg_locks l
+				join pg_stat_activity a on a.pid = l.pid
+				where not l.granted and a.datname = current_database()
+			)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the mark never reached the insert of the launch")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestLegacyLaunchManualRefusesTheLaunchCreatedDuringTheMark(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	e := c.e
+	ctx := t.Context()
+
+	// A launch that another path (robot, batch or individual enqueue) created
+	// and has not committed yet: the mark reads no row and races the insert.
+	tx, err := e.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "insert into legacy_launches (ticket_id, status) values ($1, 'pending')", c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	mark := make(chan response, 1)
+	go func() {
+		mark <- e.markLegacyLaunchManual(c.ticket.ID, c.anaToken, map[string]any{"legacyNumber": "7300"})
+	}()
+	waitLegacyLaunchInsertBlocked(t, e)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := <-mark
+	if resp.Status != http.StatusConflict {
+		t.Fatalf("mark that lost the insert race: status %d, body %v, want 409", resp.Status, resp.Body)
+	}
+	launch, ok := e.legacyLaunch(c.ticket.ID)
+	if !ok || launch.Status != db.LegacyLaunchStatusPending || launch.LegacyNumber != nil || launch.MarkedByID != nil {
+		t.Fatalf("launch after the refused mark = %+v, want the pending launch untouched", launch)
+	}
+}

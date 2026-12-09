@@ -27,6 +27,15 @@ const (
 	msgLegacyLaunchManualSet     = "Este atendimento está marcado como Lançado manualmente. Desfaça a marcação para enviá-lo."
 )
 
+// legacyLaunchMarkedBy builds the reference to who marked the launch, used by
+// the listing and the detail screens.
+func legacyLaunchMarkedBy(id *int64, name *string) *httpx.Ref {
+	if id == nil || name == nil {
+		return nil
+	}
+	return &httpx.Ref{ID: *id, Name: *name}
+}
+
 func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
 	if raw == "" {
 		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchSinceRequired)
@@ -193,6 +202,8 @@ func (h *Handler) markLegacyLaunchManual(w http.ResponseWriter, r *http.Request)
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchManualRefused):
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualRefused)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchManualSet):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualSet)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchNumberTaken):
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNumberTaken)
 	default:

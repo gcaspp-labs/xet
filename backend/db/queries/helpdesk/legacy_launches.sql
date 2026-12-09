@@ -95,10 +95,10 @@ where ticket_id = @ticket_id
   and status = 'failed'
   and claimed_at is null;
 
--- name: InsertLegacyLaunchManual :one
+-- name: InsertLegacyLaunchManual :execrows
 insert into legacy_launches (ticket_id, status, legacy_number, marked_by_id, marked_at)
 values (@ticket_id, 'manual', sqlc.narg('legacy_number'), @marked_by_id, now())
-returning *;
+on conflict (ticket_id) do nothing;
 
 -- name: MarkLegacyLaunchManual :one
 update legacy_launches
