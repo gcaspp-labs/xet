@@ -537,6 +537,7 @@ function StatusFooter({ state, label }: { state: OutboxState; label: string }) {
         · Entregue
       </span>
       <span
+        data-slot="message-status"
         className={cn(
           'col-start-1 row-start-1',
           state === 'failed'
@@ -818,7 +819,9 @@ function MessageBubble({
             {status && modernOutbound && state ? (
               <StatusFooter state={state} label={status.label} />
             ) : status ? (
-              <Badge tone={status.tone}>{status.label}</Badge>
+              <Badge data-slot="message-status" tone={status.tone}>
+                {status.label}
+              </Badge>
             ) : null}
             {modernOutbound &&
               (retryable ? (
