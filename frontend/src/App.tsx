@@ -58,9 +58,9 @@ export default function App() {
             <Route path="/modulos" element={<ModulesPage />} />
             <Route path="/assuntos" element={<SubjectsPage />} />
             <Route path="/conexao" element={<ConnectionPage />} />
+            <Route path="/admin/setores" element={<SectorsPage />} />
           </Route>
           <Route element={<RequireRole roles={['admin']} />}>
-            <Route path="/admin/setores" element={<SectorsPage />} />
             <Route path="/admin/usuarios" element={<UsersPage />} />
             <Route path="/admin/legado" element={<LegacyLaunchPage />} />
           </Route>

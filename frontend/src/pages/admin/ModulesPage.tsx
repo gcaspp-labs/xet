@@ -65,13 +65,13 @@ type FormValues = z.infer<typeof schema>
 function ModuleSheet({
   sectorId,
   module,
-  admin,
+  canEditLegacy,
   open,
   onOpenChange,
 }: {
   sectorId: number
   module: Module | null
-  admin: boolean
+  canEditLegacy: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -94,7 +94,7 @@ function ModuleSheet({
   })
 
   const onSubmit = handleSubmit((values) => {
-    const legacy = admin
+    const legacy = canEditLegacy
       ? {
           ...(values.legacySystem.trim() !== (current?.legacySystem ?? '')
             ? { legacySystem: values.legacySystem }
@@ -141,7 +141,7 @@ function ModuleSheet({
         <FieldError errors={[errors.name]} />
       </Field>
 
-      {admin && (
+      {canEditLegacy && (
         <Field data-invalid={!!errors.legacySystem}>
           <FieldLabel htmlFor="module-legacy">Sistema no legado</FieldLabel>
           <Input
@@ -156,7 +156,7 @@ function ModuleSheet({
           <FieldError errors={[errors.legacySystem]} />
         </Field>
       )}
-      {admin && (
+      {canEditLegacy && (
         <Field data-invalid={!!errors.legacySector}>
           <FieldLabel htmlFor="module-legacy-sector">Setor no legado</FieldLabel>
           <Input
@@ -206,6 +206,7 @@ function ModuleLegacyLine({ module }: { module: Module }) {
 export default function ModulesPage() {
   const { data: user } = useCurrentUser()
   const admin = user?.role === 'admin'
+  const canEditLegacy = user?.role === 'admin' || user?.role === 'supervisor'
   const { data: sectors = [] } = useSectors()
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
@@ -318,7 +319,7 @@ export default function ModulesPage() {
           key={sheetKey}
           sectorId={sectorId}
           module={editing}
-          admin={admin}
+          canEditLegacy={canEditLegacy}
           open={open}
           onOpenChange={setOpen}
         />
