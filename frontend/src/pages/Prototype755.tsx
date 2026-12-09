@@ -1,9 +1,8 @@
 // PROTÓTIPO #755 — descartável, não vai para a main.
 // O balão da mensagem enviada no chat de Chamados (MessageBubble `modern`) em três estados
 // (Enviando, Enviada e Falhou), sempre no mesmo formato, com o apelido em negrito no conteúdo.
-// Cada variante (A, B, C) é uma possibilidade de "fosco" para o envio e de cor para a falha.
-// A falha tem duas posições de Reenviar: A (linha a mais, como hoje) e B (ícone no canto).
-//   ?prototype=755&variant=A|B|C&reenviar=A|B&tema=claro|escuro&captura=1
+// Versão aprovada em 09/12/2026: A · Tinta suave, com o Reenviar B (ícone no canto).
+//   ?prototype=755&tema=claro|escuro&captura=1&dica=1
 // Dados fictícios (o repositório é público).
 import {
   Bell,
@@ -21,7 +20,7 @@ import {
   RotateCw,
   Tags,
 } from 'lucide-react'
-import { type CSSProperties, type ReactNode, useEffect } from 'react'
+import { type CSSProperties, type ReactNode } from 'react'
 import symbol from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo.svg'
 import symbolDark from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo-escuro.svg'
 import { Topbar } from '@/components/Topbar'
@@ -31,15 +30,11 @@ import { cn } from '@/lib/utils'
 
 // --- parâmetros -------------------------------------------------------------
 
-type Variante = 'A' | 'B' | 'C'
-type Reenviar = 'A' | 'B'
 type Tema = 'claro' | 'escuro'
 type Estado = 'enviando' | 'enviada' | 'falhou'
 type Tipo = 'texto' | 'imagem' | 'documento' | 'audio'
 
 const params = new URLSearchParams(window.location.search)
-const varianteInicial = (params.get('variant') ?? 'A') as Variante
-const reenviarInicial = (params.get('reenviar') ?? 'A') as Reenviar
 const temaInicial = (params.get('tema') ?? 'claro') as Tema
 const captura = params.get('captura') === '1'
 const dica = params.get('dica') === '1'
@@ -54,24 +49,6 @@ function trocarParam(mudancas: Record<string, string>) {
     else url.searchParams.delete(chave)
   }
   window.location.href = url.toString()
-}
-
-const variantes: Record<Variante, { nome: string; ideia: string }> = {
-  A: {
-    nome: 'A · Tinta suave',
-    ideia:
-      'Enviando: fundo azul-claro com borda azul. Falhou: fundo vermelho-claro com borda vermelha. O texto fica escuro e legível.',
-  },
-  B: {
-    nome: 'B · Translúcido',
-    ideia:
-      'Enviando: a mesma tinta do balão enviado, bem mais clara. Falhou: a tinta vermelha bem clara. Fica entre o fosco cheio e o balão normal.',
-  },
-  C: {
-    nome: 'C · Contorno',
-    ideia:
-      'Enviando: sem preenchimento, fundo do cartão só com a borda azul. Falhou: fundo do cartão com a borda vermelha. O balão fica "vazio" até a confirmação.',
-  },
 }
 
 const atendente = 'Ana Paula Souza'
@@ -107,43 +84,20 @@ const horaPorEstado: Record<Estado, string> = {
   falhou: '19:46',
 }
 
-function tomDaBolha(variante: Variante, estado: Estado) {
+// Versão aprovada: A · Tinta suave — enviando em accent-soft, falha em danger-soft.
+function tomDaBolha(estado: Estado) {
   if (estado === 'enviada') {
     return 'border-primary bg-primary text-primary-foreground'
   }
   if (estado === 'falhou') {
-    return variante === 'A'
-      ? 'border-danger bg-danger-soft text-ink'
-      : variante === 'B'
-        ? 'border-danger bg-danger/15 text-ink'
-        : 'border-danger bg-card text-ink'
+    return 'border-danger bg-danger-soft text-ink'
   }
-  return variante === 'A'
-    ? 'border-primary bg-accent-soft text-ink'
-    : variante === 'B'
-      ? 'border-primary bg-primary/20 text-ink'
-      : 'border-primary bg-card text-ink'
+  return 'border-primary bg-accent-soft text-ink'
 }
 
-function corDoRodape(variante: Variante, estado: Estado) {
-  if (estado === 'enviada') return 'text-primary-foreground'
-  // Na B o fundo translúcido não dá 4,5:1 para o ink-soft; o texto vai no ink.
-  return variante === 'B' ? 'text-ink' : 'text-ink-soft'
-}
-
-function Bolha({
-  tipo,
-  estado,
-  variante,
-  reenviar,
-}: {
-  tipo: Tipo
-  estado: Estado
-  variante: Variante
-  reenviar: Reenviar
-}) {
+function Bolha({ tipo, estado }: { tipo: Tipo; estado: Estado }) {
   const enviada = estado === 'enviada'
-  const radio = cn('mono-num caption', corDoRodape(variante, estado))
+  const radio = cn('mono-num caption', enviada ? 'text-primary-foreground' : 'text-ink-soft')
   const legenda = cn('break-words whitespace-pre-wrap', enviada ? null : 'text-ink')
   const legendaApelido = (
     <>
@@ -157,7 +111,7 @@ function Bolha({
         data-slot="message-bubble"
         className={cn(
           'relative flex w-full min-w-0 flex-col gap-1 rounded-(--radius-12) rounded-br-(--radius-6) border px-3 py-2',
-          tomDaBolha(variante, estado),
+          tomDaBolha(estado),
         )}
       >
         {/* Áudio enviado mantém a linha com o nome, decisão da #725 (o áudio não leva apelido). */}
@@ -181,12 +135,7 @@ function Bolha({
         )}
 
         {tipo === 'documento' && (
-          <div
-            className={cn(
-              'flex flex-col overflow-hidden rounded-(--radius-7) border border-line-soft text-foreground',
-              variante === 'C' && !enviada ? 'bg-muted' : 'bg-card',
-            )}
-          >
+          <div className="flex flex-col overflow-hidden rounded-(--radius-7) border border-line-soft bg-card text-foreground">
             <div className="flex items-center gap-2 px-2.5 py-2">
               <FileText strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate">boleto-iptu-2026.pdf</span>
@@ -259,57 +208,37 @@ function Bolha({
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className={radio}>{horaPorEstado[estado]}</span>
           {estado === 'enviando' && (
-            <span className={cn('caption font-medium', corDoRodape(variante, estado))}>
-              · Enviando
-            </span>
+            <span className={cn('caption font-medium', radio)}>· Enviando</span>
           )}
           {estado === 'enviada' && (
             <span className="caption font-medium text-primary-foreground">· Entregue</span>
           )}
           {estado === 'falhou' && (
             <>
-              <span
-                className={cn('caption font-medium', variante === 'B' ? 'text-ink' : 'text-danger')}
-              >
-                · Falhou
-              </span>
-              {reenviar === 'B' && (
-                <span className="group/retry relative inline-flex">
-                  <button
-                    type="button"
-                    aria-label={`Reenviar mensagem. ${motivo}`}
-                    className="-my-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-(--radius-7) text-danger hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                  >
-                    <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
-                  </button>
-                  <span
-                    role="tooltip"
-                    className={cn(
-                      'pointer-events-none absolute right-0 bottom-full z-30 mb-1 w-max max-w-64 rounded-(--radius-7) bg-foreground px-3 py-1.5 text-xs text-background',
-                      dica && tipo === 'texto'
-                        ? 'block'
-                        : 'hidden group-hover/retry:block group-focus-within/retry:block',
-                    )}
-                  >
-                    {motivo} Toque para reenviar.
-                  </span>
+              <span className="caption font-medium text-danger">· Falhou</span>
+              <span className="group/retry relative inline-flex">
+                <button
+                  type="button"
+                  aria-label={`Reenviar mensagem. ${motivo}`}
+                  className="-my-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-(--radius-7) text-danger hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                >
+                  <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+                </button>
+                <span
+                  role="tooltip"
+                  className={cn(
+                    'pointer-events-none absolute right-0 bottom-full z-30 mb-1 w-max max-w-64 rounded-(--radius-7) bg-foreground px-3 py-1.5 text-xs text-background',
+                    dica && tipo === 'texto'
+                      ? 'block'
+                      : 'hidden group-hover/retry:block group-focus-within/retry:block',
+                  )}
+                >
+                  {motivo} Toque para reenviar.
                 </span>
-              )}
+              </span>
             </>
           )}
         </div>
-
-        {estado === 'falhou' && reenviar === 'A' && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <span className={cn('caption', variante === 'B' ? 'text-ink' : 'text-danger')}>
-              {motivo}
-            </span>
-            <Button size="sm" variant="outline">
-              <RotateCw strokeWidth={1.7} aria-hidden />
-              Reenviar
-            </Button>
-          </div>
-        )}
       </div>
     </div>
   )
@@ -403,7 +332,7 @@ const estados: { estado: Estado; titulo: string; descricao: string }[] = [
   {
     estado: 'falhou',
     titulo: 'Falhou',
-    descricao: 'Outra coloração, mantendo o texto "Falhou".',
+    descricao: 'Vermelho suave, mantendo o texto "Falhou".',
   },
 ]
 
@@ -416,28 +345,6 @@ const tipos: { tipo: Tipo; rotulo: string }[] = [
 
 export default function Prototype755() {
   const tema = temaInicial
-  const variante = varianteInicial
-  const reenviar = reenviarInicial
-
-  useEffect(() => {
-    function aoTeclar(evento: KeyboardEvent) {
-      const alvo = evento.target as HTMLElement | null
-      if (
-        alvo &&
-        (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.isContentEditable)
-      ) {
-        return
-      }
-      if (evento.key !== 'ArrowLeft' && evento.key !== 'ArrowRight') return
-      const ordem: Variante[] = ['A', 'B', 'C']
-      const atual = ordem.indexOf(variante)
-      const proxima =
-        ordem[(atual + (evento.key === 'ArrowRight' ? 1 : ordem.length - 1)) % ordem.length]
-      trocarParam({ variant: proxima })
-    }
-    window.addEventListener('keydown', aoTeclar)
-    return () => window.removeEventListener('keydown', aoTeclar)
-  }, [variante])
 
   return (
     <Shell tema={tema} usuario={atendente}>
@@ -450,7 +357,7 @@ export default function Prototype755() {
       <div className="flex min-h-0 w-full flex-1 flex-col px-4 py-3 md:px-[30px] md:py-[20px]">
         <Card role="region" aria-label="Estados do balão enviado" className="min-h-0">
           <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-2">
-            <CardTitle>Estados do balão enviado — {variantes[variante].nome}</CardTitle>
+            <CardTitle>Estados do balão enviado — A · Tinta suave</CardTitle>
             <p className="caption text-ink-soft">
               Claro e escuro · o balão já sai com o apelido em negrito e não muda de tamanho ao ser
               confirmado
@@ -460,10 +367,10 @@ export default function Prototype755() {
             <p className="caption flex items-start gap-2 rounded-(--radius-7) border border-dashed border-line bg-muted px-3 py-2 text-ink-soft">
               <RotateCw strokeWidth={1.7} className="mt-0.5 size-[15px] shrink-0" aria-hidden />
               <span>
-                {variantes[variante].ideia}{' '}
-                {reenviar === 'A'
-                  ? 'Na falha, o balão cresce uma linha com o motivo e o botão Reenviar.'
-                  : 'Na falha, o Reenviar é um ícone no canto do rodapé: o balão não cresce e o motivo aparece ao passar o mouse ou tocar.'}
+                Enviando: fundo azul-claro (<code>accent-soft</code>) com borda azul. Falhou: fundo
+                vermelho-claro (<code>danger-soft</code>) com borda vermelha. Na falha, o Reenviar é
+                um ícone no canto do rodapé: o balão não cresce e o motivo aparece ao passar o mouse
+                ou tocar.
               </span>
             </p>
 
@@ -482,25 +389,17 @@ export default function Prototype755() {
                   <p className="overline mb-2 text-ink-faint">{item.rotulo}</p>
                   <div className="grid grid-cols-3 gap-4">
                     {estados.map((estado) => (
-                      <Bolha
-                        key={estado.estado}
-                        tipo={item.tipo}
-                        estado={estado.estado}
-                        variante={variante}
-                        reenviar={reenviar}
-                      />
+                      <Bolha key={estado.estado} tipo={item.tipo} estado={estado.estado} />
                     ))}
                   </div>
                 </section>
               ))}
             </div>
 
-            {reenviar === 'B' && (
-              <p className="caption mt-3 text-ink-soft">
-                No ícone do canto da falha, ao passar o mouse ou tocar:{' '}
-                <span className="text-ink">“{motivo} Toque para reenviar.”</span>
-              </p>
-            )}
+            <p className="caption mt-3 text-ink-soft">
+              No ícone do canto da falha, ao passar o mouse ou tocar:{' '}
+              <span className="text-ink">“{motivo} Toque para reenviar.”</span>
+            </p>
           </div>
         </Card>
       </div>
@@ -509,38 +408,10 @@ export default function Prototype755() {
         <div className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-(--radius-12) border border-line bg-card px-2 py-1.5 shadow-(--shadow)">
           <span className="body-strong px-2">Protótipo #755 · balão em envio</span>
           <span className="mx-1 h-5 border-l border-line" />
-          {(['A', 'B', 'C'] as const).map((valor) => (
-            <Button
-              key={valor}
-              size="sm"
-              variant={valor === variante ? 'default' : 'outline'}
-              onClick={() => trocarParam({ variant: valor })}
-            >
-              {variantes[valor].nome}
-            </Button>
-          ))}
-          <span className="mx-1 h-5 border-l border-line" />
-          <span className="caption px-1 text-ink-soft">Reenviar</span>
-          {(
-            [
-              ['A', 'A · linha com motivo'],
-              ['B', 'B · ícone no canto'],
-            ] as const
-          ).map(([valor, texto]) => (
-            <Button
-              key={valor}
-              size="sm"
-              variant={valor === reenviar ? 'default' : 'outline'}
-              onClick={() => trocarParam({ reenviar: valor, dica: '' })}
-            >
-              {texto}
-            </Button>
-          ))}
-          <span className="mx-1 h-5 border-l border-line" />
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => trocarParam({ tema: tema === 'escuro' ? 'claro' : 'escuro' })}
+            onClick={() => trocarParam({ tema: tema === 'escuro' ? 'claro' : 'escuro', dica: '' })}
           >
             {tema === 'escuro' ? 'Tema claro' : 'Tema escuro'}
           </Button>
