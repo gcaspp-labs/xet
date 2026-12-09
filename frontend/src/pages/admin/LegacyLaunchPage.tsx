@@ -104,7 +104,7 @@ function BarraAndamento({
   return (
     <div
       role="img"
-      aria-label={`${lancados} lançados, ${comErro} com erro e ${aLancar} a lançar, de ${total}`}
+      aria-label={`${lancados} lançados, ${comErro} com erro e ${aLancar} na fila, de ${total}`}
       className="flex h-2 w-full overflow-hidden rounded-(--radius-pill) bg-surface-2"
     >
       <div className="h-full bg-success" style={{ width: pct(lancados) }} />
@@ -355,7 +355,7 @@ function CartaoAndamento({
             <div className="grid grid-cols-3 gap-3">
               <Metrica rotulo="Lançado" valor={launched} cor="success" />
               <Metrica rotulo="Erro" valor={comErro} cor="danger" />
-              <Metrica rotulo="A lançar" valor={aLancar} cor="neutral" />
+              <Metrica rotulo="Na fila" valor={aLancar} cor="neutral" />
             </div>
             <BarraAndamento lancados={launched} comErro={comErro} aLancar={aLancar} total={total} />
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -575,7 +575,7 @@ function AlertaPausa({
           <AlertTitle className="body-strong">Lançamento pausado</AlertTitle>
           <AlertDescription>
             {paused.reason} em {formatDate(paused.at)} às {formatTime(paused.at)}. Nada foi perdido:
-            o que faltava continua A lançar.
+            o que faltava continua Na fila.
           </AlertDescription>
         </div>
         <Button
