@@ -376,8 +376,10 @@ test('o destino lançado manualmente não aparece como A lançar', async ({ page
 
   const sheet = sheetOf(page)
   await expect(sheet).toContainText('Lançado manualmente')
-  await expect(sheet).toContainText('nº 005100')
   await expect(sheet).not.toContainText('A lançar')
+  await sheet.getByRole('button', { name: 'Continuar' }).click()
+  await expect(sheet).toContainText('nº 005100')
+  await sheet.getByRole('button', { name: 'Editar resolução' }).click()
   await expect(sheet).toContainText('A edição não é reenviada ao 4R.')
 })
 

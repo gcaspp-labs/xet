@@ -56,7 +56,7 @@ export function MergeTargetLaunchChip({ launch }: { launch: MergeTargetLaunch })
     <Badge tone={status.tone}>
       <Icon strokeWidth={1.7} className="size-3" aria-hidden />
       {status.label}
-      {launch.status === 'launched' && launch.legacyNumber && (
+      {(launch.status === 'launched' || launch.status === 'manual') && launch.legacyNumber && (
         <span className="mono-num">nº {launch.legacyNumber}</span>
       )}
     </Badge>
