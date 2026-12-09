@@ -161,6 +161,40 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, in SectorInput)
 	return sector, nil
 }
 
+func (s *Service) SetLegacySector(ctx context.Context, actorID, id int64, value string) (db.Sector, error) {
+	legacy, err := nullable.Trimmed(value, ErrInvalidLegacy)
+	if err != nil {
+		return db.Sector{}, err
+	}
+
+	var sector db.Sector
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		before, err := q.GetSectorForUpdate(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get sector: %w", err)
+		}
+		changes := audit.Changes{}
+		changes.Set("legacy_sector", before.LegacySector, legacy)
+		if changes.Empty() {
+			sector = before
+			return nil
+		}
+		sector, err = q.SetSectorLegacySector(ctx, db.SetSectorLegacySectorParams{ID: id, LegacySector: legacy})
+		if err != nil {
+			return sectorError("set sector legacy sector", err)
+		}
+		return record(ctx, q, "sector", id, "sector_updated", &actorID, changes)
+	})
+	if err != nil {
+		return db.Sector{}, err
+	}
+	return sector, nil
+}
+
 type ModuleInput struct {
 	Name   string
 	Active bool

@@ -29,6 +29,11 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAdmin))
 		r.Post("/sectors", h.createSector)
 		r.Put("/sectors/{sectorID}", h.updateSector)
+	})
+
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin), auth.RequireSector("sectorID"))
+		r.Put("/sectors/{sectorID}/legacy-sector", h.setSectorLegacySector)
 		r.Put("/sectors/{sectorID}/modules/{moduleID}/legacy-system", h.setModuleLegacySystem)
 		r.Put("/sectors/{sectorID}/modules/{moduleID}/legacy-sector", h.setModuleLegacySector)
 	})
@@ -142,6 +147,27 @@ func (h *Handler) updateSector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sec, err := h.service.Update(r.Context(), auth.CurrentUser(r.Context()).ID, id, SectorInput(req))
+	if err != nil {
+		WriteError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toSectorResponse(sec))
+}
+
+type legacySectorRequest struct {
+	LegacySector string `json:"legacySector"`
+}
+
+func (h *Handler) setSectorLegacySector(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
+	if !ok {
+		return
+	}
+	var req legacySectorRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	sec, err := h.service.SetLegacySector(r.Context(), auth.CurrentUser(r.Context()).ID, id, req.LegacySector)
 	if err != nil {
 		WriteError(h.logger, w, r, err)
 		return

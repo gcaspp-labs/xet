@@ -115,11 +115,13 @@ func TestModuleLegacyRoutes(t *testing.T) {
 	rh := e.Sector("RH")
 	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
 	e.User("sup@exemplo.com", db.UserRoleSupervisor, &contab.ID)
+	e.User("suprh@exemplo.com", db.UserRoleSupervisor, &rh.ID)
 	e.User("agente@exemplo.com", db.UserRoleAgent, &contab.ID)
 	tokens := map[string]string{
-		"admin":      e.Login("admin@exemplo.com", testPassword),
-		"supervisor": e.Login("sup@exemplo.com", testPassword),
-		"agent":      e.Login("agente@exemplo.com", testPassword),
+		"admin":       e.Login("admin@exemplo.com", testPassword),
+		"supervisor":  e.Login("sup@exemplo.com", testPassword),
+		"otherSector": e.Login("suprh@exemplo.com", testPassword),
+		"agent":       e.Login("agente@exemplo.com", testPassword),
 	}
 
 	base := fmt.Sprintf("/api/sectors/%d/modules", contab.ID)
@@ -131,7 +133,10 @@ func TestModuleLegacyRoutes(t *testing.T) {
 	systemPath := fmt.Sprintf("%s/%d/legacy-system", base, moduleID)
 	sectorPath := fmt.Sprintf("%s/%d/legacy-sector", base, moduleID)
 
-	for who, token := range map[string]string{"supervisor": tokens["supervisor"], "agent": tokens["agent"]} {
+	for who, token := range map[string]string{
+		"agent":       tokens["agent"],
+		"otherSector": tokens["otherSector"],
+	} {
 		if resp := e.Do(http.MethodPut, systemPath, token, map[string]string{"legacySystem": "SISTEMA"}); resp.Status != http.StatusForbidden {
 			t.Errorf("%s legacy-system: status %d, want 403", who, resp.Status)
 		}
@@ -140,13 +145,13 @@ func TestModuleLegacyRoutes(t *testing.T) {
 		}
 	}
 
-	resp = e.Do(http.MethodPut, systemPath, tokens["admin"], map[string]string{"legacySystem": "  SISTEMA  "})
+	resp = e.Do(http.MethodPut, systemPath, tokens["supervisor"], map[string]string{"legacySystem": "  SISTEMA  "})
 	if resp.Status != http.StatusOK || resp.Body["legacySystem"] != "SISTEMA" {
-		t.Fatalf("set legacy system: status %d, body %v", resp.Status, resp.Body)
+		t.Fatalf("supervisor set legacy system: status %d, body %v", resp.Status, resp.Body)
 	}
-	resp = e.Do(http.MethodPut, sectorPath, tokens["admin"], map[string]string{"legacySector": " SOCIAL "})
+	resp = e.Do(http.MethodPut, sectorPath, tokens["supervisor"], map[string]string{"legacySector": " SOCIAL "})
 	if resp.Status != http.StatusOK || resp.Body["legacySector"] != "SOCIAL" {
-		t.Fatalf("set legacy sector: status %d, body %v", resp.Status, resp.Body)
+		t.Fatalf("supervisor set legacy sector: status %d, body %v", resp.Status, resp.Body)
 	}
 
 	list := e.DoList(http.MethodGet, base, tokens["supervisor"])
@@ -154,11 +159,11 @@ func TestModuleLegacyRoutes(t *testing.T) {
 		t.Fatalf("list modules: %v", list)
 	}
 
-	resp = e.Do(http.MethodPut, systemPath, tokens["admin"], map[string]string{"legacySystem": "   "})
+	resp = e.Do(http.MethodPut, systemPath, tokens["supervisor"], map[string]string{"legacySystem": "   "})
 	if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "O Sistema no legado não pode ficar em branco." {
 		t.Fatalf("blank legacy system: status %d, body %v", resp.Status, resp.Body)
 	}
-	resp = e.Do(http.MethodPut, sectorPath, tokens["admin"], map[string]string{"legacySector": "   "})
+	resp = e.Do(http.MethodPut, sectorPath, tokens["supervisor"], map[string]string{"legacySector": "   "})
 	if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "O Setor no legado do módulo não pode ficar em branco." {
 		t.Fatalf("blank module legacy sector: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -194,5 +199,78 @@ func TestModuleLegacyRoutes(t *testing.T) {
 	actions, _ := e.AuditChanges("module", moduleID)
 	if len(actions) != 5 {
 		t.Fatalf("audit actions = %v, want 5 (create, set, set, clear, clear)", actions)
+	}
+}
+
+func TestSectorLegacyRoute(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	contab := e.Sector("Contabilidade")
+	rh := e.Sector("RH")
+	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
+	e.User("sup@exemplo.com", db.UserRoleSupervisor, &contab.ID)
+	e.User("suprh@exemplo.com", db.UserRoleSupervisor, &rh.ID)
+	e.User("agente@exemplo.com", db.UserRoleAgent, &contab.ID)
+	tokens := map[string]string{
+		"admin":       e.Login("admin@exemplo.com", testPassword),
+		"supervisor":  e.Login("sup@exemplo.com", testPassword),
+		"otherSector": e.Login("suprh@exemplo.com", testPassword),
+		"agent":       e.Login("agente@exemplo.com", testPassword),
+	}
+
+	path := fmt.Sprintf("/api/sectors/%d/legacy-sector", contab.ID)
+	resp := e.Do(http.MethodPut, path, tokens["supervisor"], map[string]string{"legacySector": "  CONTABILIDADE  "})
+	if resp.Status != http.StatusOK || resp.Body["legacySector"] != "CONTABILIDADE" {
+		t.Fatalf("supervisor set legacy sector: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp.Body["name"] != "Contabilidade" {
+		t.Fatalf("supervisor changed the name: %v", resp.Body["name"])
+	}
+
+	other := fmt.Sprintf("/api/sectors/%d/legacy-sector", rh.ID)
+	for who, tc := range map[string]struct{ path, token string }{
+		"otherSector": {other, tokens["supervisor"]},
+		"agent":       {path, tokens["agent"]},
+		"otherAgent":  {other, tokens["agent"]},
+	} {
+		if resp := e.Do(http.MethodPut, tc.path, tc.token, map[string]string{"legacySector": "X"}); resp.Status != http.StatusForbidden {
+			t.Errorf("%s legacy-sector: status %d, want 403", who, resp.Status)
+		}
+	}
+
+	if resp := e.Do(http.MethodPut, path, tokens["supervisor"], map[string]string{"legacySector": "   "}); resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "O Setor no legado não pode ficar em branco." {
+		t.Fatalf("blank legacy sector: status %d, body %v", resp.Status, resp.Body)
+	}
+	if stored := legacySectorOf(t, e, contab.ID); stored == nil || *stored != "CONTABILIDADE" {
+		t.Fatalf("legacy sector after the refused blank = %v, want CONTABILIDADE", stored)
+	}
+
+	resp = e.Do(http.MethodPut, fmt.Sprintf("/api/sectors/%d/legacy-sector", 999999), tokens["admin"], map[string]string{"legacySector": "X"})
+	if resp.Status != http.StatusNotFound {
+		t.Fatalf("unknown sector: status %d, want 404", resp.Status)
+	}
+
+	resp = e.Do(http.MethodPut, path, tokens["admin"], map[string]string{"legacySector": ""})
+	if resp.Status != http.StatusOK || resp.Body["legacySector"] != nil {
+		t.Fatalf("admin clear legacy sector: status %d, body %v", resp.Status, resp.Body)
+	}
+	if stored := legacySectorOf(t, e, contab.ID); stored != nil {
+		t.Fatalf("stored legacy sector after clearing = %v, want null", stored)
+	}
+
+	actions, changes := e.AuditChanges("sector", contab.ID)
+	if len(actions) != 2 || actions[0] != "sector_updated" || actions[1] != "sector_updated" {
+		t.Fatalf("audit actions: %v", actions)
+	}
+	if set := changes[0]["legacy_sector"]; set["from"] != nil || set["to"] != "CONTABILIDADE" {
+		t.Fatalf("set audit legacy_sector: %v", set)
+	}
+	if clear := changes[1]["legacy_sector"]; clear["from"] != "CONTABILIDADE" || clear["to"] != nil {
+		t.Fatalf("clear audit legacy_sector: %v", clear)
+	}
+
+	list := e.DoList(http.MethodGet, "/api/sectors", tokens["supervisor"])
+	if len(list) != 1 || list[0]["id"] != float64(contab.ID) {
+		t.Fatalf("supervisor list: %v", list)
 	}
 }

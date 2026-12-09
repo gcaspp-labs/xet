@@ -27,3 +27,9 @@ returning *;
 -- name: ListActiveSectorIDs :many
 select id from sectors
 where id = any(@ids::bigint[]) and active;
+
+-- name: SetSectorLegacySector :one
+update sectors
+set legacy_sector = @legacy_sector
+where id = @id
+returning *;
