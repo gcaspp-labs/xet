@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype770 from '@/pages/Prototype770'
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
@@ -41,6 +42,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #770: Sistema legado nos três perfis, filtro e Lançado manualmente (#765).
+  if (new URLSearchParams(window.location.search).get('prototype') === '770') {
+    return <Prototype770 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
