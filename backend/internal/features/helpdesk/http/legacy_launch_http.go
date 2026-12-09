@@ -19,7 +19,7 @@ const (
 	msgLegacyLaunchNotLaunchable = "Este chamado não pode ser lançado no sistema legado."
 	msgLegacyLaunchLaunched      = "Este chamado já foi lançado no sistema legado."
 	msgLegacyLaunchNeedsRetry    = "O lançamento está com erro. Use Tentar de novo."
-	msgLegacyLaunchWillRetry     = "O lançamento está com erro e será tentado de novo automaticamente."
+	msgLegacyLaunchWillRetry     = "O lançamento está com erro e será tentado de novo automaticamente. Se preferir, use Tentar de novo."
 	msgLegacyLaunchInProgress    = "Este chamado está sendo lançado no sistema legado agora. Tente de novo em alguns minutos."
 )
 

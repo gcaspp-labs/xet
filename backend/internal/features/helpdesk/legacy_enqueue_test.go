@@ -270,7 +270,7 @@ func TestEnqueueLegacyLaunchRefusesLaunchedFailedAndClaimed(t *testing.T) {
 		before, _ := e.legacyLaunch(c.ticket.ID)
 
 		resp := e.enqueueLegacyLaunch(c.ticket.ID, c.adminToken)
-		if resp.Status != http.StatusConflict || resp.Body["error"] != "O lançamento está com erro e será tentado de novo automaticamente." {
+		if resp.Status != http.StatusConflict || resp.Body["error"] != "O lançamento está com erro e será tentado de novo automaticamente. Se preferir, use Tentar de novo." {
 			t.Fatalf("enqueue of the transient failure: status %d, body %v", resp.Status, resp.Body)
 		}
 		after, _ := e.legacyLaunch(c.ticket.ID)
