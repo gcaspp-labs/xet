@@ -610,18 +610,33 @@ for (const theme of ['light', 'dark'] as const) {
     await page.waitForTimeout(1200)
     await page.getByRole('button', { name: 'Concluir gravação' }).click()
     await page.getByRole('button', { name: 'Enviar áudio' }).click()
-    await expect(
-      page
-        .getByRole('listitem', { name: 'Mensagem enviada' })
-        .getByRole('group', { name: 'Áudio' }),
-    ).toBeVisible({ timeout: 15000 })
+    const outbound = page.getByRole('listitem', { name: 'Mensagem enviada' })
+    const statuses = outbound.locator('[data-slot="message-status"]')
+    const audio = outbound.filter({ has: page.getByRole('group', { name: 'Áudio' }) })
+    await expect(audio).toBeVisible({ timeout: 15000 })
+    // O envio otimista mostra "Enviando" até o POST terminar e "Enviada", "Entregue" ou "Lida"
+    // depois. Esperar o estado final do áudio (e dos envios anteriores) evita derrubar o setor
+    // com a requisição ainda em andamento, sem sleep fixo. O estado é lido só no elemento de
+    // status do balão, nunca no texto da mensagem.
+    await expect(audio.locator('[data-slot="message-status"]')).toHaveText(
+      /Enviada|Entregue|Lida/,
+      { timeout: 15000 },
+    )
+    await expect
+      .poll(
+        async () =>
+          (await statuses.allTextContents()).filter((text) => /Enviando|Falhou/.test(text)).length,
+        { timeout: 15000 },
+      )
+      .toBe(0)
     await expectContrast(page, 'áudio enviado')
     expect(
       (await page.request.post(`/api/test/messaging/sectors/${sector.id}/drop`)).ok(),
     ).toBeTruthy()
     await page.getByRole('textbox', { name: 'Mensagem' }).fill('Teste de falha')
     await page.getByRole('button', { name: 'Enviar mensagem' }).click()
-    await expect(page.getByText('Número do setor desconectado.')).toBeVisible()
+    const failed = outbound.filter({ hasText: 'Teste de falha' })
+    await expect(failed.getByText('Número do setor desconectado.')).toBeVisible()
     await expectContrast(page, 'falha no envio')
     expect(
       await contrastOf(page, '[aria-label="Mensagem recebida"] [data-slot="message-bubble"]'),

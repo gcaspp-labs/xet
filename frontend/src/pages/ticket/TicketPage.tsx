@@ -692,11 +692,16 @@ function MessageBubble({
             )}
             {status &&
               (modern && outbound ? (
-                <span className="caption font-medium text-primary-foreground">
+                <span
+                  data-slot="message-status"
+                  className="caption font-medium text-primary-foreground"
+                >
                   · {status.label}
                 </span>
               ) : (
-                <Badge tone={status.tone}>{status.label}</Badge>
+                <Badge data-slot="message-status" tone={status.tone}>
+                  {status.label}
+                </Badge>
               ))}
           </div>
           {message.status === 'failed' && !message.deletion && (
