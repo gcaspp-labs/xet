@@ -165,8 +165,26 @@ await journey('reply', async (t) => {
     await agentPage.getByRole('button', { name: 'Enviar mensagem' }).click()
     const message = sent('Mensagem com o número caído')
     await expect(message).toContainText('Falhou')
-    await expect(message).toContainText('Número do setor desconectado.')
+    const retry = message.getByRole('button', { name: 'Reenviar' })
+    await expect(retry).toHaveAccessibleName('Reenviar. Número do setor desconectado.')
+    await retry.hover()
+    await expect(
+      agentPage.getByText('Número do setor desconectado. Toque para reenviar.'),
+    ).toBeVisible()
     await t.shot(agentPage, 'mensagem-falhou')
+
+    const supervisorMessage = supervisorConversation
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Mensagem com o número caído' })
+    await expect(supervisorMessage).toContainText('Falhou')
+    const reason = supervisorMessage.getByRole('img', {
+      name: 'Falhou. Número do setor desconectado.',
+    })
+    await expect(reason).toBeVisible()
+    await expect(supervisorMessage.getByRole('button', { name: 'Reenviar' })).toHaveCount(0)
+    await reason.hover()
+    await expect(supervisorPage.getByText('Número do setor desconectado.')).toBeVisible()
+    await t.shot(supervisorPage, 'supervisor-ve-motivo')
   })
 
   await t.step('Com o número de volta, o responsável reenvia sem duplicar', async () => {

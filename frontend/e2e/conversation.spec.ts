@@ -274,7 +274,10 @@ test('mensagem que falhou é reenviada pelo responsável', async ({ page, reques
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Bom dia' })
   await expect(message).toContainText('Falhou')
-  await expect(message).toContainText('Número do setor desconectado.')
+  const retry = message.getByRole('button', { name: 'Reenviar' })
+  await expect(retry).toHaveAccessibleName('Reenviar. Número do setor desconectado.')
+  await retry.hover()
+  await expect(page.getByText('Número do setor desconectado. Toque para reenviar.')).toBeVisible()
 
   await connectSector(baseURL!, sector.id)
   await message.getByRole('button', { name: 'Reenviar' }).click()
@@ -345,6 +348,208 @@ test('três Enteres seguidos mostram três balões Enviando, na ordem e com iden
   expect(new Set(requests.map((request) => request.clientRequestId)).size).toBe(3)
 })
 
+test('o balão em envio já tem o apelido e continua o mesmo nó, sem mudar de tamanho, na confirmação', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Vera Envio ${unique().id}`
+  const { phone: vera } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: vera,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, vera)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    await gate
+    await route.continue()
+  })
+
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Bom dia, pessoal')
+  await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
+  const bubble = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Bom dia, pessoal' })
+  const box = bubble.locator('[data-slot="message-bubble"]')
+  await expect(box).toHaveAttribute('data-state', 'sending')
+  await expect(box).toHaveClass(/border-primary/)
+  await expect(box).toHaveClass(/bg-accent-soft/)
+  await expect(bubble).toContainText('· Enviando')
+  await expect(bubble.locator('strong').first()).toHaveText(`${agentDisplayName(agent)}:`)
+  const before = await box.boundingBox()
+  await box.evaluate((element) => element.setAttribute('data-e2e', 'pinned'))
+
+  release()
+  await expect(box).toHaveAttribute('data-state', 'sent', { timeout: 15000 })
+  await expect(box).toHaveClass(/border-primary/)
+  await expect(box).toHaveClass(/bg-primary/)
+  await expect(box).toHaveAttribute('data-e2e', 'pinned')
+  await expect(bubble).toContainText('Enviada')
+  await expect(bubble.locator('strong').first()).toHaveText(`${agentDisplayName(agent)}:`)
+  const after = await box.boundingBox()
+  expect(after?.width).toBe(before?.width)
+  expect(after?.height).toBe(before?.height)
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
+      hasText: 'Bom dia, pessoal',
+    }),
+  ).toHaveCount(1)
+})
+
+test('o motivo do Reenviar aparece no tooltip ao passar o mouse, no foco de teclado e no toque', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Tina Dica ${unique().id}`
+  const { phone: tina } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: tina,
+    contactName,
+    body: 'Olá',
+  })
+
+  const failPost = async (target: Page) => {
+    await target.route('**/api/tickets/*/messages', async (route) => {
+      if (route.request().method() !== 'POST') {
+        await route.continue()
+        return
+      }
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Não foi possível enviar agora.' }),
+      })
+    })
+  }
+  const reason = 'Não foi possível enviar agora. Toque para reenviar.'
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, tina)
+  await failPost(page)
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Falha com dica')
+  await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const bubble = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Falha com dica' })
+  await expect(bubble).toContainText('Falhou')
+  const failedBox = bubble.locator('[data-slot="message-bubble"]')
+  await expect(failedBox).toHaveAttribute('data-state', 'failed')
+  await expect(failedBox).toHaveClass(/border-danger/)
+  await expect(failedBox).toHaveClass(/bg-danger-soft/)
+  const retry = bubble.getByRole('button', { name: 'Reenviar' })
+  await expect(retry).toHaveAccessibleName('Reenviar. Não foi possível enviar agora.')
+
+  await retry.hover()
+  await expect(page.getByText(reason)).toBeVisible()
+  await page.mouse.move(0, 0)
+  await expect(page.getByText(reason)).toHaveCount(0)
+  await retry.focus()
+  await expect(page.getByText(reason)).toBeVisible()
+  await page.keyboard.press('Escape')
+  const ticketUrl = page.url()
+
+  const touchContext = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  })
+  const touchPage = await touchContext.newPage()
+  await signIn(touchPage, agent, userPassword)
+  await touchPage.goto(ticketUrl)
+  const touchConversation = touchPage.getByRole('region', { name: 'Conversa', exact: true })
+  await expect(touchConversation).toBeVisible()
+  await failPost(touchPage)
+  await touchPage.getByRole('textbox', { name: 'Mensagem' }).fill('Falha no toque')
+  await touchPage.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
+  const touchBubble = touchConversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Falha no toque' })
+  await expect(touchBubble).toContainText('Falhou')
+  await touchBubble.getByRole('button', { name: 'Reenviar' }).tap()
+  await expect(touchPage.getByText(reason)).toBeVisible()
+  await touchContext.close()
+})
+
+test('quem só pode ler vê o motivo da falha no ícone, sem a ação de reenviar', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const colleague = await seedColleague(baseURL!, sector.id)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Rita Leitura ${unique().id}`
+  const { phone: rita } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: rita,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, rita)
+  await phone(request, sector.id, 'drop')
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Falha para quem só lê')
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+  await expect(
+    page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
+      hasText: 'Falha para quem só lê',
+    }),
+  ).toContainText('Falhou')
+  const ticketUrl = page.url()
+
+  const readerContext = await browser.newContext()
+  const readerPage = await readerContext.newPage()
+  await signIn(readerPage, colleague.email, userPassword)
+  await readerPage.goto(ticketUrl)
+  const conversation = readerPage.getByRole('region', { name: 'Conversa', exact: true })
+  const bubble = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Falha para quem só lê' })
+  await expect(bubble).toContainText('Falhou')
+  const failedBox = bubble.locator('[data-slot="message-bubble"]')
+  await expect(failedBox).toHaveAttribute('data-state', 'failed')
+  await expect(failedBox).toHaveClass(/border-danger/)
+  await expect(failedBox).toHaveClass(/bg-danger-soft/)
+  await expect(bubble.getByRole('button', { name: 'Reenviar' })).toHaveCount(0)
+  const icon = bubble.getByRole('img', { name: 'Falhou. Número do setor desconectado.' })
+  await expect(icon).toBeVisible()
+
+  await icon.hover()
+  await expect(readerPage.getByText('Número do setor desconectado.')).toBeVisible()
+  await readerPage.mouse.move(0, 0)
+  await expect(readerPage.getByText('Número do setor desconectado.')).toHaveCount(0)
+  await icon.focus()
+  await expect(readerPage.getByText('Número do setor desconectado.')).toBeVisible()
+  await readerPage.keyboard.press('Escape')
+  await readerContext.close()
+})
+
 test('envio que falha fica no balão, volta ao recarregar e reenvia o mesmo identificador', async ({
   page,
   request,
@@ -395,7 +600,9 @@ test('envio que falha fica no balão, volta ao recarregar e reenvia o mesmo iden
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Texto que não saiu' })
   await expect(message).toContainText('Falhou')
-  await expect(message).toContainText('Não foi possível enviar agora.')
+  await expect(message.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
+    'Reenviar. Não foi possível enviar agora.',
+  )
   await expect(message.getByRole('button', { name: 'Reenviar' })).toBeVisible()
 
   await page.reload()
@@ -553,7 +760,9 @@ test('arquivo que espera a vez na fila sobrevive ao recarregar e reenvia o mesmo
 
   await expect(queued).toContainText('Falhou')
   await expect(queued.getByRole('button', { name: 'Reenviar' })).toBeVisible()
-  await expect(queued).not.toContainText('O arquivo guardado não está mais disponível')
+  await expect(queued.getByRole('button', { name: 'Reenviar' })).not.toHaveAccessibleName(
+    /arquivo guardado não está mais disponível/,
+  )
 
   await queued.getByRole('button', { name: 'Reenviar' }).click()
   await expect(queued).toContainText('Enviada', { timeout: 15000 })
@@ -1206,7 +1415,9 @@ test('envio que falha não devolve o texto e o balão fica no chamado', async ({
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Texto que não saiu' })
   await expect(failed).toContainText('Falhou')
-  await expect(failed).toContainText('Não foi possível enviar agora.')
+  await expect(failed.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
+    'Reenviar. Não foi possível enviar agora.',
+  )
   await expect(failed.getByRole('button', { name: 'Reenviar' })).toBeVisible()
   await expect.poll(drafts).toHaveLength(0)
   await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
@@ -1276,7 +1487,9 @@ test('falha de envio de outro chamado não aparece no chamado aberto', async ({
   await failedResponse
 
   await expect.poll(drafts).toHaveLength(0)
-  await expect(page.getByText('Não foi possível enviar agora.')).toHaveCount(0)
+  await expect(
+    page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: 'Falhou' }),
+  ).toHaveCount(0)
   await expect(field).toHaveValue('')
 
   await open(first)
@@ -1284,7 +1497,9 @@ test('falha de envio de outro chamado não aparece no chamado aberto', async ({
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Mensagem do chamado que falha' })
   await expect(failed).toContainText('Falhou')
-  await expect(failed).toContainText('Não foi possível enviar agora.')
+  await expect(failed.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
+    'Reenviar. Não foi possível enviar agora.',
+  )
   await expect(failed.getByRole('button', { name: 'Reenviar' })).toBeVisible()
   await expect(field).toHaveValue('')
 })

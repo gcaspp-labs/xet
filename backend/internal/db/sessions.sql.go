@@ -82,7 +82,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) error {
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
-select u.id, u.name, u.email, u.role, u.sector_id, s.expires_at
+select u.id, u.name, u.nickname, u.email, u.role, u.sector_id, s.expires_at
 from sessions s
 join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.active
@@ -91,6 +91,7 @@ where s.token_hash = $1 and s.expires_at > now() and u.active
 type GetSessionUserRow struct {
 	ID        int64
 	Name      string
+	Nickname  string
 	Email     string
 	Role      UserRole
 	SectorID  *int64
@@ -103,6 +104,7 @@ func (q *Queries) GetSessionUser(ctx context.Context, tokenHash string) (GetSess
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Nickname,
 		&i.Email,
 		&i.Role,
 		&i.SectorID,
@@ -118,7 +120,7 @@ with touched as (
     where token_hash = $2 and expires_at > now()
     returning user_id, expires_at
 )
-select u.id, u.name, u.email, u.role, u.sector_id, touched.expires_at
+select u.id, u.name, u.nickname, u.email, u.role, u.sector_id, touched.expires_at
 from touched
 join users u on u.id = touched.user_id
 where u.active
@@ -132,6 +134,7 @@ type TouchSessionParams struct {
 type TouchSessionRow struct {
 	ID        int64
 	Name      string
+	Nickname  string
 	Email     string
 	Role      UserRole
 	SectorID  *int64
@@ -144,6 +147,7 @@ func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (Tou
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Nickname,
 		&i.Email,
 		&i.Role,
 		&i.SectorID,

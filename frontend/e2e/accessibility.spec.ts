@@ -636,7 +636,10 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('textbox', { name: 'Mensagem' }).fill('Teste de falha')
     await page.getByRole('button', { name: 'Enviar mensagem' }).click()
     const failed = outbound.filter({ hasText: 'Teste de falha' })
-    await expect(failed.getByText('Número do setor desconectado.')).toBeVisible()
+    const retry = failed.getByRole('button', { name: 'Reenviar' })
+    await expect(retry).toHaveAccessibleName('Reenviar. Número do setor desconectado.')
+    await retry.hover()
+    await expect(page.getByText('Número do setor desconectado. Toque para reenviar.')).toBeVisible()
     await expectContrast(page, 'falha no envio')
     expect(
       await contrastOf(page, '[aria-label="Mensagem recebida"] [data-slot="message-bubble"]'),

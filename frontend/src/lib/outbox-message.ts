@@ -3,10 +3,17 @@ import type { Message, MessageStatus } from '@/lib/conversation'
 import type { OutboxItem } from '@/lib/message-outbox'
 import type { MessageType } from '@/lib/tickets'
 
+export function formatNickname(nickname: string, body: string) {
+  if (body.trim() === '') {
+    return `*${nickname}:*`
+  }
+  return `*${nickname}:*\n${body}`
+}
+
 export function outboxMessage(
   item: OutboxItem,
   ticketId: number,
-  user: Pick<User, 'id' | 'name'>,
+  user: Pick<User, 'id' | 'name' | 'nickname'>,
   quotedMessages: Map<number, Message>,
 ): Message {
   const type: MessageType =
@@ -33,7 +40,7 @@ export function outboxMessage(
     direction: 'outbound',
     origin: 'agent',
     type,
-    body: type === 'audio' ? null : item.body,
+    body: type === 'audio' ? null : formatNickname(user.nickname, item.body),
     status,
     failureReason: item.failureReason,
     sentAt: item.createdAt,

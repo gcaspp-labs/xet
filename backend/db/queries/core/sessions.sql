@@ -13,7 +13,7 @@ with touched as (
     where token_hash = @token_hash and expires_at > now()
     returning user_id, expires_at
 )
-select u.id, u.name, u.email, u.role, u.sector_id, touched.expires_at
+select u.id, u.name, u.nickname, u.email, u.role, u.sector_id, touched.expires_at
 from touched
 join users u on u.id = touched.user_id
 where u.active;
@@ -31,7 +31,7 @@ delete from sessions
 where user_id = @user_id and token_hash <> @token_hash;
 
 -- name: GetSessionUser :one
-select u.id, u.name, u.email, u.role, u.sector_id, s.expires_at
+select u.id, u.name, u.nickname, u.email, u.role, u.sector_id, s.expires_at
 from sessions s
 join users u on u.id = s.user_id
 where s.token_hash = @token_hash and s.expires_at > now() and u.active;

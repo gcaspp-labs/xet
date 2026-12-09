@@ -39,6 +39,7 @@ import {
   type DragEvent,
   type MutableRefObject,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   type TouchEvent,
   type WheelEvent,
@@ -133,9 +134,10 @@ import {
   clearTicketOutbox,
   deleteOutbox,
   isLocalEcho,
-  pruneConfirmed,
+  releaseConfirmed,
   retryOutbox,
   sendNow,
+  syncConfirmed,
   useOutbox,
 } from '@/lib/message-outbox'
 import { outboxMessage } from '@/lib/outbox-message'
@@ -144,6 +146,7 @@ import { cn } from '@/lib/utils'
 import NotFoundPage from '@/pages/NotFoundPage'
 import { ImageViewer } from '@/pages/ticket/ImageViewer'
 import { useTicketView } from '@/pages/ticket/useTicketView'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 const messageStatusLabels: Record<
   MessageStatus,
@@ -199,16 +202,17 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
   if (!message.media) {
     return null
   }
-  const src = localSrc ?? `/api/media/${message.media.id}`
+  const serverSrc = `/api/media/${message.media.id}`
+  const src = localSrc ?? serverSrc
+  const actionSrc = message.media.id > 0 ? serverSrc : src
+  const downloadHref =
+    message.media.id > 0 ? `${serverSrc}?download=1` : (localSrc ?? `${serverSrc}?download=1`)
   switch (message.type) {
     case 'image':
       return (
         <ImageViewer
           src={src}
-          download={{
-            href: localSrc ?? `${src}?download=1`,
-            name: imageDownloadName(message.media),
-          }}
+          download={{ href: downloadHref, name: imageDownloadName(message.media) }}
         />
       )
     case 'sticker':
@@ -261,7 +265,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
       <div className="flex items-stretch border-t border-line-soft">
         {playable && (
           <a
-            href={src}
+            href={actionSrc}
             target="_blank"
             rel="noopener"
             aria-label={`Visualizar ${fileName}`}
@@ -273,7 +277,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
           </a>
         )}
         <a
-          href={localSrc ?? `${src}?download=1`}
+          href={downloadHref}
           download={fileName}
           aria-label={`Baixar ${fileName}`}
           title={fileName}
@@ -513,6 +517,112 @@ function quotedOf(message: Message, byId: Map<number, Message>) {
   return message.quote?.messageId != null ? byId.get(message.quote.messageId) : undefined
 }
 
+type OutboxState = 'sending' | 'sent' | 'failed'
+
+const outboxStates: Record<MessageStatus, OutboxState> = {
+  pending: 'sending',
+  sent: 'sent',
+  delivered: 'sent',
+  read: 'sent',
+  failed: 'failed',
+}
+
+function StatusFooter({ state, label }: { state: OutboxState; label: string }) {
+  return (
+    <span className="grid caption font-medium">
+      <span aria-hidden className="invisible col-start-1 row-start-1">
+        · Enviando
+      </span>
+      <span aria-hidden className="invisible col-start-1 row-start-1">
+        · Entregue
+      </span>
+      <span
+        data-slot="message-status"
+        className={cn(
+          'col-start-1 row-start-1',
+          state === 'failed'
+            ? 'text-danger'
+            : state === 'sent'
+              ? 'text-primary-foreground'
+              : 'text-ink-soft',
+        )}
+      >
+        · {label}
+      </span>
+    </span>
+  )
+}
+
+function RetryIconSlot() {
+  return <span aria-hidden className="-my-2 size-8 shrink-0" />
+}
+
+function useTouchTooltip() {
+  const [open, setOpen] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'touch') return
+    setOpen(true)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setOpen(false), 4000)
+  }
+  return { open, setOpen, onPointerDown }
+}
+
+function FailureIcon({
+  reason,
+  onRetry,
+  retrying = false,
+  tooltip,
+}: {
+  reason: string | null
+  onRetry?: () => void
+  retrying?: boolean
+  tooltip: ReturnType<typeof useTouchTooltip>
+}) {
+  return (
+    <Tooltip open={tooltip.open} onOpenChange={tooltip.setOpen}>
+      <TooltipTrigger
+        delay={0}
+        closeOnClick={false}
+        render={
+          onRetry ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={reason ? `Reenviar. ${reason}` : 'Reenviar'}
+              disabled={retrying}
+              onClick={onRetry}
+              onPointerDown={tooltip.onPointerDown}
+              className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
+            >
+              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+            </Button>
+          ) : (
+            <span
+              role="img"
+              tabIndex={0}
+              aria-label={reason ? `Falhou. ${reason}` : 'Falhou'}
+              onPointerDown={tooltip.onPointerDown}
+              className="-my-2 grid size-8 shrink-0 place-items-center rounded-(--radius-7) text-danger outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            >
+              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+            </span>
+          )
+        }
+      />
+      <TooltipContent>
+        {onRetry
+          ? reason
+            ? `${reason} Toque para reenviar.`
+            : 'Toque para reenviar.'
+          : (reason ?? 'Falhou')}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 function MessageBubble({
   message,
   canRetry,
@@ -550,6 +660,12 @@ function MessageBubble({
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
+  const state = outbound && message.status ? outboxStates[message.status] : null
+  const modernOutbound = modern && outbound && state !== null
+  const onPrimary = modernOutbound && state === 'sent'
+  const retryable =
+    modernOutbound && state === 'failed' && !message.deletion && message.origin === 'agent'
+  const failureTooltip = useTouchTooltip()
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
     message.origin === 'phone'
@@ -561,7 +677,7 @@ function MessageBubble({
     outbound && message.origin === 'agent' ? message.body?.match(/^\*([^*\n]+:)\*(?:\n|$)/) : null
   const hasMenu =
     !!onEdit && !!onDelete && !hidden && !message.deletion && message.origin === 'agent'
-  const mutedTone = modern && outbound ? 'text-primary-foreground' : 'text-ink-soft'
+  const mutedTone = onPrimary ? 'text-primary-foreground' : 'text-ink-soft'
   const preview = !hidden && !outbound ? message.preview : null
   const documentCard = !hidden && message.type === 'document' && message.media !== null
   const wide =
@@ -588,13 +704,21 @@ function MessageBubble({
       >
         <div
           data-slot="message-bubble"
+          data-state={modernOutbound ? state : undefined}
           className={cn(
             'flex min-w-0 flex-col gap-1 rounded-(--radius-12) border',
             wide ? 'w-[21.5rem] max-w-full' : null,
             message.type === 'contact' && !hidden ? 'p-2' : 'px-3 py-2',
             modern
               ? outbound
-                ? 'rounded-br-(--radius-6) border-primary bg-primary text-primary-foreground'
+                ? cn(
+                    'rounded-br-(--radius-6)',
+                    state === 'failed'
+                      ? 'border-danger bg-danger-soft text-ink'
+                      : state === 'sending'
+                        ? 'border-primary bg-accent-soft text-ink'
+                        : 'border-primary bg-primary text-primary-foreground',
+                  )
                 : 'rounded-bl-(--radius-6) border-line bg-card'
               : outbound
                 ? 'border-accent-soft bg-accent-soft'
@@ -605,7 +729,7 @@ function MessageBubble({
             <p
               className={cn(
                 'caption font-medium',
-                modern && outbound ? 'text-primary-foreground' : 'text-ink-soft',
+                onPrimary ? 'text-primary-foreground' : 'text-ink-soft',
               )}
             >
               {author}
@@ -616,7 +740,7 @@ function MessageBubble({
             <QuoteBlock
               quote={message.quote}
               quoted={quoted}
-              onPrimary={modern && outbound}
+              onPrimary={onPrimary}
               hideDeleted={hideDeleted}
             />
           )}
@@ -676,7 +800,9 @@ function MessageBubble({
               className={cn(
                 'mono-num caption',
                 modern && outbound
-                  ? 'text-primary-foreground'
+                  ? onPrimary
+                    ? 'text-primary-foreground'
+                    : 'text-ink-soft'
                   : modern
                     ? 'text-ink-soft'
                     : 'text-ink-faint',
@@ -690,31 +816,29 @@ function MessageBubble({
             {message.deletion && !hidden && (
               <span className={cn('caption font-medium', mutedTone)}>· Excluída</span>
             )}
-            {status &&
-              (modern && outbound ? (
-                <span
-                  data-slot="message-status"
-                  className="caption font-medium text-primary-foreground"
-                >
-                  · {status.label}
-                </span>
+            {status && modernOutbound && state ? (
+              <StatusFooter state={state} label={status.label} />
+            ) : status ? (
+              <Badge data-slot="message-status" tone={status.tone}>
+                {status.label}
+              </Badge>
+            ) : null}
+            {modernOutbound &&
+              (retryable ? (
+                <FailureIcon
+                  reason={message.failureReason}
+                  onRetry={canRetry ? onRetry : undefined}
+                  retrying={retrying}
+                  tooltip={failureTooltip}
+                />
               ) : (
-                <Badge data-slot="message-status" tone={status.tone}>
-                  {status.label}
-                </Badge>
+                <RetryIconSlot />
               ))}
           </div>
-          {message.status === 'failed' && !message.deletion && (
+          {!modernOutbound && message.status === 'failed' && !message.deletion && (
             <div className="flex flex-wrap items-center justify-end gap-2">
               {message.failureReason && (
-                <span
-                  className={cn(
-                    'caption',
-                    modern && outbound ? 'text-primary-foreground' : 'text-danger',
-                  )}
-                >
-                  {message.failureReason}
-                </span>
+                <span className={cn('caption', 'text-danger')}>{message.failureReason}</span>
               )}
               {canRetry && message.origin === 'agent' && (
                 <Button size="sm" variant="outline" disabled={retrying} onClick={onRetry}>
@@ -1143,8 +1267,11 @@ export function ConversationCard({
   if (!canReply && quoting !== null) setQuoting(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   useEffect(() => {
-    pruneConfirmed(user.id, ticket.id, new Set(messages.map((message) => message.id)))
+    syncConfirmed(user.id, ticket.id, messages)
   }, [messages, user.id, ticket.id])
+  useEffect(() => {
+    return () => releaseConfirmed(user.id, ticket.id)
+  }, [user.id, ticket.id])
   const shownMessages = useMemo(() => {
     const confirmed = new Set(
       outbox.filter((item) => item.serverId !== undefined).map((item) => item.serverId!),
@@ -1429,29 +1556,53 @@ export function ConversationCard({
                   )
                 }
                 if (item.kind === 'outbox') {
-                  const message = outboxMessage(item.item, ticket.id, user, byId)
+                  const local = item.item
+                  const server = local.serverId !== undefined ? byId.get(local.serverId) : undefined
+                  const message = server ?? outboxMessage(local, ticket.id, user, byId)
                   return (
                     <MessageBubble
-                      key={`outbox-${item.item.requestId}`}
+                      key={`outbox-${local.requestId}`}
                       message={message}
+                      quoted={quotedOf(message, byId)}
                       modern={modern}
                       canRetry={canReply}
                       retrying={retry.isPending}
                       onRetry={() =>
-                        item.item.serverId !== undefined
-                          ? retry.mutate(item.item.serverId)
-                          : retryOutbox(user.id, ticket.id, item.item.requestId, queryClient)
+                        local.serverId !== undefined
+                          ? retry.mutate(local.serverId)
+                          : retryOutbox(user.id, ticket.id, local.requestId, queryClient)
+                      }
+                      onReact={
+                        server && canReply
+                          ? (emoji) => react.mutate({ messageId: message.id, emoji, actor: user })
+                          : undefined
+                      }
+                      onReply={server && canReply ? () => setQuoting(message.id) : undefined}
+                      onEdit={
+                        server
+                          ? canReply
+                            ? () => (beginEdit.current ?? setEditingId)(message.id)
+                            : undefined
+                          : local.status === 'confirmed'
+                            ? undefined
+                            : () => {}
                       }
                       onDelete={
-                        item.item.status === 'failed' ||
-                        (item.item.status === 'confirmed' && item.item.serverStatus === 'failed')
-                          ? () => setLocalDeleting(item.item)
-                          : item.item.status === 'sending'
-                            ? () => {}
+                        server
+                          ? canReply
+                            ? () => setDeletingId(message.id)
                             : undefined
+                          : local.status === 'failed'
+                            ? () => setLocalDeleting(local)
+                            : local.status === 'sending'
+                              ? () => {}
+                              : undefined
                       }
-                      onEdit={item.item.status === 'confirmed' ? undefined : () => {}}
-                      localSrc={item.item.url}
+                      onTranscribe={server ? () => transcribe.mutate(message.id) : undefined}
+                      transcribing={
+                        server && transcribe.isPending && transcribe.variables === message.id
+                      }
+                      localSrc={local.url}
                       local
                       hideDeleted
                     />
