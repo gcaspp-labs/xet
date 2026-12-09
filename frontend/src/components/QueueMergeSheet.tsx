@@ -42,6 +42,7 @@ type LaunchStatusInfo = {
 
 const launchStatuses: Record<MergeTargetLaunch['status'], LaunchStatusInfo> = {
   launched: { label: 'Lançado', tone: 'success', icon: CircleCheck },
+  manual: { label: 'Lançado manualmente', tone: 'success', icon: CircleCheck },
   pending: { label: 'A lançar', tone: 'neutral', icon: Clock },
   failed: { label: 'Erro', tone: 'danger', icon: CircleAlert },
   sending: { label: 'Enviando', tone: 'warning', icon: SendHorizontal },
@@ -55,7 +56,7 @@ export function MergeTargetLaunchChip({ launch }: { launch: MergeTargetLaunch })
     <Badge tone={status.tone}>
       <Icon strokeWidth={1.7} className="size-3" aria-hidden />
       {status.label}
-      {launch.status === 'launched' && launch.legacyNumber && (
+      {(launch.status === 'launched' || launch.status === 'manual') && launch.legacyNumber && (
         <span className="mono-num">nº {launch.legacyNumber}</span>
       )}
     </Badge>

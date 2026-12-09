@@ -21,7 +21,20 @@ const (
 	msgLegacyLaunchNeedsRetry    = "O lançamento está com erro. Use Tentar de novo."
 	msgLegacyLaunchWillRetry     = "O lançamento está com erro e será tentado de novo automaticamente. Se preferir, use Tentar de novo."
 	msgLegacyLaunchInProgress    = "Este chamado está sendo lançado no sistema legado agora. Tente de novo em alguns minutos."
+	msgLegacyLaunchManualRefused = "Só um atendimento Não enviado ou com Erro pode ser marcado como Lançado manualmente."
+	msgLegacyLaunchNumberTaken   = "Este número do 4R já está em outro atendimento."
+	msgLegacyLaunchNotManual     = "Este atendimento não está marcado como Lançado manualmente."
+	msgLegacyLaunchManualSet     = "Este atendimento está marcado como Lançado manualmente. Desfaça a marcação para enviá-lo."
 )
+
+// legacyLaunchMarkedBy builds the reference to who marked the launch, used by
+// the listing and the detail screens.
+func legacyLaunchMarkedBy(id *int64, name *string) *httpx.Ref {
+	if id == nil || name == nil {
+		return nil
+	}
+	return &httpx.Ref{ID: *id, Name: *name}
+}
 
 func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
 	if raw == "" {
@@ -158,6 +171,60 @@ func (h *Handler) enqueueLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchWillRetry)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchManualSet):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualSet)
+	default:
+		httpx.InternalError(h.logger, w, r, err)
+	}
+}
+
+func (h *Handler) markLegacyLaunchManual(w http.ResponseWriter, r *http.Request) {
+	ticketID, ok := urlTicketID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		LegacyNumber *string `json:"legacyNumber"`
+	}
+	if r.ContentLength != 0 && !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	switch err := h.service.MarkLegacyLaunchManual(r.Context(), auth.CurrentUser(r.Context()), ticketID, body.LegacyNumber); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotLaunchable):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNotLaunchable)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchManualRefused):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualRefused)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchManualSet):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualSet)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNumberTaken):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNumberTaken)
+	default:
+		httpx.InternalError(h.logger, w, r, err)
+	}
+}
+
+func (h *Handler) unmarkLegacyLaunchManual(w http.ResponseWriter, r *http.Request) {
+	ticketID, ok := urlTicketID(w, r)
+	if !ok {
+		return
+	}
+	switch err := h.service.UnmarkLegacyLaunchManual(r.Context(), auth.CurrentUser(r.Context()), ticketID); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotManual):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNotManual)
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}

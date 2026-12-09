@@ -82,6 +82,8 @@ func legacyLaunchEnqueueRefusal(launch db.LegacyLaunch) error {
 		return nil
 	case db.LegacyLaunchStatusLaunched:
 		return ErrLegacyLaunchAlreadyLaunched
+	case db.LegacyLaunchStatusManual:
+		return ErrLegacyLaunchManualSet
 	default:
 		if legacyLaunchRetriesAutomatically(launch) {
 			return ErrLegacyLaunchWillRetry

@@ -1049,7 +1049,8 @@ select
     t.transfer_reason as next_transfer_reason,
     t.pending_reason, t.pending_at, t.pending_by_id, pu.name as pending_by_name,
     t.merged_into_ticket_id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
-    l.status as legacy_launch_status, l.legacy_number, l.launched_at, l.error_reason
+    l.status as legacy_launch_status, l.legacy_number, l.launched_at, l.error_reason,
+    l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -1065,6 +1066,7 @@ left join sectors ns on ns.id = n.sector_id
 left join users pu on pu.id = t.pending_by_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
 left join legacy_launches l on l.ticket_id = t.id
+left join users mb on mb.id = l.marked_by_id
 where t.id = $1
 `
 
@@ -1118,6 +1120,9 @@ type GetTicketDetailRow struct {
 	LegacyNumber           *string
 	LaunchedAt             *time.Time
 	ErrorReason            *string
+	LegacyMarkedByID       *int64
+	LegacyMarkedAt         *time.Time
+	LegacyMarkedByName     *string
 }
 
 func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetailRow, error) {
@@ -1173,6 +1178,9 @@ func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetai
 		&i.LegacyNumber,
 		&i.LaunchedAt,
 		&i.ErrorReason,
+		&i.LegacyMarkedByID,
+		&i.LegacyMarkedAt,
+		&i.LegacyMarkedByName,
 	)
 	return i, err
 }
