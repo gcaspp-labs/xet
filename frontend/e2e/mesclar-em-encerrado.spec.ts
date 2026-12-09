@@ -277,9 +277,10 @@ test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrad
     'Cancelar chamado',
   ])
   await expect(menu.getByRole('separator')).toHaveCount(2)
-  // O divisor separa grupos: o menu termina num item, nunca num divisor solto.
-  const lastRole = await menu.evaluate((element) => element.lastElementChild?.getAttribute('role'))
-  expect(lastRole).toBe('menuitem')
+  const lastMenuChildRole = await menu.evaluate((element) =>
+    element.lastElementChild?.getAttribute('role'),
+  )
+  expect(lastMenuChildRole).toBe('menuitem')
 
   await clickMergeIntoClosed(menu)
   const sheet = sheetOf(page)

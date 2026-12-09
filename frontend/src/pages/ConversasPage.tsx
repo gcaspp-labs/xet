@@ -162,7 +162,6 @@ function TicketActions({
   const resumePending = canResumePending(ticket, user)
   const cancel = canCancel(ticket, user)
   const hasMenu = main.length > 0 || cancel || resumePending || hasMergeTarget
-  // O divisor separa grupos: com Retomar chamado sozinho ele ficaria solto no fim do menu.
   const resumePendingAlone = !hasMergeTarget && main.length === 0 && !cancel
   return (
     <div className="flex items-center gap-2">

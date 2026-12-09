@@ -29,15 +29,16 @@ async function expectInTimeOrder(conversation, firstText, lastText) {
   expect(firstAt.y).toBeLessThan(lastAt.y)
 }
 
-// Abre o menu ⋯ do cabeçalho do chamado.
 async function openActionsMenu(page) {
   await page.getByRole('button', { name: 'Mais ações' }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  return menu
 }
 
-// Abre o menu ⋯ e escolhe Mesclar em encerrado.
 async function openMergeFromMenu(page) {
-  await openActionsMenu(page)
-  await page.getByRole('menuitem', { name: 'Mesclar em encerrado' }).click()
+  const menu = await openActionsMenu(page)
+  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
 }
 
 await journey('mesclar-novo-em-encerrado', async (t) => {
