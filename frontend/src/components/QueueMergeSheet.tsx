@@ -42,6 +42,7 @@ type LaunchStatusInfo = {
 
 const launchStatuses: Record<MergeTargetLaunch['status'], LaunchStatusInfo> = {
   launched: { label: 'Lançado', tone: 'success', icon: CircleCheck },
+  manual: { label: 'Lançado manualmente', tone: 'success', icon: CircleCheck },
   pending: { label: 'A lançar', tone: 'neutral', icon: Clock },
   failed: { label: 'Erro', tone: 'danger', icon: CircleAlert },
   sending: { label: 'Enviando', tone: 'warning', icon: SendHorizontal },

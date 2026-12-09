@@ -907,3 +907,25 @@ func TestDashboardAfterMergingIntoAClosedTicket(t *testing.T) {
 		t.Fatalf("open numbers after the merge = %v", after)
 	}
 }
+
+func TestLegacyLaunchManualShowsInTheMergeTargets(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	e := c.e
+	if resp := e.markLegacyLaunchManual(c.ticket.ID, c.anaToken, map[string]any{"legacyNumber": "7400"}); resp.Status != http.StatusNoContent {
+		t.Fatalf("mark: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	next := e.newTicketOfContact(c.sector.ID, c.ticket.ContactID, "MSG-740", mergePhone)
+	status, targets := e.mergeTargets(next.ID, c.biaToken)
+	if status != http.StatusOK {
+		t.Fatalf("merge targets: status %d", status)
+	}
+	if len(targets) != 1 {
+		t.Fatalf("merge targets = %v, want the closed ticket with the manual launch", targets)
+	}
+	launch := launchSituationJSON(t, targets[0])
+	if launch["status"] != "manual" || launch["legacyNumber"] != "7400" || launch["errorReason"] != nil {
+		t.Fatalf("launch of the manual target = %v, want manual with the number", launch)
+	}
+}

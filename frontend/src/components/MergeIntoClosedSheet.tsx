@@ -91,6 +91,8 @@ function resolutionNote(launch: MergeTargetLaunch): string {
   switch (launch.status) {
     case 'launched':
       return `Já lançado no 4R${launch.legacyNumber ? ` (nº ${launch.legacyNumber}${launch.launchedAt ? `, em ${formatDateTime(launch.launchedAt)}` : ''})` : ''}. A edição não é reenviada ao 4R.`
+    case 'manual':
+      return `Lançado manualmente no 4R${launch.legacyNumber ? ` (nº ${launch.legacyNumber})` : ''}. A edição não é reenviada ao 4R.`
     case 'failed':
       return `Erro: ${launch.errorReason ?? 'falha na última tentativa.'} A resolução nova vale para o próximo envio ao 4R.`
     case 'sending':
