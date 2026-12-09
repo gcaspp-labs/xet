@@ -15,7 +15,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
-// Contact is a contact with its main organization, sectors and modules.
 type Contact struct {
 	db.Contact
 	OrganizationName *string
@@ -26,7 +25,6 @@ type Contact struct {
 	Modules          []db.ListModulesOfContactsRow
 }
 
-// ContactInput holds the fields of the contact registration form.
 type ContactInput struct {
 	Name           string
 	Phone          string
@@ -58,8 +56,6 @@ func sortedIDs(ids []int64) []int64 {
 	return slices.Compact(ids)
 }
 
-// ContactFilter narrows the contact search; a zero sector, module, municipality
-// or organization means all.
 type ContactFilter struct {
 	Query          string
 	SectorID       int64
@@ -68,20 +64,13 @@ type ContactFilter struct {
 	OrganizationID int64
 }
 
-// Columns the contact list sorts by: the contact name (the default) and the
-// organization name.
 const (
 	SortContactName  = "name"
 	SortOrganization = "organization"
 )
 
-// ContactSortColumns are the columns the contact list accepts in ?sort=.
 var ContactSortColumns = []string{SortContactName, SortOrganization}
 
-// SearchContacts finds a page of the contacts by the name of the contact,
-// organization or municipality, phone or organization CNPJ, within the filter;
-// an empty query lists them all. It returns the total the filter finds and the
-// page actually returned: the last one when the request goes past it.
 func (s *Service) SearchContacts(ctx context.Context, filter ContactFilter, page paging.Request) ([]Contact, int64, paging.Request, error) {
 	p := newSearchPatterns(filter.Query)
 	total, err := s.q.CountContacts(ctx, db.CountContactsParams{
@@ -126,13 +115,10 @@ func (s *Service) SearchContacts(ctx context.Context, filter ContactFilter, page
 	return out, total, page, nil
 }
 
-// GetContact returns the contact with its organization, sectors and modules.
 func (s *Service) GetContact(ctx context.Context, id int64) (Contact, error) {
 	return getContact(ctx, s.q, id)
 }
 
-// ContactConstraintError converts contact constraint violations into domain
-// errors. It is exported because the helpdesk import uses it.
 func ContactConstraintError(op string, err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -156,8 +142,6 @@ func ContactConstraintError(op string, err error) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// CreateContact registers a contact linked to an existing organization, with
-// its sectors and modules.
 func (s *Service) CreateContact(ctx context.Context, actor auth.User, in ContactInput) (Contact, error) {
 	in, err := in.normalize()
 	if err != nil {
@@ -183,9 +167,6 @@ func (s *Service) CreateContact(ctx context.Context, actor auth.User, in Contact
 	return contact, nil
 }
 
-// UpdateContact changes the contact data, sectors and modules and marks it as
-// registered, inside the caller's transaction, so the ticket domain can
-// complete the open tickets of the contact in the same commit.
 func UpdateContact(ctx context.Context, q *db.Queries, actor auth.User, id int64, in ContactInput) (Contact, error) {
 	in, err := in.normalize()
 	if err != nil {
@@ -204,9 +185,6 @@ func UpdateContact(ctx context.Context, q *db.Queries, actor auth.User, id int64
 	return getContact(ctx, q, id)
 }
 
-// SetContactName saves only the name of an unregistered contact, which stays
-// unregistered, inside the caller's transaction (spec.md, Órgãos e contatos). A
-// registered contact is refused: it is edited through the registration form.
 func SetContactName(ctx context.Context, q *db.Queries, id int64, name string) (Contact, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {

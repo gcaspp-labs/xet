@@ -16,33 +16,22 @@ import (
 )
 
 var (
-	// ErrPhoneTaken means the number is linked to another sector.
-	ErrPhoneTaken = errors.New("sector phone already in use")
-	// ErrDeviceNotNotified means the number was unlinked in the system but the
-	// provider could not remove the device.
+	ErrPhoneTaken        = errors.New("sector phone already in use")
 	ErrDeviceNotNotified = errors.New("device not notified")
 )
 
-// phoneTakenReason is shown on the connection screen. It does not name the
-// other sector, which supervisors of this one cannot see.
 const phoneTakenReason = "Este número já está ligado a outro setor. Conecte outro número pelo QR code."
 
-// How long the provider has to unlink a device.
 const disconnectTimeout = 30 * time.Second
 
-// SetProvider gives the service the provider that delivers its events; it is
-// created after the service because it needs the event handler.
 func (s *Service) SetProvider(p messaging.Provider) {
 	s.provider = p
 }
 
-// Wait blocks until the background work ends.
 func (s *Service) Wait() {
 	s.background.Wait()
 }
 
-// Connect starts the session of the sector number. A sector without a linked
-// account, or unlinked by the phone, starts a new pairing by QR code.
 func (s *Service) Connect(ctx context.Context, p messaging.Provider, sectorID int64) error {
 	sector, err := s.q.GetSector(ctx, sectorID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -57,8 +46,6 @@ func (s *Service) Connect(ctx context.Context, p messaging.Provider, sectorID in
 	return nil
 }
 
-// Reconnect starts the session of every active sector with a linked account,
-// when the service starts. A failing sector does not stop the others.
 func (s *Service) Reconnect(ctx context.Context, p messaging.Provider) error {
 	list, err := s.q.ListSectorsToReconnect(ctx, sectors.DefaultProvider)
 	if err != nil {
@@ -81,7 +68,6 @@ func account(sector db.Sector) messaging.Account {
 	return a
 }
 
-// connectionState is what a connection change writes on the sector.
 type connectionState struct {
 	status    db.ConnectionStatus
 	accountID *string
@@ -89,9 +75,6 @@ type connectionState struct {
 	err       *string
 }
 
-// updateConnection writes the state and returns what the audit log records.
-// It runs in a savepoint, so a number taken by another sector leaves the
-// transaction usable to record the refusal.
 func (s *Service) updateConnection(ctx context.Context, tx pgx.Tx, before db.Sector, after connectionState) (audit.Changes, error) {
 	changes := audit.Changes{}
 	changes.Set("connection_status", string(before.ConnectionStatus), string(after.status))
@@ -120,14 +103,6 @@ func (s *Service) updateConnection(ctx context.Context, tx pgx.Tx, before db.Sec
 	return changes, nil
 }
 
-// HandleConnection records a connection change reported by the provider,
-// locking the sector row. Entering connected and leaving it are audited as
-// actions of the system; an unlinked account is forgotten with its phone, so
-// the next connection asks for a new QR code, and a temporary drop keeps both.
-// A number linked to another sector is refused: the reason stays on the sector
-// and the device is unlinked after the commit, out of this event. The panels
-// are notified after the commit, even when nothing changed, since a new
-// pairing has a new QR code.
 func (s *Service) HandleConnection(ctx context.Context, ev messaging.ConnectionChanged) error {
 	status := db.ConnectionStatus(ev.Status)
 	refused := false
@@ -189,8 +164,6 @@ func (s *Service) HandleConnection(ctx context.Context, ev messaging.ConnectionC
 	return nil
 }
 
-// unlinkRefused removes the device of a refused number in the background: the
-// provider reports the change through an event while this one is in progress.
 func (s *Service) unlinkRefused(sectorID int64) {
 	s.background.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), disconnectTimeout)
@@ -201,11 +174,6 @@ func (s *Service) unlinkRefused(sectorID int64) {
 	})
 }
 
-// Disconnect unlinks the sector number at the request of a user. The state and
-// the audit log with the author are committed first; the provider is called
-// after the commit, and the event it emits finds nothing to change. Repeating
-// changes nothing. ErrDeviceNotNotified means the state was saved but the
-// device could not be told, so it must also be removed by the phone.
 func (s *Service) Disconnect(ctx context.Context, p messaging.Provider, actorID, sectorID int64) error {
 	linked, pairing := false, false
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -239,7 +207,6 @@ func (s *Service) Disconnect(ctx context.Context, p messaging.Provider, actorID,
 	}
 	s.hub.Publish(ConnectionChanged(sectorID))
 
-	// The state is already saved: the device is told even if the request ends.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), disconnectTimeout)
 	defer cancel()
 	if err := p.Disconnect(ctx, sectorID); err != nil && linked {
@@ -248,8 +215,6 @@ func (s *Service) Disconnect(ctx context.Context, p messaging.Provider, actorID,
 	return nil
 }
 
-// recordSector writes an audit log of the sector; a nil actor marks an action
-// of the system.
 func recordSector(ctx context.Context, q *db.Queries, sectorID int64, action string, actorID *int64, changes audit.Changes) error {
 	raw, err := changes.JSON()
 	if err != nil {

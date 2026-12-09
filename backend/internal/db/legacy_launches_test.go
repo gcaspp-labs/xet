@@ -14,7 +14,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/testdb"
 )
 
-// launchBase traz os cadastros mínimos para um chamado encerrado.
 type launchBase struct {
 	municipality int64
 	sector       int64
@@ -59,8 +58,6 @@ func newContact(t *testing.T, pool *pgxpool.Pool, b launchBase, name, phone stri
 	return id
 }
 
-// newClosedTicket cria um chamado encerrado: resolved (whatsapp ou phone),
-// cancelled, transferred ou merged. closedAt é o horário real do encerramento.
 func newClosedTicket(t *testing.T, pool *pgxpool.Pool, b launchBase, protocol string, contactID int64, closureType string, closedAt time.Time, mergedInto *int64, channel string) int64 {
 	t.Helper()
 	var subject, resolution *string
@@ -102,8 +99,6 @@ func wantSQLState(t *testing.T, err error, code string) {
 
 func ptr[T any](v T) *T { return &v }
 
-// Um lançamento por chamado, cada situação com os seus campos, e a reserva
-// sempre com o par claimed_at/claim_id.
 func TestLegacyLaunchConstraints(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -119,7 +114,6 @@ func TestLegacyLaunchConstraints(t *testing.T) {
 		}
 	}
 
-	// Um por chamado: a chave primária recusa o segundo.
 	_, err := q.EnqueueLegacyLaunch(ctx, tickets[0])
 	if err != nil {
 		t.Fatalf("enqueue on conflict: %v", err)
@@ -176,14 +170,12 @@ func TestLegacyLaunchConstraints(t *testing.T) {
 		})
 	}
 
-	// Lançado de verdade: número e data; o mesmo número não se repete.
 	if err := setStatus(tickets[1], `status = 'launched', legacy_number = '900001', launched_at = now(),
 		error_kind = null, error_reason = null`); err != nil {
 		t.Fatalf("launched: %v", err)
 	}
 	wantSQLState(t, setStatus(tickets[2], `status = 'launched', legacy_number = '900001', launched_at = now()`), "23505")
 
-	// A reserva é sempre o par.
 	if err := setStatus(tickets[3], `claimed_at = now(), claim_id = gen_random_uuid()`); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
@@ -193,7 +185,6 @@ func TestLegacyLaunchConstraints(t *testing.T) {
 		wantSQLState(t, err, "23514")
 	}
 
-	// Configuração: linha única, contador não negativo e pausa sempre com motivo.
 	if _, err := pool.Exec(ctx, `insert into legacy_launch_settings (id) values (1)`); err == nil {
 		t.Fatal("a second settings row with id 1: accepted")
 	}
@@ -213,7 +204,6 @@ func TestLegacyLaunchConstraints(t *testing.T) {
 		t.Fatalf("pause with a reason: %v", err)
 	}
 
-	// O de-para recusa texto em branco nas três colunas.
 	for name, stmt := range map[string]string{
 		"legacy_code":   `update organizations set legacy_code = '  ' where id = ` + strconv.FormatInt(b.organization, 10),
 		"legacy_sector": `update sectors set legacy_sector = '  ' where id = ` + strconv.FormatInt(b.sector, 10),
@@ -227,8 +217,6 @@ func TestLegacyLaunchConstraints(t *testing.T) {
 	}
 }
 
-// Dois for update skip locked ao mesmo tempo pegam lançamentos diferentes: a
-// linha travada por uma transação aberta é pulada pela outra.
 func TestLegacyLaunchClaimSkipsLockedRows(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -258,7 +246,6 @@ func TestLegacyLaunchClaimSkipsLockedRows(t *testing.T) {
 		t.Fatalf("first claim kept next_attempt_at: %v", first.NextAttemptAt)
 	}
 
-	// Com a linha de first travada, a segunda reserva pega outra.
 	second, err := q.ClaimLegacyLaunch(ctx, db.LegacyLaunchClaimStaleAfter)
 	if err != nil {
 		t.Fatalf("second claim: %v", err)
@@ -285,8 +272,6 @@ func TestLegacyLaunchClaimSkipsLockedRows(t *testing.T) {
 	}
 }
 
-// Uma reserva em curso não é roubada: o chamado sai da fila enquanto o robô
-// não responde e não vence o prazo.
 func TestLegacyLaunchClaimDoesNotStealLiveClaim(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -319,11 +304,6 @@ func TestLegacyLaunchClaimDoesNotStealLiveClaim(t *testing.T) {
 	}
 }
 
-// A reserva vencida é retomada pela própria consulta que reserva, pelo caminho
-// real: reservar, deixar vencer e reservar de novo. Como a reserva zera
-// next_attempt_at, a escolha do próximo chamado precisa olhar o claimed_at
-// vencido, e não só a próxima tentativa. O resultado só é gravado com o
-// claim_id da reserva certa.
 func TestLegacyLaunchStaleClaimIsReclaimed(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -342,15 +322,11 @@ func TestLegacyLaunchStaleClaimIsReclaimed(t *testing.T) {
 	}
 	oldClaimID := claimed.ClaimID
 
-	// Passaram-se mais de 10 minutos sem o robô responder. O teste adianta o
-	// relógio da reserva; o estado é o mesmo que o tempo cria.
 	if _, err := pool.Exec(ctx, `
 		update legacy_launches set claimed_at = now() - interval '11 minutes' where ticket_id = $1`, ticket); err != nil {
 		t.Fatal(err)
 	}
 
-	// O prazo é parâmetro, não um número solto na consulta: com um prazo maior
-	// que a idade da reserva, ela ainda não venceu.
 	if _, err := q.ClaimLegacyLaunch(ctx, time.Hour); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("claim with a longer stale_after = %v, want no rows", err)
 	}
@@ -375,7 +351,6 @@ func TestLegacyLaunchStaleClaimIsReclaimed(t *testing.T) {
 		t.Fatalf("reclaim kept next_attempt_at: %v", reclaimed.NextAttemptAt)
 	}
 
-	// O resultado com o claim_id da reserva antiga não grava nada.
 	_, err = q.RecordLegacyLaunchFailed(ctx, db.RecordLegacyLaunchFailedParams{
 		TicketID:    ticket,
 		ClaimID:     oldClaimID,
@@ -394,7 +369,6 @@ func TestLegacyLaunchStaleClaimIsReclaimed(t *testing.T) {
 		t.Fatalf("old claim_id changed the launch: %+v", untouched)
 	}
 
-	// Com o claim_id da reserva nova, o erro grava e solta a reserva.
 	next := time.Now().Add(time.Minute)
 	failed, err := q.RecordLegacyLaunchFailed(ctx, db.RecordLegacyLaunchFailedParams{
 		TicketID:      ticket,
@@ -413,8 +387,6 @@ func TestLegacyLaunchStaleClaimIsReclaimed(t *testing.T) {
 	}
 }
 
-// A soltura da reserva vencida marca resultado desconhecido e devolve o
-// chamado à fila; o resultado nunca é gravado sem a reserva.
 func TestReleaseStaleLegacyLaunchClaim(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -428,18 +400,14 @@ func TestReleaseStaleLegacyLaunchClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reserva em curso ainda não venceu: nada a soltar.
 	if released, err := q.ReleaseStaleLegacyLaunchClaim(ctx, db.LegacyLaunchClaimStaleAfter); err != nil || released != 0 {
 		t.Fatalf("release of a live claim = %d, %v", released, err)
 	}
 
-	// Passaram-se mais de 10 minutos sem o robô responder.
 	if _, err := pool.Exec(ctx, `
 		update legacy_launches set claimed_at = now() - interval '11 minutes' where ticket_id = $1`, ticket); err != nil {
 		t.Fatal(err)
 	}
-	// O mesmo prazo é parâmetro aqui: com um prazo maior que a idade da
-	// reserva, nada a soltar.
 	if released, err := q.ReleaseStaleLegacyLaunchClaim(ctx, time.Hour); err != nil || released != 0 {
 		t.Fatalf("release with a longer stale_after = %d, %v", released, err)
 	}
@@ -471,8 +439,6 @@ func TestReleaseStaleLegacyLaunchClaim(t *testing.T) {
 		t.Fatalf("release without stale claims = %d, %v", released, err)
 	}
 
-	// Solto, o chamado volta a ser reservado normalmente, sem aviso de reserva
-	// antiga.
 	reclaimed, err := q.ClaimLegacyLaunch(ctx, db.LegacyLaunchClaimStaleAfter)
 	if err != nil {
 		t.Fatalf("claim after release: %v", err)
@@ -482,8 +448,6 @@ func TestReleaseStaleLegacyLaunchClaim(t *testing.T) {
 	}
 }
 
-// Na 5ª tentativa, a reserva vencida não deixa próxima tentativa: o
-// lançamento não volta sozinho e espera o Tentar de novo.
 func TestReleaseStaleFifthLegacyLaunchClaimHasNoNextAttempt(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -500,7 +464,6 @@ func TestReleaseStaleFifthLegacyLaunchClaimHasNoNextAttempt(t *testing.T) {
 	if claimed.Attempts != 1 {
 		t.Fatalf("attempts = %d, want 1", claimed.Attempts)
 	}
-	// A reserva em curso é a da 5ª tentativa e venceu sem resposta do robô.
 	if _, err := pool.Exec(ctx, `
 		update legacy_launches
 		set attempts = 5, claimed_at = now() - interval '11 minutes'
@@ -528,7 +491,6 @@ func TestReleaseStaleFifthLegacyLaunchClaimHasNoNextAttempt(t *testing.T) {
 	}
 }
 
-// O sucesso grava o número e a data e limpa erro e reserva.
 func TestLegacyLaunchRecordLaunched(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -564,7 +526,6 @@ func TestLegacyLaunchRecordLaunched(t *testing.T) {
 	}
 }
 
-// A fila, o Tentar de novo e as leituras da tela.
 func TestLegacyLaunchQueueAndReads(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -619,7 +580,6 @@ func TestLegacyLaunchQueueAndReads(t *testing.T) {
 		t.Fatalf("failed launch without the screen data: %+v", failed[0])
 	}
 
-	// Tentar de novo devolve para a fila, zerando tentativas e erro.
 	if retried, err := q.RetryLegacyLaunch(ctx, claimed.TicketID); err != nil || retried != 1 {
 		t.Fatalf("retry = %d, %v", retried, err)
 	}
@@ -636,7 +596,6 @@ func TestLegacyLaunchQueueAndReads(t *testing.T) {
 	}
 }
 
-// O lote pega só os encerrados normalmente a partir da data, ainda sem lançamento.
 func TestListLaunchableTicketsSince(t *testing.T) {
 	t.Parallel()
 	pool, q, b := newLaunchBase(t)
@@ -699,7 +658,6 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("default settings = %+v", settings)
 	}
 
-	// Só a chave, sem resume: liga sem mexer na pausa.
 	on, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{
 		AutomaticEnabled: ptr(true),
 	})
@@ -710,7 +668,6 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("settings after turning on = %+v", on)
 	}
 
-	// A pausa gravada pela #422 fica; mudar a chave não a limpa.
 	if _, err := pool.Exec(ctx, `
 		update legacy_launch_settings
 		set paused_at = now(), paused_reason = 'Login recusado.', consecutive_failures = 3
@@ -728,7 +685,6 @@ func TestLegacyLaunchSettings(t *testing.T) {
 		t.Fatalf("settings after turning off while paused = %+v", off)
 	}
 
-	// Só o resume limpa a pausa e a contagem, sem mexer na chave.
 	resumed, err := q.UpdateLegacyLaunchSettings(ctx, db.UpdateLegacyLaunchSettingsParams{Resume: true})
 	if err != nil {
 		t.Fatal(err)

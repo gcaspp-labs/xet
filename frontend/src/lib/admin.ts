@@ -7,13 +7,11 @@ export type Sector = {
   id: number
   name: string
   email: string | null
-  // Lido do QR code; vazio enquanto nenhum número está vinculado.
   phone: string | null
   provider: string
   connectionStatus: 'disconnected' | 'connecting' | 'connected' | 'logged_out'
   lastConnectedAt: string | null
   active: boolean
-  // Setor correspondente no legado, que preenche o campo Setor do lançamento.
   legacySector: string | null
 }
 
@@ -22,15 +20,12 @@ export type Module = {
   sectorId: number
   name: string
   active: boolean
-  // De-para do módulo com o legado, só do administrador.
   legacySystem: string | null
   legacySector: string | null
 }
 
 export type AdminUser = User & { nickname: string; active: boolean; legacyUser: string | null }
 
-// Falha no de-para depois de o módulo já estar salvo: a janela continua aberta
-// e o próximo envio completa pelo mesmo módulo, sem criar outro.
 export class ModuleLegacySaveError extends Error {
   readonly module: Module
 
@@ -56,7 +51,6 @@ const sectorsKey = ['sectors']
 const usersKey = ['users']
 const modulesKey = (sectorId: number) => ['sectors', sectorId, 'modules']
 
-// Setores visíveis ao usuário: todos para o administrador, o próprio para os demais.
 export function useSectors() {
   return useQuery({ queryKey: sectorsKey, queryFn: () => api<Sector[]>('/sectors') })
 }
@@ -72,7 +66,6 @@ export function useSaveSector() {
   })
 }
 
-// Colunas que ordenam a lista de usuários na tela, ligadas às colunas que a API aceita.
 export type UserSort = 'name' | 'role' | 'sector' | 'status'
 
 export const userColumns: Record<string, UserSort> = {
@@ -83,8 +76,6 @@ export const userColumns: Record<string, UserSort> = {
 }
 export const defaultUserColumn = 'usuario'
 
-// Página de 20 usuários, com a busca por nome, apelido ou e-mail no servidor (?q=,
-// como em Contatos), junto da página e da ordem.
 export function useUsers(query: string, request: PageRequest<UserSort>) {
   return useQuery({
     queryKey: [...usersKey, 'page', query.trim(), request.page, request.sort, request.direction],
@@ -145,8 +136,6 @@ export function useSaveModule(sectorId: number) {
       id?: number
       name: string
       active: boolean
-      // Só o administrador manda os dois campos do legado; sem eles, o módulo é
-      // salvo como antes e o de-para já gravado continua.
       legacySystem?: string
       legacySector?: string
     }) => {
@@ -157,9 +146,6 @@ export function useSaveModule(sectorId: number) {
               method: 'PUT',
               body: { name, active },
             })
-      // As rotas do de-para são próprias e exigem o módulo já criado; vazio limpa.
-      // Se uma delas falhar, o módulo já está salvo: o formulário avisa e o
-      // próximo envio completa pelo mesmo módulo.
       try {
         if (legacySystem !== undefined) {
           saved = await api<Module>(`/sectors/${sectorId}/modules/${saved.id}/legacy-system`, {
@@ -178,34 +164,26 @@ export function useSaveModule(sectorId: number) {
       }
       return saved
     },
-    // Também depois de uma falha no meio: o módulo pode já ter sido salvo.
     onSettled: () => queryClient.invalidateQueries({ queryKey: modulesKey(sectorId) }),
   })
 }
 
-// Assuntos da lista do setor (spec.md, Assuntos e soluções): supervisor do
-// setor e administrador. O atendente lê a lista pelo formulário de encerramento.
 export type Subject = {
   id: number
   sectorId: number
   name: string
   moduleId: number | null
-  // Soluções mostradas, que na busca por uma solução são só as que batem, e
-  // solutionCount, a lista inteira do assunto (a contagem e a exclusão usam ela).
   solutions: { id: number; subjectId: number; body: string }[]
   solutionCount: number
 }
 
 const subjectsKey = (sectorId: number) => ['sectors', sectorId, 'subjects']
 
-// Colunas que ordenam a lista na tela, ligadas às colunas que a API aceita.
 export type SubjectSort = 'name' | 'module'
 
 export const subjectColumns: Record<string, SubjectSort> = { assunto: 'name', modulo: 'module' }
 export const defaultSubjectColumn = 'assunto'
 
-// Página de 20 assuntos do setor, com a busca e o filtro de módulo no servidor;
-// cada assunto vem com as soluções que a busca mostra.
 export function useSubjects(
   sectorId: number | undefined,
   filter: { query: string; module: string },

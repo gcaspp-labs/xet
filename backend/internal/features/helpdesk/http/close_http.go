@@ -10,7 +10,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// formSubjectResponse is a subject of the closing form with its solutions.
 type formSubjectResponse struct {
 	ID         int64              `json:"id"`
 	Name       string             `json:"name"`
@@ -27,9 +26,6 @@ type closingFormResponse struct {
 	StartedAt        time.Time              `json:"startedAt"`
 }
 
-// closingForm returns what the closing form starts with: the active modules
-// and the subjects of the sector with their solutions, the modules of the
-// contact among them, the suggested organization and the automatic start.
 func (h *Handler) closingForm(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -43,8 +39,6 @@ func (h *Handler) closingForm(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, toClosingFormResponse(form))
 }
 
-// toClosingFormResponse converts the closing form data to the response shared
-// by the closing form of a ticket and the phone registration window.
 func toClosingFormResponse(form helpdesk.ClosingForm) closingFormResponse {
 	out := closingFormResponse{
 		Modules:          make([]httpx.Ref, len(form.Modules)),
@@ -69,8 +63,6 @@ func toClosingFormResponse(form helpdesk.ClosingForm) closingFormResponse {
 	return out
 }
 
-// closeRequest has no limit on the subject: a text over the limit of the list
-// does not enter it, and the form is still saved (spec.md, Assuntos e soluções).
 type closeRequest struct {
 	Subject          string     `json:"subject" validate:"required"`
 	Resolution       string     `json:"resolution" validate:"required"`
@@ -96,7 +88,6 @@ type closeResponse struct {
 	ClosedAt  *time.Time `json:"closedAt"`
 }
 
-// closeTicket saves the closing form and closes the ticket.
 func (h *Handler) closeTicket(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -121,7 +112,6 @@ func (h *Handler) closeTicket(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listTicketModules returns the modules recorded when the ticket was closed.
 func (h *Handler) listTicketModules(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

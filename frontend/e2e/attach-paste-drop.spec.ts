@@ -9,6 +9,7 @@ import {
 } from '@playwright/test'
 import {
   admin,
+  agentDisplayName,
   seedClosedTicket,
   seedSector,
   signIn,
@@ -39,7 +40,6 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
 
 type FileSpec = { name: string; type: string; size?: number }
 
-// Um `DataTransfer` do navegador com os arquivos dados (ou só com texto, se `files` for vazio).
 function transfer(page: Page, files: FileSpec[], text?: string) {
   return page.evaluateHandle(
     ({ files, text }) => {
@@ -55,8 +55,6 @@ function transfer(page: Page, files: FileSpec[], text?: string) {
   )
 }
 
-// Dispara a colagem no campo, com a imagem ou o texto na área de transferência. Devolve se o
-// navegador teve a colagem impedida (ou seja, se a tela interceptou).
 function paste(target: Locator, page: Page, files: FileSpec[], text?: string) {
   return transfer(page, files, text).then((data) =>
     target.evaluate((el, clipboardData) => {
@@ -74,13 +72,18 @@ function paste(target: Locator, page: Page, files: FileSpec[], text?: string) {
 
 const image = { name: 'image.png', type: 'image/png' }
 
-// Chamado assumido pelo atendente, com a conversa aberta.
 async function openOwnTicket(
   page: Page,
   request: APIRequestContext,
   baseURL: string,
-): Promise<{ conversation: Locator; sector: { id: number }; supervisor: string }> {
+): Promise<{
+  conversation: Locator
+  sector: { id: number }
+  supervisor: string
+  agentName: string
+}> {
   const { sector, agent, supervisor } = await seedSector(baseURL)
+  const agentName = agentDisplayName(agent)
   await connectSector(baseURL, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
@@ -95,7 +98,7 @@ async function openOwnTicket(
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
-  return { conversation, sector, supervisor }
+  return { conversation, sector, supervisor, agentName }
 }
 
 test('colar uma imagem anexa como o botão de anexo e envia; colar só texto não anexa', async ({
@@ -103,28 +106,24 @@ test('colar uma imagem anexa como o botão de anexo e envia; colar só texto nã
   request,
   baseURL,
 }) => {
-  const { conversation } = await openOwnTicket(page, request, baseURL!)
+  const { conversation, agentName } = await openOwnTicket(page, request, baseURL!)
   const box = page.getByRole('textbox', { name: 'Mensagem' })
 
-  // Só texto: a colagem não é interceptada.
   const textPaste = await paste(box, page, [], 'texto colado')
   expect(textPaste).toBe(false)
   await expect(page.getByRole('button', { name: 'Remover arquivo' })).toHaveCount(0)
   await expect(box).toHaveAttribute('placeholder', 'Escreva a mensagem')
 
-  // Imagem: a prévia é a do botão de anexo, e o campo vira a legenda.
   expect(await paste(box, page, [image])).toBe(true)
   await expect(conversation.getByText('image.png')).toBeVisible()
   await expect(conversation.getByText('1 KB')).toBeVisible()
   const caption = page.getByRole('textbox', { name: 'Legenda do arquivo' })
   await expect(caption).toHaveAttribute('placeholder', 'Legenda (opcional)')
 
-  // Colar outra imagem troca a anterior.
   await paste(caption, page, [{ name: 'captura.png', type: 'image/png' }])
   await expect(conversation.getByText('captura.png')).toBeVisible()
   await expect(conversation.getByText('image.png')).toHaveCount(0)
 
-  // O envio sai pelo mesmo caminho do botão.
   const sending = page.waitForRequest(
     (req) => req.url().endsWith('/messages') && req.method() === 'POST',
   )
@@ -135,7 +134,28 @@ test('colar uma imagem anexa como o botão de anexo e envia; colar só texto nã
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Segue a captura' })
   await expect(sent).toContainText('Enviada')
+  await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
+  await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
   await expect(sent.getByRole('img', { name: 'Imagem' })).toBeVisible()
+})
+
+test('vídeo enviado sem legenda sai sem a linha do nome e com o apelido no conteúdo', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { conversation, agentName } = await openOwnTicket(page, request, baseURL!)
+  await page.getByLabel('Arquivo para enviar').setInputFiles({
+    name: 'video.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('AAAA'),
+  })
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+  const sent = conversation.locator('li[aria-label="Mensagem enviada"]:has(video)')
+  await expect(sent).toContainText('Enviada')
+  await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
+  await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
+  await expect(sent.locator('video')).toBeVisible()
 })
 
 test('soltar um arquivo na conversa acende o destaque, anexa só o primeiro e substitui o anterior', async ({
@@ -146,13 +166,11 @@ test('soltar um arquivo na conversa acende o destaque, anexa só o primeiro e su
   const { conversation } = await openOwnTicket(page, request, baseURL!)
   const highlight = conversation.getByRole('status').filter({ hasText: 'Solte para anexar' })
 
-  // Arrastar texto não acende o destaque.
   await conversation.dispatchEvent('dragenter', {
     dataTransfer: await transfer(page, [], 'só texto'),
   })
   await expect(highlight).toHaveCount(0)
 
-  // Arrastar arquivo acende; sair do cartão apaga.
   const dragged = await transfer(page, [{ name: 'balancete.pdf', type: 'application/pdf' }])
   await conversation.dispatchEvent('dragenter', { dataTransfer: dragged })
   await expect(highlight).toBeVisible()
@@ -160,7 +178,6 @@ test('soltar um arquivo na conversa acende o destaque, anexa só o primeiro e su
   await conversation.dispatchEvent('dragleave', { dataTransfer: dragged })
   await expect(highlight).toHaveCount(0)
 
-  // Soltar dois arquivos anexa só o primeiro, e o destaque some.
   const two = await transfer(page, [
     { name: 'primeiro.pdf', type: 'application/pdf' },
     { name: 'segundo.pdf', type: 'application/pdf' },
@@ -172,7 +189,6 @@ test('soltar um arquivo na conversa acende o destaque, anexa só o primeiro e su
   await expect(conversation.getByText('primeiro.pdf')).toBeVisible()
   await expect(conversation.getByText('segundo.pdf')).toHaveCount(0)
 
-  // Soltar de novo troca o arquivo e permite legenda e envio.
   await conversation.dispatchEvent('drop', {
     dataTransfer: await transfer(page, [{ name: 'balancete.pdf', type: 'application/pdf' }]),
   })
@@ -200,7 +216,6 @@ test('arquivo acima de 16 MB, colado ou solto, mostra o aviso e não anexa', asy
   await expect(warning).toBeVisible()
   await expect(conversation.getByText('grande.pdf')).toHaveCount(0)
 
-  // Um arquivo válido depois limpa o aviso; um solto grande avisa de novo.
   await conversation.dispatchEvent('drop', {
     dataTransfer: await transfer(page, [{ name: 'ok.pdf', type: 'application/pdf' }]),
   })
@@ -209,7 +224,6 @@ test('arquivo acima de 16 MB, colado ou solto, mostra o aviso e não anexa', asy
   await conversation.dispatchEvent('drop', { dataTransfer: await transfer(page, [big]) })
   await expect(warning).toBeVisible()
 
-  // Exatamente 16 MB ainda passa.
   await conversation.dispatchEvent('drop', {
     dataTransfer: await transfer(page, [
       { name: 'limite.pdf', type: 'application/pdf', size: limit },
@@ -219,8 +233,6 @@ test('arquivo acima de 16 MB, colado ou solto, mostra o aviso e não anexa', asy
   await expect(warning).toHaveCount(0)
 })
 
-// Dispara o evento de arrastar no cartão e devolve se o navegador teve o padrão impedido (ou
-// seja, se ele não abriria o arquivo na aba).
 function drag(conversation: Locator, type: 'dragover' | 'drop', data: JSHandle) {
   return conversation.evaluate(
     (el, { type, data }) => {
@@ -236,7 +248,6 @@ function drag(conversation: Locator, type: 'dragover' | 'drop', data: JSHandle) 
   )
 }
 
-// Sem poder responder, soltar não anexa nem destaca, mas o navegador não abre o arquivo na aba.
 async function expectDropIgnored(page: Page, conversation: Locator) {
   const file = await transfer(page, [{ name: 'balancete.pdf', type: 'application/pdf' }])
   await conversation.dispatchEvent('dragenter', { dataTransfer: file })
@@ -257,7 +268,6 @@ test('outro responsável: colar e soltar não anexam, não há destaque e o nave
 }) => {
   const { supervisor } = await openOwnTicket(page, request, baseURL!)
 
-  // Outro atendente acompanha o chamado e não pode responder.
   const context = await browser.newContext()
   const other = await context.newPage()
   await signIn(other, supervisor, userPassword)

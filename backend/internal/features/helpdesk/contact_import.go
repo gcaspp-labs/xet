@@ -22,30 +22,22 @@ var (
 	ErrNoContactBook    = errors.New("provider has no address book")
 )
 
-// ImportInput holds the chosen phones and the optional organization of the
-// batch; zero means none.
 type ImportInput struct {
 	Phones         []string
 	OrganizationID int64
 }
 
-// ImportResult counts what happened to the chosen phones. Unavailable are
-// those that left the address book after the list was shown.
 type ImportResult struct {
 	Created     int
 	Existing    int
 	Unavailable int
 }
 
-// BookEntry is someone who can be imported. Exists reports a contact with this
-// phone or its variant, which the import keeps as it is.
 type BookEntry struct {
 	messaging.SavedContact
 	Exists bool
 }
 
-// ListSavedContacts lists the address book of the sector number, saying who is
-// already a contact.
 func (s *Service) ListSavedContacts(ctx context.Context, provider messaging.Provider, sectorID int64) ([]BookEntry, error) {
 	saved, err := savedContacts(ctx, provider, sectorID)
 	if err != nil {
@@ -71,8 +63,6 @@ func (s *Service) ListSavedContacts(ctx context.Context, provider messaging.Prov
 	return out, nil
 }
 
-// savedContacts reads who can be imported from the sector number: only who has
-// a saved name and a phone, by name.
 func savedContacts(ctx context.Context, provider messaging.Provider, sectorID int64) ([]messaging.SavedContact, error) {
 	book, ok := provider.(messaging.ContactBook)
 	if !ok {
@@ -86,7 +76,6 @@ func savedContacts(ctx context.Context, provider messaging.Provider, sectorID in
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Phone, b.Phone))
 	})
 	out := make([]messaging.SavedContact, 0, len(saved))
-	// The same person may come twice, by phone and by LID.
 	seen := make(map[string]bool, len(saved))
 	for _, c := range saved {
 		c.Name = strings.TrimSpace(c.Name)
@@ -98,11 +87,6 @@ func savedContacts(ctx context.Context, provider messaging.Provider, sectorID in
 	return out, nil
 }
 
-// ImportContacts creates the chosen contacts of the address book and links them
-// to the sector, in one transaction. The names are read again here, never taken
-// from the client. A phone that already exists, with or without the Brazilian
-// ninth digit, is kept as it is and only gets the link (spec.md, Importar
-// contatos do WhatsApp).
 func (s *Service) ImportContacts(ctx context.Context, provider messaging.Provider, actor auth.User, sectorID int64, in ImportInput) (ImportResult, error) {
 	phones := sortedPhones(in.Phones)
 	if len(phones) == 0 {
@@ -132,8 +116,6 @@ func (s *Service) ImportContacts(ctx context.Context, provider messaging.Provide
 				return fmt.Errorf("get organization: %w", err)
 			}
 		}
-		// In the order of the phone locks, so concurrent imports wait for each
-		// other instead of deadlocking.
 		for _, phone := range phones {
 			name, ok := names[phone]
 			if !ok {
@@ -169,8 +151,6 @@ func sortedPhones(phones []string) []string {
 	return slices.Compact(phones)
 }
 
-// findOrImportContact returns the contact of the phone or its variant,
-// creating it when there is none. It is registered only with an organization.
 func findOrImportContact(ctx context.Context, q *db.Queries, name, phone string, organizationID *int64) (id int64, created bool, err error) {
 	if err := directory.LockPhone(ctx, q, phone); err != nil {
 		return 0, false, err
@@ -192,7 +172,6 @@ func findOrImportContact(ctx context.Context, q *db.Queries, name, phone string,
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return 0, false, directory.ContactConstraintError("import contact", err)
 		}
-		// A concurrent import or message created the contact first; look it up again.
 	}
 	return 0, false, fmt.Errorf("contact %s could not be imported", phone)
 }

@@ -46,9 +46,6 @@ import { useCurrentUser } from '@/lib/auth'
 const schema = z.object({
   name: z.string().trim().min(1, 'Informe o nome do módulo.'),
   active: z.boolean(),
-  // Só o administrador vê e grava estes dois, por rotas próprias. Vazio limpa;
-  // só espaço é recusado aqui, antes das rotas separadas, para não salvar o
-  // módulo pela metade quando o de-para falhar.
   legacySystem: z
     .string()
     .refine(
@@ -79,8 +76,6 @@ function ModuleSheet({
   onOpenChange: (open: boolean) => void
 }) {
   const save = useSaveModule(sectorId)
-  // Depois de uma falha no de-para, o módulo já existe: o reenvio completa por
-  // ele e a janela passa a se chamar "Editar módulo", sem criar um segundo.
   const [savedModule, setSavedModule] = useState<Module | null>(null)
   const current = module ?? savedModule
   const {
@@ -99,8 +94,6 @@ function ModuleSheet({
   })
 
   const onSubmit = handleSubmit((values) => {
-    // Só chama a rota do de-para quando o valor mudou; salvar o nome não gera
-    // duas chamadas sem efeito. Depois de uma falha, o que faltou continua diferente.
     const legacy = admin
       ? {
           ...(values.legacySystem.trim() !== (current?.legacySystem ?? '')
@@ -116,7 +109,6 @@ function ModuleSheet({
         id: current?.id,
         name: values.name,
         active: values.active,
-        // Supervisor salva só nome e situação; os valores do legado continuam.
         ...legacy,
       },
       {
@@ -148,8 +140,7 @@ function ModuleSheet({
         <Input id="module-name" aria-invalid={!!errors.name} {...register('name')} />
         <FieldError errors={[errors.name]} />
       </Field>
-      {/* Só do administrador: o supervisor não vê nem edita. O Setor vem depois do
-          Sistema porque só vale quando o chamado tem módulo. */}
+
       {admin && (
         <Field data-invalid={!!errors.legacySystem}>
           <FieldLabel htmlFor="module-legacy">Sistema no legado</FieldLabel>
@@ -201,8 +192,6 @@ function ModuleSheet({
   )
 }
 
-// A linha do de-para na lista, só do administrador: junta os dois valores
-// preenchidos ("Sistema X · Setor Y") e não aparece sem nenhum.
 function ModuleLegacyLine({ module }: { module: Module }) {
   const parts = [
     module.legacySystem ? `Sistema ${module.legacySystem}` : null,
@@ -216,17 +205,14 @@ function ModuleLegacyLine({ module }: { module: Module }) {
 
 export default function ModulesPage() {
   const { data: user } = useCurrentUser()
-  // Os dois campos do legado do módulo são só do administrador.
   const admin = user?.role === 'admin'
   const { data: sectors = [] } = useSectors()
-  // O supervisor vê só o próprio setor; o administrador escolhe entre todos.
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
   const sector = sectors.find((s) => s.id === sectorId)
   const { data: modules, isPending } = useModules(sectorId)
   const [editing, setEditing] = useState<Module | null>(null)
   const [open, setOpen] = useState(false)
-  // Nova chave a cada abertura: o formulário começa sempre limpo.
   const [sheetKey, setSheetKey] = useState(0)
   const sectorItems = sectors.map((s) => ({ value: s.id.toString(), label: s.name }))
 
@@ -274,9 +260,6 @@ export default function ModulesPage() {
         )}
         <Card>
           {modules && modules.length > 0 ? (
-            // Larguras fixas como no protótipo aprovado (Prototype414.tsx): com a
-            // tabela automática, a coluna Situação avança para o meio e deixa de
-            // ficar junto de Editar, como nas capturas 414-modulos-admin-A.
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
@@ -292,7 +275,7 @@ export default function ModulesPage() {
                   <TableRow key={module.id}>
                     <TableCell className="whitespace-normal">
                       <p className="body-strong">{module.name}</p>
-                      {/* Só o administrador vê o de-para; os dois valores dividem uma linha. */}
+
                       {admin && <ModuleLegacyLine module={module} />}
                     </TableCell>
                     <TableCell>

@@ -1,7 +1,3 @@
-// Package transcriberfake stands in for the transcription service in the tests
-// and in the end-to-end server (MESSAGING_PROVIDER=fake). It answers a fixed
-// text and lets a test hold the answer, force an error or an invalid response,
-// and read how many transcriptions were asked.
 package transcriberfake
 
 import (
@@ -15,21 +11,16 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// DefaultText is the text a fake transcription returns until a test changes it.
 const DefaultText = "Transcrição de teste do áudio."
 
-// maxBodyBytes bounds the audio read from the caller: the tests send a few
-// bytes, and the real service never accepts ten minutes of audio past this.
 const maxBodyBytes = 1 << 20
 
-// What a test can force the fake to answer.
 var (
 	errFail            = errors.New("fake transcriber failure")
 	errInvalidResponse = errors.New("fake transcriber invalid response")
 	errBusy            = errors.New("fake transcriber busy")
 )
 
-// Fake is the controllable transcription service.
 type Fake struct {
 	mu          sync.Mutex
 	text        string
@@ -42,10 +33,8 @@ type Fake struct {
 	maxRunning  int
 }
 
-// New returns a fake that answers DefaultText.
 func New() *Fake { return &Fake{text: DefaultText} }
 
-// Transcribe answers the fixed text, waiting for Release while held.
 func (f *Fake) Transcribe(ctx context.Context, audio []byte) (string, error) {
 	f.mu.Lock()
 	f.calls++
@@ -85,14 +74,12 @@ func (f *Fake) Transcribe(ctx context.Context, audio []byte) (string, error) {
 	return text, nil
 }
 
-// SetText changes the text answered by the next transcriptions.
 func (f *Fake) SetText(text string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.text = text
 }
 
-// Hold makes the transcriptions wait until Release.
 func (f *Fake) Hold() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -101,15 +88,12 @@ func (f *Fake) Hold() {
 	}
 }
 
-// Release answers the transcriptions waiting for the hold.
 func (f *Fake) Release() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.releaseLocked()
 }
 
-// releaseLocked lets the transcriptions waiting for the hold go. The caller
-// holds f.mu.
 func (f *Fake) releaseLocked() {
 	if f.gate != nil {
 		close(f.gate)
@@ -117,10 +101,6 @@ func (f *Fake) releaseLocked() {
 	}
 }
 
-// ReleaseAndHold releases the transcriptions waiting for the hold and holds the
-// next one to arrive, in one step. The end-to-end queue processes one audio at
-// a time, so the next audio waits until Release: a test sees it go from pending
-// to processing without depending on the time the queue waits between tries.
 func (f *Fake) ReleaseAndHold() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -128,32 +108,26 @@ func (f *Fake) ReleaseAndHold() {
 	f.gate = make(chan struct{})
 }
 
-// FailNext makes the next transcription fail.
 func (f *Fake) FailNext() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failNext = true
 }
 
-// BusyTimes makes the next n transcriptions answer "busy" (429), as the real
-// service does while it works on another audio.
 func (f *Fake) BusyTimes(n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.busyNext = n
 }
 
-// BusyNext makes the next transcription answer "busy" (429).
 func (f *Fake) BusyNext() { f.BusyTimes(1) }
 
-// InvalidNext makes the next transcription answer an invalid response.
 func (f *Fake) InvalidNext() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.invalidNext = true
 }
 
-// Reset releases what is held and forgets the counts and the forced results.
 func (f *Fake) Reset() {
 	f.Release()
 	f.mu.Lock()
@@ -164,22 +138,18 @@ func (f *Fake) Reset() {
 	f.calls, f.running, f.maxRunning = 0, 0, 0
 }
 
-// Calls is how many transcriptions were asked.
 func (f *Fake) Calls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls
 }
 
-// MaxRunning is the most transcriptions the fake processed at the same time.
 func (f *Fake) MaxRunning() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.maxRunning
 }
 
-// Handler serves the service contract (POST /transcribe) and the controls of
-// the tests. In the end-to-end server it is mounted at /api/test/transcriber.
 func (f *Fake) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Post("/transcribe", func(w http.ResponseWriter, r *http.Request) {
@@ -187,10 +157,8 @@ func (f *Fake) Handler() http.Handler {
 		text, err := f.Transcribe(r.Context(), nil)
 		switch {
 		case errors.Is(err, errInvalidResponse):
-			// The client sees an invalid answer, as from a broken service.
 			writeJSON(w, http.StatusOK, map[string]string{"text": ""})
 		case isBusy(err):
-			// The service is working on another audio, as the real one does.
 			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"})
 		case err != nil:
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "transcription failed"})
@@ -232,7 +200,6 @@ func (f *Fake) Handler() http.Handler {
 	return r
 }
 
-// isBusy reports the service answered it is working on another audio.
 func isBusy(err error) bool { return errors.Is(err, errBusy) }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

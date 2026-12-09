@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { buttonVariants } from '@/components/ui/button'
 
-// Topbar do design system: voltar, breadcrumb, título e no máximo uma ação primária.
 export function Topbar({
   breadcrumb,
   title,
@@ -18,9 +17,7 @@ export function Topbar({
   title: string
   action?: ReactNode
   wrapTitle?: boolean
-  // Linha abaixo do título (telefone do cliente no chamado).
   subtitle?: ReactNode
-  // Foto do contato à esquerda do nome, no cabeçalho do chamado (spec #482).
   avatar?: ReactNode
 }) {
   return (
@@ -54,7 +51,6 @@ export function Topbar({
   )
 }
 
-// Conteúdo da página: largura máxima content-max, padding space-30 no desktop e space-16 no celular.
 export function PageContent({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-(--content-max) flex-col gap-4 px-4 py-4 md:px-[30px] md:py-[30px]">

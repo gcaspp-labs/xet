@@ -46,7 +46,6 @@ async function receive(request: APIRequestContext, sectorId: number, contactName
   return number
 }
 
-// Setor com o número conectado, para receber chamados.
 async function connectedSector(baseURL: string, request: APIRequestContext) {
   const seed = await seedSector(baseURL)
   await connectSector(baseURL, seed.sector.id)
@@ -70,8 +69,6 @@ test('chamado novo sobe o contador, avisa e aparece no sino sem recarregar', asy
 
   await receive(request, sector.id, 'Bruno Novo')
   await expect(page.getByText('Chamado recebido: Bruno Novo')).toBeVisible()
-  // Primeira carga: o chamado que já estava na fila não avisa. A contagem é pontual, feita quando
-  // o aviso seguinte aparece: o toHaveCount(0) passaria mesmo se o aviso tivesse aparecido antes.
   expect(await page.getByText('Chamado recebido: Ana Antiga').count()).toBe(0)
   await expect(bell).toHaveAccessibleName('Notificações, 2 pendentes')
 
@@ -81,10 +78,8 @@ test('chamado novo sobe o contador, avisa e aparece no sino sem recarregar', asy
   await expect(popover.getByText('Olá, aqui é Bruno Novo')).toBeVisible()
   await expect(popover.getByText('Ana Antiga', { exact: true })).toBeVisible()
 
-  // Recarregar não repete o aviso do chamado que já estava na fila.
   await page.reload()
   await expect(bellOf(page)).toHaveAccessibleName('Notificações, 2 pendentes')
-  // Um chamado novo prova que o aviso está de pé; o de Bruno, se fosse repetido, estaria na tela.
   await receive(request, sector.id, 'Caio Depois')
   await expect(page.getByText('Chamado recebido: Caio Depois')).toBeVisible()
   expect(await page.getByText('Chamado recebido: Bruno Novo').count()).toBe(0)
@@ -116,7 +111,6 @@ test('o botão do sino tem borda visível e o contador continua legível', async
   await receive(request, sector.id, 'Ana Cliente')
   const count = page.getByTestId('notification-count')
   await expect(count).toHaveText('1')
-  // Nada cobre o contador, e ele fica inteiro dentro da tela.
   const box = (await count.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.y).toBeGreaterThanOrEqual(0)
@@ -150,7 +144,6 @@ test('assumir pelo sino não muda a tela e "Abrir chamado" leva à tela Chamados
   await expect(popover.getByText('Carla Fila')).toHaveCount(0)
   await expect(bellOf(page)).toHaveAccessibleName('Notificações, 2 pendentes')
 
-  // O link do aviso abre a conversa assumida na tela Chamados.
   const openConversation = page.getByRole('link', { name: 'Abrir chamado', exact: true })
   await expect(openConversation).toHaveAttribute('href', /^\/chamados\/\d+$/)
   await openConversation.click()
@@ -168,15 +161,12 @@ test('assumir pelo sino não muda a tela e "Abrir chamado" leva à tela Chamados
     'page',
   )
 
-  // Os demais links do sino mantêm o comportamento.
   await bellOf(page).click()
   await popover.getByRole('link', { name: 'Abrir chamado de Davi Fila' }).click()
   await expect(page.getByRole('heading', { name: 'Davi Fila' })).toBeVisible()
   await expect(popover).toBeHidden()
 
-  // Em outra tela (a do chamado) assumir também não navega, e o link leva à tela Chamados.
   const ticketPage = page.url()
-  // O aviso da Carla pode ainda estar na tela: espera sumir para o link ser o da Eva.
   await expect(page.getByText('Chamado assumido')).toHaveCount(0, { timeout: 15_000 })
   await bellOf(page).click()
   await popover.getByRole('button', { name: 'Assumir chamado de Eva Fila' }).click()
@@ -209,7 +199,6 @@ test('item sai quando outra pessoa assume e volta quando o chamado é devolvido 
   await expect(other.getByText('Chamado assumido')).toBeVisible()
   await expect(bellOf(page)).toHaveAccessibleName('Notificações')
 
-  // Devolver à fila: o item volta nas duas janelas.
   const openConversation = other.getByRole('link', { name: 'Abrir chamado', exact: true })
   await expect(openConversation).toHaveAttribute('href', /^\/chamados\/\d+$/)
   await openConversation.click()
@@ -259,7 +248,6 @@ test('quem perde a disputa pelo sino vê o erro dentro da lista', async ({
   await receive(request, sector.id, 'Fabio Disputado')
   await signIn(page, agent, userPassword)
 
-  // Sem o WebSocket, a janela do colega continua mostrando o chamado na fila.
   const otherContext = await browser.newContext()
   const other = await otherContext.newPage()
   await other.routeWebSocket(/\/api\/ws$/, () => {})
@@ -296,24 +284,18 @@ test('voltar a rede não repete o aviso dos chamados que entraram durante a qued
   await trackSocket(page)
   await login(page, agent, userPassword)
   await expect(page).not.toHaveURL(/\/login$/)
-  // A primeira carga da fila é a referência e não avisa: o chamado só pode chegar depois dela.
   await openWhenLive(page, sector.id, '/chamados')
   await expect(page.getByText('Nenhum chamado esperando.')).toBeVisible()
   await receive(request, sector.id, 'Gabi Antes')
   await expect(page.getByText('Chamado recebido: Gabi Antes')).toBeVisible()
   await expect(page.getByText('Chamado recebido: Gabi Antes')).toBeHidden()
 
-  // A queda precisa estar de pé na página antes de a mensagem chegar.
   await page.context().setOffline(true)
   await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
   await receive(request, sector.id, 'Hugo Durante')
   await page.context().setOffline(false)
-  // O contador alcança a fila quando a rede volta.
   await expect(bellOf(page)).toHaveAccessibleName('Notificações, 2 pendentes', { timeout: 30_000 })
 
-  // Com a conexão em dia, o aviso volta a funcionar. Quando o aviso de Iara aparece, o de Hugo,
-  // se existisse, ainda estaria na tela. A contagem é pontual: o toHaveCount(0) esperaria o aviso
-  // sumir e passaria mesmo com ele tendo aparecido.
   await receive(request, sector.id, 'Iara Depois')
   await expect(page.getByText('Chamado recebido: Iara Depois')).toBeVisible()
   expect(await page.getByText('Chamado recebido: Hugo Durante').count()).toBe(0)
@@ -325,27 +307,21 @@ test('queda real do WebSocket não repete o aviso quando a conexão reabre', asy
   baseURL,
 }) => {
   const { sector, agent } = await connectedSector(baseURL!, request)
-  // Intermedia o WebSocket do painel para simular a queda da conexão.
   const sockets: WebSocketRoute[] = []
   await page.routeWebSocket(/\/api\/ws$/, (ws) => {
     sockets.push(ws)
     ws.connectToServer()
   })
   await signIn(page, agent, userPassword)
-  // A fila precisa ter carregado: a primeira carga é a referência e não avisa.
   await expect(page.getByText('Nenhum chamado esperando.')).toBeVisible()
-  // No desenvolvimento, o StrictMode do React abre e fecha uma conexão a mais.
   await expect.poll(() => sockets.length).toBeGreaterThan(0)
   const opened = sockets.length
 
-  // Queda: a mensagem que chega nesse intervalo entra na fila, mas não avisa depois da volta.
   await sockets[opened - 1].close({ code: 1006 })
   await receive(request, sector.id, 'Lia Durante')
   await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(opened + 1)
   await expect(bellOf(page)).toHaveAccessibleName('Notificações, 1 pendente', { timeout: 30_000 })
 
-  // Com a conexão de volta, o aviso funciona. Quando o de Mia aparece, o de Lia, se existisse,
-  // ainda estaria na tela. A contagem é pontual: o toHaveCount(0) passaria mesmo com ele tendo aparecido.
   await receive(request, sector.id, 'Mia Depois')
   await expect(page.getByText('Chamado recebido: Mia Depois')).toBeVisible()
   expect(await page.getByText('Chamado recebido: Lia Durante').count()).toBe(0)
@@ -362,7 +338,6 @@ test('atendente de outro setor não vê o chamado e não vê número desconectad
   await signIn(page, second.agent, userPassword)
   await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
 
-  // O setor do atendente não tem número conectado, mas só supervisor e administrador são avisados.
   await bellOf(page).click()
   await expect(page.getByText('Nenhuma notificação.')).toBeVisible()
   await expect(page.getByText('Ivo Outro Setor')).toHaveCount(0)
@@ -381,7 +356,6 @@ test('número desconectado deixa o contador em alerta para o supervisor', async 
   await page.getByRole('link', { name: `Número do setor ${sector.name} desconectado` }).click()
   await expect(page).toHaveURL(new RegExp(`/conexao\\?setor=${sector.id}`))
 
-  // Durante a conexão o item continua; só sai quando o número conecta.
   await connectSector(baseURL!, sector.id)
   await expect(count).toBeVisible()
   await phone(request, sector.id, 'pair')
@@ -423,8 +397,6 @@ test('administrador não vê os chamados no sino, mas os vê e assume pelo paine
   await signIn(other, supervisor, userPassword)
   await expect(bellOf(other)).toHaveAccessibleName('Notificações, 1 pendente')
 
-  // O painel do administrador recebe o chamado, e o aviso do supervisor marca o momento em que o
-  // dele estaria na tela. A contagem é pontual: o toHaveCount(0) passaria com o aviso já fechado.
   await receive(request, sector.id, 'Kleber Novo')
   await expect(other.getByText('Chamado recebido: Kleber Novo')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Assumir chamado de Kleber Novo' })).toBeVisible()
@@ -439,7 +411,6 @@ test('administrador não vê os chamados no sino, mas os vê e assume pelo paine
   await expect(popover.getByText('Kleber Novo')).toHaveCount(0)
   await page.keyboard.press('Escape')
 
-  // Atendentes e supervisores continuam com a lista, sem o nome do setor em cada item.
   await expect(bellOf(other)).toHaveAccessibleName('Notificações, 2 pendentes')
   await bellOf(other).click()
   const otherItem = other
@@ -450,7 +421,6 @@ test('administrador não vê os chamados no sino, mas os vê e assume pelo paine
   await expect(otherItem).not.toContainText(sector.name)
   await other.keyboard.press('Escape')
 
-  // Pelo painel, o administrador assume como sempre, e o item sai do sino do supervisor.
   await page.getByRole('button', { name: 'Assumir chamado de Kleber Novo' }).click()
   await expect(page.getByRole('button', { name: 'Encerrar' })).toBeVisible()
   await expect(bellOf(other)).toHaveAccessibleName('Notificações, 1 pendente')
@@ -484,7 +454,6 @@ test('administrador só conta o número desconectado, no sino e no título da ab
   await expect(popover.getByText('Lucas Fila')).toHaveCount(0)
   await page.keyboard.press('Escape')
 
-  // O número conecta: o chamado na fila não deixa nada no contador nem no título da aba.
   await connectSector(baseURL!, down.id)
   await phone(request, down.id, 'pair')
   await expect(count).toBeHidden()
@@ -492,8 +461,6 @@ test('administrador só conta o número desconectado, no sino e no título da ab
   await expect(page).toHaveTitle('Central de Atendimento')
 })
 
-// A prévia do sino é a da última mensagem do chamado, pelo mesmo endpoint da lista (#304). Depois
-// de uma exclusão "para todos" pelo XET, o conteúdo não pode voltar a aparecer ali.
 test('exclusão para todos esconde o conteúdo também na prévia do sino', async ({
   page,
   request,
@@ -505,7 +472,6 @@ test('exclusão para todos esconde o conteúdo também na prévia do sino', asyn
   const bell = bellOf(page)
   await expect(bell).toHaveAccessibleName('Notificações, 1 pendente')
 
-  // Pelo sino o chamado é assumido e aberto para responder; a mensagem enviada passa a ser a última.
   await bell.click()
   await page
     .getByRole('dialog')
@@ -519,7 +485,6 @@ test('exclusão para todos esconde o conteúdo também na prévia do sino', asyn
   const composer = page.getByRole('textbox', { name: 'Mensagem' })
   await composer.fill('Segue o boleto de outubro')
   await composer.press('Enter')
-  // O balão é achado pela posição: o texto muda com a exclusão.
   const bubble = conversation.getByRole('listitem', { name: 'Mensagem enviada' }).last()
   await expect(bubble).toContainText('Segue o boleto de outubro')
   await expect(bubble).toContainText('Enviada')
@@ -534,7 +499,6 @@ test('exclusão para todos esconde o conteúdo também na prévia do sino', asyn
     .click()
   await expect(bubble).toContainText('Mensagem excluída no XET')
 
-  // Devolvido à fila, o chamado volta ao sino com a última mensagem já excluída.
   await chooseAction(page, 'Devolver à fila')
   await page
     .getByRole('dialog', { name: 'Devolver à fila' })

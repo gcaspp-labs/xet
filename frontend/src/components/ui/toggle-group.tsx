@@ -2,7 +2,6 @@ import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"
 import { cn } from "cn"
 
-// Chip do design system (design.md): seleção única; ativo em accent com on-accent.
 function ToggleGroup({ className, ...props }: ToggleGroupPrimitive.Props) {
   return (
     <ToggleGroupPrimitive

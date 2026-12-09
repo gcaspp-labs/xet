@@ -27,7 +27,7 @@ O chamado que o responsável deixou parado, com um motivo, porque depende de out
 _Evite_: em espera, aguardando, pausado
 
 **Mesclado** (`closure_type = 'merged'`):
-O chamado cujas mensagens passaram para um pendente do mesmo contato e setor, que foi retomado a partir dele (`merged_into_ticket_id`). Fica em Atendimentos com o link para o chamado de destino e não conta como encerrado.
+O chamado cujas mensagens passaram para um pendente do mesmo contato e setor, retomado a partir dele, ou para um atendimento encerrado do mesmo contato, setor e canal WhatsApp (`merged_into_ticket_id`). Fica em Atendimentos com o link "Ver chamado <protocolo>" do destino e não conta como encerrado nem como cancelado no Dashboard.
 _Evite_: unido, juntado, duplicado
 
 **Responsável** (`assignee_id`):
@@ -53,6 +53,10 @@ _Evite_: resposta pronta, modelo
 **Resolução** (`tickets.resolution`):
 O texto que registra como o chamado foi resolvido, vindo de uma solução ou digitado no formulário.
 _Evite_: solução, resposta
+
+**Lançamento no legado** (`legacy_launches`):
+O registro de um atendimento no sistema legado da 4R, feito por um robô pela tela porque o legado não tem API. Cada chamado tem no máximo um, com a situação A lançar, Lançado (com o número e a data que o legado devolveu) ou Erro (com o tipo e o motivo); só entram os atendimentos encerrados normalmente e os avulsos.
+_Evite_: exportação, integração, sincronização
 
 ### Pessoas e acesso
 

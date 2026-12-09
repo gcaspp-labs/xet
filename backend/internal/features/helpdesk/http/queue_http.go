@@ -13,17 +13,12 @@ import (
 )
 
 type lastMessageResponse struct {
-	Type   db.MessageType   `json:"type"`
-	Body   *string          `json:"body"`
-	Origin db.MessageOrigin `json:"origin"`
-	SentAt time.Time        `json:"sentAt"`
-	// Hidden reports a message deleted through the XET ("para mim" or "para
-	// todos"): the list shows a notice, and the content is not sent. One deleted
-	// by the customer or from the sector's phone keeps its known content.
-	Hidden bool `json:"hidden"`
-	// ContactName is the name of the first card of a contact message, for
-	// the preview; null in the other types and when the message is hidden.
-	ContactName *string `json:"contactName"`
+	Type        db.MessageType   `json:"type"`
+	Body        *string          `json:"body"`
+	Origin      db.MessageOrigin `json:"origin"`
+	SentAt      time.Time        `json:"sentAt"`
+	Hidden      bool             `json:"hidden"`
+	ContactName *string          `json:"contactName"`
 }
 
 type ticketSummaryResponse struct {
@@ -37,13 +32,8 @@ type ticketSummaryResponse struct {
 	MunicipalityName *string               `json:"municipalityName"`
 	Assignee         *httpx.Ref            `json:"assignee"`
 	LastMessage      *lastMessageResponse  `json:"lastMessage"`
-	// ReadAt is the instant the current assignee last read the ticket; null when
-	// there is no assignee, as in the queue. The interface uses it to separate a
-	// message that arrives after a reading, even one made on another device (#392).
-	ReadAt *time.Time `json:"readAt"`
-	// UnreadCount is the number of messages received from the customer after
-	// the assignee's reading; 0 in the queue (#313, spec #310).
-	UnreadCount int32 `json:"unreadCount"`
+	ReadAt           *time.Time            `json:"readAt"`
+	UnreadCount      int32                 `json:"unreadCount"`
 }
 
 func toTicketSummaryResponse(t helpdesk.Summary) ticketSummaryResponse {
@@ -91,8 +81,6 @@ type assignResponse struct {
 	AssignedAt *time.Time      `json:"assignedAt"`
 }
 
-// listTickets returns the open tickets of the sector: the queue and the
-// tickets in progress with their assignee.
 func (h *Handler) listTickets(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -110,7 +98,6 @@ func (h *Handler) listTickets(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// workload returns how many tickets in progress each user of the sector has.
 func (h *Handler) workload(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {

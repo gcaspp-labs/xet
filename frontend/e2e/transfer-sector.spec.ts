@@ -14,7 +14,6 @@ import {
   queuedTicketId,
 } from './fixtures'
 
-// Liga os números dos setores pelo adaptador falso.
 async function prepare(baseURL: string, origin: number, destination: number) {
   const api = await apiRequest.newContext({ baseURL })
   expect(
@@ -57,7 +56,6 @@ test('transferência entre setores encerra a origem e o destino continua com o h
     ).ok(),
   ).toBeTruthy()
 
-  // Na origem, o responsável abre "Outro setor": só o setor e o motivo, sem formulário de encerramento.
   await signIn(page, origin.agent, userPassword)
   await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
@@ -67,7 +65,6 @@ test('transferência entre setores encerra a origem e o destino continua com o h
   await expect(page.getByRole('dialog', { name: 'Encerrar chamado' })).toHaveCount(0)
   await expect(sheet.getByLabel('Assunto')).toHaveCount(0)
   await expect(sheet.getByLabel('Motivo da transferência (opcional)')).toBeVisible()
-  // Sem escolher o setor, o aviso aparece no topo da janela e nada é enviado.
   let sent = false
   await page.route('**/api/tickets/*/sector-transfer', (route) => {
     sent = true
@@ -81,7 +78,6 @@ test('transferência entre setores encerra a origem e o destino continua com o h
   await sheet.getByRole('button', { name: 'Transferir' }).click()
   await expect(page.getByText('Chamado transferido para outro setor')).toBeVisible()
 
-  // Volta a Chamados sem chamado aberto; o painel mantém os realizados.
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toHaveCount(0)
   await page.goto('/atendimentos')
@@ -90,7 +86,6 @@ test('transferência entre setores encerra a origem e o destino continua com o h
   await expect(doneRow).toContainText(`para ${destination.sector.name}`)
   await expect(doneRow).toContainText(origin.agent.replace(/^agent\.(\d+)@.*$/, 'agent $1'))
 
-  // A origem fica encerrada e mostra para onde foi.
   await doneRow.getByRole('cell', { name: 'Transferido' }).click({ force: true })
   const details = page.getByRole('region', { name: 'Atendimento', exact: true })
   await expect(details).toContainText('Encerrado')
@@ -108,14 +103,12 @@ test('transferência entre setores encerra a origem e o destino continua com o h
   ).toBeVisible()
   await clearSession(page)
 
-  // O destino recebe o chamado na fila, com a origem e a conversa anterior.
   await signIn(page, destination.agent, userPassword)
   await openQueued(page, contact, phone)
   await expect(conversation).toContainText(
     `Transferido de ${origin.sector.name}. Assuma o chamado e envie a primeira mensagem ao cliente.`,
   )
   const destinationUrl = page.url()
-  // O chamado anterior (da origem) abre em Atendimentos, só para leitura.
   const destinationTicket = await page.request.get(
     `/api/tickets/${destinationUrl.split('/').pop()}`,
   )
@@ -125,7 +118,6 @@ test('transferência entre setores encerra a origem e o destino continua com o h
   await expect(page.getByRole('button', { name: 'Corrigir' })).toHaveCount(0)
   await expect(details.getByRole('tab', { name: 'Notas' })).toHaveCount(0)
 
-  // Ao assumir, o destino escreve a primeira mensagem pelo próprio número.
   await page.goto(destinationUrl)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
@@ -137,8 +129,6 @@ test('transferência entre setores encerra a origem e o destino continua com o h
       .filter({ hasText: 'Olá, aqui é o setor de destino.' }),
   ).toContainText('Enviada')
 
-  // Encerrado o chamado do destino, a ficha mostra a origem e o link leva ao chamado anterior,
-  // em Atendimentos.
   const destinationId = destinationUrl.split('/').pop()
   expect(
     (
@@ -156,8 +146,6 @@ test('transferência entre setores encerra a origem e o destino continua com o h
   await expect(conversation).toContainText('Folha de março')
 })
 
-// Transferência sem formulário, pela rota nova, com e sem motivo: o quadro de origem e os avisos
-// da conversa nos dois chamados.
 for (const withReason of [true, false]) {
   test(`transferência sem formulário ${withReason ? 'com' : 'sem'} motivo aparece no quadro de origem e nos avisos`, async ({
     page,
@@ -187,7 +175,6 @@ for (const withReason of [true, false]) {
     const reason = 'Quem cuida de férias é o RH.'
     const originName = origin.agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
 
-    // A origem assume e transfere pela rota nova, sem formulário.
     await signIn(page, origin.agent, userPassword)
     const originId = await queuedTicketId(page, phone)
     ok(await page.request.post(`/api/tickets/${originId}/assign`))
@@ -199,7 +186,6 @@ for (const withReason of [true, false]) {
       }),
     )
 
-    // O aviso da origem mostra quem transferiu, para onde e o motivo, quando houver.
     await page.goto(`/atendimentos/${originId}`)
     const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
     const notice = conversation.getByRole('listitem', { name: 'Registro do chamado' }).filter({
@@ -213,7 +199,6 @@ for (const withReason of [true, false]) {
     }
     await clearSession(page)
 
-    // O destino vê o mesmo aviso, com o setor de origem, na conversa do chamado novo na fila.
     await signIn(page, destination.agent, userPassword)
     await page.goto(`/chamados/${next.id}`)
     const arrival = conversation.getByRole('listitem', { name: 'Registro do chamado' }).filter({
@@ -226,8 +211,6 @@ for (const withReason of [true, false]) {
       await expect(arrival).not.toContainText('Motivo')
     }
 
-    // Encerrado o chamado do destino, o quadro de origem mostra setor, protocolo, quem
-    // transferiu e o motivo, sem assunto nem resolução vazios.
     ok(await page.request.post(`/api/tickets/${next.id}/assign`))
     ok(await page.request.post(`/api/tickets/${next.id}/cancel`, { data: { reason: 'Teste.' } }))
     await page.goto(`/atendimentos/${next.id}`)
@@ -247,8 +230,6 @@ for (const withReason of [true, false]) {
   })
 }
 
-// Um contato que ainda não foi cadastrado também transfere, e o motivo digitado na janela
-// chega ao chamado de destino.
 test('contato não cadastrado transfere pela janela, com motivo', async ({
   page,
   request,
@@ -292,8 +273,6 @@ test('contato não cadastrado transfere pela janela, com motivo', async ({
   ).toContainText(`Motivo: ${reason}`)
 })
 
-// Contato com chamado aberto no destino: o aviso do servidor aparece na janela, os campos
-// continuam preenchidos e nada é encerrado.
 test('recusa por chamado aberto no destino mantém a janela e os campos', async ({
   page,
   request,
@@ -336,12 +315,10 @@ test('recusa por chamado aberto no destino mantém a janela e os campos', async 
   await expect(sheet.getByRole('button', { name: 'Transferir' })).toBeEnabled()
   await sheet.getByRole('button', { name: 'Cancelar' }).click()
   await expect(sheet).toHaveCount(0)
-  // O chamado continua em atendimento na origem.
   await expect(page).toHaveURL(ticketUrl)
   await expect(page.getByRole('button', { name: 'Mais ações' })).toBeVisible()
 })
 
-// Enquanto envia, os campos e Transferir ficam desabilitados e Cancelar continua clicável.
 test('enviando, campos e Transferir ficam desabilitados e Cancelar continua clicável', async ({
   page,
   request,
@@ -382,7 +359,6 @@ test('enviando, campos e Transferir ficam desabilitados e Cancelar continua clic
   await expect(page).toHaveURL(/\/chamados$/)
 })
 
-// Sem outro setor ativo, a janela só avisa: seletor desabilitado, sem motivo e sem Transferir.
 test('sem setores disponíveis, a janela só tem o botão Fechar', async ({
   page,
   request,
@@ -401,7 +377,6 @@ test('sem setores disponíveis, a janela só tem o botão Fechar', async ({
   await openQueued(page, contact, phone)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
-  // Os outros testes criam setores no mesmo banco: a lista de destinos vazia vem da resposta.
   await page.route('**/api/tickets/*/transfer-sectors', (route) => route.fulfill({ json: [] }))
   await chooseAction(page, 'Outro setor')
   const sheet = page.getByRole('dialog', { name: 'Transferir para outro setor' })

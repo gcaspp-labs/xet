@@ -1,7 +1,3 @@
-// Package whatsmeow implements the messaging contract with Whatsmeow, the
-// WhatsApp Web protocol library. It keeps one session per sector, stores the
-// device keys in PostgreSQL through sqlstore (tables prefixed whatsmeow_) and
-// is the only package that imports Whatsmeow.
 package whatsmeow
 
 import (
@@ -28,14 +24,10 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// Name shown in the list of linked devices of the phone.
 const deviceName = "Central de Atendimento"
 
-// How long Connect waits for the first QR code of a new pairing, so the
-// caller can show it right away.
 const qrWait = 15 * time.Second
 
-// Timeout to process one event of a session.
 const eventTimeout = time.Minute
 
 type Adapter struct {
@@ -53,12 +45,8 @@ var (
 	_ messaging.ContactBook = (*Adapter)(nil)
 )
 
-// New opens the device store in the service database, creating or upgrading
-// the whatsmeow_ tables.
 func New(ctx context.Context, pool *pgxpool.Pool, handler messaging.EventHandler, logger *slog.Logger) (*Adapter, error) {
 	store.SetOSInfo(deviceName, [3]uint32{1, 0, 0})
-	// With an unknown platform the phone shows "Outro dispositivo" instead of
-	// the name. It is sent only when pairing: a linked number must pair again.
 	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
 	container := sqlstore.NewWithDB(stdlib.OpenDBFromPool(pool), "pgx", newLogger(logger, "store"))
 	if err := container.Upgrade(ctx); err != nil {
@@ -73,8 +61,6 @@ func New(ctx context.Context, pool *pgxpool.Pool, handler messaging.EventHandler
 	}, nil
 }
 
-// Close ends the connections without unlinking the accounts, so the next
-// start reconnects them.
 func (a *Adapter) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -84,19 +70,10 @@ func (a *Adapter) Close() error {
 	return a.container.Close()
 }
 
-// editWindow is the time WhatsApp gives to edit a message: 15 minutes
-// (https://about.fb.com/news/2023/05/edit-whatsapp-messages/). Whatsmeow
-// itself declares 20 minutes (whatsmeow.EditWindow); the system follows the
-// provider (spec #290).
 const editWindow = 15 * time.Minute
 
-// revokeWindow is the time WhatsApp describes to delete a message for
-// everyone, two days (https://faq.whatsapp.com/1370476507114859/). It is the
-// policy of the provider, not a guarantee: the provider may still refuse.
 const revokeWindow = 48 * time.Hour
 
-// Capabilities reports the edit and deletion windows of WhatsApp, and that
-// edits and deletions made outside the system are delivered as events.
 func (a *Adapter) Capabilities() messaging.Capabilities {
 	return messaging.Capabilities{EditWindow: editWindow, RevokeWindow: revokeWindow, ReceivesChanges: true}
 }
@@ -111,10 +88,6 @@ func (a *Adapter) emit(ev messaging.Event) error {
 	return nil
 }
 
-// Connect starts the session of the sector. A known account reconnects with
-// its stored keys; without one, a new device pairs by QR code and Connect
-// waits for the first code. An account missing from the store is reported as
-// logged out, so the sector asks for a new QR code.
 func (a *Adapter) Connect(ctx context.Context, account messaging.Account) error {
 	a.mu.Lock()
 	if s, ok := a.sessions[account.SectorID]; ok {
@@ -171,14 +144,6 @@ func (a *Adapter) Connect(ctx context.Context, account messaging.Account) error 
 	return nil
 }
 
-// device returns the stored device of the account, a new device when there
-// is no account, or nil when the account is no longer in the store.
-//
-// The store keys a device by its full JID, with the device part
-// (5511999999999:23@s.whatsapp.net), while the account is saved without it
-// (5511999999999@s.whatsapp.net). Either form finds the only stored device of
-// the same number. More than one is not guessed, even when the full JID names
-// one of them: it is logged and treated as logged out.
 func (a *Adapter) device(ctx context.Context, accountID string) (*store.Device, error) {
 	if accountID == "" {
 		return a.container.NewDevice(), nil
@@ -212,9 +177,6 @@ func (a *Adapter) device(ctx context.Context, accountID string) (*store.Device, 
 	return nil, nil
 }
 
-// Disconnect unlinks the account of the sector from the phone and deletes its
-// keys. When the phone cannot be told, the session ends and the keys go anyway,
-// and the error asks for the device to be removed by the phone.
 func (a *Adapter) Disconnect(ctx context.Context, sectorID int64) error {
 	a.mu.Lock()
 	s, ok := a.sessions[sectorID]
@@ -252,7 +214,6 @@ func (a *Adapter) QRCode(sectorID int64) (string, bool) {
 	return s.qr, s.qr != ""
 }
 
-// client returns the logged-in client of the sector.
 func (a *Adapter) client(sectorID int64) (*whatsmeow.Client, error) {
 	a.mu.Lock()
 	s, ok := a.sessions[sectorID]
@@ -268,7 +229,6 @@ func (a *Adapter) ResolveContact(ctx context.Context, sectorID int64, phone stri
 	if err != nil {
 		return "", err
 	}
-	// The server also matches numbers with or without the Brazilian ninth digit.
 	resp, err := cli.IsOnWhatsApp(ctx, []string{"+" + phone})
 	if err != nil {
 		return "", fmt.Errorf("is on whatsapp: %w", err)
@@ -279,14 +239,8 @@ func (a *Adapter) ResolveContact(ctx context.Context, sectorID int64, phone stri
 	return resp[0].JID.String(), nil
 }
 
-// profilePictureInfo asks WhatsApp for the picture of a JID, as
-// whatsmeow.Client.GetProfilePictureInfo; tests pass their own.
 type profilePictureInfo func(ctx context.Context, jid types.JID, params *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
 
-// ProfilePicture asks WhatsApp for the picture of the contact. Two queries
-// are needed: the preview gives the thumbnail, the normal one the full image.
-// Both carry the existing ID, so WhatsApp answers nil, without error, when the
-// picture has not changed.
 func (a *Adapter) ProfilePicture(ctx context.Context, sectorID int64, contactID, existingID string) (messaging.ProfilePicture, error) {
 	cli, err := a.client(sectorID)
 	if err != nil {
@@ -299,10 +253,6 @@ func (a *Adapter) ProfilePicture(ctx context.Context, sectorID int64, contactID,
 	return profilePicture(ctx, cli.GetProfilePictureInfo, jid, existingID)
 }
 
-// profilePicture fetches the preview and the full picture and translates the
-// provider answer into the neutral result. A nil answer with an existing ID
-// means the picture has not changed. "Not set" and "hidden" are no picture,
-// not an error; any other failure is an error and the result is unknown.
 func profilePicture(ctx context.Context, lookup profilePictureInfo, jid types.JID, existingID string) (messaging.ProfilePicture, error) {
 	preview, err := lookup(ctx, jid, &whatsmeow.GetProfilePictureParams{Preview: true, ExistingID: existingID})
 	if err != nil {
@@ -316,15 +266,8 @@ func profilePicture(ctx context.Context, lookup profilePictureInfo, jid types.JI
 		return profilePictureError(err)
 	}
 	if full == nil {
-		// Rare case: the preview came back new but the full picture came empty,
-		// which only happens if the picture changes between the two queries.
-		// With an existing ID the empty answer reads as unchanged, so the swap
-		// just waits for the next fetch.
 		return profilePictureEmpty(existingID)
 	}
-	// The backend downloads these addresses, and WhatsApp is their only
-	// source: one without https is a defect and the result stays unknown, so
-	// the previous picture is kept.
 	if err := pictureURL("thumbnail", preview.URL); err != nil {
 		return messaging.ProfilePicture{}, err
 	}
@@ -339,12 +282,8 @@ func profilePicture(ctx context.Context, lookup profilePictureInfo, jid types.JI
 	}, nil
 }
 
-// errPictureURLNotHTTPS refuses a picture address the backend would download
-// from a scheme other than https.
 var errPictureURLNotHTTPS = errors.New("picture url is not https")
 
-// pictureURL accepts one address of the picture only when it is https. The
-// error names the file and the scheme, never the address.
 func pictureURL(name, raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -356,8 +295,6 @@ func pictureURL(name, raw string) error {
 	return nil
 }
 
-// profilePictureEmpty reads an empty answer of WhatsApp: with an existing ID
-// the picture is the same one, without it nothing was found.
 func profilePictureEmpty(existingID string) (messaging.ProfilePicture, error) {
 	if existingID != "" {
 		return messaging.ProfilePicture{Kind: messaging.ProfilePictureUnchanged}, nil
@@ -365,8 +302,6 @@ func profilePictureEmpty(existingID string) (messaging.ProfilePicture, error) {
 	return messaging.ProfilePicture{}, errors.New("profile picture: empty answer")
 }
 
-// profilePictureError translates the two "no picture" answers of WhatsApp into
-// None, without error, and lets any other failure through.
 func profilePictureError(err error) (messaging.ProfilePicture, error) {
 	if errors.Is(err, whatsmeow.ErrProfilePictureNotSet) || errors.Is(err, whatsmeow.ErrProfilePictureUnauthorized) {
 		return messaging.ProfilePicture{Kind: messaging.ProfilePictureNone}, nil
@@ -374,9 +309,6 @@ func profilePictureError(err error) (messaging.ProfilePicture, error) {
 	return messaging.ProfilePicture{}, fmt.Errorf("get profile picture: %w", err)
 }
 
-// SavedContacts reads the address book synced from the phone. A contact known
-// by LID gets its phone from the LID mappings of the store, and one without a
-// saved name or a known phone is left out.
 func (a *Adapter) SavedContacts(ctx context.Context, sectorID int64) ([]messaging.SavedContact, error) {
 	cli, err := a.client(sectorID)
 	if err != nil {
@@ -409,8 +341,6 @@ func (a *Adapter) SavedContacts(ctx context.Context, sectorID int64) ([]messagin
 	return out, nil
 }
 
-// messageID derives the WhatsApp message ID from the idempotency key, so a
-// retry sends the same message ID instead of a new message.
 func messageID(cli *whatsmeow.Client, key string) types.MessageID {
 	if key == "" {
 		return cli.GenerateMessageID()
@@ -420,11 +350,9 @@ func messageID(cli *whatsmeow.Client, key string) types.MessageID {
 }
 
 type session struct {
-	sectorID int64
-	adapter  *Adapter
-	client   *whatsmeow.Client
-	// downloads fetches the file of a media message; nil uses the client. Tests
-	// set their own, since a real download needs the WhatsApp connection.
+	sectorID  int64
+	adapter   *Adapter
+	client    *whatsmeow.Client
 	downloads mediaDownloader
 
 	mu     sync.Mutex
@@ -432,15 +360,12 @@ type session struct {
 	qr     string
 }
 
-// active reports a session connected or on its way, which Connect keeps.
 func (s *session) active() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.status == messaging.StatusConnected || s.status == messaging.StatusConnecting
 }
 
-// unlink removes the device from the phone and the store. A pairing has no
-// device yet: it only stops.
 func (s *session) unlink(ctx context.Context) error {
 	if s.client.Store.ID == nil {
 		s.client.Disconnect()
@@ -457,7 +382,6 @@ func (s *session) unlink(ctx context.Context) error {
 	return fmt.Errorf("logout: %w", err)
 }
 
-// changed records the new status and emits it when it differs.
 func (s *session) changed(status messaging.ConnectionStatus) {
 	s.mu.Lock()
 	same := s.status == status
@@ -477,8 +401,6 @@ func (s *session) changed(status messaging.ConnectionStatus) {
 	_ = s.adapter.emit(ev)
 }
 
-// watchQR keeps the current code of a pairing until it succeeds or expires.
-// Each new code is reported as connecting again, so the screen shows it.
 func (s *session) watchQR(ch <-chan whatsmeow.QRChannelItem, ready chan struct{}) {
 	var once sync.Once
 	signal := func() { once.Do(func() { close(ready) }) }
@@ -496,7 +418,6 @@ func (s *session) watchQR(ch <-chan whatsmeow.QRChannelItem, ready chan struct{}
 			s.qr = ""
 			s.mu.Unlock()
 		default:
-			// Expired or failed: the next Connect starts a new pairing.
 			s.adapter.logger.Warn("whatsapp pairing ended", "sector_id", s.sectorID, "event", item.Event, "error", item.Error)
 			s.client.Disconnect()
 			s.changed(messaging.StatusDisconnected)
@@ -504,16 +425,12 @@ func (s *session) watchQR(ch <-chan whatsmeow.QRChannelItem, ready chan struct{}
 	}
 }
 
-// handle translates the Whatsmeow events. Returning false tells Whatsmeow
-// the message was not processed, so it is not acknowledged and the server
-// delivers it again.
 func (s *session) handle(evt any) bool {
 	log := s.adapter.logger.With("sector_id", s.sectorID)
 	switch v := evt.(type) {
 	case *events.Connected:
 		s.changed(messaging.StatusConnected)
 	case *events.Disconnected:
-		// Whatsmeow reconnects on its own and emits Connected again.
 		s.changed(messaging.StatusDisconnected)
 	case *events.StreamReplaced:
 		log.Warn("whatsapp session replaced by another connection")

@@ -1,4 +1,3 @@
-// Package migrations embeds the goose SQL migrations and applies them.
 package migrations
 
 import (
@@ -13,7 +12,6 @@ import (
 //go:embed *.sql
 var files embed.FS
 
-// NewProvider returns a goose provider for the embedded migrations.
 func NewProvider(db *sql.DB) (*goose.Provider, error) {
 	p, err := goose.NewProvider(goose.DialectPostgres, db, files)
 	if err != nil {
@@ -22,7 +20,6 @@ func NewProvider(db *sql.DB) (*goose.Provider, error) {
 	return p, nil
 }
 
-// Up applies all pending migrations.
 func Up(ctx context.Context, db *sql.DB) error {
 	p, err := NewProvider(db)
 	if err != nil {

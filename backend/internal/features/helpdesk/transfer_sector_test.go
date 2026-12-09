@@ -13,8 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// sectorTransfer is a ticket in progress with Ana, with the contact
-// registered, and the RH sector as the destination.
 type sectorTransfer struct {
 	closing
 	rh int64
@@ -43,7 +41,6 @@ func TestSectorTransferDestinationReadsOriginAndAnswersByItsOwnNumber(t *testing
 	e := c.e
 	e.connectSector(c.rh)
 
-	// O destino oferecido é outro setor ativo.
 	sectors := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/transfer-sectors", c.ticket.ID), c.anaToken)
 	if len(sectors) != 1 || sectors[0]["id"] != float64(c.rh) || sectors[0]["name"] != "RH" {
 		t.Fatalf("transfer sectors = %v", sectors)
@@ -55,7 +52,6 @@ func TestSectorTransferDestinationReadsOriginAndAnswersByItsOwnNumber(t *testing
 	}
 	nextID := int64(resp.Body["id"].(float64))
 
-	// A origem mostra para onde foi e quem transferiu, sem acesso ao chamado do destino.
 	detail := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", c.ticket.ID), c.biaToken, nil).Body
 	next, _ := detail["next"].(map[string]any)
 	if detail["closureType"] != "transferred" || next == nil || next["sectorName"] != "RH" || next["protocol"] != resp.Body["protocol"] {
@@ -70,7 +66,6 @@ func TestSectorTransferDestinationReadsOriginAndAnswersByItsOwnNumber(t *testing
 		t.Fatalf("origin reading the destination: status %d", status)
 	}
 
-	// O destino vê a origem e lê a conversa anterior completa, sem agir nela.
 	detail = e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", nextID), c.rhToken, nil).Body
 	prev, _ := detail["previous"].(map[string]any)
 	if prev == nil || prev["id"] != float64(c.ticket.ID) || prev["sectorName"] != "Contabilidade" || prev["closedByName"] != "ana@exemplo.com" {
@@ -92,7 +87,6 @@ func TestSectorTransferDestinationReadsOriginAndAnswersByItsOwnNumber(t *testing
 		t.Fatalf("correction from destination: status %d", r.Status)
 	}
 
-	// Ao assumir, o destino escreve a primeira mensagem, enviada pelo próprio número.
 	if r := e.assign(nextID, c.rhToken); r.Status != http.StatusOK {
 		t.Fatalf("assign destination: status %d", r.Status)
 	}
@@ -105,14 +99,11 @@ func TestSectorTransferDestinationReadsOriginAndAnswersByItsOwnNumber(t *testing
 	}
 }
 
-// Transferência para outro setor sem o formulário de encerramento (#243).
-
 func (e *testEnv) sectorTransfer(ticketID int64, token string, body map[string]any) response {
 	e.T.Helper()
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/sector-transfer", ticketID), token, body)
 }
 
-// originStep is what the origin of a transfer keeps of the closing.
 type originStep struct {
 	status, closureType         string
 	subject, resolution, reason *string
@@ -171,8 +162,6 @@ func TestSectorTransferWithoutFormClosesOriginAndQueuesLinkedTicket(t *testing.T
 				t.Fatalf("destination event = %+v", ev)
 			}
 
-			// A origem encerra como transferida, sem assunto, resolução e módulos,
-			// e termina na hora da transferência.
 			o := e.originStep(c.ticket.ID)
 			if o.status != "closed" || o.closureType != "transferred" || o.closedBy != c.ana.ID ||
 				o.subject != nil || o.resolution != nil {
@@ -188,7 +177,6 @@ func TestSectorTransferWithoutFormClosesOriginAndQueuesLinkedTicket(t *testing.T
 				t.Fatalf("reason = %v, want %v", o.reason, tc.want)
 			}
 
-			// O destino entra na fila, ligado à origem, com o contato e o órgão dele.
 			tickets := e.tickets(c.rh)
 			if len(tickets) != 1 || tickets[0].ID != nextID || tickets[0].Protocol != resp.Body["protocol"] ||
 				tickets[0].Status != "queued" || tickets[0].ContactID != c.ticket.ContactID ||
@@ -204,7 +192,6 @@ func TestSectorTransferWithoutFormClosesOriginAndQueuesLinkedTicket(t *testing.T
 				t.Fatalf("previous ticket = %d", previous)
 			}
 
-			// A auditoria da origem registra a transferência e, quando houver, o motivo.
 			actions, changes := c.ticketActions()
 			last := changes[len(changes)-1]
 			if actions[len(actions)-1] != "ticket_transferred_sector" || last["status"]["to"] != "closed" ||
@@ -218,7 +205,6 @@ func TestSectorTransferWithoutFormClosesOriginAndQueuesLinkedTicket(t *testing.T
 				t.Fatalf("audit reason = %v", last)
 			}
 
-			// O contato passa a ser também do setor de destino.
 			want := []int64{c.sector.ID, c.rh}
 			slices.Sort(want)
 			if got := e.contactSectors(c.ticket.ContactID); fmt.Sprint(got) != fmt.Sprint(want) {
@@ -232,7 +218,6 @@ func TestSectorTransferTakesTheMainOrganizationOfTheContact(t *testing.T) {
 	t.Parallel()
 	c := newSectorTransfer(t)
 	e := c.e
-	// Depois de cadastrado, o contato passa a outro órgão; a origem fica com o primeiro.
 	other := e.Organization(c.supToken, "Câmara de Campinas", "")
 	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", c.ticket.ContactID), c.anaToken,
 		map[string]any{"name": "Maria", "phone": "5511988887777", "organizationId": other, "sectorIds": []int64{c.sector.ID}}); resp.Status != http.StatusOK {
@@ -312,7 +297,6 @@ func TestOnlyTheAssigneeTransfersToAnotherSectorWithoutForm(t *testing.T) {
 		t.Fatalf("audit = %v", actions)
 	}
 
-	// Chamado na fila não é transferido: é assumido.
 	queued := e.queuedTicket(c.sector.ID, "MSG-2", "5511977776666")
 	if resp := e.sectorTransfer(queued.ID, c.anaToken, body); resp.Status != http.StatusConflict {
 		t.Fatalf("queued ticket: status %d", resp.Status)
@@ -324,14 +308,12 @@ func TestSectorTransferToSectorWithOpenTicketIsRefused(t *testing.T) {
 	c := newSectorTransfer(t)
 	e := c.e
 	e.connectSector(c.rh)
-	// O contato já escreveu para o número do RH.
 	e.receive(c.rh, text("RH-1", "5511988887777@s.whatsapp.net", "5511988887777", "Férias"))
 
 	resp := e.sectorTransfer(c.ticket.ID, c.anaToken, map[string]any{"sectorId": c.rh, "reason": "Férias"})
 	if resp.Status != http.StatusConflict || resp.Body["error"] != "O contato já tem chamado aberto no setor de destino. Nada foi transferido." {
 		t.Fatalf("status %d, body %v", resp.Status, resp.Body)
 	}
-	// Nada foi encerrado nem criado.
 	if o := e.originStep(c.ticket.ID); o.status != "in_progress" || o.reason != nil {
 		t.Fatalf("origin = %+v", o)
 	}
@@ -378,8 +360,6 @@ func TestConcurrentSectorTransfersWithoutFormTransferOnce(t *testing.T) {
 	}
 }
 
-// Um encerramento comum continua exigindo o formulário na trava do banco, e o
-// motivo da transferência não pode ser só espaços.
 func TestClosedFieldsStillRequiredOutsideTransfersAndCancellations(t *testing.T) {
 	t.Parallel()
 	c := newSectorTransfer(t)
@@ -400,9 +380,6 @@ func TestClosedFieldsStillRequiredOutsideTransfersAndCancellations(t *testing.T)
 	}
 }
 
-// legacyTransfer leaves the origin of a sector transfer as the old form did,
-// before #243: with subject, resolution, organization and modules, and no
-// reason. The route that made them is gone, but the history keeps them.
 func (e *testEnv) legacyTransfer(ticketID int64, token string, sectorID, organizationID int64, subject, resolution string, moduleIDs ...int64) response {
 	e.T.Helper()
 	resp := e.sectorTransfer(ticketID, token, map[string]any{"sectorId": sectorID})
@@ -422,8 +399,6 @@ func (e *testEnv) legacyTransfer(ticketID int64, token string, sectorID, organiz
 	return resp
 }
 
-// O motivo da transferência (#245) aparece nos dois lados: no chamado de
-// origem, no quadro de origem do destino e no aviso da conversa de cada um.
 func TestSectorTransferReasonShowsOnBothSides(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -450,14 +425,12 @@ func TestSectorTransferReasonShowsOnBothSides(t *testing.T) {
 			nextID := int64(resp.Body["id"].(float64))
 			protocol := resp.Body["protocol"]
 
-			// A origem devolve o motivo com o setor e o protocolo do destino.
 			detail := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", c.ticket.ID), c.anaToken, nil).Body
 			next, _ := detail["next"].(map[string]any)
 			if next == nil || next["sectorName"] != "RH" || next["protocol"] != protocol || next["reason"] != tc.want {
 				t.Fatalf("origin detail next = %v", detail["next"])
 			}
 
-			// O destino devolve a origem com o motivo e sem assunto nem resolução.
 			detail = e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", nextID), c.rhToken, nil).Body
 			prev, _ := detail["previous"].(map[string]any)
 			if prev == nil || prev["id"] != float64(c.ticket.ID) || prev["sectorName"] != "Contabilidade" ||
@@ -466,7 +439,6 @@ func TestSectorTransferReasonShowsOnBothSides(t *testing.T) {
 				t.Fatalf("destination detail previous = %v", detail["previous"])
 			}
 
-			// O aviso da conversa da origem e o do destino mostram o motivo, quem transferiu e o setor.
 			if r := e.assign(nextID, c.rhToken); r.Status != http.StatusOK {
 				t.Fatalf("assign at the destination: status %d, body %v", r.Status, r.Body)
 			}
@@ -498,8 +470,6 @@ func TestSectorTransferReasonShowsOnBothSides(t *testing.T) {
 	}
 }
 
-// Uma transferência antiga, com o formulário, continua mostrando assunto e
-// resolução no quadro de origem e sem motivo; o aviso do destino mostra a origem.
 func TestOldSectorTransferStillShowsSubjectAndResolution(t *testing.T) {
 	t.Parallel()
 	c := newSectorTransfer(t)

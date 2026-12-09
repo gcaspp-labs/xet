@@ -36,9 +36,6 @@ async function simulateMessaging(
 const listMessages = async (page: Page, ticketId: number) =>
   json<ApiMessage[]>(await page.request.get(`/api/tickets/${ticketId}/messages`))
 
-// A citação recebida chega pela rota de teste do adaptador falso, sai na API de mensagens do
-// chamado nos três casos do provedor (com trecho, só com o identificador e sem citação) e continua
-// depois de recarregar a página. Sem tela nesta tarefa: não confere o visual.
 test('citação recebida do cliente chega pela API e continua depois de recarregar', async ({
   page,
   request,
@@ -60,17 +57,14 @@ test('citação recebida do cliente chega pela API e continua depois de recarreg
 
   const first = `E2E-QUOTE-${id}-1`
   await receive(first, 'Qual o prazo da nota?')
-  // Cita a mensagem do chamado, com o trecho do WhatsApp.
   await receive(`E2E-QUOTE-${id}-2`, 'Isso mesmo', {
     externalMessageId: first,
     snippet: { text: 'Qual o prazo da nota?' },
   })
-  // Cita um arquivo que o XET não tem: tipo e nome, sem ligação.
   await receive(`E2E-QUOTE-${id}-3`, 'E este?', {
     externalMessageId: `ANTES-DO-XET-${id}`,
     snippet: { type: 'document', text: 'contrato.pdf' },
   })
-  // Só o identificador, de mensagem que o XET não tem.
   await receive(`E2E-QUOTE-${id}-4`, 'Oi?', { externalMessageId: `SEM-TRECHO-${id}` })
 
   await signIn(page, agent, userPassword)

@@ -71,7 +71,6 @@ func (e *testEnv) sendOutside(sectorID int64, msg messaging.Message) {
 	}
 }
 
-// tickets lists the tickets of the sector in creation order.
 func (e *testEnv) tickets(sectorID int64) []ticketRow {
 	e.T.Helper()
 	rows, _ := e.Pool.Query(e.T.Context(), `
@@ -88,7 +87,6 @@ func (e *testEnv) tickets(sectorID int64) []ticketRow {
 	return out
 }
 
-// messages lists the messages of the ticket in the order they were sent.
 func (e *testEnv) messages(ticketID int64) []messageRow {
 	e.T.Helper()
 	rows, _ := e.Pool.Query(e.T.Context(), `
@@ -135,8 +133,6 @@ func (e *testEnv) media(id int64) mediaRow {
 	return m
 }
 
-// closeTicket closes the ticket directly in the database, standing in for
-// the closing form (T13).
 func (e *testEnv) closeTicket(ticketID, userID, orgID int64) {
 	e.T.Helper()
 	_, err := e.Pool.Exec(e.T.Context(), `
@@ -196,7 +192,6 @@ func TestReceiveFromUnknownNumberOpensQueuedTicket(t *testing.T) {
 		t.Fatalf("arrived_at = %v, started_at = %v, want %v", tk.ArrivedAt, tk.StartedAt, first.SentAt)
 	}
 
-	// A segunda mensagem entra no chamado aberto.
 	e.receive(contab.ID, text("MSG-2", "5511988887777@s.whatsapp.net", "5511988887777", "Alguém aí?"))
 	if got := len(e.tickets(contab.ID)); got != 1 {
 		t.Fatalf("tickets after second message = %d, want 1", got)
@@ -212,13 +207,11 @@ func TestReceiveFromUnknownNumberOpensQueuedTicket(t *testing.T) {
 		t.Fatalf("first message = %+v", m)
 	}
 
-	// Outro contato abre o próximo protocolo.
 	e.receive(contab.ID, text("MSG-3", "5511977776666@s.whatsapp.net", "5511977776666", "Olá"))
 	tickets = e.tickets(contab.ID)
 	if len(tickets) != 2 || tickets[1].Protocol != protocol(2) {
 		t.Fatalf("tickets = %+v", tickets)
 	}
-	// Sem nome de perfil, o contato recebe o telefone como nome.
 	if c := e.contacts()[1]; c.Name != "5511977776666" {
 		t.Fatalf("contact without profile name = %+v", c)
 	}
@@ -231,9 +224,7 @@ func TestProtocolSequenceIsSharedBySectors(t *testing.T) {
 	rh := e.Sector("RH")
 
 	e.receive(contab.ID, text("A", "5511988887777@s.whatsapp.net", "5511988887777", "Oi"))
-	// O mesmo contato tem um chamado aberto em cada setor.
 	e.receive(rh.ID, text("B", "5511988887777@s.whatsapp.net", "5511988887777", "Oi"))
-	// O mesmo identificador de mensagem em outro número é outra mensagem.
 	e.receive(rh.ID, text("A", "5511977776666@s.whatsapp.net", "5511977776666", "Oi"))
 
 	c, r := e.tickets(contab.ID), e.tickets(rh.ID)
@@ -257,7 +248,6 @@ func TestRepeatedMessageIsRecordedOnce(t *testing.T) {
 	e.receive(contab.ID, msg)
 	e.receive(contab.ID, msg)
 
-	// Entregas simultâneas da mesma mensagem, de um contato novo, também não duplicam.
 	again := text("MSG-2", "5511977776666@s.whatsapp.net", "5511977776666", "Olá")
 	again.Type, again.Media = messaging.TypeImage, &messaging.Media{Data: []byte("imagem"), MimeType: "image/jpeg"}
 	var wg sync.WaitGroup
@@ -327,7 +317,6 @@ func TestOneOpenTicketPerContactAndSectorInDatabase(t *testing.T) {
 	e.receive(contab.ID, text("MSG-1", "5511988887777@s.whatsapp.net", "5511988887777", "Oi"))
 	tk := e.tickets(contab.ID)[0]
 
-	// O índice único recusa um segundo chamado aberto mesmo fora do serviço.
 	_, err := e.Pool.Exec(t.Context(), `
 		insert into tickets (protocol, sector_id, contact_id, status, arrived_at, started_at)
 		values ('2000-000001', $1, $2, 'queued', now(), now())`, contab.ID, tk.ContactID)
@@ -381,7 +370,6 @@ func TestMessageOutsideOfficeHoursGetsNoAutomaticReply(t *testing.T) {
 	e := newTestEnv(t, nil)
 	contab := e.Sector("Contabilidade")
 
-	// Domingo, 3h da manhã em Brasília.
 	msg := text("MSG-1", "5511988887777@s.whatsapp.net", "5511988887777", "Bom dia")
 	msg.SentAt = time.Date(2026, time.November, 1, 3, 0, 0, 0, time.FixedZone("BRT", -3*60*60))
 	e.receive(contab.ID, msg)
@@ -405,9 +393,7 @@ func TestRegisteredContactIsMatchedByPhoneVariant(t *testing.T) {
 	e.User("sup@exemplo.com", db.UserRoleSupervisor, &contab.ID)
 	token := e.Login("sup@exemplo.com", testPassword)
 	orgID := e.Organization(token, "Câmara Municipal", "")
-	// Cadastrado com o nono dígito; o WhatsApp informa o número sem ele.
 	withNine := e.Contact(token, "José Cadastrado", "5511987654321", orgID, contab.ID)
-	// Cadastrado sem o nono dígito; o WhatsApp informa o número com ele.
 	withoutNine := e.Contact(token, "Ana Cadastrada", "551176543210", orgID, contab.ID)
 
 	msg := text("MSG-1", "551187654321@s.whatsapp.net", "551187654321", "Oi")
@@ -432,14 +418,12 @@ func TestRegisteredContactIsMatchedByPhoneVariant(t *testing.T) {
 	if len(tickets) != 2 || tickets[0].ContactID != withNine || tickets[1].ContactID != withoutNine {
 		t.Fatalf("tickets = %+v", tickets)
 	}
-	// O órgão do chamado vem do órgão principal do contato.
 	for _, tk := range tickets {
 		if tk.OrganizationID == nil || *tk.OrganizationID != orgID {
 			t.Fatalf("ticket organization = %v, want %d", tk.OrganizationID, orgID)
 		}
 	}
 
-	// Depois do casamento, vale o identificador do WhatsApp, mesmo sem telefone.
 	e.receive(contab.ID, text("MSG-3", "551187654321@s.whatsapp.net", "", "De novo"))
 	if got := len(e.messages(tickets[0].ID)); got != 2 {
 		t.Fatalf("messages of the matched contact = %d, want 2", got)
@@ -470,7 +454,6 @@ func TestContactKnownOnlyByLID(t *testing.T) {
 		t.Fatalf("tickets = %d, want 2", got)
 	}
 
-	// A busca de contatos continua funcionando com contatos sem telefone.
 	e.User("ana@exemplo.com", db.UserRoleAgent, &contab.ID)
 	token := e.Login("ana@exemplo.com", testPassword)
 	list := e.DoPageItems("/api/contacts?q=carla", token)
@@ -484,7 +467,6 @@ func TestMessagesSentFromThePhone(t *testing.T) {
 	e := newTestEnv(t, nil)
 	contab := e.Sector("Contabilidade")
 
-	// Sem chamado aberto, a mensagem do celular abre um chamado na fila.
 	e.sendOutside(contab.ID, text("OUT-1", "5511988887777@s.whatsapp.net", "5511988887777", "Bom dia, aqui é da contabilidade"))
 	tickets := e.tickets(contab.ID)
 	if len(tickets) != 1 || tickets[0].Status != "queued" {
@@ -494,7 +476,6 @@ func TestMessagesSentFromThePhone(t *testing.T) {
 		t.Fatalf("contact = %+v", c)
 	}
 
-	// Com chamado aberto, a resposta do cliente e a do celular entram nele.
 	e.receive(contab.ID, text("IN-1", "5511988887777@s.whatsapp.net", "5511988887777", "Bom dia"))
 	e.sendOutside(contab.ID, text("OUT-2", "5511988887777@s.whatsapp.net", "5511988887777", "Pode mandar o documento?"))
 	e.sendOutside(contab.ID, text("OUT-2", "5511988887777@s.whatsapp.net", "5511988887777", "Pode mandar o documento?"))
@@ -512,7 +493,6 @@ func TestMessagesSentFromThePhone(t *testing.T) {
 			t.Fatalf("message from the phone = %+v", m)
 		}
 	}
-	// O que sai pelo celular não passa pelo sistema: fica sem o apelido.
 	if m := msgs[2]; m.Body == nil || *m.Body != "Pode mandar o documento?" {
 		t.Fatalf("message from the phone = %+v", m)
 	}
@@ -527,13 +507,11 @@ func TestUnavailableMediaBecomesNotice(t *testing.T) {
 	contab := e.Sector("Contabilidade")
 	const contact, phone = "5511988887777@s.whatsapp.net", "5511988887777"
 
-	// Abre o chamado mesmo sem o arquivo, e a reentrega não duplica o aviso.
 	file := text("BIG-1", contact, phone, "video-grande.mp4")
 	file.Type = messaging.TypeMediaUnavailable
 	e.receive(contab.ID, file)
 	e.receive(contab.ID, file)
 
-	// Enviado pelo celular do setor, também fica registrado.
 	outside := text("BIG-2", contact, phone, "")
 	outside.Type = messaging.TypeMediaUnavailable
 	e.sendOutside(contab.ID, outside)
@@ -557,7 +535,6 @@ func TestUnavailableMediaBecomesNotice(t *testing.T) {
 		t.Fatalf("media files = %d, want 0", got)
 	}
 
-	// A restrição do banco recusa anexo no aviso, mesmo fora do serviço.
 	doc := text("DOC-1", contact, phone, "")
 	doc.Type = messaging.TypeDocument
 	doc.Media = &messaging.Media{Data: []byte("%PDF"), MimeType: "application/pdf"}
@@ -591,7 +568,6 @@ func TestMediaIsSavedOnArrival(t *testing.T) {
 		e.receive(contab.ID, m)
 	}
 
-	// Tipo não suportado fica registrado como aviso, sem anexo.
 	sticker := text("STK-1", contact, phone, "")
 	sticker.Type = messaging.TypeUnsupported
 	e.receive(contab.ID, sticker)
@@ -633,9 +609,6 @@ func TestMediaIsSavedOnArrival(t *testing.T) {
 	}
 }
 
-// A figurinha recebida (#494) entra como mensagem do tipo sticker com o
-// arquivo webp gravado; a que não baixou entra como media_unavailable, como as
-// outras mídias.
 func TestStickerIsSavedOnArrival(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -668,7 +641,6 @@ func TestStickerIsSavedOnArrival(t *testing.T) {
 	}
 }
 
-// contactSectors lists the sectors linked to the contact.
 func (e *testEnv) contactSectors(contactID int64) []int64 {
 	e.T.Helper()
 	rows, err := e.Pool.Query(e.T.Context(), `select sector_id from contact_sectors where contact_id = $1 order by sector_id`, contactID)
@@ -682,8 +654,6 @@ func (e *testEnv) contactSectors(contactID int64) []int64 {
 	return ids
 }
 
-// O contato entra no setor ao escrever para o número dele e por mensagem do
-// celular do setor, sem duplicar o vínculo nem perder os outros setores.
 func TestMessagesLinkTheContactToTheSector(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -700,7 +670,6 @@ func TestMessagesLinkTheContactToTheSector(t *testing.T) {
 		t.Fatalf("after message to another sector: %v", got)
 	}
 
-	// Só o vínculo novo vai à auditoria, como ação do sistema.
 	actions, changes := e.AuditChanges("contact", maria)
 	if fmt.Sprint(actions) != "[contact_sector_linked contact_sector_linked]" ||
 		changes[1]["sector_id"]["to"] != float64(rh.ID) {
@@ -726,8 +695,6 @@ func TestMessagesLinkTheContactToTheSector(t *testing.T) {
 	}
 }
 
-// Mensagens do mesmo contato ao mesmo tempo que o cadastro dele: nenhum dos
-// lados espera o outro para sempre e os vínculos terminam corretos.
 func TestMessagesWhileSavingContactDoNotDeadlock(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)

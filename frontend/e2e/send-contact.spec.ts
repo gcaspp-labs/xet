@@ -11,7 +11,6 @@ import {
   userPassword,
 } from './fixtures'
 
-// Liga o número do setor pelo adaptador falso.
 async function connectSector(baseURL: string, sectorId: number) {
   const api = await adminApi(baseURL)
   ok(await api.post(`/api/sectors/${sectorId}/connection`))
@@ -26,7 +25,6 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
   )
 }
 
-// Chamado assumido pelo atendente, com a conversa aberta.
 async function openOwnTicket(page: Page, request: APIRequestContext, baseURL: string) {
   const { sector, agent } = await seedSector(baseURL)
   await connectSector(baseURL, sector.id)
@@ -46,7 +44,6 @@ async function openOwnTicket(page: Page, request: APIRequestContext, baseURL: st
   return { conversation, sector, agent }
 }
 
-// Um órgão num município e os contatos dele no setor do chamado, pela API do administrador.
 async function seedContacts(
   baseURL: string,
   sectorId: number,
@@ -86,7 +83,6 @@ async function seedContacts(
   return created
 }
 
-// Tab até o alvo receber o foco, para o teste não depender de quantos filtros existem na janela.
 async function tabTo(page: Page, target: Locator, steps = 12) {
   for (let step = 0; step < steps; step++) {
     if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return
@@ -101,15 +97,12 @@ const row = (page: Page, name: string) =>
   results(page).getByRole('button', { name: new RegExp(name) })
 const empty = (page: Page) => dialog(page).getByText('Nenhum contato encontrado.')
 
-// Abre a janela "Enviar contato" pelo menu do clipe.
 async function openSendContact(page: Page) {
   await page.getByRole('button', { name: 'Anexar arquivo' }).click()
   await page.getByRole('menuitem', { name: 'Contato', exact: true }).click()
   await expect(dialog(page)).toBeVisible()
 }
 
-// Mensagens do chamado como a API devolve, para conferir o que ficou gravado e a situação de
-// entrega que o provedor falso devolveu.
 async function messages(page: Page, ticketId: number) {
   return json<
     {
@@ -154,28 +147,23 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
     ],
   )
 
-  // O clipe abre um menu com "Arquivo" (o de sempre) e "Contato".
   await page.getByRole('button', { name: 'Anexar arquivo' }).click()
   await expect(page.getByRole('menuitem', { name: 'Arquivo', exact: true })).toBeVisible()
   await page.getByRole('menuitem', { name: 'Contato', exact: true }).click()
   await expect(dialog(page)).toBeVisible()
   await expect(search(page)).toBeFocused()
 
-  // Busca por nome: os dois homônimos, cada linha com telefone e órgão com o município.
   await search(page).fill(`Joana ${id}`)
   await expect(results(page).getByRole('button')).toHaveCount(2)
   await expect(row(page, names.alves)).toContainText('+55 (11)')
   await expect(row(page, names.alves)).toContainText(`${organizations.prefeitura} — Campinas`)
   await expect(row(page, names.prado)).toContainText(`${organizations.camara} — Itu`)
 
-  // O ticket pede nenhuma mudança visual: a linha mantém o espaço de 2 px entre o nome e o
-  // telefone (o antigo gap-0.5), que a revisão pegou faltando.
   const [nameLine, phoneLine] = await row(page, names.alves).locator(':scope > span').all()
   const nameBox = (await nameLine.boundingBox())!
   const phoneBox = (await phoneLine.boundingBox())!
   expect(phoneBox.y - (nameBox.y + nameBox.height)).toBeCloseTo(2, 0)
 
-  // Busca por telefone, por órgão e por município.
   await search(page).fill(phones.alves)
   await expect(row(page, names.alves)).toBeVisible()
   await expect(row(page, names.prado)).toHaveCount(0)
@@ -186,7 +174,6 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
   await expect(row(page, names.prado)).toBeVisible()
   await expect(row(page, names.alves)).toHaveCount(0)
 
-  // A prévia mostra o cartão como o cliente recebe; Voltar devolve à busca.
   await search(page).fill(names.alves)
   await row(page, names.alves).click()
   const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names.alves},`) })
@@ -202,8 +189,6 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
   await search(page).fill(names.alves)
   await row(page, names.alves).click()
 
-  // Enviar: a janela fecha, o cartão entra na conversa com a situação de entrega e o foco volta ao
-  // campo de mensagem.
   await dialog(page).getByRole('button', { name: 'Enviar' }).click()
   await expect(dialog(page)).toHaveCount(0)
   const ticketCard = sentCard(page, names.alves)
@@ -211,8 +196,6 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
   await expect(ticketCard).toContainText(`${organizations.prefeitura} — Campinas`)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeFocused()
 
-  // O falso recebeu o contato: a mensagem ficou gravada como cartão, e a situação "Enviada" só vem
-  // depois de o adaptador falso aceitar o envio e devolver o identificador.
   const ticketId = (await page.request
     .get(`/api/sectors/${sector.id}/tickets`)
     .then((r) => r.json())) as {
@@ -253,7 +236,6 @@ test('a busca abre em Meu setor, mostra todos com a opção e deixa de fora cont
       },
     ],
   )
-  // Contato não cadastrado: chegou por mensagem de um número desconhecido, na fila do setor.
   await phone(request, sector.id, 'receive', {
     externalMessageId: `E2E-${id}-desconhecido`,
     phone: unique().phone,
@@ -262,7 +244,6 @@ test('a busca abre em Meu setor, mostra todos com a opção e deixa de fora cont
   })
 
   await openSendContact(page)
-  // Abre em "Meu setor": o contato do próprio setor aparece, o do outro não.
   await expect(dialog(page).getByRole('combobox', { name: 'Filtrar por setor' })).toContainText(
     'Meu setor',
   )
@@ -271,13 +252,11 @@ test('a busca abre em Meu setor, mostra todos com a opção e deixa de fora cont
   await search(page).fill(names.other)
   await expect(empty(page)).toBeVisible()
 
-  // "Todos os setores" mostra o contato do outro setor.
   await dialog(page).getByRole('combobox', { name: 'Filtrar por setor' }).click()
   await page.getByRole('option', { name: 'Todos os setores' }).click()
   await search(page).fill(names.other)
   await expect(row(page, names.other)).toBeVisible()
 
-  // Contato não cadastrado não aparece.
   await search(page).fill(names.unknown)
   await expect(empty(page)).toBeVisible()
 })
@@ -291,8 +270,6 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
   const { id } = unique()
   const other = await seedSector(baseURL!)
   const name = `Célia ${id} Rocha`
-  // O contato é do outro setor: só aparece com "Todos os setores", o filtro que o Voltar precisa
-  // manter para a comparação continuar na mesma lista.
   await seedContacts(
     baseURL!,
     sector.id,
@@ -316,8 +293,6 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
   const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${name},`) })
   await expect(card).toBeVisible()
 
-  // Voltar devolve à mesma lista: a busca e o filtro de setor continuam, e o foco vai para a linha
-  // escolhida, sem precisar digitar de novo.
   await dialog(page).getByRole('button', { name: 'Voltar' }).click()
   await expect(search(page)).toHaveValue(`Célia ${id}`)
   await expect(sectorFilter).toContainText('Todos os setores')
@@ -325,7 +300,6 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
   await page.keyboard.press('Enter')
   await expect(card).toBeVisible()
 
-  // Cancelar fecha sem enviar nada, e o foco volta ao campo de mensagem.
   await dialog(page).getByRole('button', { name: 'Cancelar' }).click()
   await expect(dialog(page)).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeFocused()
@@ -335,7 +309,6 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
 test('Voltar preserva a página já carregada da lista', async ({ page, request, baseURL }) => {
   const { sector } = await openOwnTicket(page, request, baseURL!)
   const { id } = unique()
-  // Marcador só de letras: a busca não esbarra no telefone de outro teste no banco compartilhado.
   const marker = Array.from(
     { length: 4 },
     () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)],
@@ -358,7 +331,6 @@ test('Voltar preserva a página já carregada da lista', async ({ page, request,
   await openSendContact(page)
   await search(page).fill(`Volta ${marker}`)
 
-  // A página 1 tem 20 contatos; a rolagem até o fim traz a página 2, com o 21º.
   const last = row(page, names[20])
   await results(page).getByRole('button').last().scrollIntoViewIfNeeded()
   await expect(last).toBeVisible()
@@ -368,7 +340,6 @@ test('Voltar preserva a página já carregada da lista', async ({ page, request,
     dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[20]},`) }),
   ).toBeVisible()
 
-  // Voltar devolve a lista com as duas páginas já carregadas: o 21º continua ali, sem nova busca.
   await dialog(page).getByRole('button', { name: 'Voltar' }).click()
   await expect(results(page).getByRole('button')).toHaveCount(21)
   await expect(last).toBeFocused()
@@ -378,7 +349,6 @@ test('Voltar preserva a página já carregada da lista', async ({ page, request,
 test('as setas do teclado percorrem a lista de contatos', async ({ page, request, baseURL }) => {
   const { sector } = await openOwnTicket(page, request, baseURL!)
   const { id } = unique()
-  // Marcador só de letras: a busca não esbarra no telefone de outro teste no banco compartilhado.
   const marker = Array.from(
     { length: 4 },
     () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)],
@@ -399,7 +369,6 @@ test('as setas do teclado percorrem a lista de contatos', async ({ page, request
   await search(page).fill(`Seta ${marker}`)
   await expect(results(page).getByRole('button')).toHaveCount(3)
 
-  // Tab chega à primeira linha; as setas descem e sobem pela lista, e Enter escolhe a em foco.
   await tabTo(page, row(page, names[0]))
   await expect(row(page, names[0])).toBeFocused()
   await page.keyboard.press('ArrowDown')
@@ -442,7 +411,6 @@ test('focar o último contato carregado traz a próxima página', async ({
 
   await openSendContact(page)
   await search(page).fill(`Fim ${marker}`)
-  // A página 1 tem 20 contatos; o foco no último traz a página 2, e a seta desce para o 21º.
   await expect(results(page).getByRole('button')).toHaveCount(20)
   await row(page, names[19]).focus()
   await expect(results(page).getByRole('button')).toHaveCount(21)
@@ -466,7 +434,6 @@ test('o fluxo inteiro funciona pelo teclado, com nomes acessíveis', async ({
     [{ name, phone: phoneNumber, organization: 0 }],
   )
 
-  // O menu abre pelo teclado, e as setas percorrem os itens.
   const trigger = page.getByRole('button', { name: 'Anexar arquivo' })
   await trigger.focus()
   await page.keyboard.press('Enter')
@@ -477,7 +444,6 @@ test('o fluxo inteiro funciona pelo teclado, com nomes acessíveis', async ({
   await expect(dialog(page)).toBeVisible()
   await expect(search(page)).toBeFocused()
 
-  // Digitar busca, Tab pelos filtros até a linha e Enter escolhe o contato.
   await page.keyboard.type(name)
   await expect(row(page, name)).toBeVisible()
   await tabTo(page, row(page, name))
@@ -485,8 +451,6 @@ test('o fluxo inteiro funciona pelo teclado, com nomes acessíveis', async ({
   const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${name},`) })
   await expect(card).toBeVisible()
 
-  // A prévia recebe o foco e mostra o indicador de foco do design: outline sólido de 2px,
-  // afastado 2px (design.md, Marca e layout).
   const preview = dialog(page).locator('[data-slot="contact-preview"]')
   await expect(preview).toBeFocused()
   const focusRing = await preview.evaluate((el) => {
@@ -495,7 +459,6 @@ test('o fluxo inteiro funciona pelo teclado, com nomes acessíveis', async ({
   })
   expect(focusRing).toEqual({ style: 'solid', width: '2px', offset: '2px' })
 
-  // Tab percorre o rodapé até "Enviar", e Enter envia.
   await tabTo(page, dialog(page).getByRole('button', { name: 'Voltar' }))
   await page.keyboard.press('Tab')
   await expect(dialog(page).getByRole('button', { name: 'Cancelar' })).toBeFocused()
@@ -519,7 +482,6 @@ test('Esc fecha a janela e o foco volta ao campo de mensagem; "Arquivo" pelo men
   await expect(dialog(page)).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeFocused()
 
-  // "Arquivo" no menu escolhe o arquivo como o botão de antes.
   await page.getByRole('button', { name: 'Anexar arquivo' }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Arquivo', exact: true }).click()
@@ -529,8 +491,6 @@ test('Esc fecha a janela e o foco volta ao campo de mensagem; "Arquivo" pelo men
   await expect(conversation.getByText('balancete.pdf')).toBeVisible()
 })
 
-// Sem o chamado aberto para o atendente, não há menu do anexo: nada de "Contato" nem de colar e
-// soltar, como no anexo de antes.
 test('quem não é o responsável não vê o menu do anexo', async ({
   page,
   browser,
@@ -543,7 +503,6 @@ test('quem não é o responsável não vê o menu do anexo', async ({
   const context = await browser.newContext()
   const outsider = await context.newPage()
   await signIn(outsider, other.agent, userPassword)
-  // Um chamado do próprio setor, na fila: sem responsável, o campo de mensagem nem aparece.
   const { phone: rita } = unique()
   await phone(request, other.sector.id, 'receive', {
     externalMessageId: `E2E-${unique().id}`,

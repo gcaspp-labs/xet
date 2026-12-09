@@ -4,9 +4,6 @@ import (
 	"strings"
 )
 
-// searchPatterns builds the LIKE patterns of a search: the name pattern
-// matches anywhere in the name; the phone and CNPJ patterns are set only
-// when the query, without formatting, could be part of a phone or a CNPJ.
 type searchPatterns struct {
 	name, phone, cnpj string
 }
@@ -24,10 +21,6 @@ func newSearchPatterns(query string) searchPatterns {
 	return p
 }
 
-// cnpjSearchPattern returns the LIKE pattern that matches the word as part of a
-// CNPJ, or an empty string when the word cannot be one. A CNPJ fragment has at
-// least one digit, so plain words do not match the letters of alphanumeric
-// CNPJs.
 func cnpjSearchPattern(word string) string {
 	fragment := strings.ToUpper(cnpjFormatting.Replace(word))
 	if !isCNPJFragment(fragment) {
@@ -40,11 +33,6 @@ func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// organizationSearchPatterns holds the patterns of the organization search, one
-// entry per word of the query, in order: the name pattern matches anywhere in
-// the name of the organization or of its municipality; the CNPJ pattern is set
-// only when the word, without formatting, could be part of a CNPJ. A word has
-// to match in at least one of them, and the order of the words doesn't matter.
 type organizationSearchPatterns struct {
 	names, cnpjs []string
 }

@@ -138,7 +138,7 @@ não chega nessa coluna.
 | --- | --- |
 | Botão que confirma | `input type=button` com o texto **Confirmar**, sem id, no rodapé do cadastro |
 | Botão ao lado | **Fechar** (descarta, sem gravar) |
-| Como o número aparece | **Não aparece em aviso.** O legado grava e volta para a lista de Atendimentos Cadastrados; o número é o da linha com a linha `Protocolo XET: <protocolo>` |
+| Como o número aparece | **Não aparece em aviso.** O legado grava e volta para a lista de Atendimentos Cadastrados; o número é o da linha com a linha `Protocolo: <protocolo>` (nos lançamentos antigos, `Protocolo XET: <protocolo>`) |
 | Filtro da lista | A lista abre com **Status = PENDENTE**; um lançamento concluído não aparece nela. O robô escolhe a primeira opção do filtro (SELECIONE) antes de procurar |
 | Mensagem de recusa de campo | A confirmar; o adaptador leva o texto que apareceu no erro `fieldRefused` |
 
@@ -155,9 +155,12 @@ atendimento. Diálogo só serve para reconhecer a recusa de um campo.
 `find(protocolo)` usa a própria lista (Atendimentos Cadastrados): limpa o filtro de
 **Status** (a lista abre em PENDENTE), limpa o filtro de texto **SOLICITAÇÃO** se ele
 veio preenchido da busca anterior (o 4R guarda o último filtro e a lista abre
-filtrada mesmo sem o parâmetro no endereço) e só então preenche o filtro com
-`Protocolo XET: <protocolo>` e pressiona Enter; a lista passa a mostrar só as linhas
-que contêm o texto (busca por trecho). Se o filtro foi aplicado e a grade fica sem a
+filtrada mesmo sem o parâmetro no endereço) e só então preenche o filtro com o
+protocolo e pressiona Enter; a lista passa a mostrar só as linhas
+que contêm o texto (busca por trecho). Desde o [#709](https://github.com/gcaspp-labs/xet/issues/709)
+o robô procura só o protocolo e reconhece a linha tanto no formato novo
+(`Protocolo: <protocolo>`) quanto no antigo (`Protocolo XET: <protocolo>`). Se o
+filtro foi aplicado e a grade fica sem a
 linha e igual por **2,5 s**, com uma segunda leitura depois disso, o lançamento nunca
 foi feito e o resultado é `null` — vale mesmo que a lista já estivesse vazia antes da
 busca. A janela é longa porque a recarga da GeneXus mostra a grade vazia enquanto

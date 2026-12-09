@@ -18,9 +18,6 @@ type startConversationRequest struct {
 	Body            string `json:"body" validate:"required,max=65536"`
 }
 
-// startResponse points the panel to the ticket of the conversation: the new
-// one, with the first message, or the open ticket the contact already had
-// (existing), to which nothing was sent.
 type startResponse struct {
 	TicketID int64                `json:"ticketId"`
 	Existing bool                 `json:"existing"`
@@ -31,8 +28,6 @@ type openTicketResponse struct {
 	TicketID *int64 `json:"ticketId"`
 }
 
-// startConversation sends the first message to a contact through the sector
-// number, creating a ticket assigned to the user.
 func (h *Handler) startConversation(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -76,8 +71,6 @@ func (h *Handler) startConversation(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, status, out)
 }
 
-// openTicket tells the panel whether the contact already has an open ticket
-// in the sector, to direct the user to it before writing the first message.
 func (h *Handler) openTicket(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {

@@ -63,20 +63,6 @@ type CountClosedTicketsPageParams struct {
 	SearchDigits   *string
 }
 
-// Histórico de Atendimentos: só chamados encerrados (status = 'closed'), na ordem,
-// com a busca e os filtros no servidor. A data é o momento real do encerramento
-// (closed_at); o responsável é o assignee_id; o destino de um transferido é o
-// setor do chamado que nasceu dele (previous_ticket_id é único).
-//
-// A busca por conteúdo (spec #606, ticket #608) vem em `content_pattern`: o
-// termo como padrão ILIKE, com os sinais do LIKE escapados, e nulo quando tem
-// menos de 3 caracteres. Ele olha o assunto, a resolução, o texto e a legenda
-// das mensagens não excluídas e a transcrição pronta dos áudios não excluídos.
-// O texto sem acento é calculado uma vez por consulta, no cross join, na mesma
-// forma dos índices trigram (immutable_unaccent), e não em cada comparação.
-// A condição `q.term is not null and (...)` da busca por conteúdo é a mesma na
-// contagem e na lista, porque cada consulta do sqlc é independente: mudou numa,
-// muda na outra.
 func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTicketsPageParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countClosedTicketsPage,
 		arg.ContentPattern,
@@ -111,7 +97,6 @@ type ListClosedTicketSubjectsParams struct {
 	Search   *string
 }
 
-// Sugestões do filtro de assunto: assuntos distintos dos chamados encerrados.
 func (q *Queries) ListClosedTicketSubjects(ctx context.Context, arg ListClosedTicketSubjectsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listClosedTicketSubjects, arg.SectorID, arg.Search)
 	if err != nil {
@@ -142,6 +127,8 @@ select
     t.assignee_id, u.name as assignee_name,
     ns.id as transferred_sector_id, ns.name as transferred_sector_name,
     mt.id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
+    l.status as legacy_status, l.claimed_at as legacy_claimed_at,
+    l.legacy_number as legacy_number, l.launched_at as legacy_launched_at, l.error_reason as legacy_error_reason,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names,
     case
@@ -230,6 +217,7 @@ left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
+left join legacy_launches l on l.ticket_id = t.id
 left join lateral (
     select msg.body
     from messages msg
@@ -291,25 +279,16 @@ type ListClosedTicketsPageRow struct {
 	MergedIntoID           *int64
 	MergedIntoProtocol     *string
 	MergedIntoStatus       NullTicketStatus
+	LegacyStatus           NullLegacyLaunchStatus
+	LegacyClaimedAt        *time.Time
+	LegacyNumber           *string
+	LegacyLaunchedAt       *time.Time
+	LegacyErrorReason      *string
 	ModuleNames            []string
 	MatchField             string
 	MatchText              string
 }
 
-// The optional search narrows the list to the tickets the count query found and,
-// from three characters on, adds where the term appeared in the content of the
-// ticket: one hit for each ticket, in the order message, transcription, subject
-// and resolution, and the most recent matching message (sent_at, then id) of
-// each kind. The body or the transcription comes along so the excerpt is built
-// with the text as it is, with the accents; the position is found there, in the
-// app, because unaccent does not keep the length of the text. Without the
-// content search, the hit is empty.
-//
-// The filters, the order and the page are applied first, in the subquery, and
-// the two searches for the excerpt only run for the twenty tickets of the page:
-// a common word in the search does not cost one search per ticket of the whole
-// history. The subquery numbers the rows in the final order, and the outer
-// query keeps that order.
 func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicketsPageParams) ([]ListClosedTicketsPageRow, error) {
 	rows, err := q.db.Query(ctx, listClosedTicketsPage,
 		arg.Sort,
@@ -356,6 +335,11 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 			&i.MergedIntoID,
 			&i.MergedIntoProtocol,
 			&i.MergedIntoStatus,
+			&i.LegacyStatus,
+			&i.LegacyClaimedAt,
+			&i.LegacyNumber,
+			&i.LegacyLaunchedAt,
+			&i.LegacyErrorReason,
 			&i.ModuleNames,
 			&i.MatchField,
 			&i.MatchText,

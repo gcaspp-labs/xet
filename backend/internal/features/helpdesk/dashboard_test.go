@@ -11,13 +11,10 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
 
-// notApplicable stands for a number the active filter does not apply to, and
-// nil for an average without data.
 const notApplicable = "não se aplica"
 
 var (
-	dashboardZone = mustZone("America/Sao_Paulo")
-	// dashboardDay is the day of the tests that fix the times of the tickets.
+	dashboardZone  = mustZone("America/Sao_Paulo")
 	dashboardDay   = time.Date(2026, 3, 10, 0, 0, 0, 0, dashboardZone)
 	dashboardNoon  = dashboardDay.Add(12 * time.Hour)
 	dashboardQuery = url.Values{"from": {"2026-03-10"}, "to": {"2026-03-10"}}
@@ -86,7 +83,6 @@ func (d *dashboardFixture) phone(n int) string {
 	return fmt.Sprintf("55119%08d", n)
 }
 
-// contact registers a contact of the organization and returns it with its phone.
 func (d *dashboardFixture) contact(org int64) (int64, string) {
 	d.e.T.Helper()
 	n := d.next()
@@ -94,14 +90,12 @@ func (d *dashboardFixture) contact(org int64) (int64, string) {
 	return d.e.Contact(d.supToken, fmt.Sprintf("Contato %d", n), phone, org, d.contab.ID), phone
 }
 
-// received is a queued ticket opened by a message of a registered contact.
 func (d *dashboardFixture) received(sectorID, org int64) ticketRow {
 	d.e.T.Helper()
 	_, phone := d.contact(org)
 	return d.e.queuedTicket(sectorID, fmt.Sprintf("IN-%d", d.next()), phone)
 }
 
-// assigned is a received ticket in progress with the token's user.
 func (d *dashboardFixture) assigned(sectorID, org int64, token string) ticketRow {
 	d.e.T.Helper()
 	t := d.received(sectorID, org)
@@ -111,7 +105,6 @@ func (d *dashboardFixture) assigned(sectorID, org int64, token string) ticketRow
 	return t
 }
 
-// phoneTicket is a queued ticket opened by a message sent from the phone.
 func (d *dashboardFixture) phoneTicket(sectorID, org int64) ticketRow {
 	d.e.T.Helper()
 	contact, phone := d.contact(org)
@@ -130,7 +123,6 @@ func (d *dashboardFixture) openTicket(sectorID, contact int64) ticketRow {
 	return ticketRow{}
 }
 
-// started is a conversation started in the system by the token's user.
 func (d *dashboardFixture) started(sectorID, org int64, token string) ticketRow {
 	d.e.T.Helper()
 	contact, _ := d.contact(org)
@@ -152,7 +144,6 @@ func (d *dashboardFixture) close(ticketID int64, token string, form map[string]a
 	}
 }
 
-// resolved is a received ticket closed by the form by the token's user.
 func (d *dashboardFixture) resolved(org int64, token string, modules ...int64) ticketRow {
 	d.e.T.Helper()
 	t := d.assigned(d.contab.ID, org, token)
@@ -160,7 +151,6 @@ func (d *dashboardFixture) resolved(org int64, token string, modules ...int64) t
 	return t
 }
 
-// transferred is a received ticket moved to RH, and the ticket at the destination.
 func (d *dashboardFixture) transferred(org int64, token string, modules ...int64) (origin, destination ticketRow) {
 	d.e.T.Helper()
 	origin = d.assigned(d.contab.ID, org, token)
@@ -177,7 +167,6 @@ func (d *dashboardFixture) cancel(ticketID int64, token string) {
 	}
 }
 
-// ticketTimes moves the moments of a ticket, which the API takes from the clock.
 type ticketTimes struct {
 	arrived, assigned, ended, closed *time.Time
 }
@@ -197,9 +186,6 @@ func (d *dashboardFixture) setTimes(ticketID int64, times ticketTimes) {
 	}
 }
 
-// timed moves a ticket to the day of the tests: it arrives at noon, is assumed
-// wait seconds later and ends handling seconds after that. A negative wait
-// leaves the ticket unassigned and a negative handling leaves it open.
 func (d *dashboardFixture) timed(ticketID int64, wait, handling int) {
 	d.e.T.Helper()
 	times := ticketTimes{arrived: &dashboardNoon}
@@ -214,8 +200,6 @@ func (d *dashboardFixture) timed(ticketID int64, wait, handling int) {
 	d.setTimes(ticketID, times)
 }
 
-// phoneRegistration is a service given by phone, born closed with the times of
-// the call and the token's user as the assignee.
 func (d *dashboardFixture) phoneRegistration(sectorID, org int64, token string, startedAt, endedAt time.Time, modules ...int64) ticketRow {
 	d.e.T.Helper()
 	contact, _ := d.contact(org)
@@ -252,7 +236,6 @@ func (d *dashboardFixture) body(token string, query url.Values) map[string]any {
 	return resp.Body
 }
 
-// numbers returns the nine numbers for the filter.
 func (d *dashboardFixture) numbers(token string, query url.Values) map[string]any {
 	d.e.T.Helper()
 	return cells(d.body(token, query)["numbers"])
@@ -263,7 +246,6 @@ func (d *dashboardFixture) number(token string, query url.Values, name string) a
 	return d.numbers(token, query)[name]
 }
 
-// cells turns the {applicable, value} objects into plain values, leaving the rest as is.
 func cells(raw any) map[string]any {
 	object, _ := raw.(map[string]any)
 	out := make(map[string]any, len(object))
@@ -302,7 +284,6 @@ func wantRow(inProgress, started, resolved, transferred, cancelled, handling any
 	}
 }
 
-// rows returns the table of the dashboard by "person/sector", in the order of the response.
 func (d *dashboardFixture) rows(token string, query url.Values) ([]string, map[string]map[string]any) {
 	d.e.T.Helper()
 	list, _ := d.body(token, query)["assignees"].([]any)
@@ -327,16 +308,6 @@ func filtered(pairs ...any) url.Values {
 	return query
 }
 
-// filterScenario is one ticket of each kind in the day of the tests:
-//
-//	queuedA     fila, órgão A, recebido
-//	progressA   Ana, órgão A, recebido, espera 60 s
-//	startedB    Ana, órgão B, iniciado no sistema
-//	phoneB      fila, órgão B, iniciado pelo celular
-//	resolvedA   Ana, órgão A, módulo A, espera 120 s, atendimento 600 s
-//	resolvedB   Bia, órgão B, módulos A e B, espera 180 s, atendimento 1200 s
-//	moved       Ana, órgão A, módulo B, espera 240 s, atendimento 1800 s, para o RH
-//	cancelledA  supervisor, órgão A, cancelado da fila
 func filterScenario(t *testing.T) *dashboardFixture {
 	t.Helper()
 	d := newDashboard(t)
@@ -406,7 +377,6 @@ func TestDashboardTableFollowsTheSameRules(t *testing.T) {
 		{"atendente", filtered("sectorId", sector, "assigneeId", d.bia.ID), map[string]map[string]any{
 			bia: wantRow(0, 0, 1, 0, 0, 1200),
 		}},
-		// Com módulo, quem só tem número que não se aplica sai da tabela.
 		{"módulo", filtered("sectorId", sector, "moduleId", d.modB), map[string]map[string]any{
 			ana: wantRow(na, na, 0, 1, na, 1800), bia: wantRow(na, na, 1, 0, na, 1200),
 		}},
@@ -428,18 +398,15 @@ func TestDashboardTableCreditsTheFinalAssignee(t *testing.T) {
 	today := url.Values{}
 	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
 
-	// Passou da Ana para a Bia: o encerramento é só da Bia.
 	passed := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	if resp := d.e.transfer(passed.ID, d.bia.ID, d.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
 	d.close(passed.ID, d.biaToken, d.form(d.orgA, d.modA))
-	// A Ana iniciou e passou para a Bia: iniciado é de quem iniciou, em atendimento é do responsável.
 	begun := d.started(d.contab.ID, d.orgA, d.anaToken)
 	if resp := d.e.transfer(begun.ID, d.bia.ID, d.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O supervisor cancelou um chamado da Bia: o cancelado é da Bia.
 	d.cancel(d.assigned(d.contab.ID, d.orgA, d.biaToken).ID, d.supToken)
 
 	order, rows := d.rows(d.supToken, today)
@@ -475,14 +442,11 @@ func TestDashboardTableHasOneRowPerPersonAndSector(t *testing.T) {
 			t.Fatalf("%s = %v", key, rows[key])
 		}
 	}
-	// O setor filtrado fica só com as linhas dele.
 	if order, _ := d.rows(d.adminToken, url.Values{"sectorId": {fmt.Sprint(d.rh.ID)}}); !reflect.DeepEqual(order, want[1:]) {
 		t.Fatalf("order in RH = %v", order)
 	}
 }
 
-// Cada número entra no período pela sua data, com os dias no horário de
-// Brasília: o último segundo de um dia ainda é o dia seguinte em UTC.
 func TestDashboardPutsEachNumberInThePeriodByItsDate(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -496,7 +460,6 @@ func TestDashboardPutsEachNumberInThePeriodByItsDate(t *testing.T) {
 	cancelledQueue := d.received(d.contab.ID, d.orgB)
 	d.cancel(cancelledQueue.ID, d.supToken)
 
-	// Tudo em outro mês, inclusive o destino da transferência.
 	for _, id := range []int64{receivedTicket.ID, startedTicket.ID, waitTicket.ID, resolvedTicket.ID, movedTicket.ID, cancelledQueue.ID, destination.ID} {
 		d.setTimes(id, ticketTimes{arrived: &other, assigned: &other})
 	}
@@ -532,7 +495,6 @@ func TestDashboardPutsEachNumberInThePeriodByItsDate(t *testing.T) {
 	byDate(movedTicket.ID, closes, ticketTimes{closed: &other}, "transferred", 1, 0)
 	byDate(cancelledQueue.ID, closes, ticketTimes{closed: &other}, "cancelled", 1, 0)
 
-	// The wait enters by the assignment, not by the arrival, a day before the period.
 	dayBefore := dashboardDay.AddDate(0, 0, -1)
 	d.setTimes(waitTicket.ID, ticketTimes{arrived: &dayBefore})
 	wait := func(at time.Time) any { return int(at.Sub(dayBefore).Seconds()) }
@@ -551,7 +513,6 @@ func TestDashboardPutsEachNumberInThePeriodByItsDate(t *testing.T) {
 	}
 	d.setTimes(waitTicket.ID, ticketTimes{arrived: &other, assigned: &other})
 
-	// The handling time enters by the real closing, not by the edited end.
 	end := other.Add(time.Hour)
 	d.setTimes(resolvedTicket.ID, ticketTimes{ended: &end})
 	for _, at := range inside {
@@ -568,7 +529,6 @@ func TestDashboardPutsEachNumberInThePeriodByItsDate(t *testing.T) {
 	}
 	d.setTimes(resolvedTicket.ID, ticketTimes{closed: &other})
 
-	// A fila e os em atendimento não mudam com o período.
 	numbers := d.numbers(d.supToken, query)
 	if numbers["queued"] != 1 || numbers["inProgress"] != 2 {
 		t.Fatalf("current numbers = %v", numbers)
@@ -635,7 +595,6 @@ func TestDashboardCountsTransferInOriginAndDestination(t *testing.T) {
 	}
 	check(d.numbers(d.rhSupToken, url.Values{}), 1, 0, 1)
 
-	// A espera do destino começa na transferência, sem contar a da origem.
 	arrived := dashboardNoon
 	assigned := arrived.Add(90 * time.Second)
 	if resp := d.e.assign(destination.ID, d.rhToken); resp.Status != http.StatusOK {
@@ -666,12 +625,9 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 		}
 	}
 
-	// Iniciado no sistema: fica fora dos recebidos.
 	d.started(d.contab.ID, d.orgA, d.anaToken)
 	check(0, 1)
 
-	// Aberto pelo celular: é iniciado, mesmo com a resposta do cliente em seguida,
-	// e o relógio do celular adiantado não muda quem abriu.
 	phone := d.phoneTicket(d.contab.ID, d.orgA)
 	check(0, 2)
 	var contactPhone string
@@ -683,7 +639,6 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 	d.e.receive(d.contab.ID, reply)
 	check(0, 2)
 
-	// Opened by the customer: received, even if the phone answers later.
 	customer := d.received(d.contab.ID, d.orgA)
 	check(1, 2)
 	if err := d.e.Pool.QueryRow(t.Context(), "select phone from contacts where id = $1", customer.ContactID).Scan(&contactPhone); err != nil {
@@ -692,7 +647,6 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 	d.e.sendOutside(d.contab.ID, text("OUT-AFTER", contactPhone+"@s.whatsapp.net", contactPhone, "Olá"))
 	check(1, 2)
 
-	// Iniciados pelo sistema e pelo celular ficam fora da espera, mesmo assumidos.
 	if resp := d.e.assign(phone.ID, d.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign: status %d", resp.Status)
 	}
@@ -700,13 +654,11 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 		t.Fatalf("wait = %v", got)
 	}
 
-	// Com filtro de atendente, iniciado pelo celular não é de ninguém.
 	ana := url.Values{"assigneeId": {fmt.Sprint(d.ana.ID)}}
-	if got := d.number(d.supToken, ana, "started"); got != 1 {
+	if got := d.number(d.supToken, ana, "started"); got != 2 {
 		t.Fatalf("started by Ana = %v", got)
 	}
 
-	// Chamado que veio de outro setor é recebido, mesmo que a primeira mensagem nele seja do celular.
 	origin, destination := d.transferred(d.orgB, d.anaToken, d.modA)
 	if err := d.e.Pool.QueryRow(t.Context(), "select phone from contacts where id = $1", origin.ContactID).Scan(&contactPhone); err != nil {
 		t.Fatal(err)
@@ -727,6 +679,166 @@ func TestDashboardTellsReceivedFromStarted(t *testing.T) {
 	}
 }
 
+func TestDashboardCreditsThePhoneStartedTicketToTheFirstAssignee(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	query := filtered("sectorId", d.contab.ID)
+	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
+
+	ticket := d.phoneTicket(d.contab.ID, d.orgA)
+	d.setTimes(ticket.ID, ticketTimes{arrived: &dashboardNoon})
+
+	if got := d.number(d.supToken, query, "started"); got != 1 {
+		t.Fatalf("started before the assignment = %v", got)
+	}
+	if order, rows := d.rows(d.supToken, query); len(order) != 0 || len(rows) != 0 {
+		t.Fatalf("rows before the assignment = %v %v", order, rows)
+	}
+
+	if resp := d.e.assign(ticket.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
+	}
+	if order, rows := d.rows(d.supToken, query); len(order) != 1 || order[0] != ana || rows[ana]["started"] != 1 {
+		t.Fatalf("rows after the first assignment = %v %v", order, rows)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID), "started"); got != 1 {
+		t.Fatalf("started by Ana = %v", got)
+	}
+
+	if resp := d.e.transfer(ticket.ID, d.bia.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
+	}
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 || rows[bia]["started"] != 0 {
+		t.Fatalf("rows after the transfer = %v", rows)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.bia.ID), "started"); got != 0 {
+		t.Fatalf("started by Bia = %v", got)
+	}
+
+	if resp := d.e.returnToQueue(ticket.ID, d.biaToken); resp.Status != http.StatusOK {
+		t.Fatalf("return: status %d", resp.Status)
+	}
+	if resp := d.e.assign(ticket.ID, d.biaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign by Bia: status %d", resp.Status)
+	}
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 || rows[bia]["started"] != 0 {
+		t.Fatalf("rows after the return = %v", rows)
+	}
+
+	d.close(ticket.ID, d.biaToken, d.form(d.orgA, d.modA))
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 {
+		t.Fatalf("rows after the closing = %v", rows)
+	}
+	if got := d.number(d.supToken, query, "started"); got != 1 {
+		t.Fatalf("started after the closing = %v", got)
+	}
+}
+
+func TestDashboardCountsThePhoneStartedTicketOnTheArrivalPeriod(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	ticket := d.phoneTicket(d.contab.ID, d.orgA)
+	if resp := d.e.assign(ticket.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
+	}
+	d.setTimes(ticket.ID, ticketTimes{arrived: &dashboardNoon})
+
+	ana := d.ana.Name + "/Contabilidade"
+	byAna := filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID)
+	if got := d.number(d.supToken, dashboardQuery, "started"); got != 1 {
+		t.Fatalf("started on the arrival day = %v", got)
+	}
+	if _, rows := d.rows(d.supToken, dashboardQuery); rows[ana]["started"] != 1 {
+		t.Fatalf("rows on the arrival day = %v", rows)
+	}
+	if got := d.number(d.supToken, byAna, "started"); got != 1 {
+		t.Fatalf("started by Ana on the arrival day = %v", got)
+	}
+	nextDay := url.Values{
+		"from": {dashboardDay.AddDate(0, 0, 1).Format(time.DateOnly)},
+		"to":   {dashboardDay.AddDate(0, 0, 1).Format(time.DateOnly)},
+	}
+	if got := d.number(d.supToken, nextDay, "started"); got != 0 {
+		t.Fatalf("started on the assignment day = %v", got)
+	}
+	if _, rows := d.rows(d.supToken, nextDay); rows[ana]["started"] != 0 {
+		t.Fatalf("rows on the assignment day = %v", rows)
+	}
+}
+
+func TestDashboardCreditsOldPhoneStartedTicketsOnlyWithARecordOfTheFirstAssignee(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	query := filtered("sectorId", d.contab.ID)
+	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
+
+	unrecorded := d.phoneTicket(d.contab.ID, d.orgA)
+	if _, err := d.e.Pool.Exec(t.Context(), `
+		update tickets set status = 'in_progress', assignee_id = $2, assigned_at = $3 where id = $1`,
+		unrecorded.ID, d.ana.ID, dashboardNoon); err != nil {
+		t.Fatal(err)
+	}
+	recorded := d.phoneTicket(d.contab.ID, d.orgB)
+	if resp := d.e.assign(recorded.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := d.e.transfer(recorded.ID, d.bia.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
+	}
+	d.setTimes(unrecorded.ID, ticketTimes{arrived: &dashboardNoon})
+	d.setTimes(recorded.ID, ticketTimes{arrived: &dashboardNoon})
+
+	if got := d.number(d.supToken, query, "started"); got != 2 {
+		t.Fatalf("started = %v", got)
+	}
+	if _, rows := d.rows(d.supToken, query); rows[ana]["started"] != 1 || rows[bia]["started"] != 0 {
+		t.Fatalf("rows = %v", rows)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID), "started"); got != 1 {
+		t.Fatalf("started by Ana = %v", got)
+	}
+}
+
+func TestDashboardCreditsTheMergedPhoneStartedTicketToTheTargetOwner(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	query := filtered("sectorId", d.contab.ID)
+	ana, bia := d.ana.Name+"/Contabilidade", d.bia.Name+"/Contabilidade"
+
+	contact, phone := d.contact(d.orgA)
+	target := d.e.queuedTicket(d.contab.ID, fmt.Sprintf("IN-%d", d.next()), phone)
+	if resp := d.e.assign(target.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign target: status %d, body %v", resp.Status, resp.Body)
+	}
+	d.close(target.ID, d.anaToken, d.form(d.orgA, d.modA))
+	d.setTimes(target.ID, ticketTimes{arrived: &dashboardNoon})
+
+	d.e.sendOutside(d.contab.ID, text(fmt.Sprintf("OUT-%d", d.next()), phone+"@s.whatsapp.net", phone, "Bom dia"))
+	merged := d.openTicket(d.contab.ID, contact)
+	d.setTimes(merged.ID, ticketTimes{arrived: &dashboardNoon})
+
+	if resp := d.e.mergeIntoClosed(merged.ID, d.biaToken, "queue", target.ID); resp.Status != http.StatusOK {
+		t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	if got := d.number(d.supToken, query, "started"); got != 1 {
+		t.Fatalf("started = %v", got)
+	}
+	order, rows := d.rows(d.supToken, query)
+	if len(order) != 1 || order[0] != ana || rows[ana]["started"] != 1 {
+		t.Fatalf("rows after the merge = %v %v", order, rows)
+	}
+	if row, ok := rows[bia]; ok {
+		t.Fatalf("rows credited to the one who merged = %v", row)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.ana.ID), "started"); got != 1 {
+		t.Fatalf("started by Ana = %v", got)
+	}
+	if got := d.number(d.supToken, filtered("sectorId", d.contab.ID, "assigneeId", d.bia.ID), "started"); got != 0 {
+		t.Fatalf("started by Bia = %v", got)
+	}
+}
+
 func TestDashboardWaitCountsOnlyTheFirstTimeInTheQueue(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -742,7 +854,6 @@ func TestDashboardWaitCountsOnlyTheFirstTimeInTheQueue(t *testing.T) {
 		t.Fatalf("wait = %v", got)
 	}
 
-	// Devolvido à fila e assumido por outra pessoa: a espera continua a da primeira vez.
 	if resp := d.e.returnToQueue(ticket.ID, d.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("return: status %d", resp.Status)
 	}
@@ -756,7 +867,6 @@ func TestDashboardWaitCountsOnlyTheFirstTimeInTheQueue(t *testing.T) {
 		t.Fatalf("wait after assuming again = %v", got)
 	}
 
-	// Cancelado da fila: nunca foi assumido, então fica fora.
 	queue := d.received(d.contab.ID, d.orgA)
 	d.cancel(queue.ID, d.supToken)
 	d.setTimes(queue.ID, ticketTimes{arrived: &dashboardNoon, closed: &dashboardNoon})
@@ -764,7 +874,6 @@ func TestDashboardWaitCountsOnlyTheFirstTimeInTheQueue(t *testing.T) {
 		t.Fatalf("wait with a ticket cancelled from the queue = %v", got)
 	}
 
-	// Chegada depois de assumir (relógio de quem enviou adiantado) conta como espera zero.
 	ahead := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	later := dashboardNoon.Add(time.Hour)
 	d.setTimes(ahead.ID, ticketTimes{arrived: &later, assigned: &dashboardNoon})
@@ -772,7 +881,6 @@ func TestDashboardWaitCountsOnlyTheFirstTimeInTheQueue(t *testing.T) {
 		t.Fatalf("wait with the clock ahead = %v", got)
 	}
 
-	// Média arredondada ao segundo.
 	third := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	d.timed(third.ID, 1, -1)
 	if got := wait(); got != 100 {
@@ -794,7 +902,6 @@ func TestDashboardHandlingTimeUsesTheAssignmentAndTheEnd(t *testing.T) {
 		d.setTimes(ticketID, ticketTimes{assigned: &assignedAt, closed: &dashboardNoon})
 	}
 
-	// O "Início" editado é ignorado e o "Fim" editado é respeitado.
 	edited := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	d.setTimes(edited.ID, ticketTimes{assigned: &assignedAt})
 	form := with(with(d.form(d.orgA, d.modA), "startedAt", assignedAt.Add(-3*time.Hour)), "endedAt", assignedAt.Add(time.Hour))
@@ -804,7 +911,6 @@ func TestDashboardHandlingTimeUsesTheAssignmentAndTheEnd(t *testing.T) {
 		t.Fatalf("handling = %v", got)
 	}
 
-	// "Fim" anterior a ter sido assumido: fica fora da média, mas é um encerrado.
 	early := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	d.setTimes(early.ID, ticketTimes{assigned: &assignedAt})
 	form = with(with(d.form(d.orgA, d.modA), "startedAt", assignedAt.Add(-3*time.Hour)), "endedAt", assignedAt.Add(-time.Minute))
@@ -819,7 +925,6 @@ func TestDashboardHandlingTimeUsesTheAssignmentAndTheEnd(t *testing.T) {
 		t.Fatalf("row = %v", row)
 	}
 
-	// An end equal to the assignment counts, with zero.
 	same := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	d.setTimes(same.ID, ticketTimes{assigned: &assignedAt})
 	form = with(with(d.form(d.orgA, d.modA), "startedAt", assignedAt.Add(-time.Hour)), "endedAt", assignedAt)
@@ -829,7 +934,6 @@ func TestDashboardHandlingTimeUsesTheAssignmentAndTheEnd(t *testing.T) {
 		t.Fatalf("handling with a zero = %v", got)
 	}
 
-	// Cancelados ficam fora, inclusive os já assumidos.
 	cancelled := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	d.cancel(cancelled.ID, d.anaToken)
 	closedInDay(cancelled.ID)
@@ -838,7 +942,6 @@ func TestDashboardHandlingTimeUsesTheAssignmentAndTheEnd(t *testing.T) {
 		t.Fatalf("numbers with a cancelled ticket = %v", numbers)
 	}
 
-	// Transferidos entram na média.
 	origin, _ := d.transferred(d.orgA, d.anaToken, d.modA)
 	moved := assignedAt.Add(3 * time.Hour)
 	d.setTimes(origin.ID, ticketTimes{arrived: &assignedAt, assigned: &assignedAt, ended: &moved, closed: &dashboardNoon})
@@ -847,8 +950,6 @@ func TestDashboardHandlingTimeUsesTheAssignmentAndTheEnd(t *testing.T) {
 	}
 }
 
-// A etapa transferida sem formulário (#243) conta de quando foi assumida até
-// a hora da transferência, gravada como o fim pela própria transferência.
 func TestDashboardHandlingTimeOfASectorTransferEndsAtTheTransfer(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -861,7 +962,6 @@ func TestDashboardHandlingTimeOfASectorTransferEndsAtTheTransfer(t *testing.T) {
 	if err := d.e.Pool.QueryRow(t.Context(), "select ended_at from tickets where id = $1", origin.ID).Scan(&endedAt); err != nil {
 		t.Fatal(err)
 	}
-	// Assumido 40 minutos antes da transferência; o dia da conta é o do encerramento.
 	assignedAt := endedAt.Add(-40 * time.Minute)
 	d.setTimes(origin.ID, ticketTimes{arrived: &assignedAt, assigned: &assignedAt, closed: &dashboardNoon})
 	numbers := d.numbers(d.supToken, query)
@@ -870,9 +970,6 @@ func TestDashboardHandlingTimeOfASectorTransferEndsAtTheTransfer(t *testing.T) {
 	}
 }
 
-// O início vem do relógio do celular e pode estar à frente da transferência.
-// O fim continua sendo a hora da transferência, o início volta para ela e
-// o tempo de atendimento conta só de quando foi assumido até a transferência.
 func TestDashboardHandlingTimeOfASectorTransferWithTheStartAhead(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -904,7 +1001,6 @@ func TestDashboardHandlingTimeOfASectorTransferWithTheStartAhead(t *testing.T) {
 		t.Fatalf("audit = %v", changes)
 	}
 
-	// O dia da conta é o do encerramento; o fim e a hora em que foi assumido ficam como gravados.
 	d.setTimes(origin.ID, ticketTimes{closed: &dashboardNoon})
 	numbers := d.numbers(d.supToken, query)
 	if s, ok := numbers["averageHandlingSeconds"].(int); !ok || s < 600 || s >= 660 || numbers["transferred"] != 1 {
@@ -941,7 +1037,6 @@ func TestDashboardReflectsCorrections(t *testing.T) {
 		resolved("moduleId", d.modA) != 0 || resolved("moduleId", d.modB) != 1 {
 		t.Fatal("after the correction")
 	}
-	// O novo "Fim" vale para a média, a partir de quando foi assumido.
 	if got := d.number(d.supToken, base, "averageHandlingSeconds"); got != 1200 {
 		t.Fatalf("handling after the correction = %v", got)
 	}
@@ -955,7 +1050,6 @@ func TestDashboardPermissions(t *testing.T) {
 	d.received(d.rh.ID, d.orgB)
 	sector := func(id int64) url.Values { return url.Values{"sectorId": {fmt.Sprint(id)}} }
 
-	// Atendente não vê, nem o próprio setor.
 	for _, query := range []url.Values{{}, sector(d.contab.ID)} {
 		if status := d.get(d.anaToken, query).Status; status != http.StatusForbidden {
 			t.Fatalf("agent %v: status %d", query, status)
@@ -965,7 +1059,6 @@ func TestDashboardPermissions(t *testing.T) {
 		t.Fatalf("anonymous: status %d", resp.Status)
 	}
 
-	// Supervisor fica no próprio setor; pedir outro dá 403.
 	body := d.body(d.supToken, url.Values{})
 	if body["sectorId"] != float64(d.contab.ID) || cells(body["numbers"])["queued"] != 1 {
 		t.Fatalf("supervisor = %v", body)
@@ -980,7 +1073,6 @@ func TestDashboardPermissions(t *testing.T) {
 		t.Fatalf("supervisor in an unknown sector: status %d", status)
 	}
 
-	// Administrador vê um setor ou todos.
 	body = d.body(d.adminToken, url.Values{})
 	if body["sectorId"] != nil || cells(body["numbers"])["queued"] != 3 {
 		t.Fatalf("admin in all sectors = %v", body)
@@ -1026,11 +1118,9 @@ func TestDashboardRefusesInvalidFilters(t *testing.T) {
 			t.Errorf("%s: status %d, body %v", c.name, resp.Status, resp.Body)
 		}
 	}
-	// Datas extremas, mas válidas, não viram erro interno.
 	if numbers := d.numbers(d.supToken, url.Values{"from": {"0001-01-01"}, "to": {"9999-12-31"}}); numbers["received"] != 0 {
 		t.Fatalf("widest period = %v", numbers)
 	}
-	// Um dia só e datas no futuro são válidos, sem dados.
 	numbers := d.numbers(d.supToken, url.Values{"from": {"2099-01-01"}, "to": {"2099-01-01"}})
 	if numbers["received"] != 0 || numbers["averageWaitSeconds"] != nil {
 		t.Fatalf("future = %v", numbers)
@@ -1042,16 +1132,13 @@ func TestDashboardAssigneeOptions(t *testing.T) {
 	d := newDashboard(t)
 	path := func(sectorID int64) string { return fmt.Sprintf("/api/sectors/%d/dashboard/assignees", sectorID) }
 
-	// Desativada continua na lista, para achar o histórico dela.
 	if _, err := d.e.Pool.Exec(t.Context(), "update users set active = false where id = $1", d.bia.ID); err != nil {
 		t.Fatal(err)
 	}
-	// O administrador assumiu um chamado e o passou adiante: já foi responsável, mesmo sem ficar com nenhum.
 	passed := d.assigned(d.contab.ID, d.orgA, d.adminToken)
 	if resp := d.e.transfer(passed.ID, d.ana.ID, d.adminToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Quem era do setor e foi para outro continua na lista, pelo chamado que ficou com ele.
 	moved := d.e.User("mudou@exemplo.com", db.UserRoleAgent, &d.contab.ID)
 	token := d.e.Login("mudou@exemplo.com", testPassword)
 	d.resolved(d.orgA, token, d.modA)
@@ -1069,20 +1156,17 @@ func TestDashboardAssigneeOptions(t *testing.T) {
 		t.Fatalf("options = %v, want %v", got, want)
 	}
 
-	// Todas as opções valem como filtro.
 	for _, id := range []int64{d.ana.ID, d.bia.ID, d.sup.ID, d.admin.ID, moved.ID} {
 		query := url.Values{"sectorId": {fmt.Sprint(d.contab.ID)}, "assigneeId": {fmt.Sprint(id)}}
 		if status := d.get(d.adminToken, query).Status; status != http.StatusOK {
 			t.Errorf("assignee %d: status %d", id, status)
 		}
 	}
-	// Quem nunca passou pelo setor, não.
 	query := url.Values{"sectorId": {fmt.Sprint(d.contab.ID)}, "assigneeId": {fmt.Sprint(d.rhUser.ID)}}
 	if status := d.get(d.adminToken, query).Status; status != http.StatusBadRequest {
 		t.Errorf("assignee of another sector: status %d", status)
 	}
 
-	// Permissões da rota.
 	if status := d.e.Do(http.MethodGet, path(d.contab.ID), d.anaToken, nil).Status; status != http.StatusForbidden {
 		t.Fatalf("agent: status %d", status)
 	}
@@ -1097,14 +1181,11 @@ func TestDashboardAssigneeOptions(t *testing.T) {
 	}
 }
 
-// O registro por telefone conta como encerrado, no número e na tabela por
-// atendente, e fica fora dos recebidos, dos iniciados e da espera.
 func TestDashboardCountsThePhoneRegistrationAsClosed(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
 	query := filtered("sectorId", d.contab.ID)
 
-	// Um encerrado comum do WhatsApp no período, para o registro não ser o único número.
 	whatsapp := d.resolved(d.orgA, d.anaToken, d.modA)
 	d.timed(whatsapp.ID, 60, 600)
 	before := d.numbers(d.supToken, query)
@@ -1119,7 +1200,6 @@ func TestDashboardCountsThePhoneRegistrationAsClosed(t *testing.T) {
 	if got["received"] != before["received"] || got["started"] != before["started"] || got["averageWaitSeconds"] != before["averageWaitSeconds"] {
 		t.Fatalf("numbers that do not apply to the phone registration: before %v, after %v", before, got)
 	}
-	// A média de atendimento soma os 600 s do WhatsApp e os 1500 s da ligação.
 	if got["averageHandlingSeconds"] != 1050 {
 		t.Fatalf("handling = %v", got["averageHandlingSeconds"])
 	}
@@ -1131,8 +1211,6 @@ func TestDashboardCountsThePhoneRegistrationAsClosed(t *testing.T) {
 	}
 }
 
-// O tempo de atendimento do registro por telefone vai do início ao fim
-// informados; o do WhatsApp continua de quando foi assumido até o "Fim".
 func TestDashboardHandlingTimeUsesTheInformedTimesOfThePhoneRegistration(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -1144,7 +1222,6 @@ func TestDashboardHandlingTimeUsesTheInformedTimesOfThePhoneRegistration(t *test
 		t.Fatalf("handling of the phone registration = %v", got)
 	}
 
-	// O "Início" editado do WhatsApp é ignorado: conta de quando foi assumido até o "Fim".
 	assignedAt := dashboardNoon.Add(-5 * time.Hour)
 	whatsapp := d.assigned(d.contab.ID, d.orgA, d.anaToken)
 	d.setTimes(whatsapp.ID, ticketTimes{assigned: &assignedAt})
@@ -1152,7 +1229,6 @@ func TestDashboardHandlingTimeUsesTheInformedTimesOfThePhoneRegistration(t *test
 		"startedAt", assignedAt.Add(-3*time.Hour)), "endedAt", assignedAt.Add(time.Hour)))
 	d.setTimes(whatsapp.ID, ticketTimes{closed: &dashboardNoon})
 
-	// 3600 s do WhatsApp e 5400 s da ligação.
 	if got := d.number(d.supToken, query, "averageHandlingSeconds"); got != 4500 {
 		t.Fatalf("handling of both = %v", got)
 	}
@@ -1162,8 +1238,6 @@ func TestDashboardHandlingTimeUsesTheInformedTimesOfThePhoneRegistration(t *test
 	}
 }
 
-// A correção do início do registro por telefone vale para a média: o cartão e
-// a tabela por atendente contam do início corrigido, com e sem filtro de canal.
 func TestDashboardHandlingTimeOfThePhoneRegistrationFollowsTheCorrectedStart(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -1177,7 +1251,6 @@ func TestDashboardHandlingTimeOfThePhoneRegistrationFollowsTheCorrectedStart(t *
 		t.Fatalf("handling before the correction = %v", got)
 	}
 
-	// De 12:00–13:00 para 12:30–13:00: meia hora, não uma.
 	started := dashboardNoon.Add(30 * time.Minute)
 	resp := d.e.correct(phone.ID, d.supToken, map[string]any{
 		"subject": "Contracheque", "resolution": "Orientado por telefone.",
@@ -1200,9 +1273,6 @@ func TestDashboardHandlingTimeOfThePhoneRegistrationFollowsTheCorrectedStart(t *
 	}
 }
 
-// A ligação corrigida para antes do início original continua na média: o
-// assigned_at gravado no registro não serve de começo, quem serve é o início
-// informado agora.
 func TestDashboardKeepsThePhoneRegistrationCorrectedToAnEarlierCall(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -1211,7 +1281,6 @@ func TestDashboardKeepsThePhoneRegistrationCorrectedToAnEarlierCall(t *testing.T
 	phone := d.phoneRegistration(sector, d.orgA, d.anaToken, dashboardNoon, dashboardNoon.Add(time.Hour), d.modA)
 	d.setTimes(phone.ID, ticketTimes{closed: &dashboardNoon})
 
-	// 10:00–10:20, antes do início original (12:00), que a correção não altera.
 	resp := d.e.correct(phone.ID, d.supToken, map[string]any{
 		"subject": "Contracheque", "resolution": "Orientado por telefone.",
 		"moduleIds": []int64{d.modA}, "organizationId": d.orgA,
@@ -1233,8 +1302,6 @@ func TestDashboardKeepsThePhoneRegistrationCorrectedToAnEarlierCall(t *testing.T
 	}
 }
 
-// O "Início" corrigido do WhatsApp continua fora da conta: o tempo de
-// atendimento começa em quando foi assumido, e não no início editado.
 func TestDashboardCorrectedStartOfWhatsAppKeepsTheAssignment(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -1248,7 +1315,6 @@ func TestDashboardCorrectedStartOfWhatsAppKeepsTheAssignment(t *testing.T) {
 		"startedAt", assignedAt.Add(-2*time.Hour)), "endedAt", endedAt))
 	d.setTimes(ticket.ID, ticketTimes{closed: &dashboardNoon})
 
-	// O início editado para bem antes continua não contando.
 	resp := d.e.correct(ticket.ID, d.anaToken, map[string]any{
 		"subject": "Dúvida", "resolution": "Resolvida.",
 		"moduleIds": []int64{d.modA}, "organizationId": d.orgA,
@@ -1268,8 +1334,6 @@ func TestDashboardCorrectedStartOfWhatsAppKeepsTheAssignment(t *testing.T) {
 	}
 }
 
-// O filtro de canal vale para os encerramentos e a tabela por atendente; nos
-// demais números, a API responde que ele não se aplica.
 func TestDashboardChannelFilterSeparatesWhatsAppFromPhone(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -1288,27 +1352,23 @@ func TestDashboardChannelFilterSeparatesWhatsAppFromPhone(t *testing.T) {
 	phone := d.phoneRegistration(sector, d.orgA, d.biaToken, dashboardNoon, dashboardNoon.Add(600*time.Second), d.modA)
 	d.setTimes(phone.ID, ticketTimes{closed: &dashboardNoon})
 
-	// Todos os canais: tudo junto.
 	all := d.numbers(d.adminToken, filtered("sectorId", sector))
 	if all["resolved"] != 3 || all["transferred"] != 1 || all["cancelled"] != 1 || all["received"] != 5 {
 		t.Fatalf("all channels = %v", all)
 	}
 
-	// WhatsApp: só os encerramentos do WhatsApp, sem os números que não se aplicam.
 	whatsapp := d.numbers(d.adminToken, filtered("sectorId", sector, "channel", "whatsapp"))
 	want := wantNumbers(na, na, na, na, 2, 1, 1, na, 1200)
 	if !reflect.DeepEqual(whatsapp, want) {
 		t.Fatalf("whatsapp:\n got %v\nwant %v", whatsapp, want)
 	}
 
-	// Telefone: só o registro, com o tempo da ligação.
 	phoneNumbers := d.numbers(d.adminToken, filtered("sectorId", sector, "channel", "phone"))
 	want = wantNumbers(na, na, na, na, 1, 0, 0, na, 600)
 	if !reflect.DeepEqual(phoneNumbers, want) {
 		t.Fatalf("phone:\n got %v\nwant %v", phoneNumbers, want)
 	}
 
-	// A tabela por atendente segue o canal: fora dele, as colunas ficam sem número.
 	_, rows := d.rows(d.adminToken, filtered("sectorId", sector, "channel", "phone"))
 	wantRows := map[string]map[string]any{
 		d.bia.Name + "/Contabilidade": wantRow(na, na, 1, 0, 0, 600),
@@ -1323,8 +1383,6 @@ func TestDashboardChannelFilterSeparatesWhatsAppFromPhone(t *testing.T) {
 	}
 }
 
-// O administrador vê os registros por telefone de todos os setores, como os
-// outros encerrados; o supervisor, só os do próprio setor.
 func TestDashboardShowsThePhoneRegistrationsOfAllSectors(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -1343,7 +1401,6 @@ func TestDashboardShowsThePhoneRegistrationsOfAllSectors(t *testing.T) {
 	if got := d.number(d.rhSupToken, query, "resolved"); got != 1 {
 		t.Fatalf("supervisor of RH = %v", got)
 	}
-	// Cada setor na sua linha e no seu tempo médio.
 	_, rows := d.rows(d.adminToken, query)
 	if row := rows[d.rhUser.Name+"/RH"]; row["resolved"] != 1 || row["averageHandlingSeconds"] != 1200 {
 		t.Fatalf("row of RH = %v", row)

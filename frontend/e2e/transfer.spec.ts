@@ -9,7 +9,6 @@ import {
   openQueued,
 } from './fixtures'
 
-// Liga o número do setor pelo adaptador falso e cria um segundo atendente.
 async function prepare(baseURL: string, sectorId: number) {
   const api = await apiRequest.newContext({ baseURL })
   expect(
@@ -49,7 +48,6 @@ test('responsável transfere o chamado e só o novo responsável responde', asyn
   })
   expect(received.ok()).toBeTruthy()
 
-  // O atendente assume e transfere para o colega.
   await signIn(page, agent, userPassword)
   await openQueued(page, 'Joana Cliente', number)
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
@@ -57,7 +55,6 @@ test('responsável transfere o chamado e só o novo responsável responde', asyn
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation).toContainText(`${agentName} assumiu o chamado`)
 
-  // O colega acompanha em outra janela, sem poder responder nem transferir.
   const otherContext = await browser.newContext()
   const other = await otherContext.newPage()
   await signIn(other, colleague.email, userPassword)
@@ -69,19 +66,16 @@ test('responsável transfere o chamado e só o novo responsável responde', asyn
   const ticketUrl = page.url()
   await chooseAction(page, 'Transferir')
   const sheet = page.getByRole('dialog', { name: 'Transferir chamado' })
-  // O próprio responsável e administradores não aparecem como destino.
   await sheet.getByRole('combobox', { name: 'Transferir para' }).click()
   await expect(page.getByRole('option')).toHaveCount(2)
   await page.getByRole('option', { name: new RegExp(`^${colleague.name} · Atendente`) }).click()
   await sheet.getByRole('button', { name: 'Transferir' }).click()
   await expect(page.getByText('Chamado transferido')).toBeVisible()
 
-  // A transferência volta a Chamados sem chamado aberto.
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(conversation).toHaveCount(0)
   await page.goto(ticketUrl)
 
-  // O anterior perde a resposta; o histórico mostra a transferência.
   await expect(conversation).toContainText(`Chamado com ${colleague.name}. Peça a transferência`)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Mais ações' })).toHaveCount(0)
@@ -93,7 +87,6 @@ test('responsável transfere o chamado e só o novo responsável responde', asyn
   ).toBeVisible()
   await expect(conversation).toContainText('Preciso da segunda via da guia')
 
-  // O novo responsável passa a responder sem recarregar a tela.
   await expect(otherConversation).toContainText(transferText)
   await other.getByRole('textbox', { name: 'Mensagem' }).fill('Assumi o seu atendimento.')
   await other.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
@@ -104,7 +97,6 @@ test('responsável transfere o chamado e só o novo responsável responde', asyn
   ).toContainText('Enviada')
   await expect(conversation).toContainText('Assumi o seu atendimento.')
 
-  // O supervisor transfere o chamado de outro atendente.
   const supContext = await browser.newContext()
   const sup = await supContext.newPage()
   await signIn(sup, supervisor, userPassword)

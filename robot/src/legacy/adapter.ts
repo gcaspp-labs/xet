@@ -23,7 +23,7 @@ export type LaunchData = {
   user: string
   /** Sistema do legado, resolvido do módulo do chamado. */
   system: string
-  /** Solicitação: assunto, primeira mensagem e a linha "Protocolo XET: ...". */
+  /** Solicitação: assunto, uma linha em branco e a linha "Protocolo: ...". */
   request: string
   /** Solução: resolução do formulário de encerramento. */
   solution: string

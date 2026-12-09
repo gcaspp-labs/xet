@@ -13,7 +13,6 @@ import (
 
 const mergePhone = "5511988887777"
 
-// mergeTargets asks for the destinations of a new ticket, as the window does.
 func (e *testEnv) mergeTargets(ticketID int64, token string) (int, []map[string]any) {
 	e.T.Helper()
 	status, _, raw := e.get(fmt.Sprintf("/api/tickets/%d/merge-targets", ticketID), token)
@@ -27,15 +26,12 @@ func (e *testEnv) mergeTargets(ticketID int64, token string) (int, []map[string]
 	return status, out
 }
 
-// mergeIntoClosed merges the new ticket into the closed one, as the screen does.
 func (e *testEnv) mergeIntoClosed(ticketID int64, token, via string, targetID int64) response {
 	e.T.Helper()
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/merge-into-closed", ticketID), token,
 		map[string]any{"targetTicketId": targetID, "via": via})
 }
 
-// closeTargetTicket registers the contact of the ticket and closes it with the
-// form, as Ana.
 func (e *testEnv) closeTargetTicket(ticketID, contactID int64, token string, sectorID, org, module int64, subject, phone string) {
 	e.T.Helper()
 	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", contactID), token, map[string]any{
@@ -51,15 +47,12 @@ func (e *testEnv) closeTargetTicket(ticketID, contactID int64, token string, sec
 	}
 }
 
-// newTicketOfContact makes the contact write again and returns the new queued
-// ticket opened by the message.
 func (e *testEnv) newTicketOfContact(sectorID, contactID int64, msgID, phone string) ticketRow {
 	e.T.Helper()
 	e.receive(sectorID, text(msgID, phone+"@s.whatsapp.net", phone, "Voltei"))
 	return e.queuedTicketOf(sectorID, contactID)
 }
 
-// launchSituationJSON reads the launch field of a merge destination.
 func launchSituationJSON(t *testing.T, target map[string]any) map[string]any {
 	t.Helper()
 	launch, ok := target["launch"].(map[string]any)
@@ -69,9 +62,6 @@ func launchSituationJSON(t *testing.T, target map[string]any) map[string]any {
 	return launch
 }
 
-// TestMergeTargetsListsEligibleClosedTickets covers the list of destinations,
-// the order, the data of each one and the situation of the launch (#682, spec
-// #681).
 func TestMergeTargetsListsEligibleClosedTickets(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -92,8 +82,6 @@ func TestMergeTargetsListsEligibleClosedTickets(t *testing.T) {
 		closed = append(closed, tk)
 	}
 
-	// A situação do lançamento de cada destino: lançado, a lançar, erro,
-	// enviando e sem lançamento.
 	launchedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	if _, err := e.Pool.Exec(t.Context(),
 		"insert into legacy_launches (ticket_id, status, legacy_number, launched_at) values ($1, 'launched', '9001', $2)",
@@ -114,12 +102,9 @@ func TestMergeTargetsListsEligibleClosedTickets(t *testing.T) {
 		closed[3].ID); err != nil {
 		t.Fatal(err)
 	}
-	// closed[4] fica sem linha em legacy_launches.
 
 	next := e.newTicketOfContact(c.sector.ID, c.ticket.ContactID, "MSG-6", mergePhone)
 
-	// Na fila, qualquer pessoa do setor lê os destinos, sem assumir. O último
-	// encerrado vem primeiro.
 	status, targets := e.mergeTargets(next.ID, c.biaToken)
 	if status != http.StatusOK {
 		t.Fatalf("merge targets: status %d", status)
@@ -160,7 +145,6 @@ func TestMergeTargetsListsEligibleClosedTickets(t *testing.T) {
 		t.Fatalf("launch of the launched target = %v", got)
 	}
 
-	// Chamado inexistente responde 404, e um destino que não existe também.
 	if status, _ := e.mergeTargets(999999, c.biaToken); status != http.StatusNotFound {
 		t.Fatalf("merge targets of an unknown ticket: status %d, want 404", status)
 	}
@@ -168,8 +152,6 @@ func TestMergeTargetsListsEligibleClosedTickets(t *testing.T) {
 		t.Fatalf("merge into an unknown target: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Em atendimento, só o responsável lê. Supervisor e administrador não são
-	// exceção, e o setor de fora não vê.
 	if resp := e.assign(next.ID, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -185,15 +167,11 @@ func TestMergeTargetsListsEligibleClosedTickets(t *testing.T) {
 	}
 }
 
-// closeTargetTicketOf is closeTargetTicket for the conversation's own ticket.
 func (c conversation) closeTargetTicketOf(ticket ticketRow, token string, sectorID, org, module int64, subject string) {
 	c.e.T.Helper()
 	c.e.closeTargetTicket(ticket.ID, ticket.ContactID, token, sectorID, org, module, subject, mergePhone)
 }
 
-// TestMergeTargetsLeavesOutIneligibleTickets covers the closed tickets that are
-// never destinations: phone, cancelled, transferred, merged, of another contact
-// or sector (#682, spec #681).
 func TestMergeTargetsLeavesOutIneligibleTickets(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -204,12 +182,10 @@ func TestMergeTargetsLeavesOutIneligibleTickets(t *testing.T) {
 	e.closeTargetTicket(c.ticket.ID, c.ticket.ContactID, c.anaToken, c.sector.ID, org, module, "Encerrado", mergePhone)
 	eligible := c.ticket
 
-	// Cancelado, do mesmo contato.
 	cancelled := e.newTicketOfContact(c.sector.ID, c.ticket.ContactID, "MSG-2", mergePhone)
 	if resp := e.cancel(cancelled.ID, c.anaToken, "Engano"); resp.Status != http.StatusOK {
 		t.Fatalf("cancel: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Transferido para outro setor, do mesmo contato.
 	transferred := e.newTicketOfContact(c.sector.ID, c.ticket.ContactID, "MSG-3", mergePhone)
 	if resp := e.assign(transferred.ID, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign transferred: status %d, body %v", resp.Status, resp.Body)
@@ -218,7 +194,6 @@ func TestMergeTargetsLeavesOutIneligibleTickets(t *testing.T) {
 	if resp := e.sectorTransfer(transferred.ID, c.anaToken, map[string]any{"sectorId": rh}); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Registro por telefone, do mesmo contato.
 	phoneTicket := e.registerPhone(c.sector.ID, c.anaToken, map[string]any{
 		"contactId": c.ticket.ContactID, "organizationId": org, "moduleIds": []int64{module},
 		"subject": "Contracheque", "resolution": "Orientado por telefone.",
@@ -229,13 +204,11 @@ func TestMergeTargetsLeavesOutIneligibleTickets(t *testing.T) {
 		t.Fatalf("register phone: status %d, body %v", phoneTicket.Status, phoneTicket.Body)
 	}
 	phoneID := int64(phoneTicket.Body["id"].(float64))
-	// Mesclado: o cancelado vira mesclado no encerrado elegível.
 	if _, err := e.Pool.Exec(t.Context(),
 		"update tickets set closure_type = 'merged', merged_into_ticket_id = $2, subject = null, resolution = null where id = $1",
 		cancelled.ID, eligible.ID); err != nil {
 		t.Fatal(err)
 	}
-	// De outro contato, encerrado normalmente.
 	other := e.queuedTicket(c.sector.ID, "MSG-4", "5511900000001")
 	if resp := e.assign(other.ID, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign other: status %d, body %v", resp.Status, resp.Body)
@@ -264,8 +237,6 @@ func TestMergeTargetsLeavesOutIneligibleTickets(t *testing.T) {
 	}
 }
 
-// TestMergeNewTicketIntoClosedFromTheQueue covers the merge from the queue,
-// without assuming, and the effect on both tickets (#682, spec #681).
 func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -280,7 +251,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 	bia := e.userID("bia@exemplo.com")
 	sentBefore := len(e.WhatsApp.SentMessages())
 
-	// Duas mensagens do contato enquanto o chamado novo espera na fila.
 	next := e.newTicketOfContact(c.sector.ID, target.ContactID, "MSG-2", mergePhone)
 	e.receive(c.sector.ID, text("MSG-3", mergePhone+"@s.whatsapp.net", mergePhone, "Só confirmando"))
 	moved := e.messages(next.ID)
@@ -296,8 +266,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 		t.Fatalf("merge from the queue: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O chamado novo fica mesclado, com quem mesclou como responsável (a fila
-	// não tinha um), sem assunto, resolução nem módulos.
 	merged := e.mergedState(next.ID)
 	if merged.Status != "closed" || merged.ClosureType == nil || *merged.ClosureType != "merged" ||
 		merged.MergedInto == nil || *merged.MergedInto != target.ID ||
@@ -310,8 +278,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 		t.Fatalf("assignee of the merged ticket = %+v", got)
 	}
 
-	// O destino continua com tudo o que tinha; só o fim passa ao instante da
-	// mesclagem.
 	after := e.closedByMerge(target.ID)
 	if after.Status != "closed" || after.ClosureType == nil || *after.ClosureType != "resolved" ||
 		after.Subject == nil || *after.Subject != "Contracheque" ||
@@ -326,8 +292,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 		t.Fatalf("target after the merge = %+v, before = %+v", after, before)
 	}
 
-	// As mensagens passaram para o destino, na ordem do tempo, e o novo ficou
-	// sem nenhuma.
 	if n := e.messageCount(next.ID); n != 0 {
 		t.Fatalf("messages left in the merged ticket = %d", n)
 	}
@@ -347,7 +311,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 		}
 	}
 
-	// Auditoria dos dois lados.
 	actions, changes := e.AuditChanges("ticket", next.ID)
 	last := changes[len(changes)-1]
 	if actions[len(actions)-1] != "ticket_merged" || last["merged_into_ticket_id"]["to"] != float64(target.ID) ||
@@ -363,7 +326,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 		t.Fatalf("audit of the target = %v %v", actions[len(actions)-1], last)
 	}
 
-	// A conversa do destino mostra o aviso da mesclagem, com o protocolo.
 	logs := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/assignments", target.ID), c.anaToken)
 	var notice map[string]any
 	for _, log := range logs {
@@ -375,8 +337,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 		t.Fatalf("merge notice in the target = %v", logs)
 	}
 
-	// Nada vai ao cliente, nenhum lançamento nasce e o contato fica sem chamado
-	// aberto.
 	if got := len(e.WhatsApp.SentMessages()); got != sentBefore {
 		t.Fatalf("messages sent to the customer = %d, want %d", got, sentBefore)
 	}
@@ -388,7 +348,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 			t.Fatalf("open ticket left for the contact: %+v", tk)
 		}
 	}
-	// O chamado novo aparece em Atendimentos como Mesclado, com o link.
 	detail := e.detailAs(next.ID, c.anaToken)
 	mergedInto, ok := detail["mergedInto"].(map[string]any)
 	if !ok || int64(mergedInto["id"].(float64)) != target.ID || mergedInto["protocol"] != target.Protocol {
@@ -409,10 +368,6 @@ func TestMergeNewTicketIntoClosedFromTheQueue(t *testing.T) {
 	}
 }
 
-// TestMergeNewTicketIntoClosedAfterAssuming covers the merge from the
-// attendance, only by the responsible, with the messages, attachments,
-// reactions, versions and deletions moving to the closed destination (#682,
-// spec #681).
 func TestMergeNewTicketIntoClosedAfterAssuming(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -427,7 +382,6 @@ func TestMergeNewTicketIntoClosedAfterAssuming(t *testing.T) {
 	if resp := e.assign(next.ID, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Uma resposta com anexo, uma edição e uma exclusão do cliente e uma reação.
 	if resp := e.sendText(next.ID, c.anaToken, requestA, "Vou verificar"); resp.Status != http.StatusOK {
 		t.Fatalf("send: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -448,8 +402,6 @@ func TestMergeNewTicketIntoClosedAfterAssuming(t *testing.T) {
 		t.Fatalf("messages of the new ticket = %d, want 4", len(before))
 	}
 
-	// Só o responsável mescla; supervisor e administrador não são exceção, e a
-	// origem precisa bater com a situação.
 	for name, token := range map[string]string{
 		"another agent": c.biaToken, "supervisor": c.supToken, "admin": c.adminToken,
 	} {
@@ -471,7 +423,6 @@ func TestMergeNewTicketIntoClosedAfterAssuming(t *testing.T) {
 		t.Fatalf("merge from the attendance: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// As mensagens passaram com anexos, versões, exclusão, reação e horários.
 	if n := e.messageCount(next.ID); n != 0 {
 		t.Fatalf("messages left in the merged ticket = %d", n)
 	}
@@ -507,7 +458,6 @@ func TestMergeNewTicketIntoClosedAfterAssuming(t *testing.T) {
 		t.Fatalf("message action of ticket %d, want %d", actionTicket, target.ID)
 	}
 
-	// Um chamado na fila recusa a mesclagem vinda do atendimento.
 	queued := e.newTicketOfContact(c.sector.ID, target.ContactID, "MSG-4", mergePhone)
 	if resp := e.mergeIntoClosed(queued.ID, c.anaToken, "assigned", target.ID); resp.Status != http.StatusConflict ||
 		resp.Body["error"] != "Este chamado está na fila. Assuma o chamado antes de mesclar." {
@@ -515,12 +465,8 @@ func TestMergeNewTicketIntoClosedAfterAssuming(t *testing.T) {
 	}
 }
 
-// TestMergeIntoClosedRefusesIneligibleTarget covers the refusals that leave
-// everything as it was (#682, spec #681).
 func TestMergeIntoClosedRefusesIneligibleTarget(t *testing.T) {
 	t.Parallel()
-	// newMergeEnv closes the conversation's ticket as the eligible target and
-	// returns its organization and module, without creating the new ticket yet.
 	newMergeEnv := func(t *testing.T) (conversation, int64, int64, int64) {
 		t.Helper()
 		c := newConversation(t)
@@ -650,8 +596,6 @@ func TestMergeIntoClosedRefusesIneligibleTarget(t *testing.T) {
 	})
 }
 
-// assertMergeRefusalLeftEverything checks a refused merge left the new ticket
-// open, the target as it was and the new ticket's messages in place.
 func assertMergeRefusalLeftEverything(t *testing.T, e *testEnv, next, target int64) {
 	t.Helper()
 	if got := e.mergedState(next); got.MergedInto != nil || got.Status != "queued" {
@@ -665,15 +609,10 @@ func assertMergeRefusalLeftEverything(t *testing.T, e *testEnv, next, target int
 	}
 }
 
-// TestMergeIntoClosedRefusesReservedLegacyLaunch proves the merge is refused
-// while the robot has the target's launch reserved, and that a launch waiting
-// or already launched is left untouched (#682, spec #681).
 func TestMergeIntoClosedRefusesReservedLegacyLaunch(t *testing.T) {
 	t.Parallel()
 	const busy = "Este atendimento está sendo enviado ao sistema legado agora. Tente mesclar de novo em alguns minutos."
 
-	// targetWithLaunch closes the conversation's ticket with the automatic key
-	// on, so the launch is queued, and configures the mappings the robot reads.
 	targetWithLaunch := func(t *testing.T) (conversation, int64, int64) {
 		t.Helper()
 		c := newConversation(t)
@@ -797,9 +736,6 @@ func TestMergeIntoClosedRefusesReservedLegacyLaunch(t *testing.T) {
 	})
 }
 
-// TestMergeIntoClosedAndMessageArriveAtOnce proves a message that arrives
-// during the merge falls in a single ticket, without loss or duplication
-// (#682, spec #681).
 func TestMergeIntoClosedAndMessageArriveAtOnce(t *testing.T) {
 	t.Parallel()
 	for i := range 6 {
@@ -831,8 +767,6 @@ func TestMergeIntoClosedAndMessageArriveAtOnce(t *testing.T) {
 			if merged.Status != http.StatusOK {
 				t.Fatalf("merge: status %d, body %v", merged.Status, merged.Body)
 			}
-			// A mensagem existe uma vez só, e caiu no destino ou num chamado
-			// aberto do contato, nunca no mesclado nem duplicada.
 			var ticketID int64
 			var total int
 			if err := e.Pool.QueryRow(t.Context(), `
@@ -859,9 +793,6 @@ func TestMergeIntoClosedAndMessageArriveAtOnce(t *testing.T) {
 	}
 }
 
-// TestMergeNewTicketIntoClosedDoesNotLaunch proves a merge into a closed
-// attendance creates no launch and never sends a message to the customer when
-// the automatic key is on (#682, spec #681).
 func TestMergeNewTicketIntoClosedDoesNotLaunch(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -902,9 +833,6 @@ func TestMergeNewTicketIntoClosedDoesNotLaunch(t *testing.T) {
 	}
 }
 
-// TestMergeAcceptsAnOlderTargetEvenAfterANewerClosing covers the destination
-// shown by the window: an older closed attendance is accepted while it is still
-// eligible, even if another one was closed later (#682, spec #681).
 func TestMergeAcceptsAnOlderTargetEvenAfterANewerClosing(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -928,17 +856,12 @@ func TestMergeAcceptsAnOlderTargetEvenAfterANewerClosing(t *testing.T) {
 	if got := e.mergedState(next.ID); got.MergedInto == nil || *got.MergedInto != older.ID {
 		t.Fatalf("new ticket after the merge = %+v", got)
 	}
-	// O encerrado mais novo não recebeu nada e continua igual.
 	if got := e.closedByMerge(newer.ID); got.Subject == nil || *got.Subject != "Mais novo" ||
 		got.ClosureType == nil || *got.ClosureType != "resolved" {
 		t.Fatalf("newer target after the merge = %+v", got)
 	}
 }
 
-// TestDashboardAfterMergingIntoAClosedTicket covers the Dashboard numbers
-// (#682, spec #681): the merged ticket stays out of the closings but counts as
-// received, and the target counts once by closed_at, with the new ended_at in
-// the handling time.
 func TestDashboardAfterMergingIntoAClosedTicket(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
@@ -950,13 +873,11 @@ func TestDashboardAfterMergingIntoAClosedTicket(t *testing.T) {
 		t.Fatalf("assign target: status %d, body %v", resp.Status, resp.Body)
 	}
 	d.close(target.ID, d.anaToken, d.form(d.orgA, d.modA))
-	// O destino esperou duas horas e o atendimento durou uma hora.
 	targetArrived := dashboardNoon.Add(-3 * time.Hour)
 	targetAssigned := dashboardNoon.Add(-2 * time.Hour)
 	targetEnded := dashboardNoon.Add(-time.Hour)
 	d.setTimes(target.ID, ticketTimes{arrived: &targetArrived, assigned: &targetAssigned, ended: &targetEnded, closed: &targetEnded})
 
-	// A mensagem seguinte abre o chamado novo, que entra no período.
 	d.e.receive(d.contab.ID, text("IN-N", phone+"@s.whatsapp.net", phone, "Só confirmando"))
 	next := d.e.queuedTicketOf(d.contab.ID, contact)
 	nextArrived := dashboardNoon.Add(-30 * time.Minute)
@@ -967,7 +888,6 @@ func TestDashboardAfterMergingIntoAClosedTicket(t *testing.T) {
 		t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O tempo médio usa o ended_at novo: o retorno entra no atendimento.
 	returned := dashboardNoon
 	if _, err := d.e.Pool.Exec(t.Context(), "update tickets set ended_at = $2 where id = $1", target.ID, returned); err != nil {
 		t.Fatal(err)

@@ -15,11 +15,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// The edits and deletions of the pinned Whatsmeow arrive as protocol messages
-// pointing at the target by its key. These tests feed them to the session as
-// Whatsmeow delivers them (the edit wrapped and unwrapped by UnwrapRaw) and
-// check the neutral events. Not parallel: New sets package globals.
-
 var contactChat = types.NewJID("5511988887777", types.DefaultUserServer)
 
 func incoming(id string, fromMe bool, at time.Time, raw *waE2E.Message) *events.Message {
@@ -38,8 +33,8 @@ func TestEditsAndDeletionsBecomeNeutralEvents(t *testing.T) {
 	a, rec, _ := newTestAdapter(t)
 	s := &session{sectorID: 7, adapter: a}
 	at := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
-	edited := at.Add(time.Second).Local() // time.UnixMilli gives local time.
-	var cli *whatsmeow.Client             // BuildEdit uses no state of the client.
+	edited := at.Add(time.Second).Local()
+	var cli *whatsmeow.Client
 
 	edit := func(content *waE2E.Message) *waE2E.Message {
 		m := cli.BuildEdit(contactChat, "ORIG-1", content)
@@ -73,7 +68,6 @@ func TestEditsAndDeletionsBecomeNeutralEvents(t *testing.T) {
 			},
 		},
 		{
-			// The echo of an edit sent by the system, as the domain recognizes it.
 			name: "document caption edited by the system, echoed",
 			evt:  incoming("EV-6", true, at, edit(&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{Caption: proto.String("*Ana:*\nnova legenda")}})),
 			want: messaging.MessageEdited{
@@ -112,8 +106,6 @@ func TestEditsAndDeletionsBecomeNeutralEvents(t *testing.T) {
 		})
 	}
 
-	// Edits without text or caption (a poll, a reaction edit) and other
-	// protocol messages emit nothing, and are not taken for a new message.
 	for name, evt := range map[string]*events.Message{
 		"edit without text": incoming("EV-4", false, at, edit(&waE2E.Message{PollUpdateMessage: &waE2E.PollUpdateMessage{}})),
 		"other protocol message": incoming("EV-5", false, at, &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{

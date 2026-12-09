@@ -12,8 +12,6 @@ const phoneFormKey = (sectorId: number, contactId: number) => [
   contactId,
 ]
 
-// Ponto de partida da janela do registro por telefone: os mesmos dados do
-// formulário de encerramento, para o contato escolhido no setor.
 export function usePhoneForm(sectorId: number | undefined, contactId: number | undefined) {
   return useQuery({
     queryKey: phoneFormKey(sectorId ?? 0, contactId ?? 0),
@@ -23,8 +21,6 @@ export function usePhoneForm(sectorId: number | undefined, contactId: number | u
   })
 }
 
-// Registra o atendimento por telefone, já encerrado. O identificador da
-// requisição faz a nova tentativa devolver o mesmo registro.
 export type PhoneRegistration = {
   contactId: number
   organizationId: number

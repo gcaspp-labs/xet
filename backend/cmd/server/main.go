@@ -44,7 +44,6 @@ func main() {
 	}
 }
 
-// openDatabase connects to the database and applies pending migrations.
 func openDatabase(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
@@ -91,11 +90,9 @@ func run() error {
 		logger.Warn("LEGACY_ROBOT_TOKEN is empty: the internal legacy routes are disabled")
 	}
 	tickets.SetLegacyRobot(cfg.LegacyRobotURL, cfg.LegacyRobotToken)
-	// An empty TRANSCRIBER_URL turns the transcription of audio off.
 	if cfg.TranscriberURL != "" {
 		tickets.SetTranscriber(cfg.TranscriberURL)
 	}
-	// Messages left pending by the previous run are not resent automatically.
 	failed, err := tickets.FailPending(ctx)
 	if err != nil {
 		return err
@@ -103,7 +100,6 @@ func run() error {
 	if failed > 0 {
 		logger.Warn("pending messages marked as failed", "count", failed)
 	}
-	// Edits and deletions left waiting for the provider: their result is unknown.
 	uncertain, err := tickets.UncertainPending(ctx)
 	if err != nil {
 		return err
@@ -116,8 +112,6 @@ func run() error {
 	case "fake":
 		provider := fake.New(tickets.HandleEvent)
 		opts.Messaging = provider
-		// The controls of the fake WhatsApp, and the fake transcription
-		// service behind TRANSCRIBER_URL, exist only in the end-to-end tests.
 		testRoutes := chi.NewRouter()
 		testRoutes.Mount("/", provider.Handler())
 		if cfg.TranscriberURL != "" {
@@ -135,17 +129,11 @@ func run() error {
 	}
 	tickets.SetProvider(opts.Messaging)
 
-	// The transcription queue runs in the background, one audio at a time; it
-	// ends with its own context, canceled on shutdown. Called without a
-	// goroutine: it registers the worker before returning, so a shutdown right
-	// after the start waits for the queue.
 	queueCtx, stopQueue := context.WithCancel(ctx)
 	defer tickets.WaitTranscriptions()
 	defer stopQueue()
 	tickets.RunTranscriptions(queueCtx)
 
-	// Reconnects the sector numbers in the background, so a slow WhatsApp
-	// does not hold the API.
 	go func() {
 		if err := tickets.Reconnect(ctx, opts.Messaging); err != nil {
 			logger.Error("reconnect sectors", "error", err)

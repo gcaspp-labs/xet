@@ -23,7 +23,6 @@ type pendingTicketResponse struct {
 	Sector           httpx.Ref             `json:"sector"`
 }
 
-// listPendingTickets returns the pending tickets of the sector, oldest first.
 func (h *Handler) listPendingTickets(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -36,8 +35,6 @@ func (h *Handler) listPendingTickets(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]pendingTicketResponse, len(rows))
 	for i, t := range rows {
-		// O órgão é o do chamado; enquanto ele não tem, o do contato — um
-		// contato cadastrado com o chamado pendente já aparece na lista.
 		organization, municipality := t.OrganizationName, t.MunicipalityName
 		if organization == nil {
 			organization, municipality = t.ContactOrganizationName, t.ContactMunicipalityName
@@ -59,7 +56,6 @@ func (h *Handler) listPendingTickets(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// resumeTicket brings a pending ticket back to attendance with the user.
 func (h *Handler) resumeTicket(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -97,8 +93,6 @@ type resumePendingRequest struct {
 	PendingTicketID int64 `json:"pendingTicketId" validate:"required"`
 }
 
-// resumePendingResponse answers with the resumed ticket A, which the screen
-// opens in /chamados/<A>.
 type resumePendingResponse struct {
 	ID         int64           `json:"id"`
 	Protocol   string          `json:"protocol"`
@@ -106,8 +100,6 @@ type resumePendingResponse struct {
 	AssigneeID *int64          `json:"assigneeId"`
 }
 
-// resumePending resumes a pending ticket from the new ticket in progress,
-// merging it into the pending one (#335, spec #332).
 func (h *Handler) resumePending(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -146,7 +138,6 @@ type pendingResponse struct {
 	PendingAt  *time.Time      `json:"pendingAt"`
 }
 
-// markPending sets a ticket in progress aside as pending, with a reason.
 func (h *Handler) markPending(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

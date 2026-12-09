@@ -1,6 +1,4 @@
 -- +goose Up
--- Código IBGE do município, para achar o município devolvido pela consulta de CNPJ
--- sem depender da grafia (modelo-dados.md). Fonte: lista de municípios do IBGE.
 alter table municipalities add column ibge_code char(7);
 
 update municipalities m set ibge_code = v.ibge_code

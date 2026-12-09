@@ -33,7 +33,7 @@ function ConversationLink({ ticket, user }: { ticket: TicketSummary; user: User 
         )}
       </span>
       <span className="caption truncate text-ink-soft">{lastMessagePreview(ticket)}</span>
-      {/* Na fila, a altura dá lugar ao botão de assumir, que fica fora do link. */}
+
       <span className={cn('flex min-w-0 items-center gap-2', queued && 'min-h-7')}>
         <span className="mono-num caption text-ink-faint">{ticket.protocol}</span>
         {!queued && (
@@ -50,16 +50,11 @@ function ConversationLink({ ticket, user }: { ticket: TicketSummary; user: User 
   )
 }
 
-// Conversas abertas do setor ao lado da conversa, para trocar de chamado sem
-// voltar ao painel. Atualizada pelo WebSocket, como o painel. A fila vem no topo;
-// depois, os chamados do usuário e os dos colegas. Em cada grupo, a conversa com
-// mensagem mais recente primeiro.
 export function ConversationList({ sectorId, user }: { sectorId: number; user: User }) {
   const { data: tickets = [] } = useTickets(sectorId)
   const assign = useAssignTicket()
   const { pathname } = useLocation()
   const { reset } = assign
-  // A lista continua montada ao trocar de conversa; o erro é só da tentativa anterior.
   useEffect(() => reset(), [pathname, reset])
 
   const recent = [...tickets].sort((a, b) => lastActivity(b) - lastActivity(a))
@@ -77,7 +72,7 @@ export function ConversationList({ sectorId, user }: { sectorId: number; user: U
       <CardHeader>
         <CardTitle id="conversation-list-title">Chamados do setor</CardTitle>
       </CardHeader>
-      {/* Fora da seção da fila: quem perdeu a disputa pelo último chamado ainda vê o motivo. */}
+
       {assign.error && (
         <div className="px-4 pb-2.5">
           <Alert variant="warning">

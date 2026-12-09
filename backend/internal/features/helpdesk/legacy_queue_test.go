@@ -16,8 +16,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/testapi"
 )
 
-// robotPost calls the internal API as the robot does. The token is the raw
-// service token; an empty token sends no Authorization header.
 func robotPost(t *testing.T, baseURL, path, token string, body any) (int, map[string]any) {
 	t.Helper()
 	var reader io.Reader
@@ -62,7 +60,6 @@ func (e *testEnv) robotResult(t *testing.T, body any) int {
 	return status
 }
 
-// queuedLegacyLaunch creates a closed, mapped ticket already in the queue.
 func queuedLegacyLaunch(t *testing.T) legacyLaunchSetup {
 	t.Helper()
 	c := newLegacyLaunchSetup(t)
@@ -73,8 +70,6 @@ func queuedLegacyLaunch(t *testing.T) legacyLaunchSetup {
 	return c
 }
 
-// anotherClosedTicket creates a second closed ticket in the same environment,
-// for another contact of another mapped organization, and queues it.
 func (c legacyLaunchSetup) anotherClosedTicket(t *testing.T, msgID, phone string) ticketRow {
 	t.Helper()
 	e := c.e
@@ -106,8 +101,6 @@ func (e *testEnv) makeLegacyLaunchDue(ticketID int64) {
 	}
 }
 
-// resumeLegacyLaunchQueue clears the pause and the followed failures, as the
-// Retomar lançamentos does, for tests that only need the queue running.
 func (e *testEnv) resumeLegacyLaunchQueue() {
 	e.T.Helper()
 	if _, err := e.Pool.Exec(e.T.Context(), `
@@ -156,8 +149,6 @@ func TestLegacyInternalAPIAuth(t *testing.T) {
 		t.Fatalf("wrong token: status %d, want 401", resp.StatusCode)
 	}
 
-	// Without the configured token the routes are not mounted, even with the
-	// right header.
 	srv := httptest.NewServer(c.e.RouterWithoutLegacyRobot())
 	t.Cleanup(srv.Close)
 	status, _ := robotPost(t, srv.URL, "/internal/legacy/next", testapi.LegacyRobotToken, nil)
@@ -201,15 +192,17 @@ func TestLegacyInternalAPINext(t *testing.T) {
 			t.Fatalf("contactName = %v", body["contactName"])
 		}
 		request, _ := body["request"].(string)
-		for _, want := range []string{"Contracheque", "Protocolo XET: " + c.ticket.Protocol, "Outros módulos: Patrimônio"} {
+		for _, want := range []string{"Contracheque", "Protocolo: " + c.ticket.Protocol} {
 			if !strings.Contains(request, want) {
 				t.Fatalf("request %q does not contain %q", request, want)
 			}
 		}
+		if strings.Contains(request, "Outros módulos") {
+			t.Fatalf("request %q brought the other modules line", request)
+		}
 		if body["solution"] != "Enviada a segunda via." {
 			t.Fatalf("solution = %v", body["solution"])
 		}
-		// The ticket is reserved: a second robot has nothing to do.
 		if status, _ := c.e.robotNext(t); status != http.StatusNoContent {
 			t.Fatalf("second next: status %d, want 204", status)
 		}
@@ -274,8 +267,6 @@ func TestLegacyInternalAPINext(t *testing.T) {
 func TestLegacyInternalAPIMissingMappingDoesNotReachTheRobot(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
-	// Everything but the organization code: the first ticket cannot be
-	// delivered.
 	c.e.setLegacySector(c.sector.ID, "SOCIAL")
 	c.e.setLegacyUser(c.ana.ID, "ANA")
 	for _, moduleID := range c.modules {
@@ -285,7 +276,6 @@ func TestLegacyInternalAPIMissingMappingDoesNotReachTheRobot(t *testing.T) {
 	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
 		t.Fatal(err)
 	}
-	// A second, fully mapped ticket is behind it in the queue.
 	second := c.anotherClosedTicket(t, "MSG-2", "5511977776666")
 
 	status, body := c.e.robotNext(t)
@@ -353,7 +343,6 @@ func TestLegacyInternalAPIResults(t *testing.T) {
 		if failures != 0 {
 			t.Fatalf("consecutive failures = %d, want 0", failures)
 		}
-		// The same result again is refused and changes nothing.
 		if status := c.e.robotResult(t, map[string]any{"claimId": claimID, "outcome": "launched", "legacyNumber": "999"}); status != http.StatusConflict {
 			t.Fatalf("repeated result: status %d, want 409", status)
 		}
@@ -399,13 +388,11 @@ func TestLegacyInternalAPIResults(t *testing.T) {
 					t.Fatalf("error reason = %v", launch.ErrorReason)
 				}
 				assertNextAttempt(t, launch, tc.wait)
-				// A repeated answer is refused.
 				if status := c.e.robotResult(t, map[string]any{
 					"claimId": claimID, "outcome": "failed", "errorKind": tc.kind, "errorReason": "motivo do legado",
 				}); status != http.StatusConflict {
 					t.Fatalf("repeated result: status %d, want 409", status)
 				}
-				// Only a passing error is delivered again on its own.
 				if tc.waitsRetry {
 					c.e.makeLegacyLaunchDue(c.ticket.ID)
 					if status, _ := c.e.robotNext(t); status != http.StatusOK {
@@ -465,8 +452,6 @@ func TestLegacyInternalAPIResults(t *testing.T) {
 	})
 }
 
-// TestLegacyInternalAPIGrowingWait proves the passing error comes back only on
-// the due time, with 1, 5, 15 and 60 minutes, and stops at the fifth attempt.
 func TestLegacyInternalAPIGrowingWait(t *testing.T) {
 	t.Parallel()
 	c := queuedLegacyLaunch(t)
@@ -475,8 +460,6 @@ func TestLegacyInternalAPIGrowingWait(t *testing.T) {
 		if i > 0 {
 			c.e.makeLegacyLaunchDue(c.ticket.ID)
 		}
-		// A terceira falha passageira pausa a fila (#422). Este teste é da espera
-		// crescente, não da pausa: retoma a fila para chegar às tentativas 4 e 5.
 		if i >= 3 {
 			c.e.resumeLegacyLaunchQueue()
 		}
@@ -497,9 +480,6 @@ func TestLegacyInternalAPIGrowingWait(t *testing.T) {
 		assertNextAttempt(t, launch, wait)
 	}
 
-	// The fifth attempt happened: a failure has no next, and the launch is no
-	// longer delivered on its own. The queue is not paused here: the resume
-	// before the fourth attempt and its failure left the count at one.
 	c.e.makeLegacyLaunchDue(c.ticket.ID)
 	status, body := c.e.robotNext(t)
 	if status != http.StatusOK {
@@ -525,9 +505,6 @@ func TestLegacyInternalAPIGrowingWait(t *testing.T) {
 	}
 }
 
-// TestLegacyInternalAPIStaleClaimIsAnUnknownResult proves a claim without the
-// robot's answer for ten minutes becomes an unknown result and is eligible
-// again on the next reservation.
 func TestLegacyInternalAPIStaleClaimIsAnUnknownResult(t *testing.T) {
 	t.Parallel()
 	c := queuedLegacyLaunch(t)

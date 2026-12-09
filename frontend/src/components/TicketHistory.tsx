@@ -22,9 +22,6 @@ import { ticketPath } from '@/lib/tickets'
 import { useQueryState, type SortDirection } from '@/lib/paging'
 import type { HistorySort } from '@/lib/conversation'
 
-// Chamados do contato ou do órgão, do mais recente ao mais antigo, só dos
-// setores do usuário (o backend filtra). Cada um abre a conversa completa. Com a
-// busca, `highlight` é o termo e cada item mostra o achado que o backend escolheu.
 export function TicketHistoryList({
   label,
   entries,
@@ -58,8 +55,6 @@ export function TicketHistoryList({
         const status = ticketStatusLabel(entry.status, entry.closureType)
         return (
           <li key={entry.id} className="flex flex-col gap-1 py-2.5">
-            {/* Em 320px, "Este chamado" não cabe na linha do protocolo com a situação:
-                vira um rótulo acima, e o protocolo fica sempre inteiro. */}
             {entry.id === currentTicketId && (
               <span className="overline text-accent-strong">Este chamado</span>
             )}
@@ -108,7 +103,6 @@ const columns: Record<string, HistorySort> = {
   situacao: 'status',
 }
 
-// Os parâmetros do histórico são independentes dos parâmetros da lista de cadastro.
 export function useHistoryTarget() {
   const { params, update } = useQueryState()
   const kind = params.get('historico')

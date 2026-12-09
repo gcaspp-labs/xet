@@ -1,6 +1,4 @@
 -- +goose Up
--- Setores e módulos do contato (modelo-dados.md). O setor organiza a lista e
--- não restringe o acesso. Contatos sem chamado ficam sem setor até serem editados.
 create table contact_sectors (
     contact_id bigint not null references contacts (id),
     sector_id  bigint not null references sectors (id),

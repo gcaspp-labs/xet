@@ -1,8 +1,4 @@
 -- +goose Up
--- As regras que as consultas do Dashboard repetem ficam definidas aqui (#452):
--- o início do atendimento (o telefone usa o início da ligação; os outros
--- canais, a atribuição) e o desconto do tempo pendente. Só definição: nenhum
--- dado muda. docs/data-model.md.
 
 -- +goose StatementBegin
 create function ticket_handling_start(p_channel ticket_channel, p_started_at timestamptz, p_assigned_at timestamptz)
@@ -13,12 +9,6 @@ as $$
 $$;
 -- +goose StatementEnd
 
--- Lê a auditoria do chamado uma vez e soma os períodos pendentes: cada
--- ticket_pending termina na próxima retomada por id (ticket_resumed,
--- ticket_resumed_by_merge ou ticket_closed_by_merge). A mesclagem de um
--- chamado encerrado (#341) não tem retomada e termina quando o chamado
--- mesclado foi assumido, que pode ser antes do pendente (o desconto é zero
--- então, nunca negativo).
 -- +goose StatementBegin
 create function ticket_pending_seconds(p_ticket_id bigint)
 returns double precision

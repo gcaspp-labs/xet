@@ -91,7 +91,6 @@ test('emoji entra no meio do texto, sem apagar o que vem depois', async ({
   const caret = () =>
     message.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])
 
-  // cursor interno: "Olá |mundo" -> "Olá ❤️mundo"
   await message.fill('Olá mundo')
   await message.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 4))
   await page.getByRole('button', { name: 'Inserir emoji' }).click()
@@ -101,7 +100,6 @@ test('emoji entra no meio do texto, sem apagar o que vem depois', async ({
   await expect(message).toBeFocused()
   expect(await caret()).toEqual([6, 6])
 
-  // seleção interna: "Olá [velho ]mundo" -> "Olá ❤️mundo"
   await message.fill('Olá velho mundo')
   await message.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 10))
   await page.getByRole('button', { name: 'Inserir emoji' }).click()
@@ -119,7 +117,6 @@ test('seletor de emoji funciona por inteiro pelo teclado', async ({ page, reques
   const faces = page.getByRole('tab', { name: 'Rostos e emoções' })
   const people = page.getByRole('tab', { name: 'Pessoas e corpo' })
 
-  // abre pelo teclado, a partir do campo: Shift+Tab chega ao botão
   await message.fill('Oi ')
   await message.focus()
   await page.keyboard.press('Shift+Tab')
@@ -127,14 +124,12 @@ test('seletor de emoji funciona por inteiro pelo teclado', async ({ page, reques
   await page.keyboard.press('Enter')
   await expect(search).toBeFocused()
 
-  // setas na busca editam o termo: não levam o foco à grade
   await search.fill('abc')
   await search.press('ArrowLeft')
   await expect(search).toBeFocused()
   expect(await search.evaluate((el: HTMLInputElement) => el.selectionStart)).toBe(2)
   await search.fill('')
 
-  // Tab leva às categorias; setas trocam de aba sem entrar na grade
   await page.keyboard.press('Tab')
   await expect(faces).toBeFocused()
   await page.keyboard.press('ArrowRight')
@@ -146,7 +141,6 @@ test('seletor de emoji funciona por inteiro pelo teclado', async ({ page, reques
   await page.keyboard.press('ArrowRight')
   await expect(people).toBeFocused()
 
-  // seta para baixo entra na grade; setas navegam entre emojis
   await page.keyboard.press('ArrowDown')
   await expect(emojis.nth(0)).toBeFocused()
   await page.keyboard.press('ArrowRight')
@@ -157,16 +151,14 @@ test('seletor de emoji funciona por inteiro pelo teclado', async ({ page, reques
   await expect(emojis.nth(1)).toBeFocused()
   const chosen = (await emojis.nth(1).textContent())!.trim()
 
-  // Enter escolhe: o emoji entra, o balão fecha e o foco volta ao campo
   await page.keyboard.press('Enter')
   await expect(page.getByLabel('Emojis')).toHaveCount(0)
   await expect(message).toHaveValue(`Oi ${chosen}`)
   await expect(message).toBeFocused()
 
-  // Esc, vindo das categorias, fecha e devolve o foco ao campo
   await page.getByRole('button', { name: 'Inserir emoji' }).click()
   await page.keyboard.press('Tab')
-  await expect(people).toBeFocused() // a categoria escolhida antes continua selecionada
+  await expect(people).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByLabel('Emojis')).toHaveCount(0)
   await expect(message).toBeFocused()

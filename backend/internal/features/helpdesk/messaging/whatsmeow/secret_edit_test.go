@@ -19,14 +19,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// The edit of a message also arrives encrypted with the secret of the original
-// message (SecretEncryptedMessage, type MESSAGE_EDIT), the format WhatsApp uses
-// today instead of the protocol message. These tests build that event the way
-// the app sends it and check the neutral event; without the secret of the
-// original, the edit is ignored instead of becoming a new message.
-
-// messageSecret is the 32-byte secret of an original message, stored when the
-// message was received.
 var messageSecret = []byte("0123456789abcdef0123456789abcdef")
 
 func secretEdit(t *testing.T, cli *whatsmeow.Client, info types.MessageInfo, target string, content *waE2E.Message) *events.Message {
@@ -39,7 +31,6 @@ func secretEdit(t *testing.T, cli *whatsmeow.Client, info types.MessageInfo, tar
 	if err != nil || len(base) == 0 {
 		t.Fatalf("secret of %s: %v", target, err)
 	}
-	// The key derivation of Whatsmeow (generateMsgSecretKey, EncSecretMessageEdit).
 	useCase := target + origSender.ToNonAD().String() + info.Sender.ToNonAD().String() + string(whatsmeow.EncSecretMessageEdit)
 	key := hkdfutil.SHA256(base, nil, []byte(useCase), 32)
 	plaintext, err := proto.Marshal(content)
@@ -60,8 +51,6 @@ func secretEdit(t *testing.T, cli *whatsmeow.Client, info types.MessageInfo, tar
 	return (&events.Message{Info: info, RawMessage: raw}).UnwrapRaw()
 }
 
-// secretEditKey is the key of the original message, as the app includes it in
-// the encrypted edit: in a group it names the participant who sent it.
 func secretEditKey(info types.MessageInfo, target string) *waCommon.MessageKey {
 	key := &waCommon.MessageKey{
 		RemoteJID: proto.String(info.Chat.String()),
@@ -75,7 +64,6 @@ func secretEditKey(info types.MessageInfo, target string) *waCommon.MessageKey {
 }
 
 func TestSecretEncryptedEditsBecomeNeutralEvents(t *testing.T) {
-	// Debug on: the log of a skipped kind is what tells why it stayed out.
 	a, rec, logs := newTestAdapterAt(t, slog.LevelDebug)
 	sector := storeDevice(t, a, "5511900001111", 3)
 	device, err := a.container.GetDevice(t.Context(), sector)
@@ -86,7 +74,6 @@ func TestSecretEncryptedEditsBecomeNeutralEvents(t *testing.T) {
 	s := &session{sectorID: 7, adapter: a, client: cli}
 	at := time.Date(2026, 11, 26, 18, 34, 0, 0, time.UTC)
 
-	// The secret of the original message, kept when it was received.
 	for _, target := range []string{"ORIG-TEXT", "ORIG-IMAGE", "ORIG-SECTOR"} {
 		sender := contactChat
 		if target == "ORIG-SECTOR" {
@@ -158,8 +145,6 @@ func TestSecretEncryptedEditsBecomeNeutralEvents(t *testing.T) {
 		})
 	}
 
-	// Without the secret of the original message (an edit of a message from
-	// before the connection) the edit is ignored with a log, not a new message.
 	rec.reset()
 	orphan := secretEditRaw(t, contactInfo("SEC-4"), "ORIG-UNKNOWN", &waE2E.Message{Conversation: proto.String("perdida")})
 	if !s.message(orphan) {
@@ -175,8 +160,6 @@ func TestSecretEncryptedEditsBecomeNeutralEvents(t *testing.T) {
 		t.Fatalf("undecryptable edit not logged; logs:\n%s", logs)
 	}
 
-	// Other kinds carried the same way (event and poll edits, an option added
-	// to a poll) stay out, with no event of any kind.
 	skipped := []struct {
 		name string
 		kind waE2E.SecretEncryptedMessage_SecretEncType
@@ -203,7 +186,6 @@ func TestSecretEncryptedEditsBecomeNeutralEvents(t *testing.T) {
 			t.Fatalf("%s: %d events, want none", c.name, n)
 		}
 	}
-	// Each skipped kind is logged by name, so the pilot shows why it stayed out.
 	for _, kind := range []waE2E.SecretEncryptedMessage_SecretEncType{
 		waE2E.SecretEncryptedMessage_EVENT_EDIT,
 		waE2E.SecretEncryptedMessage_POLL_EDIT,
@@ -215,8 +197,6 @@ func TestSecretEncryptedEditsBecomeNeutralEvents(t *testing.T) {
 	}
 }
 
-// pollWithAddedOption is the content of the edit that adds an option to a poll:
-// the poll again, with the new option.
 func pollWithAddedOption() *waE2E.Message {
 	return &waE2E.Message{PollCreationMessage: &waE2E.PollCreationMessage{
 		Name: proto.String("qual horário?"),
@@ -228,8 +208,6 @@ func pollWithAddedOption() *waE2E.Message {
 	}}
 }
 
-// An edit in a group goes with Group set and no contact: there is no single
-// contact in a group, and the chat itself is the destination.
 func TestSecretEncryptedEditInGroup(t *testing.T) {
 	a, rec, _ := newTestAdapter(t)
 	sector := storeDevice(t, a, "5511900001111", 3)
@@ -264,8 +242,6 @@ func TestSecretEncryptedEditInGroup(t *testing.T) {
 	}
 }
 
-// secretEditRaw is secretEdit for a target without a stored secret: the event
-// carries a sealed payload that cannot be opened.
 func secretEditRaw(t *testing.T, info types.MessageInfo, target string, content *waE2E.Message) *events.Message {
 	t.Helper()
 	plaintext, err := proto.Marshal(content)
@@ -287,10 +263,6 @@ func secretEditRaw(t *testing.T, info types.MessageInfo, target string, content 
 	return (&events.Message{Info: info, RawMessage: raw}).UnwrapRaw()
 }
 
-// An unsupported kind becomes a message as before, and the log names the
-// fields set in it, without the content: a format that still shows up as
-// "mensagem não suportada" can be identified from the pilot. The sticker left
-// this list in #494.
 func TestUnsupportedKindIsLoggedByField(t *testing.T) {
 	a, rec, logs := newTestAdapter(t)
 	s := &session{sectorID: 7, adapter: a}

@@ -30,8 +30,6 @@ func (e *testEnv) retryLegacyLaunch(ticketID int64, token string) response {
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/legacy-launch/%d/retry", ticketID), token, nil)
 }
 
-// batchSince returns the day of the office clock some days back, in the format
-// the batch reads.
 func batchSince(daysAgo int) string {
 	loc, err := time.LoadLocation("America/Sao_Paulo")
 	if err != nil {
@@ -49,24 +47,17 @@ func countOf(t *testing.T, body map[string]any, key string) int64 {
 	return int64(value)
 }
 
-// TestLegacyLaunchBatchAndStatus walks the batch of the screen: the preview,
-// the confirmed batch without duplicates, the wake that fails in silence, the
-// four groups of the progress and the list of errors, all with the test playing
-// the robot.
 func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
-	// O robô não responde o acordar: o lote segue e ele pega na pergunta dele.
 	e.TicketService.SetLegacyRobot("http://127.0.0.1:1", "token")
 
-	// A é o pendente que recebe a mesclagem de B; fecha resolvido com os dados de B.
 	a, b, module, org := c.pendingAndClosed()
 	if resp := e.mergeIntoPending(b.ID, c.anaToken, a.ID); resp.Status != http.StatusOK {
 		t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Encerrado hoje com o fim editado para dois meses atrás: o corte é o closed_at.
 	edited := e.queuedTicket(c.sector.ID, "MSG-100", "5511977776666")
 	e.assign(edited.ID, c.anaToken)
 	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", edited.ContactID), c.anaToken, map[string]any{
@@ -83,7 +74,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("close with edited end: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Cancelado e transferido ficam fora do lote.
 	cancelled := e.queuedTicket(c.sector.ID, "MSG-101", "5511977775555")
 	e.assign(cancelled.ID, c.anaToken)
 	if resp := e.cancel(cancelled.ID, c.anaToken, "Golpe."); resp.Status != http.StatusOK {
@@ -97,7 +87,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("sector transfer: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// Registro por telefone: nasce encerrado e resolvido, e entra no lote.
 	carla := e.Contact(c.anaToken, "Carla Souza", "5513977773333", org, c.sector.ID)
 	phone := e.registerPhone(c.sector.ID, c.anaToken, map[string]any{
 		"contactId": carla, "organizationId": org, "moduleIds": []int64{module},
@@ -110,8 +99,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 	}
 	phoneTicketID := id(phone.Body)
 
-	// Outro telefone, encerrado há dez dias: o closed_at antigo o deixa fora do
-	// lote de ontem, mesmo com o ended_at de hoje.
 	deise := e.Contact(c.anaToken, "Deise Lima", "5513977772222", org, c.sector.ID)
 	oldPhone := e.registerPhone(c.sector.ID, c.anaToken, map[string]any{
 		"contactId": deise, "organizationId": org, "moduleIds": []int64{module},
@@ -127,9 +114,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A contagem é a do lote: os três encerrados resolvidos desde ontem sem
-	// lançamento. A é o que recebeu a mesclagem; B, cancelado, transferido e o
-	// telefone antigo ficam fora.
 	got := e.legacyLaunchBatchPreview(c.adminToken, batchSince(1))
 	if got.Status != http.StatusOK {
 		t.Fatalf("preview: status %d, body %v", got.Status, got.Body)
@@ -147,8 +131,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("preview count of tomorrow = %d, want 0", n)
 	}
 
-	// Só o administrador chega ao lote e ao andamento; o Tentar de novo tem o
-	// teste de permissões próprio (TestLegacyLaunchRetryPermissions, #421).
 	for _, token := range []string{c.anaToken, c.supToken} {
 		for name, resp := range map[string]response{
 			"preview": e.legacyLaunchBatchPreview(token, batchSince(1)),
@@ -161,7 +143,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		}
 	}
 
-	// Confirmar cria as três linhas a lançar; repetir não duplica.
 	created := e.legacyLaunchBatch(c.adminToken, batchSince(1))
 	if created.Status != http.StatusOK || countOf(t, created.Body, "created") != 3 {
 		t.Fatalf("batch: status %d, body %v", created.Status, created.Body)
@@ -184,7 +165,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("preview after the batch = %d, want 0", n)
 	}
 
-	// Andamento: as três a lançar.
 	status := e.legacyLaunchStatus(c.adminToken)
 	if status.Status != http.StatusOK {
 		t.Fatalf("status: status %d, body %v", status.Status, status.Body)
@@ -208,14 +188,12 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("paused = %v, want null", status.Body["paused"])
 	}
 
-	// O de-para completo, para o robô receber os três lançamentos.
 	e.setLegacyOrganization(org, "CLI-1")
 	e.setLegacySector(c.sector.ID, "SOCIAL")
 	e.setLegacyUser(c.ana.ID, "ANA")
 	system := "SIS-FOLHA"
 	e.setModuleLegacy(module, c.sector.ID, &system, nil)
 
-	// O robô lança um, erra passageiro no outro e tem um erro fixo no terceiro.
 	_, reservation := e.robotNext(t)
 	if e.robotResult(t, map[string]any{
 		"claimId": reservation["claimId"], "outcome": "launched", "legacyNumber": "9001",
@@ -242,14 +220,12 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 	if n := countOf(t, status.Body, "pending"); n != 0 {
 		t.Fatalf("pending = %d, want 0", n)
 	}
-	// Um erro fixo espera alguém; o passageiro ainda volta sozinho.
 	if n := countOf(t, status.Body, "failed"); n != 1 {
 		t.Fatalf("failed = %d, want 1", n)
 	}
 	if n := countOf(t, status.Body, "waitingRetry"); n != 1 {
 		t.Fatalf("waitingRetry = %d, want 1", n)
 	}
-	// A legenda "Xª de 5" conta só o passageiro, na 1ª tentativa.
 	if n := countOf(t, status.Body, "waitingRetryAttempt"); n != 1 {
 		t.Fatalf("waitingRetryAttempt = %d, want 1", n)
 	}
@@ -263,7 +239,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		if row["protocol"] == "" || row["contact"] == "" || row["reason"] == "" || row["ticketId"] == nil {
 			t.Fatalf("error item without the screen data: %v", row)
 		}
-		// O órgão do contato e o limite de tentativas vão junto para a tela.
 		if row["organization"] != "Prefeitura de Campinas" {
 			t.Fatalf("organization = %v, want the contact's organization", row["organization"])
 		}
@@ -282,7 +257,6 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 	if byKind["login_refused"]["reason"] != "Senha expirada." || byKind["unavailable"]["reason"] != "Legado fora do ar." {
 		t.Fatalf("errors by kind = %v", byKind)
 	}
-	// Os quatro grupos somam todos os lançamentos.
 	total := countOf(t, status.Body, "launched") + countOf(t, status.Body, "failed") +
 		countOf(t, status.Body, "pending") + countOf(t, status.Body, "waitingRetry")
 	if total != 3 {
@@ -290,13 +264,9 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchWaitingRetryAttempt proves the "Xª de 5" legend counts only
-// the launches that still come back on their own. One that already spent the
-// fifth attempt waits for the Tentar de novo and does not push the number.
 func TestLegacyLaunchWaitingRetryAttempt(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
-	// O segundo chamado já entra na fila pelo próprio auxiliar; falta o primeiro.
 	second := c.anotherClosedTicket(t, "MSG-620", "5511912340620")
 	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
 		t.Fatal(err)
@@ -328,9 +298,6 @@ func TestLegacyLaunchWaitingRetryAttempt(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchRetry proves the Tentar de novo: it returns the launch to the
-// queue without attempts, refuses what is not failed and refuses everything
-// while the queue is paused.
 func TestLegacyLaunchRetry(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -340,7 +307,6 @@ func TestLegacyLaunchRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// O robô reserva e devolve um erro fixo que não pausa a fila.
 	_, reservation := e.robotNext(t)
 	if e.robotResult(t, map[string]any{
 		"claimId": reservation["claimId"], "outcome": "failed", "errorKind": "field_refused", "errorReason": "Campo recusado.",
@@ -351,7 +317,6 @@ func TestLegacyLaunchRetry(t *testing.T) {
 		t.Fatalf("failed = %v, want 1", status.Body)
 	}
 
-	// Tentar de novo volta a A lançar, sem tentativas e com a próxima agora.
 	if resp := e.retryLegacyLaunch(c.ticket.ID, c.adminToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("retry: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -360,13 +325,10 @@ func TestLegacyLaunchRetry(t *testing.T) {
 		launch.ErrorKind.Valid || launch.ErrorReason != nil || launch.NextAttemptAt == nil {
 		t.Fatalf("retried launch = %+v, want pending without error", launch)
 	}
-	// O mesmo chamado, agora na fila, não é tentado de novo.
 	if resp := e.retryLegacyLaunch(c.ticket.ID, c.adminToken); resp.Status != http.StatusConflict {
 		t.Fatalf("retry of a pending launch: status %d, want 409", resp.Status)
 	}
 
-	// Um chamado sem lançamento e um número inexistente: não encontrado, não
-	// conflito. O 409 fica só para o lançamento que existe e não pode voltar.
 	withoutLaunch := e.queuedTicket(c.sector.ID, "MSG-404", "5511900000404")
 	for _, ticketID := range []int64{withoutLaunch.ID, 999999999} {
 		resp := e.retryLegacyLaunch(ticketID, c.adminToken)
@@ -375,8 +337,6 @@ func TestLegacyLaunchRetry(t *testing.T) {
 		}
 	}
 
-	// Com a fila pausada por falhas seguidas, o Tentar de novo é recusado com o
-	// caminho para retomar. A reserva não entrega nada enquanto a pausa durar.
 	if _, err := e.Pool.Exec(t.Context(), `
 		update legacy_launch_settings
 		set paused_at = now(), paused_reason = 'Legado fora do ar.'
@@ -394,7 +354,6 @@ func TestLegacyLaunchRetry(t *testing.T) {
 		t.Fatalf("paused message = %v", resp.Body["error"])
 	}
 
-	// O andamento mostra a pausa e o motivo dela.
 	status := e.legacyLaunchStatus(c.adminToken)
 	paused, ok := status.Body["paused"].(map[string]any)
 	if !ok || paused["reason"] != "Legado fora do ar." || paused["at"] == nil {
@@ -402,8 +361,6 @@ func TestLegacyLaunchRetry(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchBatchSinceValidation proves the two 400 of the batch date:
-// missing and outside AAAA-MM-DD, in the preview and in the confirmed batch.
 func TestLegacyLaunchBatchSinceValidation(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -421,18 +378,12 @@ func TestLegacyLaunchBatchSinceValidation(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchStatusMappingErrorShowsKind proves the error list tells the
-// de-para error apart from the passing one: kind mapping_missing, the attempts
-// it never used in the legacy (1, from the reservation), the limit of the
-// automatic retries and the organization of the contact.
 func TestLegacyLaunchStatusMappingErrorShowsKind(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
 	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
 		t.Fatal(err)
 	}
-	// Sem o de-para do atendente, o robô não recebe nada: o servidor grava o
-	// erro de de-para e passa para a próxima.
 	if status, body := c.e.robotNext(t); status != http.StatusNoContent {
 		t.Fatalf("next with a missing mapping: status %d, body %v", status, body)
 	}

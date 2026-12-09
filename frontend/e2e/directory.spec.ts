@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, request as apiRequest, test } from '@p
 import {
   admin,
   defaultMunicipality,
+  expectLockedDialog,
   fakeCnpjResponse,
   formatCnpj,
   seedDirectory,
@@ -32,7 +33,6 @@ async function expectOrganizationFieldOrder(page: Page, dialog: Locator) {
   await expect(municipality).toBeFocused()
 }
 
-// Escolhe o município no seletor com busca do formulário de órgão.
 async function chooseMunicipality(page: Page, drawer: Locator, query: string, name: string) {
   await drawer.getByLabel('Município').fill(query)
   await page.getByRole('option', { name, exact: true }).click()
@@ -57,7 +57,6 @@ test('supervisor cadastra órgãos com CNPJ validado', async ({ page, baseURL })
 
   await drawer.getByLabel('Nome').fill(`Prefeitura ${id}`)
   await chooseMunicipality(page, drawer, 'peruibe', 'Peruíbe')
-  // Dígito verificador trocado.
   await drawer.getByLabel('CNPJ').fill(numeric.slice(0, 13) + ((Number(numeric[13]) + 1) % 10))
   await drawer.getByRole('button', { name: 'Cadastrar órgão' }).click()
   await expect(drawer.getByText('CNPJ inválido. Confira os 14 caracteres.')).toBeVisible()
@@ -66,14 +65,12 @@ test('supervisor cadastra órgãos com CNPJ validado', async ({ page, baseURL })
   await drawer.getByRole('button', { name: 'Cadastrar órgão' }).click()
   await expect(page.getByText('Órgão salvo')).toBeVisible()
   await expect(drawer).toBeHidden()
-  // A tabela é compartilhada entre testes: sem a busca, a linha pode cair numa página adiante.
   const search = page.getByLabel('Buscar órgãos')
   await search.fill(id)
   const row = page.getByRole('row', { name: new RegExp(`Prefeitura ${id}`) })
   await expect(row).toContainText(formatCnpj(numeric))
   await expect(row).toContainText('Peruíbe')
 
-  // CNPJ alfanumérico, digitado em minúsculas.
   await page.getByRole('button', { name: 'Novo órgão' }).click()
   const second = page.getByRole('dialog', { name: 'Novo órgão' })
   await second.getByLabel('Nome').fill(`Câmara ${id}`)
@@ -85,7 +82,6 @@ test('supervisor cadastra órgãos com CNPJ validado', async ({ page, baseURL })
     formatCnpj(alphanumeric),
   )
 
-  // CNPJ repetido é recusado pelo backend.
   await page.getByRole('button', { name: 'Novo órgão' }).click()
   const duplicate = page.getByRole('dialog', { name: 'Novo órgão' })
   await duplicate.getByLabel('Nome').fill(`Outro ${id}`)
@@ -94,7 +90,6 @@ test('supervisor cadastra órgãos com CNPJ validado', async ({ page, baseURL })
   await duplicate.getByRole('button', { name: 'Cadastrar órgão' }).click()
   await expect(duplicate.getByRole('alert')).toHaveText('Já existe um órgão com este CNPJ.')
 
-  // O nome não se repete no município, sem diferenciar maiúsculas e acentos; em outra cidade, sim.
   await duplicate.getByLabel('CNPJ').fill('')
   await duplicate.getByLabel('Nome').fill(`CAMARA ${id}`)
   await duplicate.getByRole('button', { name: 'Cadastrar órgão' }).click()
@@ -106,15 +101,12 @@ test('supervisor cadastra órgãos com CNPJ validado', async ({ page, baseURL })
   await expect(duplicate).toBeHidden()
   await expect(page.getByRole('row', { name: new RegExp(`CAMARA ${id}`) })).toContainText('Salto')
 
-  // A busca encontra o órgão pelo município, sem acento.
   const found = page.getByRole('row').filter({ hasText: id })
   await search.fill('peruibe')
   await expect(found).toHaveCount(1)
   await expect(found.first()).toContainText(`Prefeitura ${id}`)
-  // A busca aceita palavras de campos diferentes, em qualquer ordem.
   await search.fill(`peruibe ${id}`)
   await expect(found).toHaveCount(1)
-  // A tabela é compartilhada entre testes e a edição pode mudar a página da linha.
   await search.fill(id)
 
   await page.getByRole('button', { name: `Editar Prefeitura ${id}` }).click()
@@ -145,7 +137,6 @@ test('consulta de CNPJ sugere nome e município, e nada é salvo sem confirmaç�
   await signIn(page, supervisor, userPassword)
   await page.getByRole('link', { name: 'Órgãos' }).click()
 
-  // Consultar e cancelar não cadastra o órgão.
   await page.getByRole('button', { name: 'Novo órgão' }).click()
   let drawer = page.getByRole('dialog', { name: 'Novo órgão' })
   await drawer.getByLabel('CNPJ').fill(formatCnpj(cnpj))
@@ -158,7 +149,6 @@ test('consulta de CNPJ sugere nome e município, e nada é salvo sem confirmaç�
   await page.getByLabel('Buscar órgãos').fill(id)
   await expect(page.getByText('Nenhum órgão encontrado.')).toBeVisible()
 
-  // Quem cadastra confere, corrige o nome sugerido e só então salva.
   await page.getByRole('button', { name: 'Novo órgão' }).click()
   drawer = page.getByRole('dialog', { name: 'Novo órgão' })
   await drawer.getByLabel('CNPJ').fill(cnpj)
@@ -218,7 +208,6 @@ test('CNPJ não encontrado e API fora do ar não impedem o cadastro manual', asy
   await drawer.getByLabel('Nome').fill(`Câmara ${id}`)
   await chooseMunicipality(page, drawer, 'Itu', 'Itu')
 
-  // CNPJ inválido nem chega à consulta.
   await drawer.getByLabel('CNPJ').fill('123')
   await drawer.getByRole('button', { name: 'Consultar' }).click()
   await expect(drawer.getByText('CNPJ inválido. Confira os 14 caracteres.')).toBeVisible()
@@ -236,7 +225,6 @@ test('CNPJ não encontrado e API fora do ar não impedem o cadastro manual', asy
     drawer.getByText('Consulta de CNPJ indisponível. Preencha os dados manualmente.'),
   ).toBeVisible()
 
-  // Os dados digitados continuam no formulário, e o cadastro segue.
   await expect(drawer.getByLabel('Nome')).toHaveValue(`Câmara ${id}`)
   await expect(drawer.getByLabel('Município')).toHaveValue('Itu')
   await drawer.getByRole('button', { name: 'Cadastrar órgão' }).click()
@@ -273,7 +261,6 @@ test('atendente cadastra contato vinculado a um órgão e não cadastra órgãos
   await expect(page.getByRole('heading', { name: 'Órgãos' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Novo órgão' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Editar/ })).toHaveCount(0)
-  // O atendente vê o município ao lado do órgão, mesmo sem cadastrar.
   await page.getByLabel('Buscar órgãos').fill(org.name)
   await expect(page.getByRole('row', { name: new RegExp(org.name) })).toContainText(
     defaultMunicipality,
@@ -297,9 +284,9 @@ test('atendente cadastra contato vinculado a um órgão e não cadastra órgãos
   await expect(drawer).toBeHidden()
   const row = page.getByRole('row', { name: new RegExp(`Maria ${id}`) })
   await expect(row).toContainText(formatted)
-  await expect(row).toContainText(`${org.name} — ${defaultMunicipality}`)
+  await expect(row).toContainText(org.name)
+  await expect(row).toContainText(`${defaultMunicipality} · ${formatCnpj(org.cnpj!)}`)
 
-  // Telefone repetido é recusado.
   await page.getByRole('button', { name: 'Novo contato' }).click()
   const duplicate = page.getByRole('dialog', { name: 'Novo contato' })
   await duplicate.getByLabel('Nome').fill(`Outra pessoa ${id}`)
@@ -310,7 +297,6 @@ test('atendente cadastra contato vinculado a um órgão e não cadastra órgãos
   await expect(duplicate.getByRole('alert')).toHaveText('Já existe um contato com este telefone.')
   await duplicate.getByRole('button', { name: 'Cancelar' }).click()
 
-  // Troca o órgão principal do contato.
   await page.getByRole('button', { name: `Editar Maria ${id}` }).click()
   const edit = page.getByRole('dialog', { name: 'Editar contato' })
   await expect(edit.getByLabel('Órgão')).toHaveValue(`${org.name} — ${defaultMunicipality}`)
@@ -343,22 +329,18 @@ test('busca contatos por nome, telefone e CNPJ', async ({ page, baseURL }) => {
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(`Beatriz ${id}`)
 
-  // Nome do órgão.
   await search.fill(`Consórcio ${id}`)
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(`Carlos ${id}`)
 
-  // Nome do órgão sem acento.
   await search.fill(`consorcio ${id}`)
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(`Carlos ${id}`)
 
-  // Telefone formatado.
   await search.fill(`(21) ${id.slice(0, 5)}-${id.slice(5)}`)
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(`Carlos ${id}`)
 
-  // CNPJ alfanumérico do órgão, formatado e em minúsculas.
   await search.fill(formatCnpj(cnpj).toLowerCase())
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(`Beatriz ${id}`)
@@ -366,7 +348,6 @@ test('busca contatos por nome, telefone e CNPJ', async ({ page, baseURL }) => {
   await search.fill(`inexistente ${id}`)
   await expect(page.getByText('Nenhum contato encontrado.')).toBeVisible()
 
-  // Órgãos por nome e CNPJ.
   await page.getByRole('link', { name: 'Órgãos' }).click()
   const orgSearch = page.getByLabel('Buscar órgãos')
   const orgRows = page.getByRole('row').filter({ hasText: id })
@@ -401,7 +382,6 @@ test('filtra contatos por setor e módulo, e o atendente altera só o próprio s
   await page.goto(`/contatos?busca=${id}`)
   const rows = page.getByRole('row').filter({ hasText: id })
 
-  // Abre em "Meu setor", com opção de ver todos.
   const sectorFilter = page.getByRole('combobox', { name: 'Filtrar por setor' })
   await expect(sectorFilter).toContainText('Meu setor')
   await expect(rows).toHaveCount(1)
@@ -410,14 +390,12 @@ test('filtra contatos por setor e módulo, e o atendente altera só o próprio s
   await page.getByRole('option', { name: 'Todos os setores' }).click()
   await expect(rows).toHaveCount(2)
 
-  // No contato de outro setor, o vínculo fica só para leitura.
   await page.getByRole('button', { name: `Editar Elias ${id}` }).click()
   const edit = page.getByRole('dialog', { name: 'Editar contato' })
   await expect(edit).toContainText(`Também em: ${other.sector.name}.`)
   await expect(edit.getByRole('checkbox', { name: other.sector.name })).toHaveCount(0)
   await edit.getByRole('button', { name: 'Cancelar' }).click()
 
-  // Cadastro: o setor de quem cadastra já vem marcado e ao menos um é obrigatório.
   await page.getByRole('button', { name: 'Novo contato' }).click()
   const drawer = page.getByRole('dialog', { name: 'Novo contato' })
   const ownCheckbox = drawer.getByRole('checkbox', { name: own.sector.name })
@@ -430,7 +408,6 @@ test('filtra contatos por setor e módulo, e o atendente altera só o próprio s
   await drawer.getByRole('button', { name: 'Cadastrar contato' }).click()
   await expect(drawer.getByText('Selecione ao menos um setor.')).toBeVisible()
   await ownCheckbox.click()
-  // Um módulo por setor, e a lista mostra o setor com o módulo.
   await drawer.getByRole('combobox', { name: `Módulo em ${own.sector.name}` }).click()
   await page.getByRole('option', { name: `Folha ${id}` }).click()
   await drawer.getByRole('button', { name: 'Cadastrar contato' }).click()
@@ -439,7 +416,6 @@ test('filtra contatos por setor e módulo, e o atendente altera só o próprio s
   await expect(flora).toContainText(own.sector.name)
   await expect(flora).toContainText(`Folha ${id}`)
 
-  // O módulo filtra a lista.
   await page.getByRole('combobox', { name: 'Filtrar por módulo' }).click()
   await page.getByRole('option', { name: `Folha ${id}` }).click()
   await expect(rows).toHaveCount(1)
@@ -492,7 +468,6 @@ test('filtra contatos por município e órgão, junto com setor, módulo e texto
   const municipalityFilter = page.getByRole('combobox', { name: 'Filtrar por município' })
   const organizationFilter = page.getByRole('combobox', { name: 'Filtrar por órgão' })
 
-  // O filtro de município mostra só os que têm órgão.
   await municipalityFilter.fill('Zacarias')
   const empty = page.getByText('Nenhum município encontrado.')
   await expect(empty).toBeVisible()
@@ -502,7 +477,6 @@ test('filtra contatos por município e órgão, junto com setor, módulo e texto
   await expect(rows).toHaveCount(3)
   await expect(rows.filter({ hasText: `Igor ${id}` })).toHaveCount(0)
 
-  // A lista de órgãos acompanha o município.
   await organizationFilter.fill(id)
   const options = page.getByRole('option')
   await expect(options).toHaveCount(2)
@@ -512,7 +486,6 @@ test('filtra contatos por município e órgão, junto com setor, módulo e texto
   await expect(rows).toHaveCount(2)
   await expect(rows.filter({ hasText: `Gina ${id}` })).toHaveCount(0)
 
-  // Combina com módulo, texto digitado e setor.
   await page.getByRole('combobox', { name: 'Filtrar por módulo' }).click()
   await page.getByRole('option', { name: `Folha ${id}` }).click()
   await expect(rows).toHaveCount(1)
@@ -525,33 +498,28 @@ test('filtra contatos por município e órgão, junto com setor, módulo e texto
   await expect(rows).toHaveCount(1)
   await search.fill(`Gina ${id}`)
   await expect(rows).toHaveCount(0)
-  // O banco é compartilhado: em todos os setores, a busca fica nos contatos deste teste.
   await search.fill(id)
   await page.getByRole('combobox', { name: 'Filtrar por setor' }).click()
   await page.getByRole('option', { name: 'Todos os setores' }).click()
   await expect(rows).toHaveCount(3)
   await expect(rows.filter({ hasText: `Júlia ${id}` })).toHaveCount(1)
 
-  // Trocar de município tira o órgão de outra cidade do filtro.
   await municipalityFilter.fill('Salto')
   await page.getByRole('option', { name: 'Salto', exact: true }).click()
   await expect(organizationFilter).toHaveValue('')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(`Igor ${id}`)
 
-  // Limpar o município volta a mostrar todos.
   await page.getByRole('button', { name: 'Limpar município' }).click()
   await expect(municipalityFilter).toHaveValue('')
   await expect(rows).toHaveCount(5)
 
-  // O órgão também filtra sem município e também pode ser limpo.
   await organizationFilter.fill(`Câmara ${id}`)
   await page.getByRole('option', { name: new RegExp(`Câmara ${id}\\s*Salto`) }).click()
   await expect(rows).toHaveCount(1)
   await page.getByRole('button', { name: 'Limpar órgão' }).click()
   await expect(rows).toHaveCount(5)
 
-  // A busca pelo município encontra os contatos dos órgãos dele, com ou sem acento.
   for (const term of ['ibiuna', 'Ibiúna']) {
     await search.fill(term)
     await expect(rows).toHaveCount(4)
@@ -585,7 +553,6 @@ test('o administrador abre os contatos em todos os setores e escolhe o setor', a
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(`Hana ${id}`)
 
-  // Nenhum setor vem marcado no cadastro do administrador.
   await page.getByRole('button', { name: 'Novo contato' }).click()
   const drawer = page.getByRole('dialog', { name: 'Novo contato' })
   await expect(drawer.getByRole('checkbox', { name: first.sector.name })).not.toBeChecked()
@@ -619,7 +586,6 @@ test('atendente importa contatos selecionados da agenda, com e sem órgão', asy
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
   const { id } = unique()
-  // O final difere sempre do final do id: a busca pelo nome com o id não pode casar com um telefone.
   const phoneOf = (digit: number) => `5511${id.slice(0, -1)}${(Number(id.at(-1)) + digit) % 10}`
   await seedDirectory(baseURL!, [{ name: `Prefeitura ${id}` }], [])
   await connectBook(baseURL!, sector.id, [
@@ -630,7 +596,6 @@ test('atendente importa contatos selecionados da agenda, com e sem órgão', asy
   await signIn(page, agent, userPassword)
   await page.getByRole('link', { name: 'Contatos' }).click()
 
-  // Só os selecionados, com órgão: ficam cadastrados e no setor.
   await page.getByRole('button', { name: 'Importar contatos' }).click()
   const drawer = page.getByRole('dialog', { name: 'Importar contatos' })
   await drawer.getByRole('button', { name: 'Importar contatos' }).click()
@@ -646,7 +611,6 @@ test('atendente importa contatos selecionados da agenda, com e sem órgão', asy
   )
   await expect(page.getByRole('row', { name: new RegExp(`Bia ${id}`) })).toHaveCount(0)
 
-  // Selecionar todos, sem órgão: Ana já existe e continua com o órgão dela.
   await page.getByRole('button', { name: 'Importar contatos' }).click()
   const again = page.getByRole('dialog', { name: 'Importar contatos' })
   await expect(again.getByRole('listitem').filter({ hasText: `Ana ${id}` })).toContainText(
@@ -656,7 +620,6 @@ test('atendente importa contatos selecionados da agenda, com e sem órgão', asy
     'Já existe',
   )
 
-  // A busca ignora acentos, e "Selecionar todos" vale para os mostrados.
   const search = again.getByRole('searchbox', { name: 'Buscar na agenda' })
   await search.fill(`CÁIO ${id}`)
   await search.press('Enter')
@@ -688,7 +651,6 @@ test('importação mantém o contato da variante com nono dígito e só vincula 
   const first = await seedSector(baseURL!)
   const second = await seedSector(baseURL!)
   const { id } = unique()
-  // 55 + DDD + 9 + 8 dígitos, e a mesma pessoa sem o nono dígito na agenda.
   const eight = `8${id.slice(-7)}`
   await seedDirectory(
     baseURL!,
@@ -761,7 +723,6 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
     names.map((name, i) => ({
       name,
       phone: `55${String(11 + i)}${id}`,
-      // A última pessoa fica no órgão que vem primeiro na ordem por órgão.
       organization: i === 22 ? 1 : 0,
       sector: own.sector.id,
     })),
@@ -771,7 +732,6 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
   const rows = page.getByRole('row').filter({ hasText: id })
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
 
-  // Primeira página por nome, crescente.
   await expect(rows).toHaveCount(20)
   await expect(rows.first()).toContainText(names[0])
   await expect(page.getByText('Página 1 de 2 · 23 contatos')).toBeVisible()
@@ -780,14 +740,12 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
     'ascending',
   )
 
-  // Próxima página: o endereço guarda a página.
   await pagination.getByRole('button', { name: 'Próxima' }).click()
   await expect(page).toHaveURL(/\?pagina=2$/)
   await expect(rows).toHaveCount(3)
   await expect(rows.last()).toContainText(names[22])
   await expect(pagination.getByRole('button', { name: 'Próxima' })).toBeDisabled()
 
-  // Clicar na coluna ativa inverte a direção e volta à página 1.
   await page.getByRole('button', { name: 'Contato', exact: true }).click()
   await expect(page).toHaveURL(/\?direcao=desc$/)
   await expect(rows.first()).toContainText(names[22])
@@ -796,7 +754,6 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
     'descending',
   )
 
-  // Outra coluna começa crescente: a Autarquia vem antes da Câmara.
   await page.getByRole('button', { name: 'Órgão', exact: true }).click()
   await expect(page).toHaveURL(/\?ordem=orgao$/)
   await expect(rows.first()).toContainText(names[22])
@@ -805,13 +762,11 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
     'none',
   )
 
-  // O endereço reabre a mesma lista; página além da última vira a última.
   await page.goto('/contatos?ordem=orgao&pagina=9')
   await expect(page).toHaveURL(/pagina=2/)
   await expect(rows).toHaveCount(3)
   await expect(page.getByText('Página 2 de 2 · 23 contatos')).toBeVisible()
 
-  // Abrir a consulta do histórico, ir a outra tela e voltar conserva página e ordem.
   await page.getByRole('button', { name: `Histórico de ${names[19]}` }).click()
   const history = page.getByRole('dialog', { name: 'Histórico' })
   await expect(history).toBeVisible()
@@ -825,7 +780,6 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
   await expect(rows).toHaveCount(3)
   await expect(rows.first()).toContainText(names[19])
 
-  // A busca vai para o endereço e volta à página 1; com tudo numa página, a faixa some.
   await page.getByLabel('Buscar contatos').fill(`${id} 1`)
   await expect(page).toHaveURL(/busca=/)
   await expect(page).not.toHaveURL(/pagina=/)
@@ -835,7 +789,6 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
   await expect(page.getByLabel('Buscar contatos')).toHaveValue(`${id} 1`)
   await expect(rows).toHaveCount(10)
 
-  // Coluna desconhecida no endereço volta à ordem padrão inteira: nome, crescente.
   await page.goto('/contatos?ordem=inexistente&direcao=desc')
   await expect(rows.first()).toContainText(names[0])
   await expect(page.getByRole('columnheader', { name: 'Contato' })).toHaveAttribute(
@@ -850,7 +803,6 @@ test('a ordem escolhida em contatos e em órgãos continua a mesma depois de rec
 }) => {
   const own = await seedSector(baseURL!)
   const { id } = unique()
-  // Por nome, Ana vem antes de Bia; por órgão, decrescente, a Câmara vem antes da Autarquia.
   await seedDirectory(
     baseURL!,
     [
@@ -865,7 +817,6 @@ test('a ordem escolhida em contatos e em órgãos continua a mesma depois de rec
   await signIn(page, own.supervisor, userPassword)
   const rows = page.getByRole('row').filter({ hasText: id })
 
-  // Contatos por órgão, decrescente: a Bia (Câmara) primeiro, nos dois lados do recarregar.
   await page.goto(`/contatos?busca=${id}`)
   await expect(rows).toHaveText([new RegExp(`Ana ${id}`), new RegExp(`Bia ${id}`)])
   await page.getByRole('button', { name: 'Órgão', exact: true }).click()
@@ -884,8 +835,6 @@ test('a ordem escolhida em contatos e em órgãos continua a mesma depois de rec
   )
   await expect(rows).toHaveText([new RegExp(`Bia ${id}`), new RegExp(`Ana ${id}`)])
 
-  // Órgãos por município, crescente: a Câmara (Águas de Lindóia) primeiro, também depois de
-  // recarregar.
   await page.goto(`/orgaos?busca=${id}`)
   await expect(rows).toHaveText([new RegExp(`Autarquia ${id}`), new RegExp(`Câmara ${id}`)])
   await page.getByRole('button', { name: 'Município', exact: true }).click()
@@ -920,8 +869,6 @@ test('busca e ordem trocadas antes do próximo redesenho ficam as duas no endere
   await expect(rows).toHaveCount(3)
   await expect(rows.first()).toContainText(`Maria A ${id}`)
 
-  // As duas mudanças saem na mesma tarefa do navegador, como dois eventos seguidos que a
-  // tela não teve tempo de redesenhar entre um e outro: a segunda não pode apagar a primeira.
   const search = await page.getByLabel('Buscar contatos').elementHandle()
   const sort = await page.getByRole('button', { name: 'Órgão', exact: true }).elementHandle()
   await page.evaluate(
@@ -938,7 +885,6 @@ test('busca e ordem trocadas antes do próximo redesenho ficam as duas no endere
   await expect(page).toHaveURL(/busca=/)
   await expect(page).toHaveURL(/ordem=orgao/)
   await expect(page.getByLabel('Buscar contatos')).toHaveValue('Maria')
-  // A tela também segue as duas: só as Marias, a da Autarquia antes da da Câmara.
   await expect(rows).toHaveCount(2)
   await expect(rows.first()).toContainText(`Maria B ${id}`)
   await expect(page.getByRole('columnheader', { name: 'Órgão' })).toHaveAttribute(
@@ -970,12 +916,10 @@ test('reabrir o endereço com órgão restaura o filtro, mesmo sem contatos enco
   const organizationFilter = page.getByRole('combobox', { name: 'Filtrar por órgão' })
   const municipalityFilter = page.getByRole('combobox', { name: 'Filtrar por município' })
 
-  // Lista vazia: o órgão do endereço continua no campo.
   await page.goto(`/contatos?orgao=${cityHallId}&busca=${encodeURIComponent(`${id} ninguém`)}`)
   await expect(page.getByText('Nenhum contato encontrado')).toBeVisible()
   await expect(organizationFilter).toHaveValue(`Prefeitura ${id} — Ibiúna`)
 
-  // Escolher o município do órgão restaurado mantém o órgão no filtro.
   await page.goto(`/contatos?orgao=${cityHallId}&busca=${id}`)
   await expect(organizationFilter).toHaveValue(`Prefeitura ${id} — Ibiúna`)
   await municipalityFilter.fill('ibiuna')
@@ -993,8 +937,6 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
 }) => {
   const own = await seedSector(baseURL!)
   const { id } = unique()
-  // 23 órgãos com o mesmo marcador; o último fica no município que vem primeiro.
-  // O sufixo leva letra ("n01") para não se confundir com os dígitos do id na busca.
   const names = Array.from(
     { length: 23 },
     (_, i) => `Órgão ${id} n${String(i + 1).padStart(2, '0')}`,
@@ -1005,12 +947,10 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
     [],
   )
   await signIn(page, own.supervisor, userPassword)
-  // A busca isola os órgãos deste teste dos criados pelos outros.
   await page.goto(`/orgaos?busca=${id}`)
   const rows = page.getByRole('row').filter({ hasText: id })
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
 
-  // Primeira página por nome, crescente.
   await expect(rows).toHaveCount(20)
   await expect(rows.first()).toContainText(names[0])
   await expect(page.getByText('Página 1 de 2 · 23 órgãos')).toBeVisible()
@@ -1019,14 +959,12 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
     'ascending',
   )
 
-  // Próxima página: o endereço guarda a página.
   await pagination.getByRole('button', { name: 'Próxima' }).click()
   await expect(page).toHaveURL(/pagina=2/)
   await expect(rows).toHaveCount(3)
   await expect(rows.last()).toContainText(names[22])
   await expect(pagination.getByRole('button', { name: 'Próxima' })).toBeDisabled()
 
-  // Clicar na coluna ativa inverte a direção e volta à página 1.
   await page.getByRole('button', { name: 'Órgão', exact: true }).click()
   await expect(page).toHaveURL(/direcao=desc/)
   await expect(page).not.toHaveURL(/pagina=/)
@@ -1036,7 +974,6 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
     'descending',
   )
 
-  // Outra coluna começa crescente: Águas de Lindóia vem antes de Itu.
   await page.getByRole('button', { name: 'Município', exact: true }).click()
   await expect(page).toHaveURL(/ordem=municipio/)
   await expect(page).not.toHaveURL(/direcao=/)
@@ -1046,13 +983,11 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
     'none',
   )
 
-  // O endereço reabre a mesma lista; página além da última vira a última.
   await page.goto(`/orgaos?busca=${id}&ordem=municipio&pagina=9`)
   await expect(page).toHaveURL(/pagina=2/)
   await expect(rows).toHaveCount(3)
   await expect(page.getByText('Página 2 de 2 · 23 órgãos')).toBeVisible()
 
-  // Ir a outra tela e voltar conserva busca, página e ordem.
   await page.getByRole('link', { name: 'Contatos' }).click()
   await expect(page).toHaveURL(/\/contatos/)
   await page.goBack()
@@ -1061,14 +996,11 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
   await expect(page.getByLabel('Buscar órgãos')).toHaveValue(id)
   await expect(rows).toHaveCount(3)
 
-  // Mudar a busca volta à página 1; com tudo numa página, a faixa some. A busca é
-  // por palavras, então "<id> n1" encontra n10 a n19.
   await page.getByLabel('Buscar órgãos').fill(`${id} n1`)
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(rows).toHaveCount(10)
   await expect(pagination).toBeHidden()
 
-  // Coluna desconhecida no endereço volta à ordem padrão: nome, crescente.
   await page.goto(`/orgaos?busca=${id}&ordem=inexistente&direcao=desc`)
   await expect(rows.first()).toContainText(names[0])
   await expect(page.getByRole('columnheader', { name: 'Órgão' })).toHaveAttribute(
@@ -1077,12 +1009,9 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
   )
 })
 
-// 23 órgãos de nomes únicos (mais que uma página de 20) e a tela de contatos aberta,
-// com o filtro de órgão pronto para usar.
 async function openOrganizationPicker(page: Page, baseURL: string) {
   const own = await seedSector(baseURL)
   const { id } = unique()
-  // O sufixo leva letra ("n01") para não se confundir com os dígitos do id na busca.
   const names = Array.from(
     { length: 23 },
     (_, i) => `Órgão ${id} n${String(i + 1).padStart(2, '0')}`,
@@ -1106,20 +1035,16 @@ test('o seletor de órgão carrega o resto da lista ao chegar no fim e avisa qua
   const options = page.getByRole('option').filter({ hasText: id })
   const footer = page.getByText('Mostrando 20 de 23 órgãos')
 
-  // A busca mostra os 20 primeiros e avisa quantos há; não pede mais para refinar.
   await picker.fill(id)
   await expect(options).toHaveCount(20)
   await expect(footer).toBeVisible()
   await expect(page.getByText('Digite para refinar a busca')).toHaveCount(0)
 
-  // Rolar até o fim traz o resto, e o aviso some.
   await page.getByRole('listbox').evaluate((list) => list.scrollTo({ top: list.scrollHeight }))
   await expect(options).toHaveCount(23)
   await expect(page.getByRole('option', { name: new RegExp(names[22]) })).toBeVisible()
   await expect(page.getByText(/Mostrando \d+ de/)).toBeHidden()
 
-  // Digitar de novo recomeça na página 1, e a lista volta ao topo. A busca é por
-  // palavras, então "<id> n0" encontra n01 a n09.
   await picker.fill(`${id} n0`)
   await expect(options).toHaveCount(9)
   await expect(page.getByText(/Mostrando \d+ de/)).toBeHidden()
@@ -1136,7 +1061,6 @@ test('o seletor de órgão carrega a próxima página pelo teclado', async ({ pa
   await picker.fill(id)
   await expect(options).toHaveCount(20)
 
-  // As setas descem até a última opção carregada, e a próxima página chega.
   for (let i = 0; i < 20; i++) {
     await picker.press('ArrowDown')
   }
@@ -1150,7 +1074,6 @@ test('o seletor do cadastro recomeça na página 1 mesmo com o filtro já na seg
 }) => {
   const { id, picker } = await openOrganizationPicker(page, baseURL!)
 
-  // O filtro, sem termo, carrega a segunda página e fica montado atrás do cadastro.
   await picker.click()
   const options = page.getByRole('option')
   await expect(options).toHaveCount(20)
@@ -1158,7 +1081,6 @@ test('o seletor do cadastro recomeça na página 1 mesmo com o filtro já na seg
   await expect.poll(() => options.count()).toBeGreaterThan(20)
   await page.keyboard.press('Escape')
 
-  // No cadastro, buscar e apagar o termo volta à primeira página, não às já carregadas.
   await page.getByRole('button', { name: 'Novo contato' }).click()
   const dialog = page.getByRole('dialog', { name: 'Novo contato' })
   const field = dialog.getByLabel('Órgão')
@@ -1184,7 +1106,6 @@ test('supervisor grava, troca e limpa o Código no legado do órgão', async ({ 
   ).toBeVisible()
   await drawer.getByLabel('Nome').fill(name)
   await chooseMunicipality(page, drawer, 'Itu', 'Itu')
-  // O campo vem no fim, depois do município.
   await drawer.getByLabel('Código no legado').fill('  1024  ')
   await drawer.getByRole('button', { name: 'Cadastrar órgão' }).click()
   await expect(drawer).toBeHidden()
@@ -1194,7 +1115,6 @@ test('supervisor grava, troca e limpa o Código no legado do órgão', async ({ 
   const row = page.getByRole('row', { name: new RegExp(name) })
   await expect(row).toContainText('No legado: 1024')
 
-  // Trocar o valor atualiza a linha; só espaço é recusado.
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   const edit = page.getByRole('dialog', { name: 'Editar órgão' })
   await expect(edit.getByLabel('Código no legado')).toHaveValue('1024')
@@ -1206,11 +1126,272 @@ test('supervisor grava, troca e limpa o Código no legado do órgão', async ({ 
   await expect(edit).toBeHidden()
   await expect(row).toContainText('No legado: 2048')
 
-  // Limpar tira a linha "No legado" sem deixar "—".
   await page.getByRole('button', { name: `Editar ${name}` }).click()
   await expect(edit.getByLabel('Código no legado')).toHaveValue('2048')
   await edit.getByLabel('Código no legado').fill('')
   await edit.getByRole('button', { name: 'Salvar' }).click()
   await expect(edit).toBeHidden()
   await expect(row).not.toContainText('No legado')
+})
+
+async function expectNoHorizontalScroll(page: Page, selector?: string) {
+  const overflow = await page.evaluate((target) => {
+    const element = target ? document.querySelector(target) : document.documentElement
+    if (!element) return Number.NaN
+    return element.scrollWidth - element.clientWidth
+  }, selector)
+  expect(overflow).toBeLessThanOrEqual(0)
+}
+
+test('a lista de contatos cabe na largura do computador, com o órgão e as três ações à vista', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const cnpj = uniqueCnpj()
+  const longName = `Maria Aparecida Oliveira de Souza ${id}`
+  const longOrganization = `Instituto de Previdência dos Servidores Públicos Municipais de Itupeva ${id}`
+  await seedDirectory(
+    baseURL!,
+    [
+      { name: longOrganization, cnpj, municipality: 'Itupeva' },
+      { name: `Câmara ${id}`, municipality: 'Salto' },
+    ],
+    [
+      { name: longName, phone: `5511${id}`, organization: 0, sector: sector.id },
+      { name: `João ${id}`, phone: `5521${id}`, organization: 1, sector: sector.id },
+    ],
+  )
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  await expect(rows).toHaveCount(2)
+
+  const maria = rows.filter({ hasText: longName })
+  await expect(maria).toContainText(longOrganization)
+  await expect(maria).toContainText(`Itupeva · ${formatCnpj(cnpj)}`)
+  await expect(maria.getByRole('button', { name: `Novo chamado para ${longName}` })).toBeVisible()
+  await expect(maria.getByRole('button', { name: `Histórico de ${longName}` })).toBeVisible()
+  await expect(maria.getByRole('button', { name: `Editar ${longName}` })).toBeVisible()
+
+  const joão = rows.filter({ hasText: `João ${id}` })
+  await expect(joão).toContainText(`Câmara ${id}`)
+  await expect(joão).toContainText('Salto')
+  await expect(joão).not.toContainText('·')
+
+  await expectNoHorizontalScroll(page, '[data-slot="table-container"]')
+  const actions = page.getByRole('button', { name: `Novo chamado para ${longName}` })
+  const box = await actions.boundingBox()
+  expect(box!.x + box!.width).toBeLessThanOrEqual(1440)
+})
+
+test('abaixo de 1080px a lista vira cartões, sem rolagem horizontal e com as três ações', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Regina da Conceição Albuquerque e Silva ${id}`
+  const organization = `Serviço Autônomo de Água e Esgoto de Indaiatuba ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: organization, cnpj: uniqueCnpj(), municipality: 'Indaiatuba' }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 1080, height: 900 })
+  await page.goto(`/contatos?busca=${id}`)
+  await expect(page.getByRole('table')).toBeVisible()
+
+  await page.setViewportSize({ width: 1079, height: 900 })
+  await expect(page.getByRole('table')).toHaveCount(0)
+  const cards = page.locator('ul[aria-label="Contatos"] > li')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText(name)
+  await expect(cards.first()).toContainText(organization)
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Histórico de ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Editar ${name}` })).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(cards).toHaveCount(1)
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  const box = await page.getByRole('button', { name: `Novo chamado para ${name}` }).boundingBox()
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+})
+
+test('cartões mostram contato sem órgão e sem setor, e órgão sem CNPJ só com o município', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Carlos Eduardo Nogueira ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}`, municipality: 'Elias Fausto' }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+  await page.route('**/api/contacts?**', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as {
+      items: { name: string; organization: unknown; sectors: unknown[] }[]
+    }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        items: body.items.map((item) =>
+          item.name === name ? { ...item, organization: null, sectors: [] } : item,
+        ),
+      },
+    })
+  })
+
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/contatos?busca=${id}`)
+  const card = page.getByRole('list', { name: 'Contatos' }).getByRole('listitem').first()
+  await expect(card).toContainText('Sem órgão')
+  await expect(card).toContainText('Sem setor')
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toBeVisible()
+
+  await page.unroute('**/api/contacts?**')
+  await page.route('**/api/contacts?**', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as {
+      items: { name: string; organization: { cnpj: string | null } | null }[]
+    }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        items: body.items.map((item) =>
+          item.name === name && item.organization
+            ? { ...item, organization: { ...item.organization, cnpj: null } }
+            : item,
+        ),
+      },
+    })
+  })
+  await page.reload()
+  await expect(card).toContainText(`Elias Fausto`)
+  await expect(card).not.toContainText('·')
+})
+
+test('cartões mantêm busca, ordem, página e filtros no endereço', async ({ page, baseURL }) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Pessoa ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Câmara ${id}` }],
+    names.map((name, i) => ({
+      name,
+      phone: `55${String(11 + i)}${id}`,
+      organization: 0,
+      sector: sector.id,
+    })),
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await page.goto('/contatos')
+  const cards = page.locator('ul[aria-label="Contatos"] > li')
+  await expect(cards).toHaveCount(20)
+  await expect(page.getByText('Página 1 de 2 · 23 contatos')).toBeVisible()
+
+  await page.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Órgão' }).click()
+  await expect(page).toHaveURL(/ordem=orgao/)
+  await page.getByRole('button', { name: 'Ordem crescente, inverter para decrescente' }).click()
+  await expect(page).toHaveURL(/direcao=desc/)
+  await page.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(cards).toHaveCount(3)
+
+  await page.reload()
+  await expect(cards).toHaveCount(3)
+  await expect(page.getByRole('combobox', { name: 'Ordenar por' })).toContainText('Órgão')
+  await expect(page).toHaveURL(/pagina=2/)
+
+  await page.getByLabel('Buscar contatos').fill(`${id} 1`)
+  await expect(page).toHaveURL(/busca=/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(cards).toHaveCount(10)
+  await page.reload()
+  await expect(page.getByLabel('Buscar contatos')).toHaveValue(`${id} 1`)
+  await expect(cards).toHaveCount(10)
+})
+
+test('em tamanho Maior no celular, as ações e a janela Novo chamado continuam alcançáveis', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Sônia Regina ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+  await page.addInitScript(() => localStorage.setItem('text-size', 'larger'))
+  await signIn(page, agent, userPassword)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/contatos?busca=${id}`)
+
+  const action = page.getByRole('button', { name: `Novo chamado para ${name}` })
+  await action.focus()
+  await expect(action).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expectLockedDialog(page, sheet)
+  await expectNoHorizontalScroll(page)
+})
+
+test('as ações do contato aparecem juntas, com o usuário ainda carregando', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Tereza Cristina ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+  await signIn(page, agent, userPassword)
+
+  let releaseUser = () => {}
+  const userGate = new Promise<void>((resolve) => {
+    releaseUser = resolve
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    await userGate
+    await route.continue()
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/contatos?busca=${id}`)
+  await expect(page.getByRole('button', { name: `Histórico de ${name}` })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: `Editar ${name}` })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toHaveCount(0)
+
+  releaseUser()
+  const action = page.getByRole('button', { name: `Novo chamado para ${name}` })
+  await expect(action).toBeVisible()
+  await expect(page.getByRole('button', { name: `Histórico de ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Editar ${name}` })).toBeVisible()
+  await page.unroute('**/api/auth/me')
 })

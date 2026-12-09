@@ -27,14 +27,12 @@ async function apiAs(baseURL: string, email: string) {
   return api
 }
 
-// O adaptador falso do WhatsApp: pareamento, mensagem recebida e alterações feitas fora do XET.
 async function phone(request: APIRequestContext, sectorId: number, action: string, data?: object) {
   ok(await request.post(`/api/test/messaging/sectors/${sectorId}/${action}`, { data }))
 }
 
 const requestId = () => randomUUID()
 
-// Setor, contato, a mensagem recebida e o chamado assumido: a base de um atendimento.
 async function seedAssignedTicket(baseURL: string, request: APIRequestContext) {
   const { sector, agent } = await seedSector(baseURL)
   const { id, phone: number } = unique()
@@ -90,9 +88,6 @@ async function seedAssignedTicket(baseURL: string, request: APIRequestContext) {
   }
 }
 
-// Um atendimento encerrado com uma mensagem do XET editada e excluída só no XET e uma mensagem do
-// cliente editada e depois excluída por ele: as versões e o conteúdo preservado ficam consultáveis
-// em Atendimentos, só para leitura.
 async function seedClosedChanges(baseURL: string, request: APIRequestContext) {
   const { ticketId, agent, sector, contactName, contactPhone, externalMessageId, api, close } =
     await seedAssignedTicket(baseURL, request)
@@ -102,7 +97,6 @@ async function seedClosedChanges(baseURL: string, request: APIRequestContext) {
       data: { clientRequestId: requestId(), body: 'Segue o boleto de setembro' },
     }),
   )
-  // Duas versões do XET, a última excluída só para o setor (o conteúdo continua preservado).
   ok(
     await api.post(`/api/messages/${sent.id}/edit`, {
       data: { clientRequestId: requestId(), body: 'Segue o boleto de outubro' },
@@ -114,7 +108,6 @@ async function seedClosedChanges(baseURL: string, request: APIRequestContext) {
     }),
   )
 
-  // O cliente edita e exclui a mensagem dele, fora do XET.
   await phone(request, sector.id, 'edit', {
     targetExternalMessageId: externalMessageId,
     phone: contactPhone,
@@ -130,8 +123,6 @@ async function seedClosedChanges(baseURL: string, request: APIRequestContext) {
   return { ticketId, agent, sector, contactName }
 }
 
-// Um atendimento encerrado com a mensagem do cliente editada uma vez: a próxima alteração externa
-// chega com a ficha e a janela de versões já abertas.
 async function seedClosedForLiveChange(baseURL: string, request: APIRequestContext) {
   const { ticketId, agent, sector, contactPhone, externalMessageId, api, close } =
     await seedAssignedTicket(baseURL, request)
@@ -145,11 +136,9 @@ async function seedClosedForLiveChange(baseURL: string, request: APIRequestConte
   return { ticketId, agent, sector, contactPhone, externalMessageId }
 }
 
-// A janela só de leitura das versões e da exclusão de uma mensagem.
 const changesDialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Versões e exclusão da mensagem' })
 
-// Nada de alterar, restaurar ou reenviar em Atendimentos: conta o que a tela tentar chamar.
 function countChangeRequests(page: Page) {
   const calls: string[] = []
   page.on('request', (req) => {
@@ -173,7 +162,6 @@ test('o atendimento encerrado mostra versões e exclusões só para leitura, por
   await expect(conversation).toBeVisible()
   await expect(conversation).toContainText('Só leitura.')
 
-  // O conteúdo preservado das duas mensagens continua à vista, com as etiquetas de sempre.
   const sent = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
   await expect(sent).toContainText('Segue o boleto de outubro')
   await expect(sent).toContainText('Editada')
@@ -183,14 +171,12 @@ test('o atendimento encerrado mostra versões e exclusões só para leitura, por
   await expect(received).toContainText('Editada')
   await expect(received).toContainText('Excluída')
 
-  // Somente leitura: sem campo de mensagem, sem menu, sem reenviar, sem responder.
   await expect(page.getByRole('textbox', { name: 'Mensagem', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Ações da mensagem' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reenviar' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Responder' })).toHaveCount(0)
   const calls = countChangeRequests(page)
 
-  // As versões da mensagem do XET: original, edição e a exclusão só no XET, com o alcance dito.
   const sentTrigger = sent.getByRole('button', { name: 'Ver versões e exclusão' })
   const receivedTrigger = received.getByRole('button', { name: 'Ver versões e exclusão' })
   await expect(sentTrigger).toBeVisible()
@@ -216,14 +202,12 @@ test('o atendimento encerrado mostra versões e exclusões só para leitura, por
     dialog.getByRole('button', { name: /Editar|Excluir|Reenviar|Restaurar/ }),
   ).toHaveCount(0)
 
-  // O foco entra na janela, e Esc a fecha devolvendo-o ao botão.
   await page.keyboard.press('Tab')
   expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(first).toBeFocused()
 
-  // A mensagem do cliente: a alteração e a exclusão externas, com o autor e o alcance registrados.
   await receivedTrigger.click()
   dialog = changesDialog(page)
   await expect(dialog.getByTestId('message-version')).toHaveCount(2)
@@ -241,7 +225,6 @@ test('o atendimento encerrado mostra versões e exclusões só para leitura, por
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 
-  // Depois de recarregar, o mesmo conteúdo e as mesmas etiquetas.
   await page.reload()
   await expect(sent).toContainText('Segue o boleto de outubro')
   await expect(received).toContainText('Preciso do boleto de outubro')
@@ -249,10 +232,8 @@ test('o atendimento encerrado mostra versões e exclusões só para leitura, por
   await expect(changesDialog(page).getByTestId('message-version')).toHaveCount(2)
   await page.keyboard.press('Escape')
 
-  // Nenhuma alteração, restauração ou reenvio chamou a API.
   expect(calls).toEqual([])
 
-  // Claro, escuro e alto contraste (claro e escuro): a janela abre e mostra o mesmo.
   for (const { theme, contrast } of [
     { theme: 'light', contrast: '' },
     { theme: 'dark', contrast: '' },
@@ -283,7 +264,6 @@ test('o atendimento encerrado mostra versões e exclusões só para leitura, por
   }
 })
 
-// A ficha do atendimento encerrado aberta em outra sessão do mesmo setor, em outro navegador.
 async function openClosedInAnotherSession(browser: Browser, email: string, ticketId: number) {
   const context = await browser.newContext()
   const page = await context.newPage()
@@ -307,13 +287,11 @@ test('a alteração externa chega sem recarregar à ficha e às versões abertas
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
 
-  // A primeira sessão abre a ficha e a janela de versões da mensagem do cliente.
   let dialog = page.getByRole('dialog', { name: /Versões/ })
   await receivedItem(page).getByRole('button', { name: 'Ver versões', exact: true }).click()
   await expect(dialog.getByTestId('message-version')).toHaveCount(2)
   await expect(dialog.getByTestId('message-version').last()).toContainText('Atual')
 
-  // A segunda sessão vê o mesmo e abre a mesma janela.
   const other = await openClosedInAnotherSession(browser, agent, ticketId)
   const otherDialog = other.page.getByRole('dialog', { name: /Versões/ })
   await other.conversation
@@ -322,7 +300,6 @@ test('a alteração externa chega sem recarregar à ficha e às versões abertas
     .click()
   await expect(otherDialog.getByTestId('message-version')).toHaveCount(2)
 
-  // Uma nova edição externa chega com as duas janelas abertas, sem recarregar.
   await phone(request, sector.id, 'edit', {
     targetExternalMessageId: externalMessageId,
     phone: contactPhone,
@@ -336,12 +313,10 @@ test('a alteração externa chega sem recarregar à ficha e às versões abertas
     )
     await expect(layer.getByTestId('message-version').last()).toContainText('Atual')
     await expect(layer.getByTestId('message-version').filter({ hasText: 'Atual' })).toHaveCount(1)
-    // O balão atrás da janela também muda, com a etiqueta da edição e o conteúdo preservado.
     await expect(receivedItem(view)).toContainText('Preciso do boleto de novembro')
     await expect(receivedItem(view)).toContainText('Editada')
   }
 
-  // A exclusão externa para todos chega nas duas janelas e nas fichas, ainda sem recarregar.
   await phone(request, sector.id, 'revoke', {
     targetExternalMessageId: externalMessageId,
     phone: contactPhone,
@@ -352,12 +327,10 @@ test('a alteração externa chega sem recarregar à ficha e às versões abertas
       'Para todos (também no WhatsApp)',
     )
     await expect(layer.getByTestId('message-deletion')).toContainText('pelo cliente')
-    // Em Atendimentos o conteúdo conhecido continua à vista, com a etiqueta.
     await expect(receivedItem(view)).toContainText('Preciso do boleto de novembro')
     await expect(receivedItem(view)).toContainText('Excluída')
   }
 
-  // Fecha a janela da primeira sessão e recarrega: o mesmo estado, vindo do banco.
   await page.keyboard.press('Escape')
   await page.reload()
   await expect(receivedItem(page)).toContainText('Preciso do boleto de novembro')
@@ -381,7 +354,6 @@ test('quem não é do setor do atendimento não lê as versões nem o conteúdo 
   const other = await seedSector(baseURL!)
   await signIn(page, other.agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
-  // Sem acesso ao setor, a ficha não abre: o aviso de sempre, sem conversa nem versões.
   await expect(page.getByRole('alert')).toContainText('Você não tem acesso a este setor.')
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toHaveCount(0)
   await expect(page.getByText('Segue o boleto de outubro')).toHaveCount(0)

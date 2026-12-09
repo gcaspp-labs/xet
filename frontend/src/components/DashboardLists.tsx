@@ -23,13 +23,8 @@ import { canCancelFromQueue } from '@/lib/permissions'
 type LiveTicket = TicketSummary & { sector: { id: number; name: string } }
 type Lists = { queued: LiveTicket[]; inProgress: LiveTicket[] }
 
-// As listas do Dashboard paginam no navegador, de 5 em 5 (exceção à regra 7 de
-// interface.md, registrada em dashboard.md).
 const pageSize = 5
 
-// A página de cada lista fica no endereço, com parâmetro próprio (regra 9 de
-// interface.md): recarregar, voltar de outra tela ou abrir o link devolve a mesma
-// página, e recolher a seção não a perde.
 const pageParams = { queue: 'paginaFila', progress: 'paginaAtendimento' } as const
 
 function pageIn(params: URLSearchParams, name: string) {
@@ -64,13 +59,10 @@ function Contact({ ticket }: { ticket: LiveTicket }) {
   )
 }
 
-// A quantidade substitui o card "Agora": entre parênteses, em destaque no título.
 function Count({ value }: { value: number }) {
   return <span className="mono-num font-semibold text-accent-strong">({value})</span>
 }
 
-// A última página tem menos de 5 linhas: as vazias mantêm a altura da tabela igual
-// entre as páginas, sem borda nem conteúdo para o leitor de tela.
 function FillerRow({ action }: { action: boolean }) {
   return (
     <TableRow aria-hidden className="border-b border-transparent hover:bg-transparent">
@@ -110,7 +102,6 @@ function ListCard({
   action: boolean
   row: (ticket: LiveTicket) => ReactNode
 }) {
-  // Os mais recentes primeiro: a API devolve a lista por chegada, crescente.
   const sorted = useMemo(
     () => [...tickets].sort((a, b) => b.arrivedAt.localeCompare(a.arrivedAt)),
     [tickets],
@@ -175,8 +166,6 @@ export function DashboardLists({
     queryKey: ['dashboard', 'tickets', search],
     queryFn: () => api<Lists>(`/dashboard/tickets?${search}`),
   })
-  // Página além da última mostra a última, e o endereço é corrigido (regra 9 de
-  // interface.md).
   useEffect(() => {
     if (!data) {
       return
@@ -197,7 +186,6 @@ export function DashboardLists({
   }, [data, queuePage, progressPage, update])
   const { data: user } = useCurrentUser()
   const assign = useAssignTicket()
-  // O item da Fila com a janela do × aberta (#683): mesclar no último encerrado ou cancelar.
   const [mergeTicket, setMergeTicket] = useState<QueueMergeTicket | null>(null)
   const navigate = useNavigate()
   return (

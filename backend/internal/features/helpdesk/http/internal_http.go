@@ -16,9 +16,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// InternalHandler serves the API between the XET and the legacy robot. It
-// lives outside the user session and is authenticated only by the service
-// token; the routes are not mounted without a token.
 type InternalHandler struct {
 	logger  *slog.Logger
 	service *helpdesk.Service
@@ -29,8 +26,6 @@ func NewInternalHandler(logger *slog.Logger, service *helpdesk.Service, token st
 	return &InternalHandler{logger: logger, service: service, token: token}
 }
 
-// Routes registers the internal API. The token middleware is mandatory: these
-// routes are never public.
 func (h *InternalHandler) Routes(r chi.Router) {
 	r.Use(h.requireToken)
 	r.Post("/next", h.next)
@@ -47,8 +42,6 @@ func (h *InternalHandler) requireToken(next http.Handler) http.Handler {
 	})
 }
 
-// validLegacyRobotToken compares the bearer token in constant time. An empty
-// configured token is never valid.
 func validLegacyRobotToken(header, token string) bool {
 	if token == "" {
 		return false
@@ -64,8 +57,6 @@ func validLegacyRobotToken(header, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1
 }
 
-// nextLegacyLaunchResponse is the neutral launch with the claim the robot must
-// send back in the result (contract of #411).
 type nextLegacyLaunchResponse struct {
 	ClaimID string `json:"claimId"`
 	helpdesk.LaunchData

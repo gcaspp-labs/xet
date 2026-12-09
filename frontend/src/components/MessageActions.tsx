@@ -29,7 +29,6 @@ import {
 } from '@/lib/conversation'
 import { cn } from '@/lib/utils'
 
-// Os itens do menu, calculados quando ele abre: o prazo é conferido com o relógio de agora.
 function MenuItems({
   message,
   onReply,
@@ -77,9 +76,6 @@ function MenuItems({
   )
 }
 
-// Menu (⋯) ao lado do balão da mensagem enviada pelo XET, com Responder (quando a mensagem pode ser
-// citada), Editar e Excluir quando o prazo e o estado deixam, ou o motivo de não deixar. Só o
-// responsável vê, e só nas mensagens do XET.
 export function MessageMenu({
   message,
   onReply,
@@ -117,9 +113,6 @@ export function MessageMenu({
   )
 }
 
-// A janela de exclusão: "Excluir para todos" (no WhatsApp também) só quando o prazo deixa, "Excluir
-// para mim" (oculta para o setor, só no XET) e Cancelar, que fecha sem chamar a API. Enquanto uma
-// confirmação está em andamento, nada se repete nem fecha; a falha mantém a janela, com o motivo.
 export function DeleteMessageDialog({
   message,
   ticketId,
@@ -129,13 +122,9 @@ export function DeleteMessageDialog({
   message: Message
   ticketId: number
   onClose: () => void
-  // Balão de um envio que nunca chegou ao servidor: "Excluir para mim" só apaga o registro guardado
-  // no navegador, sem chamar a API.
   onDeleteLocal?: () => void
 }) {
   const remove = useDeleteMessage(ticketId)
-  // O mesmo identificador numa repetição devolve o resultado da primeira; depois de uma resposta do
-  // servidor (recusa), o responsável tenta de novo com um novo.
   const requestIds = useRef<Record<string, string>>({})
   const changes = messageChanges(message)
 

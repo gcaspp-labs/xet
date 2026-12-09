@@ -15,20 +15,14 @@ import (
 	"unicode/utf8"
 )
 
-// The table of emojis a reaction can be (emoji_catalog.txt) is generated from
-// the catalog of the emoji picker of the panel. Rewrite it with:
-//
-//	go test ./internal/features/helpdesk -run TestEmojiCatalogFollowsThePicker -update-emoji-catalog
 var updateEmojiCatalog = flag.Bool("update-emoji-catalog", false, "rewrite emoji_catalog.txt from the emoji picker of the frontend")
 
 const (
 	emojiCatalogPath = "emoji_catalog.txt"
 	frontendDir      = "../../../../frontend"
-	maxEmojiBytes    = 64 // as in emoji.go
+	maxEmojiBytes    = 64
 )
 
-// emojiCatalogHeader are the two header lines of the table: the version of
-// emojibase-data and the groups of the picker.
 type emojiCatalogHeader struct {
 	version string
 	groups  []int
@@ -42,8 +36,6 @@ func (h emojiCatalogHeader) lines() string {
 	return "# emojibase-data: " + h.version + "\n# groups: " + strings.Join(groups, " ") + "\n"
 }
 
-// pickerHeader reads the version the frontend pins and the groups the picker
-// shows, from files committed to the repository.
 func pickerHeader(t *testing.T) emojiCatalogHeader {
 	t.Helper()
 	pkg, err := os.ReadFile(filepath.Join(frontendDir, "package.json"))
@@ -69,9 +61,6 @@ func pickerHeader(t *testing.T) emojiCatalogHeader {
 	return emojiCatalogHeader{version: string(version[1]), groups: groups}
 }
 
-// pickerEmojis lists every emoji the picker offers, each with its skin tones,
-// from the installed emojibase-data. ok is false when frontend/node_modules
-// is not installed (npm ci).
 func pickerEmojis(t *testing.T, h emojiCatalogHeader) (emojis []string, ok bool) {
 	t.Helper()
 	dir := filepath.Join(frontendDir, "node_modules/emojibase-data")
@@ -116,8 +105,6 @@ func pickerEmojis(t *testing.T, h emojiCatalogHeader) (emojis []string, ok bool)
 	return emojis, true
 }
 
-// pickerEntry is an emoji of emojibase-data/pt/compact.json, with its skin
-// tones (the same fields, without nested skins).
 type pickerEntry struct {
 	Group   *int   `json:"group"`
 	Unicode string `json:"unicode"`
@@ -147,7 +134,6 @@ func catalogEmoji(t *testing.T, line string) string {
 	return b.String()
 }
 
-// tableEmojis reads the table: its header lines and its emojis, in order.
 func tableEmojis(t *testing.T) (header string, emojis []string) {
 	t.Helper()
 	raw, err := os.ReadFile(emojiCatalogPath)
@@ -184,10 +170,6 @@ func writeTable(t *testing.T, h emojiCatalogHeader, emojis []string) {
 	}
 }
 
-// The table of the backend and the catalog of the picker must not diverge:
-// the version of the package and the groups of the picker (always checked,
-// from committed files) and, with frontend/node_modules installed, every
-// emoji of the picker with its skin tones.
 func TestEmojiCatalogFollowsThePicker(t *testing.T) {
 	h := pickerHeader(t)
 	picker, installed := pickerEmojis(t, h)
@@ -227,8 +209,6 @@ func difference(a, b []string) []string {
 
 func first(s []string) []string { return s[:min(len(s), 5)] }
 
-// Every emoji the picker offers, with each skin tone, is a valid reaction:
-// the whole catalog, not a sample.
 func TestEveryEmojiOfThePickerIsAValidReaction(t *testing.T) {
 	t.Parallel()
 	h := pickerHeader(t)

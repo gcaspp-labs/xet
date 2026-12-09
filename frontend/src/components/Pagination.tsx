@@ -1,8 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-// Números das páginas; acima de 7, a primeira, a última e as vizinhas da atual,
-// com reticências no meio.
 function pageNumbers(current: number, total: number): (number | 'gap')[] {
   if (total <= 7) {
     return Array.from({ length: total }, (_, i) => i + 1)
@@ -23,8 +21,6 @@ function pageNumbers(current: number, total: number): (number | 'gap')[] {
   return pages
 }
 
-// Faixa de paginação no rodapé do painel: "Página X de Y · N itens" e os botões.
-// Some quando tudo cabe numa página.
 export function Pagination({
   page,
   pageSize,
@@ -35,7 +31,6 @@ export function Pagination({
   page: number
   pageSize: number
   total: number
-  // Singular e plural do que a lista conta, ex.: ['contato', 'contatos'].
   noun: [string, string]
   onPage: (page: number) => void
 }) {

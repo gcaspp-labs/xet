@@ -21,7 +21,6 @@ func TestContactRegistration(t *testing.T) {
 	orgID := e.Organization(sup, "Prefeitura de Itu", numericCNPJ)
 	otherOrgID := e.Organization(sup, "Câmara de Itu", "")
 
-	// Atendentes cadastram contatos e os vinculam a um órgão pré-cadastrado.
 	resp := e.Do(http.MethodPost, "/api/contacts", agent, map[string]any{"name": " Maria Souza ", "phone": "+55 (11) 98888-0001", "organizationId": orgID, "sectorIds": []int64{contab.ID}})
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("create: status %d, body %v", resp.Status, resp.Body)
@@ -76,8 +75,6 @@ func TestContactRegistration(t *testing.T) {
 	}
 }
 
-// Requisições simultâneas com o mesmo telefone: o índice único decide e a
-// perdedora recebe 409, nunca 500.
 func TestContactPhoneUniqueUnderConcurrency(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -142,7 +139,6 @@ func TestContactSearchFilters(t *testing.T) {
 		{fmt.Sprintf("?sectorId=%d&moduleId=%d", rh.ID, folha), []string{"Cris"}},
 		{fmt.Sprintf("?q=ana&sectorId=%d", contab.ID), []string{"Ana"}},
 		{fmt.Sprintf("?q=ana&sectorId=%d", rh.ID), nil},
-		// O filtro vale junto com todas as chaves da busca, não só com a última.
 		{fmt.Sprintf("?q=prefeitura&sectorId=%d", rh.ID), []string{"Bia", "Cris"}},
 	} {
 		if got := names(e.DoPageItems("/api/contacts"+tc.query, sup)); fmt.Sprint(got) != fmt.Sprint(tc.want) {
@@ -156,8 +152,6 @@ func TestContactSearchFilters(t *testing.T) {
 	}
 }
 
-// Município e órgão filtram os contatos junto com setor, módulo e texto, e o
-// filtro de município lista só os que têm órgão, para todos os papéis.
 func TestContactSearchByMunicipalityAndOrganization(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t, nil)
@@ -191,7 +185,6 @@ func TestContactSearchByMunicipalityAndOrganization(t *testing.T) {
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("create: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Contato sem órgão não entra nos filtros nem na busca pelo município.
 	if _, err := e.Pool.Exec(t.Context(), "insert into contacts (name, phone) values ('Elis', '5511988880005')"); err != nil {
 		t.Fatal(err)
 	}
@@ -210,10 +203,8 @@ func TestContactSearchByMunicipalityAndOrganization(t *testing.T) {
 		{fmt.Sprintf("?organizationId=%d&moduleId=%d", prefeituraItu, folha), []string{"Cris"}},
 		{fmt.Sprintf("?q=ana&municipalityId=%d", itu), []string{"Ana"}},
 		{fmt.Sprintf("?q=ana&municipalityId=%d", peruibe), nil},
-		// O filtro vale junto com todas as chaves da busca, não só com a última.
 		{fmt.Sprintf("?q=camara&municipalityId=%d", peruibe), []string{"Dora"}},
 		{fmt.Sprintf("?q=988880002&organizationId=%d", camaraItu), nil},
-		// O nome do município encontra os contatos dos órgãos dele, com ou sem acento.
 		{"?q=peruibe", []string{"Dora"}},
 		{"?q=" + url.QueryEscape("PERUÍBE"), []string{"Dora"}},
 		{"?q=itu", []string{"Ana", "Bia", "Cris"}},
@@ -224,7 +215,6 @@ func TestContactSearchByMunicipalityAndOrganization(t *testing.T) {
 		}
 	}
 
-	// O filtro de município mostra só os que têm órgão, e o de órgão acompanha o município.
 	if got := names(e.DoList(http.MethodGet, "/api/organizations/municipalities", agent)); fmt.Sprint(got) != fmt.Sprint([]string{"Itu", "Peruíbe", "Salto"}) {
 		t.Errorf("municipalities with organizations: got %v", got)
 	}

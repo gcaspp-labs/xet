@@ -1,5 +1,3 @@
-// Package directory manages the people served (contacts) and the
-// organizations they belong to.
 package directory
 
 import (
@@ -41,7 +39,6 @@ type Service struct {
 	cnpjClient *http.Client
 }
 
-// NewService creates the service; cnpjAPIURL is the base URL of the CNPJ lookup API.
 func NewService(pool *pgxpool.Pool, cnpjAPIURL string) *Service {
 	return &Service{
 		pool: pool, q: db.New(pool),

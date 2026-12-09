@@ -24,8 +24,6 @@ const sendingWarning =
   'A última mensagem ao cliente ainda está sendo enviada. Aguarde a entrega para ele não ficar sem resposta.'
 const anyWarning = 'A última mensagem ao cliente'
 
-// Chamado assumido por um atendente de um setor com um colega, um setor de destino e o contato
-// já cadastrado: o encerramento só depende do formulário, sem o aviso de contato não cadastrado.
 async function openAssigned(page: Page, request: APIRequestContext, baseURL: string) {
   const origin = await seedSector(baseURL)
   const destination = await seedSector(baseURL)
@@ -83,7 +81,6 @@ async function openAssigned(page: Page, request: APIRequestContext, baseURL: str
   return { origin, destination, colleague, contact, organization, control }
 }
 
-// Responde ao cliente e devolve o identificador do envio, que o adaptador falso usa como id externo.
 async function reply(page: Page, body: string) {
   const request = page.waitForRequest(
     (req) => req.url().endsWith('/messages') && req.method() === 'POST',
@@ -96,7 +93,6 @@ async function reply(page: Page, body: string) {
 const sentMessage = (page: Page, body: string) =>
   page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: body })
 
-// Abre as três janelas e confere o aviso (ou a falta dele) em cada uma.
 async function expectDialogs(page: Page, warning: string | null) {
   const check = async (dialog: Locator) => {
     if (warning) await expect(dialog).toContainText(warning)
@@ -182,7 +178,6 @@ test('enquanto envia, avisa nas três janelas; Enviada, Entregue e Lida não avi
   baseURL,
 }) => {
   const { control } = await openAssigned(page, request, baseURL!)
-  // O adaptador segura o envio: a mensagem fica em Enviando até a liberação.
   expect((await control('hold')).ok()).toBeTruthy()
   const clientRequestId = await reply(page, 'Resposta lenta')
   await expect(sentMessage(page, 'Resposta lenta')).toContainText('Enviando')
@@ -209,7 +204,6 @@ test('enquanto envia, avisa nas três janelas; Enviada, Entregue e Lida não avi
   }
 })
 
-// Última mensagem em Falhou: o aviso aparece e a ação conclui normalmente.
 async function failLastMessage(
   page: Page,
   control: (action: string) => Promise<{ ok(): boolean }>,

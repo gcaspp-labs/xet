@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, CircleAlert, Inbox, Plus } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { LegacyLaunchNotice, LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { Pagination } from '@/components/Pagination'
 import { PhoneRegistrationSheet } from '@/components/PhoneRegistrationSheet'
@@ -70,7 +71,6 @@ const periodChoices: { value: PeriodChoice; label: string }[] = [
 const all = 'all'
 const lockedHint = 'Escolha um setor'
 
-// A data e a hora do encerramento no horário de Brasília, o mesmo dos períodos do filtro.
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' })
 const dateFormat = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
@@ -109,7 +109,6 @@ function FilterSelect({
   onChange: (value: number | undefined) => void
 }) {
   const items = [{ value: all, label: allLabel }, ...options]
-  // Enquanto a lista carrega, o valor ainda não tem nome para mostrar.
   const selected = items.some((item) => item.value === value?.toString()) ? value!.toString() : all
   return (
     <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
@@ -135,8 +134,6 @@ function FilterSelect({
   )
 }
 
-// Os módulos do setor são poucos e já vêm com os filtros: as sugestões saem dessa lista,
-// pelo texto contido, sem diferenciar acentos nem maiúsculas.
 function ModuleField({
   filter,
   modules,
@@ -179,8 +176,6 @@ const channelChoices: { value: ChannelChoice; label: string }[] = [
   { value: 'avulso', label: 'Avulso' },
 ]
 
-// Canal do atendimento: todos, só WhatsApp ou só os atendimentos avulsos. Vale
-// para o servidor, então a paginação também conta só o canal escolhido.
 function ChannelFilter({
   value,
   onChange,
@@ -264,7 +259,6 @@ function Filters({ filter, onRegister }: { filter: ClosedTicketsFilter; onRegist
             aria-label="Período"
             value={[filter.period]}
             onValueChange={(values: string[]) => {
-              // Seleção única: clicar no chip ativo não o desliga.
               const [value] = values
               if (value) {
                 filter.setPeriod(value as PeriodChoice)
@@ -283,8 +277,7 @@ function Filters({ filter, onRegister }: { filter: ClosedTicketsFilter; onRegist
           </Button>
         </div>
       </div>
-      {/* Com os campos de filtro altos (celular, Datas aberto, texto Maior), só esta área rola: a
-          busca e o período, a lista e a paginação continuam à vista. */}
+
       <div className="-m-1 flex min-h-0 flex-wrap items-end gap-(--space-12) overflow-y-auto p-1">
         {filter.period === 'custom' && (
           <>
@@ -342,20 +335,17 @@ function Faint({ children }: { children: ReactNode }) {
   return <span className="text-ink-faint">{children}</span>
 }
 
-// O órgão com o município, como a tabela e o cartão do celular mostram.
 function ticketOrganization(ticket: ClosedTicket) {
   return ticket.organizationName
     ? organizationLabel(ticket.organizationName, ticket.municipalityName)
     : undefined
 }
 
-// O desfecho do atendimento, o mesmo selo na célula de situação e no cartão.
 function SituationBadge({ ticket }: { ticket: ClosedTicket }) {
   const type = ticket.closureType ?? 'resolved'
   return <Badge tone={type === 'cancelled' ? 'danger' : 'neutral'}>{closureTypeLabels[type]}</Badge>
 }
 
-// Para quem o atendimento foi transferido, na célula de situação e no cartão.
 function TransferredTo({ name }: { name: string }) {
   return <span className="caption text-ink-faint">para {name}</span>
 }
@@ -367,7 +357,6 @@ function SituationCell({ ticket }: { ticket: ClosedTicket }) {
       {ticket.channel === 'phone' && <PhoneTag />}
       {ticket.transferredTo && <TransferredTo name={ticket.transferredTo.name} />}
       {ticket.mergedInto && (
-        // Fica por cima do link da linha inteira, e leva ao chamado original (spec #332).
         <MergedIntoLink mergedInto={ticket.mergedInto} className="relative z-10" />
       )}
     </span>
@@ -388,26 +377,23 @@ function ModulesCell({ modules }: { modules: string[] }) {
   )
 }
 
-// O link se estica sobre a linha, que precisa ser `relative`: a linha inteira abre a
-// ficha, e o teclado e o leitor de tela continuam num link de verdade. Com o achado da
-// busca, a linha ganha embaixo uma sub-linha na largura toda, que também abre a ficha.
 function TicketRow({
   ticket,
   isAdmin,
+  showsLegacyLaunch,
   term,
 }: {
   ticket: ClosedTicket
   isAdmin: boolean
+  showsLegacyLaunch: boolean
   term: string
 }) {
   const organization = ticketOrganization(ticket)
   const match = ticket.match ?? null
-  const columns = isAdmin ? 9 : 8
+  const [notice, setNotice] = useState<string | null>(null)
+  const columns = (isAdmin ? 9 : 8) + (showsLegacyLaunch ? 1 : 0)
   return (
     <>
-      {/* O fundo do par acompanha o mouse em qualquer uma das duas linhas: a de cima pinta a
-          de baixo pelo irmão seguinte (`:has(+tr:hover)`) e a de baixo pinta a de cima pelo
-          irmão anterior (`[tr:hover+&]`), sem `peer`, que alcançaria os pares de baixo. */}
       <TableRow className={cn('relative', match && 'border-b-0 has-[+tr:hover]:bg-muted/50')}>
         <TableCell className="mono-num caption whitespace-nowrap">
           <Link
@@ -448,13 +434,23 @@ function TicketRow({
         <TableCell>
           <SituationCell ticket={ticket} />
         </TableCell>
+        {showsLegacyLaunch && (
+          <TableCell>
+            {ticket.legacyLaunch && (
+              <LegacyLaunchStatus
+                ticketId={ticket.id}
+                launch={ticket.legacyLaunch}
+                onNotice={setNotice}
+              />
+            )}
+          </TableCell>
+        )}
       </TableRow>
       {match && (
         <TableRow className="relative [tr:hover+&]:bg-muted/50">
           <TableCell colSpan={columns} className="px-4 pt-0 pb-2.5 whitespace-normal">
             <MatchLine match={match} term={term} />
-            {/* O achado faz parte do resultado: clicar nele também abre o atendimento, sem
-                virar um segundo link para o leitor de tela. */}
+
             <Link
               to={`/atendimentos/${ticket.id}`}
               aria-hidden
@@ -464,22 +460,30 @@ function TicketRow({
           </TableCell>
         </TableRow>
       )}
+      {notice && (
+        <TableRow className="relative">
+          <TableCell colSpan={columns} className="px-4 pt-0 pb-2.5 whitespace-normal">
+            <LegacyLaunchNotice message={notice} />
+          </TableCell>
+        </TableRow>
+      )}
     </>
   )
 }
 
-// No celular a tabela de 9 colunas não cabe: a mesma lista vira cartões, com o achado da
-// busca no fim do cartão. O link do protocolo cobre o cartão inteiro, como na linha.
 function TicketCard({
   ticket,
   term,
   isAdmin,
+  showsLegacyLaunch,
 }: {
   ticket: ClosedTicket
   term: string
   isAdmin: boolean
+  showsLegacyLaunch: boolean
 }) {
   const organization = ticketOrganization(ticket)
+  const [notice, setNotice] = useState<string | null>(null)
   return (
     <li className="relative flex flex-col gap-1 border-b border-line-soft px-4 py-3 last:border-0">
       <div className="flex items-center gap-2">
@@ -519,13 +523,21 @@ function TicketCard({
         <MergedIntoLink mergedInto={ticket.mergedInto} className="relative z-10 self-start" />
       )}
       {ticket.match && <MatchLine match={ticket.match} term={term} className="mt-0.5" />}
+      {showsLegacyLaunch && ticket.legacyLaunch && (
+        <div className="mt-1 flex flex-col gap-2 border-t border-line-soft pt-2">
+          <LegacyLaunchStatus
+            ticketId={ticket.id}
+            launch={ticket.legacyLaunch}
+            mobile
+            onNotice={setNotice}
+          />
+          <LegacyLaunchNotice message={notice} />
+        </div>
+      )}
     </li>
   )
 }
 
-// Nome de cada coluna na tela. As colunas em si vêm de `closedTicketColumns`, para o
-// seletor do celular acompanhar a tabela sozinho; aqui ficam só os nomes. Setor só
-// aparece para o administrador, como no cabeçalho.
 const sortLabels: Record<ClosedTicketSort, string> = {
   protocol: 'Protocolo',
   date: 'Data',
@@ -542,9 +554,6 @@ const sortChoices = Object.entries(closedTicketColumns).map(([value, column]) =>
   label: sortLabels[column],
 }))
 
-// No celular não há cabeçalho de coluna: a ordem sai daqui, com as mesmas colunas da
-// tabela e o mesmo estado do endereço (?ordem=, ?direcao=). A linha fica acima dos
-// cartões, fora da área que rola, sem mudar a regra de altura da tela (regra 34).
 function MobileSort({
   list,
   isAdmin,
@@ -601,23 +610,29 @@ function TicketCards({
   tickets,
   term,
   isAdmin,
+  showsLegacyLaunch,
 }: {
   tickets: ClosedTicket[]
   term: string
   isAdmin: boolean
+  showsLegacyLaunch: boolean
 }) {
   return (
     <ul aria-label="Atendimentos">
       {tickets.map((ticket) => (
-        <TicketCard key={ticket.id} ticket={ticket} term={term} isAdmin={isAdmin} />
+        <TicketCard
+          key={ticket.id}
+          ticket={ticket}
+          term={term}
+          isAdmin={isAdmin}
+          showsLegacyLaunch={showsLegacyLaunch}
+        />
       ))}
     </ul>
   )
 }
 
 export default function AtendimentosPage() {
-  // Busca, filtros, página e ordem ficam no endereço: voltar da ficha ou reabrir o link
-  // devolve a mesma lista.
   const filter = useClosedTicketsFilter()
   const list = usePagedList(closedTicketColumns, defaultClosedTicketColumn, 'desc')
   const isMobile = useIsMobile()
@@ -627,26 +642,24 @@ export default function AtendimentosPage() {
   const tickets = data?.items
   const served = data && !isPlaceholderData ? data.page : undefined
   const { correctPage } = list
-  // Página além da última: o servidor devolve a última, e o endereço acompanha.
   useEffect(() => {
     if (served !== undefined) {
       correctPage(served)
     }
   }, [served, correctPage])
   const { data: user } = useCurrentUser()
-  // O breadcrumb diz o setor: o da pessoa ou, para o administrador, o escolhido.
+  const showsLegacyLaunch = user?.role === 'admin' || user?.role === 'supervisor'
   const sector = sectors.find(
     (item) => item.id === (filter.isAdmin ? filter.sectorId : user?.sectorId),
   )
 
   return (
-    // A página tem a altura da janela e não rola: só a lista rola, dentro do painel (regra 33).
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
       <Topbar
         breadcrumb={sector?.name ?? (filter.isAdmin ? 'Todos os setores' : undefined)}
         title="Atendimentos"
       />
-      <div className="mx-auto flex min-h-0 w-full max-w-(--content-max) flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
         <Filters filter={filter} onRegister={() => setRegistering(true)} />
         <PhoneRegistrationSheet
           key={registering ? 'open' : 'closed'}
@@ -673,7 +686,12 @@ export default function AtendimentosPage() {
               <div className="flex min-h-0 flex-1 flex-col">
                 <MobileSort list={list} isAdmin={filter.isAdmin} />
                 <div className="min-h-0 flex-1 overflow-y-auto">
-                  <TicketCards tickets={tickets} term={filter.query} isAdmin={filter.isAdmin} />
+                  <TicketCards
+                    tickets={tickets}
+                    term={filter.query}
+                    isAdmin={filter.isAdmin}
+                    showsLegacyLaunch={showsLegacyLaunch}
+                  />
                 </div>
               </div>
             ) : (
@@ -691,6 +709,7 @@ export default function AtendimentosPage() {
                     <SortableTableHead label="Assunto" column="assunto" list={list} />
                     <TableHead>Módulos</TableHead>
                     <SortableTableHead label="Situação" column="situacao" list={list} />
+                    {showsLegacyLaunch && <TableHead>Status no legado</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -699,6 +718,7 @@ export default function AtendimentosPage() {
                       key={ticket.id}
                       ticket={ticket}
                       isAdmin={filter.isAdmin}
+                      showsLegacyLaunch={showsLegacyLaunch}
                       term={filter.query}
                     />
                   ))}

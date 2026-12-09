@@ -18,7 +18,7 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 - Problemas e ideias viram issues com `needs-triage` (skill `journal`) e passam pela triagem (`triage`).
 - Uma mudança planejada vira uma spec (`to-spec`, rótulo `spec`), quebrada em tickets como sub-issues (`to-tickets`), com bloqueios nativos do GitHub e um rótulo de risco (`risk:low`, `risk:medium` ou `risk:high`). Tela nova ou mudança de layout passa antes pelo protótipo (`prototype`).
 - Cada ticket é implementado pela skill `implement`, em branch própria, até o PR aberto com `Closes #NN`. Até dois tickets ao mesmo tempo, um por implementer, cada pasta com as suas portas (`docs/agents/commands.md`, seção Concorrência), e só depois de todos os bloqueios fechados.
-- O PR é revisado pela `code-review` e verificado no app pela `verify-app` quando toca a interface. Só a `merge-gate` faz merge sem a pessoa, e só de `risk:low` ou `risk:medium`; `risk:high` espera a aprovação da pessoa, a não ser no modo comando (janela com fim, ligada pela pessoa, em que as áreas sensíveis também passam, menos `docs/agents/` e `.github/`; ver `docs/agents/merge-gate.md`). A `chief-of-staff` conduz a sequência.
+- O PR é revisado pela `code-review` e verificado no app pela `verify-app` quando toca a interface. Só a `merge-gate` faz merge sem a pessoa, e só de `risk:low` ou `risk:medium`; `risk:high` espera a aprovação da pessoa, a não ser no modo comando (janela com fim, ligada pela pessoa, em que as áreas sensíveis também passam, menos `docs/agents/`, `.github/`, `AGENTS.md` e `CLAUDE.md`; ver `docs/agents/merge-gate.md`). A `chief-of-staff` conduz a sequência.
 - Quando todos os tickets de uma spec entram, a `to-docs` atualiza `docs/features/`. Só a pessoa fecha a spec.
 - O ticket só termina quando todos os critérios de aceite forem atendidos e os testes passarem.
 - Não implementar nada fora do escopo do ticket atual. Melhorias percebidas viram issue com `needs-triage`, não código.
@@ -60,6 +60,7 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 - Toda tela segue o `design.md`: cores somente por tokens (nunca cores fixas ou a paleta padrão do Tailwind), componentes do shadcn adaptados ao design system e textos no tom do brand book.
 - Usar somente as bibliotecas listadas em `docs/architecture.md`. Uma nova biblioteca exige justificativa registrada lá antes do uso.
 - As regras de negócio nunca importam o Whatsmeow diretamente; passam pela interface de mensageria.
+- O código é a fonte da verdade: não se acrescentam comentários que expliquem o código, e o que for regra do projeto vai para `docs/features/`, o `spec.md` ou uma ADR (ver `docs/adr/0009-codigo-e-a-fonte-da-verdade.md`).
 - Toda validação de permissão acontece no backend. A interface apenas reflete as regras.
 - SQL escrito em `backend/db/queries` e gerado com `make sqlc` (o código gerado em `internal/db` não é editado à mão); mudanças de esquema somente por nova migração goose em `backend/db/migrations`, nunca alterando uma migração já mergeada.
 - Alterações relevantes de chamados (transferência, correção, horários, troca de empresa) sempre gravam auditoria.

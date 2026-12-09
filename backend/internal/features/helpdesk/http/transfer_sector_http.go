@@ -19,8 +19,6 @@ type sectorTransferRequest struct {
 	Reason   string `json:"reason"`
 }
 
-// sectorTransfer closes the ticket as transferred, without the closing form,
-// and opens the linked ticket in the queue of the target sector.
 func (h *Handler) sectorTransfer(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -47,7 +45,6 @@ func (h *Handler) sectorTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listTransferSectors returns the sectors the ticket may be transferred to.
 func (h *Handler) listTransferSectors(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

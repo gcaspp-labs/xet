@@ -70,7 +70,6 @@ type CountContactsParams struct {
 	OrganizationID int64
 }
 
-// Counts the contacts SearchContacts finds, with the same filter.
 func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countContacts,
 		arg.NamePattern,
@@ -132,8 +131,6 @@ type CreateImportedContactParams struct {
 	Registered     bool
 }
 
-// A concurrent import or message may insert the same phone first; then no row
-// is returned and the caller looks it up again.
 func (q *Queries) CreateImportedContact(ctx context.Context, arg CreateImportedContactParams) (Contact, error) {
 	row := q.db.QueryRow(ctx, createImportedContact,
 		arg.Name,
@@ -172,8 +169,6 @@ type CreateUnregisteredContactParams struct {
 	ExternalContactID *string
 }
 
-// A concurrent message of the same new contact may insert it first; then no
-// row is returned and the caller looks it up again.
 func (q *Queries) CreateUnregisteredContact(ctx context.Context, arg CreateUnregisteredContactParams) (Contact, error) {
 	row := q.db.QueryRow(ctx, createUnregisteredContact, arg.Name, arg.Phone, arg.ExternalContactID)
 	var i Contact
@@ -225,8 +220,6 @@ order by phone <> ($1::text[])[1], id
 limit 1
 `
 
-// Matches any of the phone variants (with or without the Brazilian ninth
-// digit), preferring the exact phone, given first.
 func (q *Queries) GetContactByPhone(ctx context.Context, phones []string) (Contact, error) {
 	row := q.db.QueryRow(ctx, getContactByPhone, phones)
 	var i Contact
@@ -251,7 +244,6 @@ const getContactForShare = `-- name: GetContactForShare :one
 select id, name, phone, external_contact_id, organization_id, registered, created_at, updated_at, photo_media_id, photo_thumbnail_media_id, photo_external_id, photo_checked_at from contacts where id = $1 for share
 `
 
-// Keeps the registration of the contact from changing until the transaction ends.
 func (q *Queries) GetContactForShare(ctx context.Context, id int64) (Contact, error) {
 	row := q.db.QueryRow(ctx, getContactForShare, id)
 	var i Contact
@@ -324,8 +316,6 @@ type LinkContactSectorParams struct {
 	SectorID  int64
 }
 
-// The contact enters the sector by itself: a repeated link has no effect and
-// affects no rows.
 func (q *Queries) LinkContactSector(ctx context.Context, arg LinkContactSectorParams) (int64, error) {
 	result, err := q.db.Exec(ctx, linkContactSector, arg.ContactID, arg.SectorID)
 	if err != nil {
@@ -436,8 +426,6 @@ const lockContactPhone = `-- name: LockContactPhone :exec
 select pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
 
-// Serializes finding and creating the contact of a phone until the transaction
-// ends; the unique phone does not see the ninth digit variants as one number.
 func (q *Queries) LockContactPhone(ctx context.Context, phoneKey string) error {
 	_, err := q.db.Exec(ctx, lockContactPhone, phoneKey)
 	return err
@@ -525,12 +513,6 @@ type SearchContactsRow struct {
 	MunicipalityName *string
 }
 
-// Matches the name of the contact, organization or municipality (ignoring case
-// and accents), the phone digits or the organization CNPJ. Empty patterns disable
-// the phone and CNPJ keys; a zero sector, module, municipality or organization
-// disables that filter. Keep the filter equal to CountContacts. Sorts by the
-// contact name or by the organization name (contacts without one last), ignoring
-// case and accents, then by the contact name and the id, in the same direction.
 func (q *Queries) SearchContacts(ctx context.Context, arg SearchContactsParams) ([]SearchContactsRow, error) {
 	rows, err := q.db.Query(ctx, searchContacts,
 		arg.NamePattern,
@@ -606,8 +588,6 @@ type SetUnregisteredContactNameParams struct {
 	ID   int64
 }
 
-// Keeps the contact unregistered; a registered contact is edited through the
-// registration form and returns no row.
 func (q *Queries) SetUnregisteredContactName(ctx context.Context, arg SetUnregisteredContactNameParams) (Contact, error) {
 	row := q.db.QueryRow(ctx, setUnregisteredContactName, arg.Name, arg.ID)
 	var i Contact
@@ -642,7 +622,6 @@ type UpdateContactParams struct {
 	ID             int64
 }
 
-// Saving a contact through the registration form marks it as registered.
 func (q *Queries) UpdateContact(ctx context.Context, arg UpdateContactParams) (Contact, error) {
 	row := q.db.QueryRow(ctx, updateContact,
 		arg.Name,

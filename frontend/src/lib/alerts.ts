@@ -1,18 +1,12 @@
 import { useSyncExternalStore } from 'react'
 
-// Alertas para quem está fora da tela (spec.md › Notificações): notificação do navegador e som.
-// A escolha fica no navegador, como o tema, e vale para todas as abas.
 const browserKey = 'alerts.browser'
 const soundKey = 'alerts.sound'
 const claimsKey = 'alerts.claims'
 const visibleTabKey = 'alerts.visible-tab'
 
-// Tempo em que o chamado fica reservado pela aba que alertou primeiro. Cobre as abas que recarregam
-// a fila pelo mesmo evento; depois dele, o chamado devolvido à fila pode alertar de novo.
 const claimDuration = 10_000
-// A aba em segundo plano espera um pouco para a aba visível, se houver, reservar antes.
 const hiddenTabDelay = 500
-// Som bloqueado até a primeira interação: passado esse tempo, não toca mais aquele alerta.
 const soundMaxWait = 1_000
 
 export type NotificationBlock = 'unsupported' | 'insecure' | 'denied'
@@ -41,16 +35,13 @@ function writeFlag(key: string, on: boolean) {
     } else {
       localStorage.removeItem(key)
     }
-  } catch {
-    // Sem acesso ao armazenamento do navegador, a escolha vale até recarregar a página.
-  }
+  } catch {}
 }
 
 function permission(): NotificationPermission | 'unsupported' {
   return 'Notification' in window ? Notification.permission : 'unsupported'
 }
 
-// Por que o navegador não entrega notificações aqui. O navegador só libera em HTTPS ou localhost.
 function notificationBlock(): NotificationBlock | undefined {
   const state = permission()
   if (state === 'unsupported') {
@@ -66,7 +57,6 @@ function browserEnabled() {
   return browserWanted && permission() === 'granted' && window.isSecureContext
 }
 
-// A permissão só é pedida aqui, ao ativar, nunca ao abrir a página.
 async function setBrowserAlerts(on: boolean) {
   if (on && permission() === 'default' && window.isSecureContext) {
     await Notification.requestPermission()
@@ -82,8 +72,6 @@ function setSoundAlerts(on: boolean) {
   emit()
 }
 
-// Mantém as outras abas do navegador na mesma escolha. A escuta vale a sessão inteira, porque os
-// alertas usam a escolha mesmo com o menu fechado.
 window.addEventListener('storage', (event) => {
   if (event.key === browserKey || event.key === soundKey || event.key === null) {
     browserWanted = readFlag(browserKey)
@@ -106,27 +94,12 @@ export function useAlertSettings() {
   return { browser, sound, block, setBrowserAlerts, setSoundAlerts }
 }
 
-// Cada chamado tem a própria chave: duas abas que reservam chamados diferentes ao mesmo tempo
-// não apagam a reserva uma da outra.
 const queueClaimKey = (ticketId: number) => `${claimsKey}.${ticketId}`
 
-// A leitura do chamado muda a chave das reservas de mensagem: as não lidas voltam a contar do
-// zero, e a mensagem que chega logo depois de a pessoa ler o chamado alerta mesmo dentro dos 10 s
-// da reserva anterior (spec #310). O momento da leitura vem do servidor, então a leitura feita
-// noutro aparelho também separa a mensagem seguinte (#392). É a mesma conta que o sino faz para
-// comparar as cargas, por isso fica só aqui, exportada.
 export const readStamp = (readAt: string | null) => (readAt ? Date.parse(readAt) : 0)
 
-// Não lidas de um chamado, como o sino compara entre as cargas e como entram na chave da reserva:
-// a quantidade separa as mensagens seguidas, e o momento da leitura separa a que chega depois de
-// a pessoa ler o chamado (#392).
 export type Unread = { count: number; readAt: number }
 
-// Cada mensagem nova no mesmo chamado tem a própria chave: a quantidade de não lidas separa as
-// mensagens seguidas, e a leitura separa a que chega depois de a pessoa ler o chamado. A
-// quantidade entra na chave, e não o horário da última mensagem, para as abas que viram a lista em
-// momentos diferentes usarem a mesma reserva quando uma resposta do atendente chega no meio (spec
-// #310). O prefixo separa estas reservas das da fila.
 const messageKey = (ticketId: number, unread: Unread) =>
   `${ticketId}.${unread.readAt}.${unread.count}`
 
@@ -142,13 +115,10 @@ function reserve(key: string) {
     localStorage.setItem(key, String(now))
     return true
   } catch {
-    // Sem armazenamento, a etiqueta da notificação ainda evita repeti-la.
     return true
   }
 }
 
-// Apaga as reservas vencidas, para não acumular uma chave por chamado. Com trava, cada chave só
-// sai com a trava do próprio chamado: ninguém está gravando nela.
 function dropExpiredClaims() {
   try {
     const now = Date.now()
@@ -157,9 +127,6 @@ function dropExpiredClaims() {
         key.startsWith(`${claimsKey}.`) &&
         now - Number(localStorage.getItem(key) ?? 0) >= claimDuration,
     )
-    // A leitura do chamado não guarda chave aqui: a reserva usa o momento da leitura que vem na
-    // lista, então não há marca por chamado para limpar (#392).
-    // Formato antigo, um objeto só com todas as reservas.
     localStorage.removeItem(claimsKey)
     for (const key of expired) {
       if (!('locks' in navigator)) {
@@ -172,16 +139,9 @@ function dropExpiredClaims() {
         }
       })
     }
-  } catch {
-    // Sem armazenamento, não há o que apagar.
-  }
+  } catch {}
 }
 
-// Só uma aba alerta cada chamado. A trava existe em HTTPS e localhost, os mesmos endereços em
-// que há notificação; sem ela, só o som pode repetir, se duas abas reservarem ao mesmo tempo.
-// A aba que ganha segura a trava da chave durante a reserva: o navegador garante que só uma
-// aba a tem, e a gravação no localStorage, que chega às outras com atraso, já chegou quando a
-// trava for solta. A gravação guarda a reserva se a aba que alertou fechar antes do fim.
 function claim(key: string): Promise<boolean> {
   if (!('locks' in navigator)) {
     return Promise.resolve(reserve(key))
@@ -197,8 +157,6 @@ function claim(key: string): Promise<boolean> {
 
 let releaseVisibleTab: (() => void) | undefined
 
-// A aba visível segura uma trava compartilhada, que o navegador solta sozinho se ela fechar ou
-// travar. É assim que uma aba em segundo plano sabe que a pessoa está em outra aba do sistema.
 function syncVisibleTab() {
   if (!('locks' in navigator)) {
     return
@@ -227,16 +185,13 @@ async function someTabVisible() {
 
 function notify(title: string, tag: string, contactName: string, onOpen: () => void) {
   try {
-    // Só o nome do contato: o texto da mensagem não sai da tela do sistema.
     const notification = new Notification(title, { body: contactName, tag })
     notification.onclick = () => {
       window.focus()
       notification.close()
       onOpen()
     }
-  } catch {
-    // Navegadores de celular só criam notificação por service worker, fora do escopo.
-  }
+  } catch {}
 }
 
 let audioContext: AudioContext | undefined
@@ -256,7 +211,6 @@ function beep(context: AudioContext) {
   oscillator.stop(start + 0.3)
 }
 
-// Sem interação prévia com a página, o navegador deixa o resume pendente: nada toca e nada quebra.
 function playSound() {
   try {
     const context = (audioContext ??= new AudioContext())
@@ -264,28 +218,18 @@ function playSound() {
     context
       .resume()
       .then(() => {
-        // Liberado só agora, por um clique bem depois do alerta: o som já não diz nada.
         if (Date.now() - requestedAt < soundMaxWait) {
           beep(context)
         }
       })
       .catch(() => {})
-  } catch {
-    // Navegador sem Web Audio: fica só o contador.
-  }
+  } catch {}
 }
 
-// Alerta a entrada de um chamado na fila. Quem decide o que entrou é a comparação do sino, que
-// já ignora a primeira carga e a reconexão.
 export function alertQueueEntry(ticketId: number, contactName: string, onOpen: () => void) {
   raiseAlert('Chamado recebido', queueClaimKey(ticketId), `ticket-${ticketId}`, contactName, onOpen)
 }
 
-// Alerta a mensagem nova do cliente num chamado de que a pessoa é responsável (spec #310). Quem
-// compara as não lidas é o sino, que já ignora a primeira carga, a reconexão e o chamado aberto
-// com a aba visível. A quantidade de não lidas e o momento da leitura, os mesmos que o sino
-// compara, entram na chave da reserva: cada mensagem alerta uma vez em todas as abas, inclusive a
-// que chega logo depois de a pessoa ler o chamado, aqui ou noutro aparelho.
 export function alertNewMessage(
   ticketId: number,
   unread: Unread,
@@ -318,8 +262,6 @@ function raiseAlert(
       return
     }
     dropExpiredClaims()
-    // Só notifica quem não viu o aviso na tela: a aba estava fora ao chegar e continua fora agora,
-    // e nenhuma outra aba do sistema está à vista. A pessoa pode ter voltado durante a espera.
     if (hiddenOnArrival && isHidden() && browserEnabled() && !(await someTabVisible())) {
       notify(title, tag, contactName, onOpen)
     }

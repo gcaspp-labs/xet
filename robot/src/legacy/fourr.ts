@@ -130,7 +130,8 @@ const SEARCH_SETTLE_MS = 2_500
 const SEARCH_RECHECK_MS = 700
 /** Teto de páginas da "Pesquisa de Clientes"; evita laço infinito. */
 const MAX_CLIENT_PAGES = 100
-const PROTOCOL_LINE_PREFIX = 'Protocolo XET:'
+const PROTOCOL_LINE = (protocol: string): RegExp =>
+  new RegExp(`Protocolo(?: XET)?: ${escapeRegExp(protocol)}(?![0-9])`)
 
 export type FourRConfig = {
   baseUrl: string
@@ -663,7 +664,8 @@ export class FourRAdapter implements LegacyAdapter {
 
   private async findInList(page: Page, protocol: string): Promise<string | null> {
     this.step = 'busca'
-    const needle = `${PROTOCOL_LINE_PREFIX} ${protocol}`
+    const needle = protocol
+    const pattern = PROTOCOL_LINE(protocol).source
     await this.clearStatusFilter(page)
     const filter = await this.control(page, SELECTORS.find.filter)
     // O 4R guarda o filtro da busca anterior: digitar por cima do valor antigo
@@ -681,7 +683,7 @@ export class FourRAdapter implements LegacyAdapter {
       needle,
     )
 
-    const outcome = await this.waitForSearch(page, needle, before)
+    const outcome = await this.waitForSearch(page, needle, pattern, before)
     if (outcome.kind === 'timeout') {
       // Não deu para saber se a lista respondeu: melhor erro do que um `null`
       // falso, que levaria a um lançamento repetido.
@@ -705,6 +707,7 @@ export class FourRAdapter implements LegacyAdapter {
   private async waitForSearch(
     page: Page,
     needle: string,
+    pattern: string,
     before: readonly string[],
   ): Promise<SearchOutcome> {
     const deadline = Date.now() + (this.options.findTimeoutMs ?? FIND_TIMEOUT_MS)
@@ -714,7 +717,7 @@ export class FourRAdapter implements LegacyAdapter {
     while (Date.now() < deadline) {
       let snapshot: GridSnapshot | undefined
       try {
-        snapshot = await this.gridSnapshot(page, needle)
+        snapshot = await this.gridSnapshot(page, pattern)
       } catch {
         // A consulta pode recarregar a página; espera o documento novo.
         snapshot = undefined
@@ -752,7 +755,7 @@ export class FourRAdapter implements LegacyAdapter {
             // Antes de dizer "nunca foi lançado", lê a grade de novo, depois
             // da janela: a recarga da GeneXus pode ter mostrado vazio e só
             // depois trazer a linha.
-            const confirmed = await this.confirmAbsent(page, needle, rows)
+            const confirmed = await this.confirmAbsent(page, pattern, rows)
             if (confirmed) {
               return { kind: 'absent' }
             }
@@ -775,7 +778,7 @@ export class FourRAdapter implements LegacyAdapter {
    * continuar sem o protocolo e igual à leitura anterior. Se a página recarregou
    * de novo ou trouxe a linha, não é "nunca foi lançado".
    */
-  private async confirmAbsent(page: Page, needle: string, previous: readonly string[]): Promise<boolean> {
+  private async confirmAbsent(page: Page, pattern: string, previous: readonly string[]): Promise<boolean> {
     await page.waitForTimeout(SEARCH_RECHECK_MS)
     let rows: string[] | undefined
     try {
@@ -783,7 +786,7 @@ export class FourRAdapter implements LegacyAdapter {
     } catch {
       return false
     }
-    if (rows === undefined || rows.some((row) => rowHasNeedle(row, needle))) {
+    if (rows === undefined || rows.some((row) => rowHasProtocolLine(row, pattern))) {
       return false
     }
     return JSON.stringify(rows) === JSON.stringify(previous)
@@ -975,29 +978,17 @@ export class FourRAdapter implements LegacyAdapter {
    * sem o número". Aqui a linha e o cabeçalho saem do mesmo documento, e a
    * próxima leitura (que o laço repete) já vê a grade nova inteira.
    */
-  private async gridSnapshot(page: Page, needle: string): Promise<GridSnapshot> {
-    return page.evaluate((needle: string): GridSnapshot => {
+  private async gridSnapshot(page: Page, pattern: string): Promise<GridSnapshot> {
+    return page.evaluate((patternSource: string): GridSnapshot => {
       const gridRows = Array.from(
         document.querySelectorAll<HTMLElement>('#GridContainerTbl tr[id^="GridContainerRow_"]'),
       )
       const rows = gridRows.map((row) => row.innerText)
-      // Casa o protocolo até o fim (o próximo caractere não é dígito), como o
-      // `rowHasNeedle` fora da página: um protocolo maior que começa igual não
-      // pode ser confundido com este.
-      const hasNeedle = (text: string): boolean => {
-        let from = 0
-        for (;;) {
-          const at = text.indexOf(needle, from)
-          if (at === -1) {
-            return false
-          }
-          if (!/[0-9]/.test(text.charAt(at + needle.length))) {
-            return true
-          }
-          from = at + 1
-        }
-      }
-      const index = rows.findIndex(hasNeedle)
+      // A linha do protocolo é reconhecida no formato novo e no antigo, e o
+      // protocolo tem de terminar ali (o próximo caractere não é dígito): um
+      // protocolo maior que começa igual não pode ser confundido com este.
+      const protocolLine = new RegExp(patternSource)
+      const index = rows.findIndex((text) => protocolLine.test(text))
       if (index === -1) {
         return { rows, sawRow: false }
       }
@@ -1041,7 +1032,7 @@ export class FourRAdapter implements LegacyAdapter {
         }
       }
       return best === undefined ? { rows, sawRow: true } : { rows, sawRow: true, number: best }
-    }, needle)
+    }, pattern)
   }
 
   private async setText(page: Page, field: FieldSelector, value: string): Promise<void> {
@@ -1170,9 +1161,9 @@ async function visibleText(page: Page): Promise<string> {
   }
 }
 
-/** A linha contém o protocolo até o fim (o próximo caractere não é dígito). */
-function rowHasNeedle(row: string, needle: string): boolean {
-  return new RegExp(`${escapeRegExp(needle)}(?![0-9])`).test(row)
+/** A linha da grade traz a linha do protocolo deste chamado, em qualquer formato. */
+function rowHasProtocolLine(row: string, pattern: string): boolean {
+  return new RegExp(pattern).test(row)
 }
 
 /**

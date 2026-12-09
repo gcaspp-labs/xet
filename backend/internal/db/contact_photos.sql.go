@@ -25,10 +25,6 @@ type ClaimContactPhotoCheckRow struct {
 	PhotoExternalID       *string
 }
 
-// Claims the profile picture lookup of the contact for the next 24 hours and
-// returns the data the lookup needs. No row means the last attempt is less
-// than 24 hours old: nothing is looked up (spec #482). The attempt counts even
-// when the lookup fails, so a failure is retried only after the interval.
 func (q *Queries) ClaimContactPhotoCheck(ctx context.Context, id int64) (ClaimContactPhotoCheckRow, error) {
 	row := q.db.QueryRow(ctx, claimContactPhotoCheck, id)
 	var i ClaimContactPhotoCheckRow
@@ -48,8 +44,6 @@ set photo_media_id = null, photo_thumbnail_media_id = null, photo_external_id = 
 where id = $1
 `
 
-// A lookup without a picture clears the three references: the contact goes
-// back to its initials.
 func (q *Queries) ClearContactPhoto(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, clearContactPhoto, id)
 	return err
@@ -59,8 +53,6 @@ const deleteMediaFile = `-- name: DeleteMediaFile :one
 delete from media_files where id = $1 returning storage_key
 `
 
-// Removes a file without owner, such as the previous picture of a contact.
-// Returns its storage key so the caller removes the stored file too.
 func (q *Queries) DeleteMediaFile(ctx context.Context, id int64) (string, error) {
 	row := q.db.QueryRow(ctx, deleteMediaFile, id)
 	var storage_key string
@@ -83,10 +75,6 @@ type GetContactPhotoFileParams struct {
 	ID        int64
 }
 
-// Reads one of the two files of the profile picture of the contact: the
-// thumbnail (true) or the full picture (false). No row means the contact has
-// no picture, or does not exist; either way there is nothing to serve
-// (spec #482).
 func (q *Queries) GetContactPhotoFile(ctx context.Context, arg GetContactPhotoFileParams) (MediaFile, error) {
 	row := q.db.QueryRow(ctx, getContactPhotoFile, arg.Thumbnail, arg.ID)
 	var i MediaFile

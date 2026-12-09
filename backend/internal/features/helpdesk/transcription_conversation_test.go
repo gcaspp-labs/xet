@@ -11,8 +11,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/testapi/transcriberfake"
 )
 
-// transcriptionBlockOf returns the transcription block of a message of the
-// conversation; nil when the response has transcription: null.
 func (e *testEnv) transcriptionBlockOf(ticketID, messageID int64, token string) map[string]any {
 	e.T.Helper()
 	for _, m := range e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/messages", ticketID), token) {
@@ -32,9 +30,6 @@ func (e *testEnv) transcriptionBlockOf(ticketID, messageID int64, token string) 
 	return nil
 }
 
-// A conversa devolve o estado da transcrição de cada áudio recebido: sem
-// pedido, em andamento e concluído com o texto. Todo mundo que vê o chamado
-// recebe o mesmo bloco, inclusive no atendimento encerrado.
 func TestConversationShowsTheTranscriptionState(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -56,8 +51,6 @@ func TestConversationShowsTheTranscriptionState(t *testing.T) {
 		t.Fatalf("in progress: transcription = %v, want processing", block)
 	}
 
-	// Na fila: com o serviço ocupado no primeiro áudio, o segundo pedido fica
-	// em pending até a sua vez.
 	queued := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-QUEUED", transcriptionPhone, 7)
 	if resp := e.transcribe(queued, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transcribe queued: status %d, body %v", resp.Status, resp.Body)
@@ -70,7 +63,6 @@ func TestConversationShowsTheTranscriptionState(t *testing.T) {
 	e.Transcriber.Release()
 	e.waitTranscription(audio, "done")
 	e.waitTranscription(queued, "done")
-	// Só a Ana pediu; a Bia e o supervisor veem o mesmo texto.
 	for _, token := range []string{c.anaToken, c.biaToken, c.supToken} {
 		if block := e.transcriptionBlockOf(c.ticket.ID, audio, token); block == nil ||
 			block["status"] != "done" || block["text"] != transcriberfake.DefaultText {
@@ -89,7 +81,6 @@ func TestConversationShowsTheTranscriptionState(t *testing.T) {
 		t.Fatalf("failed: transcription = %v, want failed without the text", block)
 	}
 
-	// O detalhe do atendimento encerrado usa a mesma conversa e recebe o mesmo bloco.
 	if _, err := e.Pool.Exec(e.T.Context(), `
 		update tickets set status = 'closed', assignee_id = $2, ended_at = now(), closed_at = now(),
 		       closed_by_id = $2, closure_type = 'transferred', subject = 'Dúvida', resolution = 'Resolvida'
@@ -102,8 +93,6 @@ func TestConversationShowsTheTranscriptionState(t *testing.T) {
 	}
 }
 
-// Mensagem que não tem o que mostrar devolve transcription: null: áudio
-// enviado, mensagem apagada, mídia indisponível e mensagem que não é áudio.
 func TestConversationTranscriptionIsNullWithoutSomethingToShow(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -116,7 +105,6 @@ func TestConversationTranscriptionIsNullWithoutSomethingToShow(t *testing.T) {
 	}
 	sent := int64(voice.Body["id"].(float64))
 
-	// A transcrição some junto quando a mensagem é apagada, mesmo concluída.
 	deleted := e.receiveAudio(c.ticket.ID, c.sector.ID, "AUD-DEL", transcriptionPhone, 7)
 	if resp := e.transcribe(deleted, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transcribe: status %d, body %v", resp.Status, resp.Body)
@@ -146,7 +134,6 @@ func TestConversationTranscriptionIsNullWithoutSomethingToShow(t *testing.T) {
 	}
 }
 
-// Áudio acima de 10 minutos devolve too_long, e não none.
 func TestConversationAudioTooLongShowsTheLimit(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -158,8 +145,6 @@ func TestConversationAudioTooLongShowsTheLimit(t *testing.T) {
 	}
 }
 
-// Com TRANSCRIBER_URL vazia, todas as mensagens devolvem transcription: null,
-// inclusive uma transcrição já gravada no banco.
 func TestConversationTranscriptionIsNullWithTheFeatureOff(t *testing.T) {
 	t.Parallel()
 	e := newTestEnvWith(t, testapi.Options{WithoutTranscriber: true})

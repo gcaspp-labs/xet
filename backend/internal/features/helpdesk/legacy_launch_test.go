@@ -12,11 +12,8 @@ import (
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
-	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// legacyLaunchSetup is a ticket closed with the closing form, the organization
-// of the contact and the modules of the sector.
 type legacyLaunchSetup struct {
 	closing
 }
@@ -108,8 +105,6 @@ func (e *testEnv) setModuleLegacy(moduleID, sectorID int64, system, sector *stri
 	}
 }
 
-// configureLegacyMappings sets every mapping the launch needs: the organization
-// code, the sector, Ana (who closes) and the systems of the ticket modules.
 func (c legacyLaunchSetup) configureLegacyMappings() {
 	c.e.T.Helper()
 	c.e.setLegacyOrganization(c.org, "CLI-1")
@@ -156,9 +151,6 @@ func (e *testEnv) assertMappingMissing(t *testing.T, launch db.LegacyLaunch, rea
 	}
 }
 
-// TestLegacyLaunchEnqueueLaunchableTickets proves the launchable tickets enter
-// the queue — the closed with the form, the phone registration and the ticket
-// that received a merge — and that enqueueing twice does not duplicate.
 func TestLegacyLaunchEnqueueLaunchableTickets(t *testing.T) {
 	t.Parallel()
 
@@ -168,7 +160,6 @@ func TestLegacyLaunchEnqueueLaunchableTickets(t *testing.T) {
 		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
 			t.Fatal(err)
 		}
-		// Enfileirar de novo não duplica nem muda a situação.
 		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -215,8 +206,6 @@ func TestLegacyLaunchEnqueueLaunchableTickets(t *testing.T) {
 	})
 }
 
-// TestLegacyLaunchEnqueueSkipsCancelledTransferredAndMerged proves the tickets
-// that are not a finished service stay out of the queue.
 func TestLegacyLaunchEnqueueSkipsCancelledTransferredAndMerged(t *testing.T) {
 	t.Parallel()
 
@@ -268,8 +257,6 @@ func TestLegacyLaunchEnqueueSkipsCancelledTransferredAndMerged(t *testing.T) {
 	})
 }
 
-// TestLegacyLaunchEnqueueUsesTheCallerTransaction proves the enqueue joins the
-// closing transaction instead of committing on its own.
 func TestLegacyLaunchEnqueueUsesTheCallerTransaction(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -289,10 +276,7 @@ func TestLegacyLaunchEnqueueUsesTheCallerTransaction(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchPrepareUsesTheFirstMessageFromTheContact proves the
-// Solicitação carries the subject, the first received message and the protocol
-// line, and that a sector message sent before it does not take its place.
-func TestLegacyLaunchPrepareUsesTheFirstMessageFromTheContact(t *testing.T) {
+func TestLegacyLaunchPrepareLeavesTheChatMessagesOut(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
@@ -304,7 +288,6 @@ func TestLegacyLaunchPrepareUsesTheFirstMessageFromTheContact(t *testing.T) {
 	system := "SIS-FOLHA"
 	e.setModuleLegacy(module, c.sector.ID, &system, nil)
 
-	// O setor fala primeiro; a resposta do cliente vem depois.
 	carla := e.Contact(c.anaToken, "Carla Souza", "5513988881111", org, c.sector.ID)
 	resp := e.startConversation(c.sector.ID, carla, c.anaToken, requestA, "Bom dia, Carla. Sua guia está pronta.")
 	if resp.Status != http.StatusCreated {
@@ -330,25 +313,22 @@ func TestLegacyLaunchPrepareUsesTheFirstMessageFromTheContact(t *testing.T) {
 	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
 		t.Fatal(err)
 	}
-	want := "Segunda via\n\nQual o horário de atendimento?\nProtocolo XET: " + protocol
+	want := "Segunda via\n\nProtocolo: " + protocol
 	if data.Request != want {
 		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
-	const agentMessage = "Bom dia, Carla. Sua guia está pronta."
-	if strings.Contains(data.Request, agentMessage) {
-		t.Fatalf("request brought the sector message: %q", data.Request)
+	for _, message := range []string{"Bom dia, Carla. Sua guia está pronta.", "Qual o horário de atendimento?"} {
+		if strings.Contains(data.Request, message) {
+			t.Fatalf("request brought a chat message %q: %q", message, data.Request)
+		}
 	}
 }
 
-// TestLegacyLaunchPrepareReadsTheTicket proves the neutral launch carries the
-// contact, the client code, the sector, the user who closed, the system, the
-// end and the resolution of the ticket.
 func TestLegacyLaunchPrepareReadsTheTicket(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
 	e := c.e
 	c.configureLegacyMappings()
-	// O módulo Folha tem o setor próprio; ele vence o setor do chamado.
 	moduleSector := "GED"
 	e.setModuleLegacy(c.modules[0], c.sector.ID, ptr("SIS-FOLHA"), &moduleSector)
 	e.setModuleLegacy(c.modules[1], c.sector.ID, ptr("SIS-PATRIMONIO"), nil)
@@ -379,14 +359,12 @@ func TestLegacyLaunchPrepareReadsTheTicket(t *testing.T) {
 	if !data.FinishedAt.Equal(endedAt) {
 		t.Fatalf("finished at = %v, want %v", data.FinishedAt, endedAt)
 	}
-	wantRequest := subject + "\n\nOlá\nProtocolo XET: " + protocol + "\nOutros módulos: Patrimônio"
+	wantRequest := subject + "\n\nProtocolo: " + protocol
 	if data.Request != wantRequest {
 		t.Fatalf("request = %q, want %q", data.Request, wantRequest)
 	}
 }
 
-// TestLegacyLaunchSectorFallsBackToTheTicketSector proves the module sector has
-// priority and the ticket sector is the fallback.
 func TestLegacyLaunchSectorFallsBackToTheTicketSector(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -405,9 +383,6 @@ func TestLegacyLaunchSectorFallsBackToTheTicketSector(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchChoosesTheFirstModuleByName proves the Sistema comes from the
-// first module in alphabetical order, ignoring case, and that the ticket with
-// two modules has one launch only.
 func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -417,8 +392,6 @@ func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	e.setLegacySector(c.sector.ID, "SOCIAL")
 	e.setLegacyUser(c.ana.ID, "ANA")
 
-	// O módulo criado primeiro perde na ordem alfabética, que não diferencia
-	// maiúsculas.
 	zeta := e.moduleOf(c.sector.ID, "zeta")
 	alfa := e.moduleOf(c.sector.ID, "Alfa")
 	e.setModuleLegacy(zeta, c.sector.ID, ptr("SIS-ZETA"), nil)
@@ -446,14 +419,16 @@ func TestLegacyLaunchChoosesTheFirstModuleByName(t *testing.T) {
 	if data.System != "SIS-ALFA" {
 		t.Fatalf("system = %q, want SIS-ALFA", data.System)
 	}
-	if !strings.HasSuffix(data.Request, "\nOutros módulos: zeta") {
-		t.Fatalf("request = %q, want the other module line", data.Request)
+	var protocol string
+	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", c.ticket.ID).Scan(&protocol); err != nil {
+		t.Fatal(err)
+	}
+	want := "Contracheque\n\nProtocolo: " + protocol
+	if data.Request != want {
+		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
 }
 
-// TestLegacyLaunchPreparePhoneHasNoMessageLine proves the phone registration
-// keeps the two-module line and has no message between the subject and the
-// protocol.
 func TestLegacyLaunchPreparePhoneHasNoMessageLine(t *testing.T) {
 	t.Parallel()
 	p := newPhone(t)
@@ -482,87 +457,46 @@ func TestLegacyLaunchPreparePhoneHasNoMessageLine(t *testing.T) {
 	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
 		t.Fatal(err)
 	}
-	want := "Contracheque\n\nProtocolo XET: " + protocol + "\nOutros módulos: Patrimônio"
+	want := "Contracheque\n\nProtocolo: " + protocol
 	if data.Request != want {
 		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
 }
 
-// TestLegacyLaunchPrepareSkipsFirstMessageWithMediaOnly proves the first
-// received message without text (an image without caption or with a blank
-// caption) leaves no line in the Solicitação, as in the phone registration.
-func TestLegacyLaunchPrepareSkipsFirstMessageWithMediaOnly(t *testing.T) {
+func TestLegacyLaunchPreparePhoneWithOneModule(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name       string
-		externalID string
-		body       string
-	}{
-		{name: "image without caption", externalID: "IMG-1"},
-		{name: "image with a blank caption", externalID: "IMG-2", body: "   "},
+	p := newPhone(t)
+	e := p.e
+	e.setLegacyOrganization(p.org, "CLI-1")
+	e.setLegacySector(p.sector.ID, "SOCIAL")
+	e.setLegacyUser(p.ana.ID, "ANA")
+	system := "SIS-FOLHA"
+	e.setModuleLegacy(p.modules[0], p.sector.ID, &system, nil)
+	form := p.phoneForm(p.carla, requestA)
+	form["moduleIds"] = []int64{p.modules[0]}
+	resp := e.registerPhone(p.sector.ID, p.anaToken, form)
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("phone registration: status %d, body %v", resp.Status, resp.Body)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			c := newClosing(t)
-			e := c.e
-			const phone = "5513977776666"
-			e.receive(c.sector.ID, messaging.Message{
-				ExternalMessageID: tt.externalID,
-				ExternalContactID: phone + "@s.whatsapp.net",
-				Phone:             phone,
-				Type:              messaging.TypeImage,
-				Body:              tt.body,
-				Media:             &messaging.Media{Data: []byte("png"), MimeType: "image/png"},
-				SentAt:            time.Now().Truncate(time.Microsecond),
-			})
-
-			var ticketID, contactID int64
-			if err := e.Pool.QueryRow(t.Context(), `
-				select t.id, t.contact_id from tickets t join contacts c on c.id = t.contact_id
-				where c.phone = $1 and t.sector_id = $2`, phone, c.sector.ID).Scan(&ticketID, &contactID); err != nil {
-				t.Fatal(err)
-			}
-			if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", contactID), c.anaToken, map[string]any{
-				"name": "Maria", "phone": phone, "organizationId": c.org, "sectorIds": []int64{c.sector.ID},
-			}); resp.Status != http.StatusOK {
-				t.Fatalf("register contact: status %d, body %v", resp.Status, resp.Body)
-			}
-			e.assign(ticketID, c.anaToken)
-			e.setLegacyOrganization(c.org, "CLI-1")
-			e.setLegacySector(c.sector.ID, "SOCIAL")
-			e.setLegacyUser(c.ana.ID, "ANA")
-			system := "SIS-FOLHA"
-			e.setModuleLegacy(c.modules[0], c.sector.ID, &system, nil)
-			if resp := e.closeForm(ticketID, c.anaToken, map[string]any{
-				"subject": "Boleto", "resolution": "Resolvido.",
-				"moduleIds": []int64{c.modules[0]}, "organizationId": c.org,
-			}); resp.Status != http.StatusOK {
-				t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
-			}
-			if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, ticketID); err != nil {
-				t.Fatal(err)
-			}
-			claim := e.claimLegacyLaunch()
-			data, err := helpdesk.PrepareLegacyLaunch(t.Context(), e.Q, claim.TicketID, claim.ClaimID)
-			if err != nil {
-				t.Fatalf("prepare: %v", err)
-			}
-			var protocol string
-			if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
-				t.Fatal(err)
-			}
-			want := "Boleto\n\nProtocolo XET: " + protocol
-			if data.Request != want {
-				t.Fatalf("request = %q, want %q", data.Request, want)
-			}
-		})
+	ticketID := id(resp.Body)
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, ticketID); err != nil {
+		t.Fatal(err)
+	}
+	claim := e.claimLegacyLaunch()
+	data, err := helpdesk.PrepareLegacyLaunch(t.Context(), e.Q, claim.TicketID, claim.ClaimID)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	var protocol string
+	if err := e.Pool.QueryRow(t.Context(), "select protocol from tickets where id = $1", ticketID).Scan(&protocol); err != nil {
+		t.Fatal(err)
+	}
+	want := "Contracheque\n\nProtocolo: " + protocol
+	if data.Request != want {
+		t.Fatalf("request = %q, want %q", data.Request, want)
 	}
 }
 
-// TestLegacyLaunchPreviewWritesNothing proves the preview returns the missing
-// mapping without touching the queue: nothing is claimed, failed or retried.
 func TestLegacyLaunchPreviewWritesNothing(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -588,10 +522,6 @@ func TestLegacyLaunchPreviewWritesNothing(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchMappingMissing proves each missing mapping refuses the launch
-// before the robot sees it, with the exact reason, and leaves the launch failed
-// with mapping_missing, without a next attempt and without counting as a
-// followed failure.
 func TestLegacyLaunchMappingMissing(t *testing.T) {
 	t.Parallel()
 
@@ -665,8 +595,6 @@ func TestLegacyLaunchMappingMissing(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchCorrectionAfterLaunchDoesNotQueueAgain proves a corrected
-// launched ticket neither creates a new launch nor goes back to the queue.
 func TestLegacyLaunchCorrectionAfterLaunchDoesNotQueueAgain(t *testing.T) {
 	t.Parallel()
 	c := newCorrection(t)
@@ -709,8 +637,6 @@ func ptr(value string) *string {
 	return &value
 }
 
-// detailOf reads the detail of the ticket as the token and returns the whole
-// body: the situation of the launch is inside legacyLaunch (#421).
 func (e *testEnv) detailOf(ticketID int64, token string) map[string]any {
 	e.T.Helper()
 	resp := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d", ticketID), token, nil)
@@ -720,15 +646,11 @@ func (e *testEnv) detailOf(ticketID int64, token string) map[string]any {
 	return resp.Body
 }
 
-// TestLegacyLaunchInTicketDetail proves the situation of the launch in the
-// details of the ticket: the supervisor and the administrator receive the
-// block, the attendant does not, and a ticket without launch comes null (#421).
 func TestLegacyLaunchInTicketDetail(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
 	e := c.e
 
-	// Sem lançamento, o bloco vem nulo para todos.
 	for name, token := range map[string]string{"supervisor": c.supToken, "administrator": c.adminToken, "attendant": c.anaToken} {
 		if got := e.detailOf(c.ticket.ID, token)["legacyLaunch"]; got != nil {
 			t.Fatalf("%s without launch: legacyLaunch = %v, want null", name, got)
@@ -739,7 +661,6 @@ func TestLegacyLaunchInTicketDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A lançar: o supervisor e o administrador recebem o bloco; o atendente, nulo.
 	for name, token := range map[string]string{"supervisor": c.supToken, "administrator": c.adminToken} {
 		block, ok := e.detailOf(c.ticket.ID, token)["legacyLaunch"].(map[string]any)
 		if !ok {
@@ -753,7 +674,6 @@ func TestLegacyLaunchInTicketDetail(t *testing.T) {
 		t.Fatalf("attendant: legacyLaunch = %v, want null", got)
 	}
 
-	// Lançado: o número do legado e a data, sem motivo de erro.
 	claim := e.claimLegacyLaunch()
 	launchedAt := time.Now().UTC().Truncate(time.Second)
 	if _, err := e.Q.RecordLegacyLaunchLaunched(t.Context(), db.RecordLegacyLaunchLaunchedParams{
@@ -771,47 +691,33 @@ func TestLegacyLaunchInTicketDetail(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchHiddenFromDestinationSupervisor proves the situation of the
-// launch in the details follows the same permission as the Tentar de novo: a
-// supervisor who only sees the ticket through the chain of transfers does not
-// receive the block, so the screen never offers a button the API refuses with
-// 403 (#421).
 func TestLegacyLaunchHiddenFromDestinationSupervisor(t *testing.T) {
 	t.Parallel()
 	c := newSectorTransfer(t)
 	e := c.e
 	e.connectSector(c.rh)
 
-	// O setor de destino tem um supervisor, que passa a ver a origem pela
-	// cadeia de transferências.
 	sup := e.User("sup-rh@exemplo.com", db.UserRoleSupervisor, &c.rh)
 	supToken := e.Login(sup.Email, testPassword)
 
 	if resp := e.sectorTransfer(c.ticket.ID, c.anaToken, map[string]any{"sectorId": c.rh}); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
 	}
-	// A linha é gravada à mão: um chamado transferido não entra na fila, mas o
-	// detalhe não pode entregar o bloco a quem não pode tentar de novo.
 	if _, err := e.Pool.Exec(t.Context(), `insert into legacy_launches (ticket_id) values ($1)`, c.ticket.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	// O destino vê o chamado, mas não a situação do lançamento, e continua sem
-	// poder tentar de novo.
 	if detail := e.detailOf(c.ticket.ID, supToken); detail["legacyLaunch"] != nil {
 		t.Fatalf("destination supervisor: legacyLaunch = %v, want null", detail["legacyLaunch"])
 	}
 	if resp := e.retryLegacyLaunch(c.ticket.ID, supToken); resp.Status != http.StatusForbidden {
 		t.Fatalf("destination supervisor retry: status %d, body %v", resp.Status, resp.Body)
 	}
-	// O supervisor do setor do chamado continua recebendo o bloco.
 	if block, ok := e.detailOf(c.ticket.ID, c.supToken)["legacyLaunch"].(map[string]any); !ok || block["status"] != "pending" {
 		t.Fatalf("sector supervisor: legacyLaunch = %v, want the block", block)
 	}
 }
 
-// TestLegacyLaunchErrorReasonInTicketDetail proves the reason of a failed
-// launch comes in Portuguese in the block of the details (#421).
 func TestLegacyLaunchErrorReasonInTicketDetail(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -834,10 +740,6 @@ func TestLegacyLaunchErrorReasonInTicketDetail(t *testing.T) {
 	}
 }
 
-// TestLegacyLaunchRetryPermissions proves who may try a failed launch again
-// (#421): the supervisor of the ticket's sector and the administrator; the
-// attendant and the supervisor of another sector get 403. The rest of
-// /legacy-launch stays with the administrator only.
 func TestLegacyLaunchRetryPermissions(t *testing.T) {
 	t.Parallel()
 	c := newLegacyLaunchSetup(t)
@@ -847,7 +749,6 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// O robô reserva e devolve um erro fixo que não pausa a fila.
 	fail := func() {
 		claim := e.claimLegacyLaunch()
 		reason := "Campo recusado."
@@ -864,7 +765,6 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 	e.User("sup-financeiro@exemplo.com", db.UserRoleSupervisor, &other.ID)
 	otherSupToken := e.Login("sup-financeiro@exemplo.com", testPassword)
 
-	// O atendente e o supervisor de outro setor não tentam de novo.
 	for name, token := range map[string]string{"attendant": c.anaToken, "supervisor of another sector": otherSupToken} {
 		if resp := e.retryLegacyLaunch(c.ticket.ID, token); resp.Status != http.StatusForbidden {
 			t.Fatalf("%s retry: status %d, body %v", name, resp.Status, resp.Body)
@@ -874,7 +774,6 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 		t.Fatalf("launch after the refused retries = %+v, want still failed", launch)
 	}
 
-	// O supervisor do setor do chamado devolve para A lançar.
 	if resp := e.retryLegacyLaunch(c.ticket.ID, c.supToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("supervisor retry: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -882,13 +781,11 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 		t.Fatalf("launch after the supervisor retry = %+v, want pending", launch)
 	}
 
-	// O administrador também.
 	fail()
 	if resp := e.retryLegacyLaunch(c.ticket.ID, c.adminToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("administrator retry: status %d, body %v", resp.Status, resp.Body)
 	}
 
-	// O resto de /legacy-launch continua só do administrador.
 	for name, resp := range map[string]response{
 		"preview":  e.legacyLaunchBatchPreview(c.supToken, batchSince(1)),
 		"batch":    e.legacyLaunchBatch(c.supToken, batchSince(1)),

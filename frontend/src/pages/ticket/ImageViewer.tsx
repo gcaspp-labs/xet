@@ -1,5 +1,5 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { ExternalLink, Maximize, Minus, Plus, X } from 'lucide-react'
+import { Download, ExternalLink, Maximize, Minus, Plus, X } from 'lucide-react'
 import { type PointerEvent, type WheelEvent, useRef, useState } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -18,9 +18,9 @@ const initialView: View = { scale: MIN_ZOOM, x: 0, y: 0 }
 
 const barButton = 'text-on-overlay hover:bg-on-overlay/15 hover:text-on-overlay'
 
-// Imagem da conversa: a miniatura abre o visualizador por cima da tela, com zoom
-// pela roda e pelos botões, arrastar quando ampliada e o original em nova guia.
-export function ImageViewer({ src }: { src: string }) {
+type ImageDownload = { href: string; name: string }
+
+export function ImageViewer({ src, download }: { src: string; download?: ImageDownload }) {
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<View>(initialView)
   const [dragging, setDragging] = useState(false)
@@ -61,22 +61,36 @@ export function ImageViewer({ src }: { src: string }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitive.Trigger
-        render={
-          <button
-            type="button"
-            aria-label="Ampliar imagem"
-            className="cursor-zoom-in rounded-(--radius-8)"
+      <div className="relative inline-flex max-w-full">
+        <DialogPrimitive.Trigger
+          render={
+            <button
+              type="button"
+              aria-label="Ampliar imagem"
+              className="cursor-zoom-in rounded-(--radius-8)"
+            />
+          }
+        >
+          <img
+            src={src}
+            alt="Imagem"
+            loading="lazy"
+            className="max-h-72 max-w-full rounded-(--radius-8) border border-line-soft bg-muted object-contain"
           />
-        }
-      >
-        <img
-          src={src}
-          alt="Imagem"
-          loading="lazy"
-          className="max-h-72 max-w-full rounded-(--radius-8) border border-line-soft bg-muted object-contain"
-        />
-      </DialogPrimitive.Trigger>
+        </DialogPrimitive.Trigger>
+        {download && (
+          <a
+            href={download.href}
+            download={download.name}
+            title={download.name}
+            aria-label={`Baixar ${download.name}`}
+            className="absolute right-2 bottom-2 inline-flex h-8 items-center gap-1.5 rounded-full bg-(--overlay)/80 px-2.5 text-[calc(12.5px*var(--text-scale))] font-medium text-on-overlay shadow-(--shadow) backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:h-11 max-md:px-3"
+          >
+            <Download strokeWidth={1.7} className="size-[15px]" aria-hidden />
+            Baixar
+          </a>
+        )}
+      </div>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-(--overlay)" />
         <DialogPrimitive.Popup
@@ -133,7 +147,7 @@ export function ImageViewer({ src }: { src: string }) {
               <X strokeWidth={1.7} />
             </DialogClose>
           </div>
-          {/* Clique na área vazia fecha; na imagem, não. */}
+
           <div
             className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-6"
             onClick={(event) => {
@@ -168,7 +182,6 @@ export function ImageViewer({ src }: { src: string }) {
   )
 }
 
-// Zoom limitado a 100%-500%; ao voltar a 100% a imagem recentraliza.
 function zoomTo(view: View, next: number): View {
   const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
   return scale === MIN_ZOOM ? initialView : { ...view, scale }

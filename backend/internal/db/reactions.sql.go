@@ -25,8 +25,6 @@ type GetMessageReactionRow struct {
 	ReactedAt time.Time
 }
 
-// Current state of a side, with the time of its last change. No row: never
-// reacted.
 func (q *Queries) GetMessageReaction(ctx context.Context, arg GetMessageReactionParams) (GetMessageReactionRow, error) {
 	row := q.db.QueryRow(ctx, getMessageReaction, arg.MessageID, arg.Side)
 	var i GetMessageReactionRow
@@ -44,7 +42,6 @@ type GetMessageReactionEmojiParams struct {
 	Side      ReactionSide
 }
 
-// Reaction a side shows now: null when it was removed. No row: never reacted.
 func (q *Queries) GetMessageReactionEmoji(ctx context.Context, arg GetMessageReactionEmojiParams) (*string, error) {
 	row := q.db.QueryRow(ctx, getMessageReactionEmoji, arg.MessageID, arg.Side)
 	var emoji *string
@@ -67,7 +64,6 @@ type GetMessageRefByExternalIDRow struct {
 	TicketID int64
 }
 
-// Message a reaction points to, found by the provider ID in the sector.
 func (q *Queries) GetMessageRefByExternalID(ctx context.Context, arg GetMessageRefByExternalIDParams) (GetMessageRefByExternalIDRow, error) {
 	row := q.db.QueryRow(ctx, getMessageRefByExternalID, arg.SectorID, arg.ExternalMessageID)
 	var i GetMessageRefByExternalIDRow
@@ -90,10 +86,6 @@ type RemoveMessageReactionParams struct {
 	ReactedAt time.Time
 }
 
-// Removes the reaction of a side but keeps the time of the removal, so that an
-// older event delivered again does not bring the reaction back. A removal that
-// arrives before any reaction is recorded too. An older removal changes
-// nothing, and the same one delivered again neither.
 func (q *Queries) RemoveMessageReaction(ctx context.Context, arg RemoveMessageReactionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, removeMessageReaction, arg.MessageID, arg.Side, arg.ReactedAt)
 	if err != nil {
@@ -123,9 +115,6 @@ type UpsertMessageReactionParams struct {
 	ReactedAt time.Time
 }
 
-// Sets the current reaction of a side. An event older than the last change of
-// the side (a reaction or a removal) changes nothing, and neither does the same
-// event delivered again. A removal at the same time as a reaction wins over it.
 func (q *Queries) UpsertMessageReaction(ctx context.Context, arg UpsertMessageReactionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, upsertMessageReaction,
 		arg.MessageID,

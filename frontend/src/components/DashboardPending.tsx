@@ -14,10 +14,6 @@ import {
 import { useDashboardPending } from '@/lib/dashboard'
 import { formatIdleTime } from '@/lib/format'
 
-// O quadro Pendentes do Dashboard: quantos chamados estão parados agora e os 10 há mais tempo,
-// cada linha abrindo o chamado em Chamados e o "Ver todos" a aba Pendentes (spec #332, #342).
-// O período dos números não muda o quadro; o setor, sim. Sem dados não há quantidade nem "Nenhum
-// chamado pendente": quem não carregou vê o aviso do erro, como nas listas ao vivo.
 export function DashboardPending({
   sectorId,
   showSector,

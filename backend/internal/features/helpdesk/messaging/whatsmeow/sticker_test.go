@@ -15,7 +15,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
-// downloads answers a media download without the WhatsApp connection.
 type downloads struct {
 	data []byte
 	err  error
@@ -25,9 +24,6 @@ func (d downloads) Download(context.Context, whatsmeow.DownloadableMessage) ([]b
 	return d.data, d.err
 }
 
-// A received sticker becomes an image message with the downloaded webp file;
-// a Lottie sticker, which is not an image, stays the notice of an unsupported
-// message. Not parallel: New sets package globals.
 func TestStickerBecomesImageMessage(t *testing.T) {
 	a, rec, logs := newTestAdapter(t)
 	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
@@ -57,7 +53,6 @@ func TestStickerBecomesImageMessage(t *testing.T) {
 		t.Fatalf("message = %#v\nwant %#v", got.Message, want)
 	}
 
-	// A Lottie sticker is not an image: it stays unsupported, without download.
 	before := logs.String()
 	rec.reset()
 	lottie := &waE2E.StickerMessage{IsLottie: proto.Bool(true), Mimetype: proto.String("application/was")}
@@ -70,16 +65,12 @@ func TestStickerBecomesImageMessage(t *testing.T) {
 	if !ok || gotLottie.Message.Type != messaging.TypeUnsupported || gotLottie.Message.Media != nil {
 		t.Fatalf("lottie event = %#v", rec.events[0])
 	}
-	// The notice names the field the message came in, as it did for every
-	// sticker before one became an image message.
 	notice := strings.TrimPrefix(logs.String(), before)
 	if !strings.Contains(notice, "whatsapp message unsupported") || !strings.Contains(notice, "fields=stickerMessage") {
 		t.Fatalf("lottie log = %q, want the unsupported notice with fields=stickerMessage", notice)
 	}
 }
 
-// A sticker received above the download limit becomes media_unavailable, like
-// the other media.
 func TestStickerAboveTheLimitBecomesMediaUnavailable(t *testing.T) {
 	a, rec, _ := newTestAdapter(t)
 	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
@@ -101,9 +92,6 @@ func TestStickerAboveTheLimitBecomesMediaUnavailable(t *testing.T) {
 	}
 }
 
-// The size limit is checked before the download; a download that fails on its
-// own still ends as media_unavailable, through the retries, like the other
-// media.
 func TestStickerDownloadFailureBecomesMediaUnavailable(t *testing.T) {
 	a, rec, _ := newTestAdapter(t)
 	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
@@ -125,11 +113,7 @@ func TestStickerDownloadFailureBecomesMediaUnavailable(t *testing.T) {
 	}
 }
 
-// The citation of a sticker carries the type and no text, received and sent,
-// and the reply to it goes with the StickerMessage in the context, without
-// media.
 func TestStickerIsQuotedWithoutText(t *testing.T) {
-	// A customer citing a sticker.
 	quoting := incoming("Q-STK", false, time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC),
 		&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 			Text: proto.String("Essa mesmo?"),
@@ -144,8 +128,6 @@ func TestStickerIsQuotedWithoutText(t *testing.T) {
 		t.Fatalf("quote = %#v, want %#v", q, want)
 	}
 
-	// The reply of the sector citing a sticker: the context carries a
-	// StickerMessage, without media.
 	ctx := replyContext(nil, contactChat, &messaging.Quote{
 		ExternalMessageID: "STK-1",
 		Snippet:           &messaging.QuoteSnippet{Type: messaging.TypeSticker},
@@ -153,7 +135,6 @@ func TestStickerIsQuotedWithoutText(t *testing.T) {
 	if ctx.GetStanzaID() != "STK-1" || ctx.GetQuotedMessage().GetStickerMessage() == nil {
 		t.Fatalf("reply context = %v", ctx)
 	}
-	// The sticker read back from the timeout is the snippet it came from.
 	if sn := snippet(ctx.GetQuotedMessage()); !reflect.DeepEqual(sn, &messaging.QuoteSnippet{Type: messaging.TypeSticker}) {
 		t.Fatalf("snippet of the quoted sticker = %+v", sn)
 	}

@@ -10,27 +10,20 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// msgSectorForbidden is the refusal of a ticket or route of another sector,
-// shared by the conversation routes and the Tentar de novo of the launch.
 const msgSectorForbidden = "Você não tem acesso a este setor."
 
 type ticketContactResponse struct {
-	ID         int64   `json:"id"`
-	Name       string  `json:"name"`
-	Phone      *string `json:"phone"`
-	Registered bool    `json:"registered"`
-	// PhotoVersion changes when the contact photo changes; the screens build
-	// the image address with it so they do not show the stale photo from the
-	// cache. Null when the contact has no photo (spec #482).
+	ID           int64   `json:"id"`
+	Name         string  `json:"name"`
+	Phone        *string `json:"phone"`
+	Registered   bool    `json:"registered"`
 	PhotoVersion *string `json:"photoVersion"`
 }
 
-// urlTicketID parses the ticket ID of the route; on failure it answers 404.
 func urlTicketID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return httpx.URLID(w, r, "ticketID", "Chamado não encontrado.")
 }
 
-// ticketError answers the errors shared by the conversation routes.
 func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error) {
 	var notSent helpdesk.ReactionNotSentError
 	var notChangeable helpdesk.NotChangeableError
@@ -84,8 +77,6 @@ func (h *Handler) ticketError(w http.ResponseWriter, r *http.Request, err error)
 	}
 }
 
-// closingError answers the errors of the closing form, shared by the
-// closing, the transfer between sectors and the correction.
 func (h *Handler) closingError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, helpdesk.ErrIncompleteClosing):
@@ -101,9 +92,6 @@ func (h *Handler) closingError(w http.ResponseWriter, r *http.Request, err error
 	}
 }
 
-// withThousandsSeparator writes a number the way the texts of the app write it
-// (10.000), so the refusal texts follow the limit of the rule instead of
-// repeating the number.
 func withThousandsSeparator(n int) string {
 	digits := strconv.Itoa(n)
 	var b strings.Builder

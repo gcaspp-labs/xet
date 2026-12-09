@@ -69,7 +69,6 @@ func TestSectorConstraints(t *testing.T) {
 		})
 	}
 
-	// O telefone é opcional, único quando preenchido e somente dígitos.
 	rh, err := q.CreateSector(ctx, db.CreateSectorParams{Name: "RH", Provider: "whatsmeow"})
 	if err != nil {
 		t.Fatal(err)

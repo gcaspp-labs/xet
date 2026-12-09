@@ -15,8 +15,6 @@ func (e *testEnv) markRead(ticketID int64, token string) response {
 	return e.Do(http.MethodPost, fmt.Sprintf("/api/tickets/%d/read", ticketID), token, nil)
 }
 
-// unreadOf returns the unread count of the ticket in the list of the sector,
-// where "Meus chamados" and the queue come from.
 func (e *testEnv) unreadOf(sectorID, ticketID int64, token string) int {
 	e.T.Helper()
 	for _, item := range e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", sectorID), token) {
@@ -32,8 +30,6 @@ func (e *testEnv) unreadOf(sectorID, ticketID int64, token string) int {
 	return 0
 }
 
-// readAtOf returns the reading instant of the ticket as the list of the sector
-// sends it to the interface.
 func (e *testEnv) readAtOf(sectorID, ticketID int64, token string) string {
 	e.T.Helper()
 	for _, item := range e.DoList(http.MethodGet, fmt.Sprintf("/api/sectors/%d/tickets", sectorID), token) {
@@ -49,7 +45,6 @@ func (e *testEnv) readAtOf(sectorID, ticketID int64, token string) string {
 	return ""
 }
 
-// readAt returns assignee_read_at of the ticket.
 func (e *testEnv) readAt(ticketID int64) *time.Time {
 	e.T.Helper()
 	var at *time.Time
@@ -69,14 +64,11 @@ func (e *testEnv) backdateCreatedAt(messageID int64, ago time.Duration) {
 
 const unreadContact = "5511988887777@s.whatsapp.net"
 
-// Cada mensagem recebida do cliente conta uma vez, de qualquer tipo; o que sai
-// pelo XET ou pelo celular do setor, e as reações, edições e exclusões, não contam.
 func TestUnreadCountsOnlyReceivedCustomerMessages(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
 
-	// Na fila não há não lidas: o responsável ainda não existe.
 	if got := e.unreadOf(c.sector.ID, c.ticket.ID, c.biaToken); got != 0 {
 		t.Fatalf("queued ticket unread = %d", got)
 	}
@@ -112,13 +104,10 @@ func TestUnreadCountsOnlyReceivedCustomerMessages(t *testing.T) {
 		t.Fatalf("unread after the unavailable media = %d", got)
 	}
 
-	// Mensagem enviada pelo XET não conta.
 	if resp := e.sendText(c.ticket.ID, c.anaToken, requestA, "Já estou verificando."); resp.Status != http.StatusOK {
 		t.Fatalf("send: status %d, body %v", resp.Status, resp.Body)
 	}
-	// Nem a enviada pelo celular do setor, fora do sistema.
 	e.sendOutside(c.sector.ID, text("OUT-1", unreadContact, "5511988887777", "Enviada pelo celular"))
-	// Nem a reação, a edição e a exclusão do cliente.
 	e.react(c.sector.ID, "IN-TEXT", "👍", time.Now())
 	e.edit(c.sector.ID, "EDIT-1", "IN-TEXT", "Oi, preciso de ajuda hoje", time.Now())
 	e.revoke(c.sector.ID, "REV-1", "IN-TEXT", false, time.Now())
@@ -126,7 +115,6 @@ func TestUnreadCountsOnlyReceivedCustomerMessages(t *testing.T) {
 		t.Fatalf("unread after what is not a received message = %d", got)
 	}
 
-	// A leitura do responsável zera.
 	if resp := e.markRead(c.ticket.ID, c.anaToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("mark read: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -135,8 +123,6 @@ func TestUnreadCountsOnlyReceivedCustomerMessages(t *testing.T) {
 	}
 }
 
-// Marcar como lido só muda para o responsável atual do chamado em atendimento;
-// para os demais responde sucesso sem mudar nada.
 func TestMarkReadOnlyForTheCurrentAssignee(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -148,7 +134,6 @@ func TestMarkReadOnlyForTheCurrentAssignee(t *testing.T) {
 	}
 	before := e.readAt(c.ticket.ID)
 
-	// Outro atendente do setor, a supervisão e o administrador: sucesso sem mudar nada.
 	for name, token := range map[string]string{
 		"another agent": c.biaToken, "supervisor": c.supToken, "admin": c.adminToken,
 	} {
@@ -163,7 +148,6 @@ func TestMarkReadOnlyForTheCurrentAssignee(t *testing.T) {
 		}
 	}
 
-	// O responsável zera; repetir é sucesso e não muda de novo.
 	if resp := e.markRead(c.ticket.ID, c.anaToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("assignee: status %d, body %v", resp.Status, resp.Body)
 	}
@@ -179,7 +163,6 @@ func TestMarkReadOnlyForTheCurrentAssignee(t *testing.T) {
 	}
 	read = e.readAt(c.ticket.ID)
 
-	// Chamado encerrado: sucesso sem mudar nada.
 	e.closeTicket(c.ticket.ID, c.ana.ID, e.Organization(c.supToken, "Prefeitura", ""))
 	if resp := e.markRead(c.ticket.ID, c.anaToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("closed ticket: status %d, body %v", resp.Status, resp.Body)
@@ -188,7 +171,6 @@ func TestMarkReadOnlyForTheCurrentAssignee(t *testing.T) {
 		t.Fatalf("closed ticket moved the reading from %v to %v", read, got)
 	}
 
-	// Quem não vê o chamado não o marca como lido, e um chamado inexistente não é encontrado.
 	if resp := e.markRead(c.ticket.ID, c.rhToken); resp.Status != http.StatusForbidden {
 		t.Fatalf("agent of another sector: status %d", resp.Status)
 	}
@@ -200,13 +182,10 @@ func TestMarkReadOnlyForTheCurrentAssignee(t *testing.T) {
 	}
 }
 
-// A leitura recomeça quando o chamado é assumido, recebido por transferência ou
-// criado pelo atendente, e é limpa ao devolver à fila.
 func TestReadingRestartsWhenTheTicketIsTaken(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
 	e := c.e
-	// O chamado já tem a mensagem do cliente que o abriu, mas a fila não tem não lidas.
 	c.assign()
 	if got := e.unreadOf(c.sector.ID, c.ticket.ID, c.biaToken); got != 0 {
 		t.Fatalf("unread after assigning = %d", got)
@@ -216,7 +195,6 @@ func TestReadingRestartsWhenTheTicketIsTaken(t *testing.T) {
 		t.Fatalf("unread before the transfer = %d", got)
 	}
 
-	// A transferência entre atendentes recomeça a contagem para quem recebe.
 	bia := e.userID("bia@exemplo.com")
 	if resp := e.transfer(c.ticket.ID, bia, c.anaToken); resp.Status != http.StatusOK {
 		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
@@ -229,7 +207,6 @@ func TestReadingRestartsWhenTheTicketIsTaken(t *testing.T) {
 		t.Fatalf("unread under the new assignee = %d", got)
 	}
 
-	// Devolver à fila limpa a leitura, e quem assume de novo começa sem não lidas.
 	biaToken := e.Login("bia@exemplo.com", testPassword)
 	if resp := e.returnToQueue(c.ticket.ID, biaToken); resp.Status != http.StatusOK {
 		t.Fatalf("return: status %d, body %v", resp.Status, resp.Body)
@@ -245,8 +222,6 @@ func TestReadingRestartsWhenTheTicketIsTaken(t *testing.T) {
 		t.Fatalf("unread after assigning again = %d", got)
 	}
 
-	// Chamado iniciado pelo atendente nasce sem não lidas, mesmo com mensagem
-	// recebida antes do início gravada no chamado.
 	org := e.Organization(c.supToken, "Prefeitura de Santos", "")
 	carla := e.Contact(c.anaToken, "Carla Souza", "5513988881111", org, c.sector.ID)
 	resp := e.startConversation(c.sector.ID, carla, c.anaToken, requestC, "Bom dia, Carla.")
@@ -269,7 +244,6 @@ func TestReadingRestartsWhenTheTicketIsTaken(t *testing.T) {
 	}
 }
 
-// A quantidade usa o horário de gravação no servidor e a leitura só avança.
 func TestUnreadUsesTheServerTimeAndOnlyMovesForward(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -280,8 +254,6 @@ func TestUnreadUsesTheServerTimeAndOnlyMovesForward(t *testing.T) {
 		t.Fatalf("unread = %d", got)
 	}
 
-	// O relógio do celular não interfere: a mensagem foi gravada no servidor
-	// antes da leitura, mesmo com o horário do WhatsApp no futuro.
 	received := e.messages(c.ticket.ID)
 	message := received[len(received)-1]
 	e.backdateCreatedAt(message.ID, time.Hour)
@@ -293,7 +265,6 @@ func TestUnreadUsesTheServerTimeAndOnlyMovesForward(t *testing.T) {
 		t.Fatalf("unread of a message recorded before the reading = %d", got)
 	}
 
-	// Uma leitura posterior no relógio do servidor não volta o valor gravado.
 	future := time.Now().Add(time.Hour).Truncate(time.Microsecond)
 	if _, err := e.Pool.Exec(t.Context(), "update tickets set assignee_read_at = $2 where id = $1", c.ticket.ID, future); err != nil {
 		t.Fatal(err)
@@ -310,9 +281,6 @@ func TestUnreadUsesTheServerTimeAndOnlyMovesForward(t *testing.T) {
 	}
 }
 
-// A mensagem gravada por uma transação que já estava aberta quando a leitura
-// foi feita, mas que só gravou depois dela, conta como não lida: o marco é o
-// instante da gravação (clock_timestamp()), não o início da transação.
 func TestUnreadCountsTheMessageRecordedAfterTheRead(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -325,7 +293,6 @@ func TestUnreadCountsTheMessageRecordedAfterTheRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// A transação do recebimento já começou, com o now() dela anterior à leitura.
 	var started time.Time
 	if err := tx.QueryRow(ctx, "select now()").Scan(&started); err != nil {
 		t.Fatal(err)
@@ -333,7 +300,6 @@ func TestUnreadCountsTheMessageRecordedAfterTheRead(t *testing.T) {
 	if resp := e.markRead(c.ticket.ID, c.anaToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("mark read: status %d", resp.Status)
 	}
-	// A mensagem só é gravada depois da leitura.
 	if _, err := tx.Exec(ctx, `
 		insert into messages (ticket_id, sector_id, contact_id, direction, origin, type, body, status, sent_at)
 		values ($1, $2, $3, 'inbound', 'customer', 'text', 'Oi', 'sent', clock_timestamp())`,
@@ -351,7 +317,6 @@ func TestUnreadCountsTheMessageRecordedAfterTheRead(t *testing.T) {
 	}
 }
 
-// Marcar como lido avisa o setor, para as outras abas do mesmo usuário recarregarem.
 func TestMarkReadPublishesTheTicketEvent(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -368,9 +333,6 @@ func TestMarkReadPublishesTheTicketEvent(t *testing.T) {
 	}
 }
 
-// A lista traz o instante da leitura do responsável, que a interface usa para
-// separar a mensagem que chega depois de uma leitura feita noutro aparelho
-// (#392).
 func TestListCarriesTheReadingInstant(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
@@ -385,7 +347,6 @@ func TestListCarriesTheReadingInstant(t *testing.T) {
 		t.Fatalf("readAt in the list = %v, in the database = %v", listed, stored)
 	}
 
-	// Ler noutro aparelho é só a ação da API: a lista seguinte já traz o instante novo.
 	if resp := e.markRead(c.ticket.ID, c.anaToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("mark read: status %d", resp.Status)
 	}

@@ -104,7 +104,6 @@ function OrganizationSheet({
     ),
   )
 
-  // A consulta só preenche o formulário: nada é salvo sem a confirmação de quem cadastra.
   const onLookup = () => {
     const cnpj = normalizeCnpj(getValues('cnpj'))
     if (!isValidCnpj(cnpj)) {
@@ -187,7 +186,7 @@ function OrganizationSheet({
         />
         <FieldError errors={[errors.municipality]} />
       </Field>
-      {/* No fim do formulário: é um detalhe do de-para, que pode ser preenchido depois. */}
+
       <Field data-invalid={!!errors.legacyCode}>
         <FieldLabel htmlFor="organization-legacy">Código no legado</FieldLabel>
         <Input
@@ -207,10 +206,7 @@ function OrganizationSheet({
 
 export default function OrganizationsPage() {
   const { data: user } = useCurrentUser()
-  // Órgãos são cadastrados por supervisores e administradores; o backend também recusa.
   const canEdit = user?.role === 'supervisor' || user?.role === 'admin'
-  // Busca, página e ordem ficam no endereço (?busca=, ?pagina=, ?ordem=, ?direcao=):
-  // reabrir o link devolve a mesma lista; mudar a busca volta à página 1.
   const { params, update } = useQueryState()
   const query = params.get('busca') ?? ''
   const setQuery = (value: string) =>
@@ -225,7 +221,6 @@ export default function OrganizationsPage() {
   const organizations = data?.items
   const served = data && !isPlaceholderData ? data.page : undefined
   const { correctPage } = list
-  // Página além da última: o servidor devolve a última, e o endereço acompanha.
   useEffect(() => {
     if (served !== undefined) {
       correctPage(served)
@@ -233,7 +228,6 @@ export default function OrganizationsPage() {
   }, [served, correctPage])
   const [editing, setEditing] = useState<Organization | null>(null)
   const [open, setOpen] = useState(false)
-  // Nova chave a cada abertura: o formulário começa sempre limpo.
   const [sheetKey, setSheetKey] = useState(0)
   const history = useHistoryTarget()
 

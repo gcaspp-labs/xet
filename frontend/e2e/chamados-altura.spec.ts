@@ -7,9 +7,6 @@ import {
 } from '@playwright/test'
 import { admin, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
-// Altura da janela na tela Chamados: a página não rola, só as listas e o histórico. As medidas
-// usam papéis, nomes acessíveis e posições, nunca nomes de classes CSS.
-
 type Ticket = { id: number; status: string; contact: { name: string } }
 
 async function receive(page: Page, sectorId: number, phone: string, name: string, body: string) {
@@ -24,7 +21,6 @@ async function receive(page: Page, sectorId: number, phone: string, name: string
   expect(response.ok()).toBeTruthy()
 }
 
-// Muitos chamados na fila e em atendimento, e um chamado com histórico longo.
 async function seedBusySector(page: Page, sectorId: number) {
   const { id } = unique()
   for (let i = 0; i < 14; i++) {
@@ -42,7 +38,6 @@ async function seedBusySector(page: Page, sectorId: number) {
   }
   const list = await page.request.get(`/api/sectors/${sectorId}/tickets`)
   const tickets = (await list.json()) as Ticket[]
-  // Assume 14 dos chamados (o longo entre eles); o resto fica na fila.
   const own = tickets.filter((ticket) => ticket.contact.name !== `Cliente ${id} 13`).slice(0, 14)
   for (const ticket of own) {
     const assigned = await page.request.post(`/api/tickets/${ticket.id}/assign`)
@@ -68,8 +63,6 @@ async function expectInViewport(page: Page, locator: Locator) {
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height)
 }
 
-// A área que rola é o elemento mais próximo (ele mesmo ou um ancestral) com rolagem vertical pelo
-// estilo calculado, sem depender de nomes de classes.
 async function scrollerOf(locator: Locator) {
   const handle = await locator.evaluateHandle((element) => {
     for (let node: Element | null = element; node; node = node.parentElement) {
@@ -83,8 +76,6 @@ async function scrollerOf(locator: Locator) {
   return element as ElementHandle<HTMLElement>
 }
 
-// A área em volta de `inside` rola sozinha: tem conteúdo além do espaço e o último item é
-// alcançável sem deslocar a página.
 async function expectScrollsAlone(page: Page, inside: Locator, last: Locator) {
   const scroller = await scrollerOf(inside)
   const overflows = await scroller.evaluate(
@@ -98,7 +89,6 @@ async function expectScrollsAlone(page: Page, inside: Locator, last: Locator) {
   expect(await pageScrolls(page)).toBe(false)
 }
 
-// Enche a fila do setor com chamados além da altura da janela.
 async function seedLongQueue(page: Page, sectorId: number) {
   const { id } = unique()
   for (let i = 0; i < 16; i++) {
@@ -135,7 +125,6 @@ test.describe('desktop 1440×900', () => {
     const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
     await expect(conversation).toContainText('Mensagem número 39 do histórico')
     const header = page.getByRole('heading', { level: 1 }).locator('xpath=ancestor::header[1]')
-    // O cabeçalho (com o seletor Setor) cabe em uma linha e nada passa da janela.
     expect((await header.boundingBox())!.height).toBeLessThan(100)
     expect(await pageScrolls(page)).toBe(false)
     await expectInViewport(page, page.getByRole('textbox', { name: 'Mensagem' }))
@@ -160,7 +149,6 @@ test.describe('desktop 1440×900', () => {
     expect(await pageScrolls(page)).toBe(false)
     await expectScrollsAlone(page, mine, mine.getByRole('link').last())
     await expect(page.getByText('Selecione um atendimento')).toBeVisible()
-    // Com um bloco por coluna, o estado vazio não aponta lado nenhum.
     await expect(page.getByText(/esquerda|direita/)).toHaveCount(0)
   })
 
@@ -222,8 +210,6 @@ test.describe('1024×768', () => {
 })
 
 test.describe('conexão em tempo real interrompida', () => {
-  // Derruba o WebSocket e mantém a API: depois da primeira conexão, cada nova tentativa fecha
-  // logo. O aviso de reconexão ocupa altura acima da tela Chamados.
   async function dropRealtime(page: Page) {
     const sockets: WebSocketRoute[] = []
     let dropped = false
@@ -282,7 +268,6 @@ test.describe('celular 390×844', () => {
     await expect(conversation).toContainText('Mensagem número 39 do histórico')
     expect(await pageScrolls(page)).toBe(false)
     await expectInViewport(page, page.getByRole('textbox', { name: 'Mensagem' }))
-    // A barra do topo continua visível.
     await expectInViewport(
       page,
       page.getByRole('banner').first().getByRole('button', { name: 'Abrir menu' }),
@@ -311,7 +296,6 @@ test.describe('celular 390×844', () => {
     const { agent } = await seedSector(baseURL!)
     await signIn(page, agent, userPassword)
     await page.goto('/chamados')
-    // Sem chamado aberto o bloco inicial é Meus.
     const selector = page.getByRole('tablist', { name: 'Mostrar' })
     await expect(selector.getByRole('tab', { name: /^Meus/ })).toHaveAttribute(
       'aria-selected',
@@ -321,7 +305,6 @@ test.describe('celular 390×844', () => {
       page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' }),
     ).toBeHidden()
     await expect(page.getByText('Você não tem atendimentos ativos.')).toBeVisible()
-    // O estado vazio fica em Conversa e, com um bloco só na tela, não aponta lado nenhum.
     await selector.getByRole('tab', { name: 'Conversa' }).click()
     await expect(page.getByText('Sem atendimentos disponíveis')).toBeVisible()
     await expect(page.getByText('Assuma um chamado na Fila.')).toBeVisible()
@@ -368,7 +351,6 @@ test.describe('seletor abaixo de xl com chamados', () => {
     const mine = page.getByRole('navigation', { name: 'Meus chamados' })
     await expect(mine).toBeVisible()
     await expect(conversation).toBeHidden()
-    // O chamado já aberto também leva para Conversa.
     await mine.getByRole('link', { name: /Segundo/ }).click()
     await expect(selector.getByRole('tab', { name: 'Conversa' })).toHaveAttribute(
       'aria-selected',

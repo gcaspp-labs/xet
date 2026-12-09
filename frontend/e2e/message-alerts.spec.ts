@@ -26,11 +26,8 @@ declare global {
   }
 }
 
-// O headless shell, padrão do Playwright, responde sempre "denied" em Notification.permission,
-// mesmo com a permissão concedida. O Chromium completo respeita a permissão.
 test.use({ channel: 'chromium' })
 
-// Mensagem do cliente pelo adaptador falso. O mesmo telefone é sempre o mesmo chamado.
 async function receive(
   request: APIRequestContext,
   sectorId: number,
@@ -60,15 +57,12 @@ async function connectedSector(baseURL: string, request: APIRequestContext) {
   return seed
 }
 
-// A ordem importa: o socket é instrumentado antes de qualquer navegação, e a tela só é usada
-// depois que a fila carregou e o socket abriu.
 async function signInWhenLive(page: Page, email: string, password: string, sectorId: number) {
   await trackSocket(page)
   await signIn(page, email, password)
   await openWhenLive(page, sectorId)
 }
 
-// Registra as notificações, o som e o foco, e deixa o teste dizer se a aba está em segundo plano.
 async function spyOnAlerts(page: Page) {
   await page.addInitScript(() => {
     window.__alerts = { notifications: [], beeps: 0, focuses: 0 }
@@ -130,7 +124,6 @@ async function setOption(page: Page, name: string, checked: boolean) {
 const browserOption = 'Notificação do navegador'
 const soundOption = 'Som'
 
-// Item de um contato em "Meus chamados".
 function mineItem(page: Page, contactName: string) {
   return page
     .getByRole('navigation', { name: 'Meus chamados' })
@@ -150,8 +143,6 @@ async function backToList(page: Page) {
   await expect(page).toHaveURL(/\/chamados$/)
 }
 
-// Chaves da leitura do chamado no armazenamento (spec #310): a reserva usa o momento da leitura
-// que vem do servidor, então não deve sobrar nenhuma (#392).
 const readKeys = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('alerts.read.')))
 
@@ -162,8 +153,6 @@ const readCall = (page: Page, ticketId: number) =>
       new URL(response.url()).pathname === `/api/tickets/${ticketId}/read`,
   )
 
-// Instante em que cada reserva de mensagem do chamado foi criada. A chave muda com a leitura e com
-// a quantidade de não lidas; o valor é o momento da reserva, que vale 10 s.
 const messageClaims = (page: Page, ticketId: number) =>
   page.evaluate((id) => {
     const prefix = `alerts.claims.message.${id}.`
@@ -172,7 +161,6 @@ const messageClaims = (page: Page, ticketId: number) =>
       .map((key) => Number(localStorage.getItem(key)))
   }, ticketId)
 
-// A interação com a página é o que libera o som no navegador.
 async function allowSound(page: Page) {
   await page.locator('body').click({ position: { x: 1, y: 1 } })
 }
@@ -195,12 +183,10 @@ test('mensagem num chamado meu toca o som e, com a aba em segundo plano, notific
   const ticketId = await assume(page, contactName)
   await backToList(page)
 
-  // Aba visível: toca o som, sem notificação.
   await receive(request, sector.id, phone, contactName, 'Chegou com a aba visível')
   await expect.poll(() => beeps(page)).toBe(1)
   expect(await notified(page)).toEqual([])
 
-  // Aba em segundo plano: notifica com o nome do contato, sem o texto da mensagem.
   await setHidden(page, true)
   await receive(request, sector.id, phone, contactName, 'Texto sigiloso da mensagem nova')
   await expect.poll(() => notified(page)).toEqual([contactName])
@@ -237,7 +223,6 @@ test('chamado aberto com a aba visível não toca nem notifica', async ({
   await setOption(page, browserOption, true)
   const ticketId = await assume(page, contactName)
 
-  // A tela marca como lido ao receber a mensagem com o chamado aberto e visível.
   const read = readCall(page, ticketId)
   await receive(request, sector.id, phone, contactName, 'Chegou agora')
   await read
@@ -257,7 +242,6 @@ test('opções desligadas não tocam nem notificam', async ({ page, context, req
   await assume(page, contactName)
   await backToList(page)
 
-  // O contador prova que a carga foi comparada; sem as opções, o único efeito é visual.
   await receive(request, sector.id, phone, contactName, 'Chegou desligado')
   await expect(mineItem(page, contactName).getByTestId('unread-count')).toHaveText('1')
   expect(await beeps(page)).toBe(0)
@@ -309,7 +293,6 @@ test('duas abas dão um só som e uma só notificação, e mensagens seguidas al
   await expect.poll(allBeeps).toBe(1)
   await expect.poll(async () => (await allNotified()).length).toBe(1)
 
-  // Segunda mensagem no mesmo chamado: outra chave de reserva, outro alerta.
   await receive(request, sector.id, phone, contactName, 'Outra mensagem')
   await expect.poll(allBeeps).toBe(2)
   await expect.poll(async () => (await allNotified()).length).toBe(2)
@@ -338,34 +321,25 @@ test('mensagem que chega logo depois de ler o chamado ainda alerta', async ({
   await allowSound(page)
   await setHidden(page, true)
 
-  // A primeira mensagem alerta e deixa a reserva guardada por 10 s. O instante lido é o da
-  // reserva, não o de depois do alerta: é dele que os 10 s contam.
   await receive(request, sector.id, phone, contactName, 'Mensagem que alerta')
   await expect.poll(() => beeps(page)).toBe(1)
   await expect.poll(() => notified(page)).toEqual([contactName])
   const [firstClaim] = await messageClaims(page, ticketId)
   expect(firstClaim).toBeGreaterThan(0)
 
-  // A pessoa volta à aba, lê o chamado (as não lidas voltam a zero) e a aba fica em segundo plano.
   await setHidden(page, false)
   const read = readCall(page, ticketId)
   await mineItem(page, contactName).click()
   await read
   await backToList(page)
   await expect(mineItem(page, contactName).getByTestId('unread-count')).toHaveCount(0)
-  // A reserva usa o momento da leitura que vem do servidor: não sobra chave de leitura no
-  // armazenamento para acumular (#392).
   expect(await readKeys(page)).toEqual([])
   await setHidden(page, true)
 
-  // Outra mensagem chega dentro da reserva, com a mesma quantidade de não lidas (1). A leitura
-  // muda a chave: a mensagem é outra e alerta de novo, sem ser confundida com a que a pessoa leu.
   await receive(request, sector.id, phone, contactName, 'Chegou depois da leitura')
   await expect.poll(() => beeps(page)).toBe(2)
   await expect.poll(async () => (await notified(page)).length).toBe(2)
 
-  // As duas reservas são de mensagens diferentes, e a segunda foi criada menos de 10 s depois da
-  // primeira: o alerta não dependeu de a reserva anterior vencer.
   const claims = (await messageClaims(page, ticketId)).sort((a, b) => a - b)
   expect(claims).toHaveLength(2)
   expect(claims[0]).toBe(firstClaim)
@@ -387,8 +361,6 @@ test('mensagem depois de uma leitura feita noutro aparelho ainda alerta', async 
     localStorage.setItem('alerts.browser', 'on')
     localStorage.setItem('alerts.sound', 'on')
   })
-  // O aviso da leitura feita noutro aparelho é descartado, como quando a lista só recarrega na
-  // mensagem seguinte: esta aba não vê as não lidas voltarem a zero.
   let dropping = false
   let watchedId = 0
   await page.routeWebSocket(/\/api\/ws$/, (ws) => {
@@ -408,12 +380,10 @@ test('mensagem depois de uma leitura feita noutro aparelho ainda alerta', async 
   await allowSound(page)
   await setHidden(page, true)
 
-  // A primeira mensagem alerta e deixa a reserva do chamado guardada por 10 s.
   await receive(request, sector.id, phone, contactName, 'Mensagem que alerta')
   await expect.poll(() => beeps(page)).toBe(1)
   await expect.poll(() => notified(page)).toEqual([contactName])
 
-  // A pessoa lê o chamado noutro aparelho: só a API marca a leitura, sem passar por esta aba.
   dropping = true
   const api = await apiRequest.newContext({ baseURL })
   expect(
@@ -422,8 +392,6 @@ test('mensagem depois de uma leitura feita noutro aparelho ainda alerta', async 
   expect((await api.post(`/api/tickets/${watchedId}/read`)).ok()).toBeTruthy()
   await api.dispose()
 
-  // Outra mensagem chega dentro dos 10 s, com a mesma quantidade de não lidas (1). O momento da
-  // leitura na lista é outro: a mensagem alerta de novo, em vez de ser confundida com a anterior.
   dropping = false
   await receive(request, sector.id, phone, contactName, 'Chegou depois da leitura de fora')
   await expect.poll(() => beeps(page)).toBe(2)
@@ -453,9 +421,6 @@ test('resposta do atendente entre as recargas não duplica o alerta da mesma men
   await signIn(page, agent, userPassword)
   const other = await context.newPage()
 
-  // A segunda aba perde os avisos de mudança do chamado até a resposta do atendente: ela só
-  // recarrega a lista depois da resposta, então vê a mensagem nova com a resposta como última
-  // mensagem, como acontece quando a resposta chega entre duas recargas.
   let droppingAnswered = false
   let answeredId = 0
   await other.routeWebSocket(/\/api\/ws$/, (ws) => {
@@ -477,8 +442,6 @@ test('resposta do atendente entre as recargas não duplica o alerta da mesma men
   await backToList(page)
   await assume(page, probeName)
   await backToList(page)
-  // As duas abas já viram os dois chamados em "Meus chamados": a referência de não lidas está
-  // assentada antes da mensagem que o teste manda.
   for (const tab of [page, other]) {
     await expect(mineItem(tab, answeredName)).toBeVisible()
     await expect(mineItem(tab, probeName)).toBeVisible()
@@ -491,13 +454,11 @@ test('resposta do atendente entre as recargas não duplica o alerta da mesma men
   const allBeeps = async () => (await beeps(page)) + (await beeps(other))
   const allNotified = async () => [...(await notified(page)), ...(await notified(other))]
 
-  // A primeira aba alerta; a segunda ainda não viu a lista e não tem o que comparar.
   droppingAnswered = true
   await receive(request, sector.id, answeredPhone, answeredName, 'Mensagem que alerta')
   await expect.poll(() => beeps(page)).toBe(1)
   expect(await beeps(other)).toBe(0)
 
-  // O atendente responde antes de a segunda aba recarregar.
   droppingAnswered = false
   const api = await apiRequest.newContext({ baseURL })
   expect(
@@ -509,14 +470,10 @@ test('resposta do atendente entre as recargas não duplica o alerta da mesma men
   expect(sent.ok()).toBeTruthy()
   await api.dispose()
 
-  // A segunda aba recarrega com a resposta no fim da lista e não alerta de novo pela mesma
-  // mensagem do cliente: a reserva depende das não lidas, não da última mensagem.
   await expect
     .poll(async () => (await mineItem(other, answeredName).textContent()) ?? '')
     .toContain('Resposta do atendente')
 
-  // Uma mensagem no outro chamado prova que a segunda aba alerta a mensagem seguinte. O alerta
-  // dela vem depois da tentativa da resposta, então a contagem já inclui o que veio antes.
   await receive(request, sector.id, probePhone, probeName, 'Mensagem da sonda')
   await expect
     .poll(async () => (await allNotified()).filter((body) => body === probeName).length)
@@ -558,7 +515,6 @@ test('recarregar e reconectar não alertam das não lidas que já existiam', asy
   await expect.poll(() => beeps(page)).toBe(1)
   await expect.poll(() => notified(page)).toEqual([contactName])
 
-  // Recarregar zera os espiões: a mensagem seguinte prova que só ela alerta.
   await openWhenLive(page, sector.id)
   await expect(mineItem(page, contactName).getByTestId('unread-count')).toHaveText('1')
   await allowSound(page)
@@ -566,7 +522,6 @@ test('recarregar e reconectar não alertam das não lidas que já existiam', asy
   await expect.poll(() => beeps(page)).toBe(1)
   await expect.poll(() => notified(page)).toEqual([contactName])
 
-  // Reconectar também não repete as não lidas que já estavam na lista.
   await expect.poll(() => sockets.length).toBeGreaterThan(0)
   const opened = sockets.length
   const refetched = page.waitForResponse(
@@ -639,14 +594,12 @@ test('administrador responsável vê o contador, sem som, notificação nem soma
   await backToList(page)
   await setHidden(page, true)
   await receive(request, sector.id, phone, contactName, 'Texto sigiloso')
-  // O contador em "Meus chamados" aparece; a espera cobre o atraso da aba em segundo plano.
   await expect(mineItem(page, contactName).getByTestId('unread-count')).toHaveText('1')
   await page.waitForTimeout(1_500)
   expect(await beeps(page)).toBe(0)
   expect(await notified(page)).toEqual([])
   await expect(page).toHaveTitle('Central de Atendimento')
 
-  // O sino não ganha item de mensagem: segue só com fila e número desconectado.
   await setHidden(page, false)
   await page
     .getByRole('banner')

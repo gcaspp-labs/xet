@@ -14,7 +14,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
-// Handler serves the routes of the organizations and contacts.
 type Handler struct {
 	logger  *slog.Logger
 	service *Service
@@ -24,11 +23,7 @@ func NewHandler(logger *slog.Logger, service *Service) *Handler {
 	return &Handler{logger: logger, service: service}
 }
 
-// Routes registers the routes of the directory, behind the session middleware.
 func (h *Handler) Routes(r chi.Router) {
-	// Órgãos: todos consultam; supervisor e administrador cadastram e editam.
-	// A lista completa de municípios serve só ao formulário de órgão; os que têm
-	// órgão servem ao filtro de contatos, aberto a todos os papéis.
 	r.Get("/organizations", h.listOrganizations)
 	r.Get("/organizations/municipalities", h.listOrganizationMunicipalities)
 	r.Get("/organizations/{organizationID}", h.getOrganization)
@@ -40,8 +35,6 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/organizations/{organizationID}", h.updateOrganization)
 	})
 
-	// Contatos: o cadastro é único para todos os setores e aberto a todos os papéis.
-	// A edição fica em helpdesk, porque completa o órgão dos chamados abertos.
 	r.Get("/contacts", h.listContacts)
 	r.Get("/contacts/{contactID}", h.getContact)
 	r.Post("/contacts", h.createContact)
@@ -69,7 +62,6 @@ type municipalityResponse struct {
 	AudespCode string `json:"audespCode"`
 }
 
-// listMunicipalities returns all the municipalities, for the organization form.
 func (h *Handler) listMunicipalities(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.service.ListMunicipalities(r.Context())
 	if err != nil {
@@ -83,8 +75,6 @@ func (h *Handler) listMunicipalities(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// listOrganizationMunicipalities returns the municipalities that have an
-// organization, for the contact filter.
 func (h *Handler) listOrganizationMunicipalities(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.service.ListMunicipalitiesWithOrganizations(r.Context())
 	if err != nil {
@@ -98,9 +88,6 @@ func (h *Handler) listOrganizationMunicipalities(w http.ResponseWriter, r *http.
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// listOrganizations returns a page of the organizations (?page=,
-// ?sort=name|municipality|cnpj, ?direction=asc|desc; by name by default) found by
-// name, municipality or CNPJ (?q=), in a municipality (?municipalityId=).
 func (h *Handler) listOrganizations(w http.ResponseWriter, r *http.Request) {
 	municipalityID, ok := filterID(r, "municipalityId")
 	if !ok {
@@ -239,8 +226,6 @@ type ContactResponse struct {
 func ToContactResponse(c Contact) ContactResponse {
 	out := ContactResponse{
 		ID: c.ID, Name: c.Name, Phone: c.Phone, Registered: c.Registered,
-		// A versão da foto muda quando ela muda, para o navegador não usar a
-		// imagem velha do cache; sem foto, fica vazia.
 		PhotoVersion: c.PhotoExternalID,
 		Sectors:      make([]httpx.Ref, len(c.Sectors)),
 		Modules:      make([]contactModuleResponse, len(c.Modules)),
@@ -260,7 +245,6 @@ func ToContactResponse(c Contact) ContactResponse {
 	return out
 }
 
-// filterID reads an optional ID of the query string; zero means no filter.
 func filterID(r *http.Request, name string) (int64, bool) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
@@ -270,11 +254,6 @@ func filterID(r *http.Request, name string) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-// listContacts returns a page of the contacts (?page=, ?sort=name|organization,
-// ?direction=asc|desc; by name by default) found by the name of the contact,
-// organization or municipality, phone or CNPJ (?q=), in a sector (?sectorId=),
-// module (?moduleId=), municipality (?municipalityId=) and organization
-// (?organizationId=).
 func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
 	sectorID, okSector := filterID(r, "sectorId")
 	moduleID, okModule := filterID(r, "moduleId")

@@ -2,8 +2,6 @@ import { Search, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
-// SearchBox do design system: largura máxima de 260px e busca imediata, sem botão.
-// Com `onClear`, mostra o X para limpar o texto; `className` ajusta a largura na tela.
 export function SearchBox({
   value,
   onChange,
@@ -17,7 +15,6 @@ export function SearchBox({
   onChange: (value: string) => void
   label: string
   placeholder: string
-  // A busca recebe o foco ao abrir a janela, como no "Enviar contato".
   autoFocus?: boolean
   onClear?: () => void
   className?: string

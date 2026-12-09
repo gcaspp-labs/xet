@@ -6,7 +6,6 @@ import { type Contact } from '@/lib/directory'
 import { type ContactCard, newRequestId, useSendContact } from '@/lib/conversation'
 import { organizationLabel } from '@/lib/format'
 
-// O cartão como o cliente recebe, montado do cadastro do contato escolhido.
 function cardOf(contact: Contact): ContactCard {
   return {
     name: contact.name,
@@ -17,7 +16,6 @@ function cardOf(contact: Contact): ContactCard {
   }
 }
 
-// A prévia mostra o cartão no formato do enviado, como o cliente o recebe.
 function ContactPreview({ contact }: { contact: Contact }) {
   return (
     <div className="flex flex-col gap-3">
@@ -32,10 +30,6 @@ function ContactPreview({ contact }: { contact: Contact }) {
   )
 }
 
-// Janela "Enviar contato": a busca ocupa a janela, e escolher um contato troca a lista pela prévia,
-// com Voltar, Cancelar e Enviar. A ação é a de envio de contato do backend, que monta o cartão do
-// cadastro; a mensagem segue o caminho das outras, com a situação de entrega na conversa. Com
-// `quotedMessageId`, o cartão vai como resposta citada, e `onSent` limpa a citação em preparo.
 export function SendContactDialog({
   ticketId,
   quotedMessageId,
@@ -50,14 +44,9 @@ export function SendContactDialog({
   const send = useSendContact(ticketId)
   const [step, setStep] = useState<'search' | 'preview'>('search')
   const [contact, setContact] = useState<Contact | null>(null)
-  // O mesmo identificador numa nova tentativa evita mensagem duplicada; muda quando o contato muda.
   const requestId = useRef<string | null>(null)
-  // A lista continua montada por baixo da prévia: ao Voltar, a busca, os filtros (inclusive "Todos
-  // os setores"), as páginas já carregadas e a rolagem ficam como estavam, com o foco na linha
-  // escolhida. A prévia recebe o foco ao aparecer, como a pergunta da FormDialog.
   const chosenRow = useRef<HTMLButtonElement>(null)
   const preview = useRef<HTMLDivElement>(null)
-  // O corpo rolável da própria janela, que a lista e a prévia dividem.
   const root = useRef<HTMLDivElement>(null)
   const bodyScroll = useRef(0)
   const returning = useRef(false)
@@ -84,7 +73,6 @@ export function SendContactDialog({
 
   const choose = (chosen: Contact) => {
     requestId.current = null
-    // A rolagem da lista fica guardada antes de a prévia tomar o lugar dela.
     bodyScroll.current = dialogBody()?.scrollTop ?? 0
     setContact(chosen)
     setStep('preview')
@@ -131,7 +119,6 @@ export function SendContactDialog({
       onSubmit={submit}
       back={step === 'preview' ? { label: 'Voltar', onClick: back } : undefined}
     >
-      {/* A lista fica montada por baixo da prévia: a busca e os filtros continuam como estavam. */}
       <div ref={root} hidden={step === 'preview'}>
         <ContactSearch
           variant="send-contact"

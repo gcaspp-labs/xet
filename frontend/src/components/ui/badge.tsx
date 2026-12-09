@@ -3,8 +3,6 @@ import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
-// Adaptado ao design system (design.md): status = Pill (ponto colorido +
-// palavra obrigatória); tag = Tag, para categorias, nunca status.
 const badgeVariants = cva(
   "group/badge inline-flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap caption font-medium",
   {

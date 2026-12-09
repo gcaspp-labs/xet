@@ -34,10 +34,6 @@ import { MAX_TEXT_LENGTH } from '@/lib/limits'
 
 type ClosingValues = z.input<typeof closingSchema>
 
-// Módulos, assunto, resolução, órgão, início e fim, dentro de um FormProvider
-// cujo formulário tem ao menos os campos de `closingShape`. Com
-// `organizationFirst`, o órgão vem antes dos módulos, como o protótipo do
-// registro por telefone (#322) mostra.
 export function ClosingFields({
   idPrefix,
   modules,
@@ -47,13 +43,8 @@ export function ClosingFields({
 }: {
   idPrefix: string
   modules: { id: number; name: string }[]
-  // Assuntos da lista do setor, sugeridos enquanto a pessoa digita, com as
-  // soluções de cada um.
   subjects: FormSubject[]
-  // Aviso quando não há módulo para escolher.
   emptyModules?: string
-  // Órgão antes dos módulos (registro por telefone); o encerramento segue a
-  // ordem do `docs/features/closing.md`.
   organizationFirst?: boolean
 }) {
   const {
@@ -81,7 +72,6 @@ export function ClosingFields({
         name="organization"
         render={({ field }) => (
           <OrganizationPicker
-            // Recria o campo quando o órgão sugerido chega, para mostrar o nome.
             key={field.value?.id ?? 'none'}
             id={`${idPrefix}-organization`}
             value={field.value as Organization | null}
@@ -143,8 +133,7 @@ export function ClosingFields({
       {solutions.length > 0 && (
         <Field>
           <FieldLabel htmlFor={`${idPrefix}-solutions`}>Soluções sugeridas</FieldLabel>
-          {/* Escolher substitui o texto da Resolução, que continua editável;
-              a escolha não fica marcada, porque o texto pode mudar depois. */}
+
           <Select
             items={solutions.map((solution) => ({ value: solution.body, label: solution.body }))}
             value={null}
@@ -208,9 +197,6 @@ export function ClosingFields({
   )
 }
 
-// Campo Assunto: sugere os assuntos do setor que contêm o texto digitado e
-// aceita outro texto; nenhum vem marcado (spec.md, Assuntos e soluções). A
-// lista só abre quando há sugestão, para não cobrir o formulário vazia.
 function SubjectInput({
   id,
   subjects,
@@ -243,8 +229,6 @@ function SubjectInput({
         ref={ref}
         name={name}
         onBlur={onBlur}
-        // Esc só fecha a lista: sem ela aberta, não apaga o texto digitado, e a
-        // janela com bloqueio continua aberta (spec.md, Janelas de formulário).
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !(open && matches.length > 0)) {
             event.preventBaseUIHandler()
@@ -272,8 +256,6 @@ function SubjectInput({
   )
 }
 
-// Pergunta ao salvar, na mesma janela do formulário (design.md): o assunto
-// digitado não está na lista do setor (spec.md, Assuntos e soluções).
 export function SubjectQuestion({ subject }: { subject: string }) {
   return (
     <div className="flex flex-col gap-2" role="group" aria-label="Adicionar assunto">
@@ -283,8 +265,6 @@ export function SubjectQuestion({ subject }: { subject: string }) {
   )
 }
 
-// Pergunta ao salvar, depois da do assunto: a resolução não está na lista de
-// soluções do assunto (spec.md, Assuntos e soluções).
 export function SolutionQuestion({ subject, resolution }: { subject: string; resolution: string }) {
   return (
     <div className="flex flex-col gap-2" role="group" aria-label="Adicionar solução">

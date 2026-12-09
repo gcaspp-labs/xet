@@ -1,7 +1,6 @@
 import { expect, request as apiRequest, test, type APIRequestContext } from '@playwright/test'
 import { admin, openQueued, seedSector, signIn, unique, userPassword } from './fixtures'
 
-// WebP de 1×1 pixel: a figurinha precisa carregar como imagem de verdade.
 const webp = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA='
 
 async function connectSector(baseURL: string, sectorId: number) {
@@ -42,7 +41,6 @@ test('figurinha recebida aparece na conversa, recebe reação e é citada como a
   await receive('1', { body: 'Olha essa' })
   await receive('2', { type: 'sticker', media: { data: webp, mimeType: 'image/webp' } })
 
-  // Na lista de Meus chamados, a última mensagem é a figurinha.
   await signIn(page, agent, userPassword)
   await expect(page.getByText('Figurinha', { exact: true })).toBeVisible()
 
@@ -52,7 +50,6 @@ test('figurinha recebida aparece na conversa, recebe reação e é citada como a
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
   await expect(received).toHaveCount(2)
 
-  // A figurinha aparece como imagem pequena, sem o aviso de tipo não suportado e sem abrir ampliada.
   const image = received.getByRole('img', { name: 'Figurinha' })
   await expect(image).toBeVisible()
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
@@ -62,7 +59,6 @@ test('figurinha recebida aparece na conversa, recebe reação e é citada como a
   await expect(stickerMessage.getByText('Tipo de mensagem não suportado')).toHaveCount(0)
   await expect(stickerMessage.getByRole('button', { name: 'Ampliar imagem' })).toHaveCount(0)
 
-  // Reagir a uma figurinha funciona e aparece embaixo dela.
   await stickerMessage.hover()
   await stickerMessage.getByRole('button', { name: 'Reagir', exact: true }).click()
   const bar = page.getByRole('group', { name: 'Reagir à mensagem' })
@@ -72,7 +68,6 @@ test('figurinha recebida aparece na conversa, recebe reação e é citada como a
     stickerMessage.getByRole('listitem', { name: /^Setor reagiu com 👍, / }),
   ).toBeVisible()
 
-  // Responder cita a figurinha como "🖼️ Figurinha", no rascunho e no balão enviado.
   await stickerMessage.hover()
   await stickerMessage.getByRole('button', { name: 'Responder', exact: true }).click()
   const draft = page.getByRole('group', { name: 'Respondendo a Cliente' })
@@ -87,7 +82,6 @@ test('figurinha recebida aparece na conversa, recebe reação e é citada como a
       .getByRole('button', { name: 'Citação de Cliente: 🖼️ Figurinha' }),
   ).toBeVisible()
 
-  // O cliente citando a figurinha também mostra "🖼️ Figurinha" na citação.
   await receive('3', {
     body: 'E a de antes?',
     quote: { externalMessageId: externalId('2'), snippet: { type: 'sticker' } },

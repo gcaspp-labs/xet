@@ -31,7 +31,6 @@ const schema = z.object(closingShape).superRefine(checkPeriod)
 type FormValues = z.input<typeof schema>
 type Values = z.output<typeof schema>
 
-// O registro começa com o horário de agora no início e no fim; a pessoa corrige.
 const defaults = (): FormValues => ({
   subject: '',
   resolution: '',
@@ -41,7 +40,6 @@ const defaults = (): FormValues => ({
   endedAt: localInput(new Date()),
 })
 
-// Divisão visual entre quem ligou e o atendimento (design.md).
 function Divider({ children }: { children: string }) {
   return (
     <div className="flex items-center gap-3 pt-1">
@@ -51,9 +49,6 @@ function Divider({ children }: { children: string }) {
   )
 }
 
-// Janela "Registrar atendimento por telefone" (spec #311, versão A de #322): o
-// registro entra em Atendimentos já encerrado, com o protocolo para passar ao
-// cliente, sem conversa e sem enviar nada ao número do setor.
 export function PhoneRegistrationSheet({
   open,
   onOpenChange,
@@ -64,7 +59,6 @@ export function PhoneRegistrationSheet({
   const { data: user } = useCurrentUser()
   const { data: sectors = [] } = useSectors()
   const isAdmin = user?.role === 'admin'
-  // O administrador escolhe o setor, que define os módulos; os demais registram no próprio.
   const activeSectors = sectors.filter((sector) => sector.active)
   const [chosenSector, setChosenSector] = useState<number>()
   const sectorId = isAdmin ? (chosenSector ?? activeSectors[0]?.id) : (user?.sectorId ?? undefined)
@@ -73,10 +67,7 @@ export function PhoneRegistrationSheet({
   const [contact, setContact] = useState<Contact | null>(null)
   const [choosing, setChoosing] = useState(true)
   const [contactError, setContactError] = useState(false)
-  // 'new' cadastra um contato do zero; 'existing' completa o contato escolhido.
   const [registering, setRegistering] = useState<'new' | 'existing' | null>(null)
-  // Cada abertura é um registro novo: a página remonta a janela, e o
-  // identificador da requisição nasce com ela.
   const requestId = useRef(newRequestId())
 
   const formQuery = usePhoneForm(sectorId, contact?.id)
@@ -89,8 +80,6 @@ export function PhoneRegistrationSheet({
   })
   const { handleSubmit, setValue, formState } = methods
 
-  // O órgão e os módulos do contato chegam com o formulário; trocar de contato
-  // ou de setor recomeça com os dados do contato, sem desfazer o resto.
   const applied = useRef('')
   useEffect(() => {
     if (!form || !contact || sectorId === undefined) {
@@ -112,7 +101,6 @@ export function PhoneRegistrationSheet({
     subjectModuleId?: number,
     solutionModuleId?: number,
   ) => {
-    // Durante a troca, o contato anterior está oculto: nada é registrado nele.
     if (registerPhone.isPending || !contact || choosing) {
       return
     }
@@ -136,14 +124,11 @@ export function PhoneRegistrationSheet({
           toast.success(`Atendimento registrado · protocolo ${protocol}`)
           onOpenChange(false)
         },
-        // Se o servidor recusar, o aviso aparece no formulário com o que foi preenchido.
         onError: () => questions.reset(),
       },
     )
   }
 
-  // Assunto fora da lista do setor e resolução fora da lista do assunto:
-  // pergunta antes de gravar, como no encerramento.
   const questions = useClosingQuestions<Values>({
     subjects: form?.subjects ?? [],
     modules: form?.modules ?? [],
@@ -154,14 +139,12 @@ export function PhoneRegistrationSheet({
     setContactError(false)
     setContact(chosen)
     setChoosing(false)
-    // O atendimento anterior não vale para o contato novo.
     setValue('subject', '')
     setValue('resolution', '')
   }
 
   const onSubmit = handleSubmit(
     (values) => {
-      // Com a troca em andamento, o contato escolhido está oculto: pede de novo.
       if (!contact || choosing) {
         setContactError(true)
         return

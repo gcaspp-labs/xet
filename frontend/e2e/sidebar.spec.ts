@@ -22,7 +22,6 @@ test('cabeçalho fica fixo com a marca e o sino de notificações, acima da barr
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 400 })
-  // O Dashboard, a tela inicial do administrador, é mais alta que a janela e rola.
   await login(page, admin.email, admin.password)
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   const header = page.getByRole('banner')
@@ -50,7 +49,6 @@ test('barra lateral recolhe para os ícones, com o botão à direita ou no centr
   const collapse = inner.getByRole('button', { name: 'Recolher menu' })
   const place = (await collapse.boundingBox())!
   const openBar = (await inner.boundingBox())!
-  // Aberta, o botão fica à direita, com a mesma folga que tem no topo.
   expect(openBar.x + openBar.width - (place.x + place.width)).toBeCloseTo(place.y - openBar.y, 0)
   expect(place.x).toBeGreaterThan(openBar.x + openBar.width / 2)
   const brand = await page.getByRole('banner').getByText('GCASPP').boundingBox()
@@ -66,7 +64,6 @@ test('barra lateral recolhe para os ícones, com o botão à direita ou no centr
     .toBeGreaterThan(openWidth + 150)
   await expect(inner.getByText('Administrador E2E')).toBeHidden()
 
-  // Recolhida, o botão fica no centro da coluna; a altura dele, a marca e os itens não mudam.
   expect((await inner.getByRole('link', { name: 'Contatos' }).boundingBox())!.y).toBe(contacts!.y)
   const centered = (await expand.boundingBox())!
   const closedBar = (await inner.boundingBox())!
@@ -78,7 +75,6 @@ test('barra lateral recolhe para os ícones, com o botão à direita ou no centr
     settings!.y,
   )
 
-  // Os itens continuam navegáveis e o menu de configurações continua abrindo.
   await inner.getByRole('link', { name: 'Contatos' }).click()
   await expect(page).toHaveURL(/\/contatos$/)
   await inner.getByRole('button', { name: 'Configurações' }).click()
@@ -178,8 +174,6 @@ test('administrador vê tudo, com Usuários só em Configurações, e o breadcru
     await expect(content.getByText(breadcrumb, { exact: true })).toBeVisible()
   }
 
-  // Usuários e Sistema legado ficam entre o tema e Sair (com Alterar senha antes de Sair),
-  // e o endereço não muda.
   await page.getByRole('button', { name: 'Configurações' }).click()
   const items = page.getByRole('menu').getByRole('menuitem')
   await expect(items).toHaveText(['Usuários', 'Sistema legado', 'Alterar senha', 'Sair'])

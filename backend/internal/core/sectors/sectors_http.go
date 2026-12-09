@@ -13,7 +13,6 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// Handler serves the routes of the sectors and their modules.
 type Handler struct {
 	logger  *slog.Logger
 	service *Service
@@ -23,22 +22,17 @@ func NewHandler(logger *slog.Logger, service *Service) *Handler {
 	return &Handler{logger: logger, service: service}
 }
 
-// Routes registers the routes of the sectors, behind the session middleware.
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/sectors", h.listSectors)
 
-	// Administração: setores só pelo administrador.
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAdmin))
 		r.Post("/sectors", h.createSector)
 		r.Put("/sectors/{sectorID}", h.updateSector)
-		// O de-para do módulo é só do administrador: o supervisor salva o módulo
-		// (nome e situação) sem tocar nestes dois campos.
 		r.Put("/sectors/{sectorID}/modules/{moduleID}/legacy-system", h.setModuleLegacySystem)
 		r.Put("/sectors/{sectorID}/modules/{moduleID}/legacy-sector", h.setModuleLegacySector)
 	})
 
-	// Módulos: supervisor do próprio setor e administrador.
 	r.Route("/sectors/{sectorID}/modules", func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin), auth.RequireSector("sectorID"))
 		r.Get("/", h.listModules)
@@ -46,7 +40,6 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/{moduleID}", h.updateModule)
 	})
 
-	// Módulos ativos do setor, para o cadastro de contatos e os filtros: todos os papéis do setor.
 	r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/active-modules", h.listActiveModules)
 }
 
@@ -92,8 +85,6 @@ func toModuleResponse(m db.Module) moduleResponse {
 	}
 }
 
-// listSectors returns the sectors the user can see: all for admins, only
-// their own for agents and supervisors.
 func (h *Handler) listSectors(w http.ResponseWriter, r *http.Request) {
 	user := auth.CurrentUser(r.Context())
 	if user.Role != db.UserRoleAdmin {

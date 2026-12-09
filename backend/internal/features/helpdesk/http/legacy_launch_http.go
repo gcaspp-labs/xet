@@ -10,18 +10,19 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// The messages of the legacy launch screen, in the vocabulary of the screen:
-// Lançado, Erro, A lançar.
 const (
 	msgLegacyLaunchSinceRequired = "Informe a data inicial."
 	msgLegacyLaunchSinceInvalid  = "Data inicial inválida."
 	msgLegacyLaunchPaused        = "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado."
 	msgLegacyLaunchNotRetryable  = "O lançamento não está com erro ou já está sendo tentado."
 	msgLegacyLaunchNotFound      = "Lançamento não encontrado."
+	msgLegacyLaunchNotLaunchable = "Este chamado não pode ser lançado no sistema legado."
+	msgLegacyLaunchLaunched      = "Este chamado já foi lançado no sistema legado."
+	msgLegacyLaunchNeedsRetry    = "O lançamento está com erro. Use Tentar de novo."
+	msgLegacyLaunchWillRetry     = "O lançamento está com erro e será tentado de novo automaticamente. Se preferir, use Tentar de novo."
+	msgLegacyLaunchInProgress    = "Este chamado está sendo lançado no sistema legado agora. Tente de novo em alguns minutos."
 )
 
-// legacyLaunchSince reads the since of the batch: the start of the chosen day,
-// on the office clock.
 func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
 	if raw == "" {
 		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchSinceRequired)
@@ -37,18 +38,14 @@ func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
 
 type legacyLaunchBatchPreviewResponse struct {
 	Since string `json:"since"`
-	// Count is how many tickets the batch from the chosen day would enqueue.
-	Count int64 `json:"count"`
+	Count int64  `json:"count"`
 }
 
 type legacyLaunchBatchResponse struct {
-	Since string `json:"since"`
-	// Created is how many launches the confirmed batch created.
-	Created int64 `json:"created"`
+	Since   string `json:"since"`
+	Created int64  `json:"created"`
 }
 
-// legacyLaunchBatchPreview answers how many tickets the batch from the chosen
-// day would enqueue, for the administrator to confirm.
 func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Request) {
 	since, ok := legacyLaunchSince(w, r.URL.Query().Get("since"))
 	if !ok {
@@ -62,8 +59,6 @@ func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Reques
 	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchPreviewResponse{Since: since.Format(time.DateOnly), Count: count})
 }
 
-// enqueueLegacyLaunchBatch creates the pending launches from the chosen day and
-// wakes the robot after the commit.
 func (h *Handler) enqueueLegacyLaunchBatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Since string `json:"since"`
@@ -89,12 +84,9 @@ type legacyLaunchErrorResponse struct {
 	Contact      string `json:"contact"`
 	Organization string `json:"organization"`
 	Reason       string `json:"reason"`
-	// Kind is the error type. mapping_missing means the de-para is missing and
-	// the launch never reached the robot ("—" in the attempts column);
-	// unavailable and unknown_result still come back on their own.
-	Kind        string `json:"kind"`
-	Attempts    int32  `json:"attempts"`
-	MaxAttempts int32  `json:"maxAttempts"`
+	Kind         string `json:"kind"`
+	Attempts     int32  `json:"attempts"`
+	MaxAttempts  int32  `json:"maxAttempts"`
 }
 
 type legacyLaunchPauseResponse struct {
@@ -103,20 +95,15 @@ type legacyLaunchPauseResponse struct {
 }
 
 type legacyLaunchStatusResponse struct {
-	Launched     int64 `json:"launched"`
-	Failed       int64 `json:"failed"`
-	Pending      int64 `json:"pending"`
-	WaitingRetry int64 `json:"waitingRetry"`
-	// WaitingRetryAttempt is the attempt number shown in the "Xª de 5" legend:
-	// the farthest along among the launches still waiting for an automatic
-	// retry. Launches that already spent the last attempt do not count.
+	Launched            int64                       `json:"launched"`
+	Failed              int64                       `json:"failed"`
+	Pending             int64                       `json:"pending"`
+	WaitingRetry        int64                       `json:"waitingRetry"`
 	WaitingRetryAttempt int32                       `json:"waitingRetryAttempt"`
 	Errors              []legacyLaunchErrorResponse `json:"errors"`
 	Paused              *legacyLaunchPauseResponse  `json:"paused"`
 }
 
-// legacyLaunchStatus returns the progress of the launches and the errors with
-// the reason and the protocol, for the administrator to follow the batch.
 func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 	overview, err := h.service.LegacyLaunchOverview(r.Context())
 	if err != nil {
@@ -149,9 +136,33 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// retryLegacyLaunch is the Tentar de novo of one launch with an error, refused
-// while the queue is paused. The supervisor of the ticket's sector and the
-// administrator may try again; the rest of the user gets 403 (#421).
+func (h *Handler) enqueueLegacyLaunch(w http.ResponseWriter, r *http.Request) {
+	ticketID, ok := urlTicketID(w, r)
+	if !ok {
+		return
+	}
+	switch err := h.service.EnqueueLegacyLaunchTicket(r.Context(), auth.CurrentUser(r.Context()), ticketID); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotLaunchable):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNotLaunchable)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchAlreadyLaunched):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchLaunched)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNeedsRetry):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNeedsRetry)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchWillRetry):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchWillRetry)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
+	default:
+		httpx.InternalError(h.logger, w, r, err)
+	}
+}
+
 func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -175,8 +186,6 @@ func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// legacyLaunchSettingsResponse is the state of the automatic launch: the key,
-// the pause and why it happened. The key and the pause are separate.
 type legacyLaunchSettingsResponse struct {
 	AutomaticEnabled    bool    `json:"automaticEnabled"`
 	Paused              bool    `json:"paused"`
@@ -197,8 +206,6 @@ func legacyLaunchSettingsResponseOf(settings helpdesk.LegacyLaunchSettings) lega
 	return out
 }
 
-// getLegacyLaunchSettings shows the key of the automatic launch and the
-// current pause, for the top of the screen.
 func (h *Handler) getLegacyLaunchSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := h.service.LegacyLaunchSettings(r.Context())
 	if err != nil {
@@ -208,9 +215,6 @@ func (h *Handler) getLegacyLaunchSettings(w http.ResponseWriter, r *http.Request
 	httpx.WriteJSON(w, http.StatusOK, legacyLaunchSettingsResponseOf(settings))
 }
 
-// updateLegacyLaunchSettings turns the automatic launch on or off and, with
-// resume, clears the pause and the followed failures. The key is saved without
-// a deploy, and changing it never resumes the queue.
 func (h *Handler) updateLegacyLaunchSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		AutomaticEnabled *bool `json:"automaticEnabled"`

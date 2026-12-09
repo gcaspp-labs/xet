@@ -13,7 +13,6 @@ import {
 import { formatPhone, organizationLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-// Nome, telefone e órgão com o município, para não confundir homônimos.
 export function ContactSummary({ contact }: { contact: Contact }) {
   return (
     <>
@@ -33,43 +32,29 @@ export function ContactSummary({ contact }: { contact: Contact }) {
   )
 }
 
-// O que muda de uma tela para outra: os filtros, o foco da busca, o contato sem telefone e o
-// espaço entre o nome e o telefone na linha. O resto é igual nas três: as setas percorrem a lista,
-// e ao focar o último contato que dá pra escolher vem a próxima página.
 const variants = {
-  // Novo chamado: os filtros por setor, módulo, município e órgão ficam na tela.
   'new-conversation': { filters: true, autoFocus: false, reachableOnly: false, summaryGap: false },
-  // Registrar atendimento por telefone: sem filtros, a busca procura no cadastro inteiro.
   'phone-registration': {
     filters: false,
     autoFocus: false,
     reachableOnly: false,
     summaryGap: false,
   },
-  // Enviar contato: filtros, foco na busca, só contato cadastrado com telefone (o único que o
-  // cartão serve) e a linha com o espaço de 0.5 entre o nome e o telefone, como ela sempre foi.
   'send-contact': { filters: true, autoFocus: true, reachableOnly: true, summaryGap: true },
 } as const
 
 export type ContactSearchVariant = keyof typeof variants
 
-// Busca no cadastro de Órgãos e contatos, compartilhada por Novo chamado, Registrar atendimento
-// por telefone e Enviar contato. `variant` diz qual das três telas é.
 export function ContactSearch({
   variant,
   onChoose,
   onRegister,
-  checking = false,
   selectedId,
   selectedRow,
 }: {
   variant: ContactSearchVariant
   onChoose: (contact: Contact) => void
-  // Só as telas que cadastram o contato ali mesmo mostram o botão.
   onRegister?: () => void
-  // Escolha em andamento: os contatos ficam desabilitados enquanto a tela confere.
-  checking?: boolean
-  // A linha escolhida: ao voltar da prévia, o foco de novo nela, no lugar da busca.
   selectedId?: number
   selectedRow?: Ref<HTMLButtonElement>
 }) {
@@ -77,7 +62,6 @@ export function ContactSearch({
   const [query, setQuery] = useState('')
   const contactFilter = useContactFilter()
   const search = useDeferredValue(query)
-  // Sem os filtros na tela, a busca é a mesma de antes: sem recorte de setor, módulo etc.
   const filter = options.filters ? contactFilter.filter : {}
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useContactOptions(search, filter)
   const loaded = data?.pages.flatMap((page) => page.items) ?? []
@@ -93,7 +77,6 @@ export function ContactSearch({
     itemCount: contacts.length,
   })
 
-  // As setas movem o foco entre os contatos que dá pra escolher.
   const moveFocus = (event: KeyboardEvent<HTMLUListElement>) => {
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     if (step === 0) {
@@ -109,7 +92,6 @@ export function ContactSearch({
     }
   }
 
-  // Ao focar o último contato que dá pra escolher, vem a próxima página.
   const loadMoreOnFocus = (index: number) => {
     if (
       hasNextPage &&
@@ -153,8 +135,7 @@ export function ContactSearch({
               <button
                 ref={contact.id === selectedId ? selectedRow : undefined}
                 type="button"
-                // Sem telefone não há como escolher o contato: a linha fica desabilitada.
-                disabled={checking || !contact.phone}
+                disabled={!contact.phone}
                 onClick={() => onChoose(contact)}
                 onFocus={() => loadMoreOnFocus(index)}
                 className={cn(

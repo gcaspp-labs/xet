@@ -20,47 +20,34 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 )
 
-// Room for the multipart headers and the text fields around the file.
 const multipartOverhead = 1 << 20
 
 type messageResponse struct {
-	ID            int64               `json:"id"`
-	TicketID      int64               `json:"ticketId"`
-	Direction     db.MessageDirection `json:"direction"`
-	Origin        db.MessageOrigin    `json:"origin"`
-	Type          db.MessageType      `json:"type"`
-	Body          *string             `json:"body"`
-	Status        *db.MessageStatus   `json:"status"`
-	FailureReason *string             `json:"failureReason"`
-	SentAt        time.Time           `json:"sentAt"`
-	Author        *httpx.Ref          `json:"author"`
-	Media         *mediaResponse      `json:"media"`
-	Reactions     reactionsResponse   `json:"reactions"`
-	Quote         *quoteResponse      `json:"quote"`
-	// EditedAt is the time of the current version, when the message was edited.
-	EditedAt *time.Time        `json:"editedAt"`
-	Deletion *deletionResponse `json:"deletion"`
-	// ContactCards are the cards of a contact message, in order; null in the
-	// other types.
-	ContactCards []contactCardResponse `json:"contactCards"`
-	// Preview is the card of a link of a received message; null in the other
-	// messages.
-	Preview *previewResponse `json:"preview"`
-	// Transcription is the state of the audio transcription for the screen,
-	// null when there is nothing to show.
+	ID            int64                         `json:"id"`
+	TicketID      int64                         `json:"ticketId"`
+	Direction     db.MessageDirection           `json:"direction"`
+	Origin        db.MessageOrigin              `json:"origin"`
+	Type          db.MessageType                `json:"type"`
+	Body          *string                       `json:"body"`
+	Status        *db.MessageStatus             `json:"status"`
+	FailureReason *string                       `json:"failureReason"`
+	SentAt        time.Time                     `json:"sentAt"`
+	Author        *httpx.Ref                    `json:"author"`
+	Media         *mediaResponse                `json:"media"`
+	Reactions     reactionsResponse             `json:"reactions"`
+	Quote         *quoteResponse                `json:"quote"`
+	EditedAt      *time.Time                    `json:"editedAt"`
+	Deletion      *deletionResponse             `json:"deletion"`
+	ContactCards  []contactCardResponse         `json:"contactCards"`
+	Preview       *previewResponse              `json:"preview"`
 	Transcription *messageTranscriptionResponse `json:"transcription"`
 }
 
-// messageTranscriptionResponse is the transcription block of a message of the
-// conversation. Status is the state the screen shows (none, pending,
-// processing, done, failed or too_long), and Text comes only when done.
 type messageTranscriptionResponse struct {
 	Status helpdesk.TranscriptionStatus `json:"status"`
 	Text   *string                      `json:"text"`
 }
 
-// previewResponse is the card of a link of a received message: the title and
-// the description come from WhatsApp, and the thumbnail opens at /api/media.
 type previewResponse struct {
 	URL              string  `json:"url"`
 	Title            string  `json:"title"`
@@ -68,19 +55,12 @@ type previewResponse struct {
 	ThumbnailMediaID *int64  `json:"thumbnailMediaId"`
 }
 
-// quoteResponse is the message a reply cites; null when there is no quote.
-// MessageID links to the quoted message only when it is in the same ticket.
-// Type and Text are the snippet the provider delivered, and may be null: with
-// a link, the panel shows the linked message; without both, "mensagem
-// indisponível".
 type quoteResponse struct {
 	MessageID *int64          `json:"messageId"`
 	Type      *db.MessageType `json:"type"`
 	Text      *string         `json:"text"`
 }
 
-// reactionsResponse holds the current reaction of each side of a message; a
-// side without reaction is null.
 type reactionsResponse struct {
 	Customer *customerReactionResponse `json:"customer"`
 	Sector   *sectorReactionResponse   `json:"sector"`
@@ -91,9 +71,6 @@ type customerReactionResponse struct {
 	At    time.Time `json:"at"`
 }
 
-// sectorReactionResponse tells who reacted for the sector: the agent (by), or
-// viaPhone when it came from the phone of the sector. Both are empty when the
-// provider does not say, and nothing may depend on either.
 type sectorReactionResponse struct {
 	Emoji    string     `json:"emoji"`
 	At       time.Time  `json:"at"`
@@ -101,14 +78,12 @@ type sectorReactionResponse struct {
 	ViaPhone bool       `json:"viaPhone"`
 }
 
-// deletionResponse is the deletion of a message, whose content is kept.
 type deletionResponse struct {
 	At     time.Time               `json:"at"`
 	Scope  db.MessageDeletionScope `json:"scope"`
 	Origin db.MessageOrigin        `json:"origin"`
 }
 
-// contactCardResponse is a card of a contact message in the API.
 type contactCardResponse struct {
 	Name         string                 `json:"name"`
 	Organization *string                `json:"organization"`
@@ -120,7 +95,6 @@ type contactPhoneResponse struct {
 	WhatsAppID *string `json:"whatsAppId"`
 }
 
-// toContactCardResponses maps the recorded cards to the API shape.
 func toContactCardResponses(cards []helpdesk.ContactCard) []contactCardResponse {
 	if cards == nil {
 		return nil
@@ -185,8 +159,6 @@ func toMessageResponse(m db.ListTicketMessagesRow, transcription *helpdesk.Trans
 	return out, nil
 }
 
-// sentMessageResponse is the message right after a send or retry; the panel
-// reloads the conversation for the author name and the file details.
 type sentMessageResponse struct {
 	ID            int64             `json:"id"`
 	TicketID      int64             `json:"ticketId"`
@@ -228,9 +200,6 @@ type textMessageRequest struct {
 	QuotedMessageID *int64 `json:"quotedMessageId"`
 }
 
-// sendMessage sends a text (JSON) or a file (multipart, fields
-// clientRequestId, file and an optional caption) to the contact. Both take an
-// optional quotedMessageId: the message of the ticket it replies to.
 func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -272,9 +241,6 @@ type contactMessageRequest struct {
 	QuotedMessageID *int64 `json:"quotedMessageId"`
 }
 
-// sendContact sends a contact of the directory to the contact of the ticket
-// as a WhatsApp contact card, with an optional quotedMessageId as the other
-// messages. The backend builds the card from the registration.
 func (h *Handler) sendContact(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {
@@ -329,7 +295,6 @@ func (h *Handler) readFileMessage(w http.ResponseWriter, r *http.Request) (helpd
 		}
 		out.QuotedMessageID = &id
 	}
-	// A recording to go as a voice message comes in the voice field.
 	file, header, err := r.FormFile("file")
 	if errors.Is(err, http.ErrMissingFile) {
 		file, header, err = r.FormFile("voice")
@@ -389,15 +354,10 @@ type reactionRequest struct {
 	Emoji string `json:"emoji"`
 }
 
-// reactionResult is the reaction the sector shows after the request: the
-// emoji, or null when the request removed it. The panel reloads the
-// conversation for who reacted.
 type reactionResult struct {
 	Emoji *string `json:"emoji"`
 }
 
-// reactToMessage sets the reaction of the sector to the message; the emoji
-// the sector already shows removes it.
 func (h *Handler) reactToMessage(w http.ResponseWriter, r *http.Request) {
 	messageID, ok := httpx.URLID(w, r, "messageID", "Mensagem não encontrada.")
 	if !ok {

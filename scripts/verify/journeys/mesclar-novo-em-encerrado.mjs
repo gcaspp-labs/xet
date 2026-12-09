@@ -11,7 +11,7 @@ import {
 
 // O robô do legado, pelo contrato do adaptador falso: a jornada faz o papel dele, como o teste
 // ponta a ponta, sem tocar no 4R real (docs/agents/commands.md, Evidência).
-const backendURL = 'http://127.0.0.1:28090'
+const backendURL = process.env.VERIFY_APP_BACKEND_URL ?? 'http://127.0.0.1:28090'
 const robotToken = 'xet-e2e-robot-token'
 const robotHeaders = { Authorization: `Bearer ${robotToken}` }
 
@@ -27,6 +27,18 @@ async function expectInTimeOrder(conversation, firstText, lastText) {
     throw new Error('As duas mensagens precisam estar visíveis para conferir a ordem do tempo.')
   }
   expect(firstAt.y).toBeLessThan(lastAt.y)
+}
+
+async function openActionsMenu(page) {
+  await page.getByRole('button', { name: 'Mais ações' }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  return menu
+}
+
+async function openMergeFromMenu(page) {
+  const menu = await openActionsMenu(page)
+  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
 }
 
 await journey('mesclar-novo-em-encerrado', async (t) => {
@@ -337,8 +349,10 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       .getByRole('button', { name: `Assumir chamado de ${customer.name}` })
       .click()
     await expect(page).toHaveURL(/\/chamados\/\d+$/)
-    await expect(page.getByRole('button', { name: 'Mesclar em encerrado' })).toBeVisible()
+    await openActionsMenu(page)
+    await expect(page.getByRole('menuitem', { name: 'Mesclar em encerrado' })).toBeVisible()
     await t.shot(page, 'assumido-com-a-acao')
+    await page.keyboard.press('Escape')
 
     const ticketId = Number(page.url().split('/').pop())
     const [ticket] = t.sql(`select id, protocol from tickets where id = ${ticketId}`)
@@ -348,7 +362,7 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
   await t.step(
     'A janela marca o último encerrado e bloqueia o outro destino em envio ao 4R',
     async () => {
-      await page.getByRole('button', { name: 'Mesclar em encerrado' }).click()
+      await openMergeFromMenu(page)
       const dialog = page.getByRole('dialog', { name: 'Mesclar com atendimento encerrado' })
       await expect(dialog.getByRole('radio')).toHaveCount(2)
       await expect(dialog).toContainText('Atendimentos avulsos não entram.')
@@ -391,7 +405,7 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
 
       // Um evento de chamado atualiza a lista de destinos; a mensagem entra no chamado novo.
       await t.phone(sector.id).receive(customer, refreshMessage)
-      await page.getByRole('button', { name: 'Mesclar em encerrado' }).click()
+      await openMergeFromMenu(page)
 
       const dialog = page.getByRole('dialog', { name: 'Mesclar com atendimento encerrado' })
       await expect(dialog.getByRole('radio')).toHaveCount(2)

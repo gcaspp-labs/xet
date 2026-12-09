@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Os dois históricos alcançam chamados antigos sem vazar o outro setor.
 func TestHistoriesBeyondTwoHundred(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)
@@ -44,8 +43,6 @@ func TestHistoriesBeyondTwoHundred(t *testing.T) {
 				t.Errorf("%s%s: primeira linha %v, esperado %s", base, tc.query, items, tc.first)
 			}
 		}
-		// Todos os chamados do setor empatam nessas colunas; o id define
-		// a ordem estável mesmo atravessando páginas.
 		for _, column := range []string{"contact", "sector", "assignee", "status"} {
 			for _, direction := range []string{"asc", "desc"} {
 				var previous int64
@@ -83,7 +80,6 @@ func TestHistoriesBeyondTwoHundred(t *testing.T) {
 	}
 }
 
-// As colunas dos dois históricos ordenam os valores exibidos nas duas direções.
 func TestHistorySortColumns(t *testing.T) {
 	t.Parallel()
 	c := newClosing(t)
@@ -151,7 +147,6 @@ func TestHistorySortColumns(t *testing.T) {
 	}
 }
 
-// O histórico devolve uma página, contando apenas chamados do setor autorizado.
 func TestContactHistoryPage(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

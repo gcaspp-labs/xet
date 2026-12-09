@@ -13,8 +13,6 @@ type cancelRequest struct {
 	Reason string `json:"reason" validate:"max=2000"`
 }
 
-// cancelTicket finishes an open ticket without recording a service, with an
-// optional reason (#395).
 func (h *Handler) cancelTicket(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

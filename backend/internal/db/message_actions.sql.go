@@ -24,8 +24,6 @@ type AcceptUncertainMessageActionParams struct {
 	ID              int64
 }
 
-// The echo of the provider is the evidence that an action in flight, or one
-// whose result was not known, was applied.
 func (q *Queries) AcceptUncertainMessageAction(ctx context.Context, arg AcceptUncertainMessageActionParams) (MessageAction, error) {
 	row := q.db.QueryRow(ctx, acceptUncertainMessageAction, arg.ExternalEventID, arg.ID)
 	var i MessageAction
@@ -69,11 +67,6 @@ type CreateMessageActionParams struct {
 	CreatedAt       time.Time
 }
 
-// An edit or a deletion asked in the panel, recorded before it goes to the
-// provider; a local deletion is recorded already accepted. A repeated request
-// (same client_request_id) returns no row; a second action while one is in
-// flight on the message breaks message_actions_in_flight_key. created_at is
-// taken with the ticket locked, so it is the order in which actions go out.
 func (q *Queries) CreateMessageAction(ctx context.Context, arg CreateMessageActionParams) (MessageAction, error) {
 	row := q.db.QueryRow(ctx, createMessageAction,
 		arg.ClientRequestID,
@@ -120,9 +113,6 @@ type FindEchoedMessageActionParams struct {
 	Body      *string
 }
 
-// The action of the panel a change made by the sector number may be the echo
-// of: the newest one on the message, of the same kind and content, still in
-// flight or with an unknown result.
 func (q *Queries) FindEchoedMessageAction(ctx context.Context, arg FindEchoedMessageActionParams) (MessageAction, error) {
 	row := q.db.QueryRow(ctx, findEchoedMessageAction, arg.MessageID, arg.Kind, arg.Body)
 	var i MessageAction
@@ -158,9 +148,6 @@ type FinishMessageActionParams struct {
 	ID              int64
 }
 
-// The answer of the provider to an action in flight. An action already
-// finished (by the echo of the provider, or marked uncertain on restart and
-// then confirmed by the echo) is not touched.
 func (q *Queries) FinishMessageAction(ctx context.Context, arg FinishMessageActionParams) (MessageAction, error) {
 	row := q.db.QueryRow(ctx, finishMessageAction,
 		arg.Status,
@@ -249,8 +236,6 @@ from messages m
 where m.id = $1
 `
 
-// The content of the message as it was sent: the original version, once the
-// message was edited, or the content it still has.
 func (q *Queries) GetOriginalMessageBody(ctx context.Context, id int64) (string, error) {
 	row := q.db.QueryRow(ctx, getOriginalMessageBody, id)
 	var body string
@@ -264,8 +249,6 @@ select exists (
 )
 `
 
-// Whether the message has an action waiting for the provider. Asked with the
-// ticket locked, as every action of the message is decided and settled.
 func (q *Queries) MessageActionInFlight(ctx context.Context, messageID int64) (bool, error) {
 	row := q.db.QueryRow(ctx, messageActionInFlight, messageID)
 	var exists bool
@@ -279,8 +262,6 @@ set status = 'uncertain', failure_reason = $1, finished_at = now()
 where status = 'pending'
 `
 
-// Actions left in flight by a previous run of the service: the provider may
-// or may not have applied them, so they are neither successes nor failures.
 func (q *Queries) UncertainPendingMessageActions(ctx context.Context, failureReason *string) (int64, error) {
 	result, err := q.db.Exec(ctx, uncertainPendingMessageActions, failureReason)
 	if err != nil {

@@ -56,7 +56,6 @@ type DeleteOtherUserSessionsParams struct {
 	TokenHash string
 }
 
-// Encerra as outras sessões do usuário e mantém a desta requisição.
 func (q *Queries) DeleteOtherUserSessions(ctx context.Context, arg DeleteOtherUserSessionsParams) error {
 	_, err := q.db.Exec(ctx, deleteOtherUserSessions, arg.UserID, arg.TokenHash)
 	return err
@@ -98,7 +97,6 @@ type GetSessionUserRow struct {
 	ExpiresAt time.Time
 }
 
-// Confere a sessão sem renovar a expiração (conexões WebSocket abertas).
 func (q *Queries) GetSessionUser(ctx context.Context, tokenHash string) (GetSessionUserRow, error) {
 	row := q.db.QueryRow(ctx, getSessionUser, tokenHash)
 	var i GetSessionUserRow
@@ -140,7 +138,6 @@ type TouchSessionRow struct {
 	ExpiresAt time.Time
 }
 
-// Renova a expiração da sessão válida e devolve o usuário ativo dono dela.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (TouchSessionRow, error) {
 	row := q.db.QueryRow(ctx, touchSession, arg.ExpiresAt, arg.TokenHash)
 	var i TouchSessionRow

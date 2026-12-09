@@ -1,6 +1,5 @@
 import type { MessagePreview } from '@/lib/conversation'
 
-// O host do endereço, sem o "www." inicial: o cartão mostra de onde é o link.
 function domainOf(url: string) {
   try {
     return new URL(url).host.replace(/^www\./i, '')
@@ -9,13 +8,7 @@ function domainOf(url: string) {
   }
 }
 
-// O cartão da prévia do link de uma mensagem recebida (regra 48), dentro do balão e acima do
-// texto, como no WhatsApp Web: miniatura em cima, depois título, descrição e domínio. O cartão
-// inteiro é o link, que abre numa aba nova, e o clique não chega às ações do balão. O nome
-// acessível é o título do site; miniatura, descrição e domínio ficam decorativos para o leitor
-// de tela. Sem miniatura, o cartão aparece sem espaço vazio no lugar da imagem.
 export function LinkPreviewCard({ preview }: { preview: MessagePreview }) {
-  // O endereço guardado já é http(s) (regra 45); o cartão nunca vira outro tipo de link.
   if (!/^https?:\/\//i.test(preview.url)) {
     return null
   }

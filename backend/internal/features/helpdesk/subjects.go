@@ -15,12 +15,8 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
-// maxSubjectLength is the longest subject the list of a sector takes.
 const maxSubjectLength = 500
 
-// Subject is a subject of the list of the sector with its solutions. Solutions
-// holds the solutions shown, which in a search by a solution are only the ones
-// that match, and SolutionCount how many the subject has.
 type Subject struct {
 	db.Subject
 	ModuleName    string
@@ -28,8 +24,6 @@ type Subject struct {
 	SolutionCount int
 }
 
-// Subjects returns the whole subject list of the sector, each with all its
-// solutions, for the closing form.
 func (s *Service) Subjects(ctx context.Context, sectorID int64) ([]Subject, error) {
 	subjects, err := s.q.ListSubjects(ctx, sectorID)
 	if err != nil {
@@ -61,28 +55,19 @@ func (s *Service) Subjects(ctx context.Context, sectorID int64) ([]Subject, erro
 	return out, nil
 }
 
-// Columns the subject list sorts by: the name (the default) and the module name.
 const (
 	SortSubjectName   = "name"
 	SortSubjectModule = "module"
 )
 
-// SubjectSortColumns are the columns the subject list accepts in ?sort=.
 var SubjectSortColumns = []string{SortSubjectName, SortSubjectModule}
 
-// SubjectFilter narrows the subject list of the sector. Query matches the name
-// of the subject or the text of one of its solutions, without accents or case;
-// ModuleID is a module of the sector, and Unclassified the subjects without one.
-// A zero module without Unclassified means all.
 type SubjectFilter struct {
 	Query        string
 	ModuleID     int64
 	Unclassified bool
 }
 
-// searchPattern turns a query into an ILIKE pattern for a text search, with the
-// LIKE signs escaped. An empty query gives an empty pattern, which the subject
-// list understands as no filter.
 func searchPattern(query string) string {
 	if query = strings.TrimSpace(query); query == "" {
 		return ""
@@ -90,11 +75,6 @@ func searchPattern(query string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
 }
 
-// SearchSubjects finds a page of the subjects of the sector, each with the
-// solutions the filter shows: a subject found by its name comes with all its
-// solutions, and one found only by a solution comes with the matching ones. It
-// returns the total the filter finds and the page actually returned: the last
-// one when the request goes past it.
 func (s *Service) SearchSubjects(ctx context.Context, sectorID int64, filter SubjectFilter, page paging.Request) ([]Subject, int64, paging.Request, error) {
 	params := db.CountSubjectsParams{
 		SectorID:      sectorID,
@@ -155,7 +135,6 @@ func (s *Service) SearchSubjects(ctx context.Context, sectorID int64, filter Sub
 	return out, total, page, nil
 }
 
-// Solutions returns the solution list of a subject.
 func (s *Service) Solutions(ctx context.Context, subjectID int64) ([]db.SubjectSolution, error) {
 	solutions, err := s.q.ListSubjectSolutions(ctx, subjectID)
 	if err != nil {
@@ -164,7 +143,6 @@ func (s *Service) Solutions(ctx context.Context, subjectID int64) ([]db.SubjectS
 	return solutions, nil
 }
 
-// CreateSubject adds a subject to the list of the sector.
 func (s *Service) CreateSubject(ctx context.Context, actorID, sectorID, moduleID int64, name string) (db.Subject, error) {
 	name, err := normalizeSubject(name)
 	if err != nil {
@@ -198,8 +176,6 @@ func (s *Service) CreateSubject(ctx context.Context, actorID, sectorID, moduleID
 	return subject, nil
 }
 
-// UpdateSubject renames a subject of the sector. Tickets keep their own text,
-// so they do not change.
 func (s *Service) UpdateSubject(ctx context.Context, actorID, sectorID, id, moduleID int64, name string) (db.Subject, error) {
 	name, err := normalizeSubject(name)
 	if err != nil {
@@ -242,9 +218,6 @@ func (s *Service) UpdateSubject(ctx context.Context, actorID, sectorID, id, modu
 	return subject, nil
 }
 
-// DeleteSubject removes a subject of the sector for good, with its solutions.
-// The audit keeps the text of the solutions, which get no log of their own.
-// Tickets keep their own text, so they do not change.
 func (s *Service) DeleteSubject(ctx context.Context, actorID, sectorID, id int64) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
@@ -252,7 +225,6 @@ func (s *Service) DeleteSubject(ctx context.Context, actorID, sectorID, id int64
 		if err != nil {
 			return err
 		}
-		// The subject is locked for update, so no solution enters meanwhile.
 		solutions, err := q.ListSolutionBodies(ctx, id)
 		if err != nil {
 			return fmt.Errorf("list solutions: %w", err)
@@ -268,7 +240,6 @@ func (s *Service) DeleteSubject(ctx context.Context, actorID, sectorID, id int64
 	})
 }
 
-// CreateSolution adds a solution to the list of a subject of the sector.
 func (s *Service) CreateSolution(ctx context.Context, actorID, sectorID, subjectID int64, body string) (db.SubjectSolution, error) {
 	body, err := normalizeSolution(body)
 	if err != nil {
@@ -294,8 +265,6 @@ func (s *Service) CreateSolution(ctx context.Context, actorID, sectorID, subject
 	return solution, nil
 }
 
-// UpdateSolution changes the text of a solution of a subject of the sector.
-// Tickets keep their own text, so they do not change.
 func (s *Service) UpdateSolution(ctx context.Context, actorID, sectorID, subjectID, id int64, body string) (db.SubjectSolution, error) {
 	body, err := normalizeSolution(body)
 	if err != nil {
@@ -328,8 +297,6 @@ func (s *Service) UpdateSolution(ctx context.Context, actorID, sectorID, subject
 	return solution, nil
 }
 
-// DeleteSolution removes a solution of a subject of the sector for good.
-// Tickets keep their own text, so they do not change.
 func (s *Service) DeleteSolution(ctx context.Context, actorID, sectorID, subjectID, id int64) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
@@ -347,10 +314,6 @@ func (s *Service) DeleteSolution(ctx context.Context, actorID, sectorID, subject
 	})
 }
 
-// addFormSubject adds the subject of a saved closing form to the list of the
-// sector, inside the transaction that holds the ticket. A subject already on
-// the list stays as it is, and a text over the limit does not enter, without
-// stopping the form from being saved (spec.md, Assuntos e soluções).
 func addFormSubject(ctx context.Context, q *db.Queries, actorID, sectorID, moduleID int64, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxSubjectLength {
@@ -368,13 +331,6 @@ func addFormSubject(ctx context.Context, q *db.Queries, actorID, sectorID, modul
 	return nil
 }
 
-// addFormSolution adds the resolution of a saved closing form to the list of
-// its subject, inside the transaction that holds the ticket and after the
-// subject was added. The subject is held for share; when it is not on the list,
-// even because it was deleted meanwhile, the solution does not enter. A
-// solution already on the list stays as it is, and a text over the limit does
-// not enter, without stopping the form from being saved (spec.md, Assuntos e
-// soluções).
 func addFormSolution(ctx context.Context, q *db.Queries, actorID, sectorID, moduleID int64, subject, body string) error {
 	subject, body = strings.TrimSpace(subject), strings.TrimSpace(body)
 	if subject == "" || body == "" || utf8.RuneCountInString(body) > MaxTextLength {
@@ -399,8 +355,6 @@ func addFormSolution(ctx context.Context, q *db.Queries, actorID, sectorID, modu
 	return nil
 }
 
-// addFormItems adds what the closing form asked to add: the subject first and
-// then the solution, which needs the subject on the list.
 func addFormItems(ctx context.Context, q *db.Queries, actorID, sectorID int64, subject, resolution string, moduleIDs []int64, subjectModuleID, solutionModuleID *int64, addSubject, addSolution bool) error {
 	if addSubject {
 		if subjectModuleID == nil || !slices.Contains(moduleIDs, *subjectModuleID) {
@@ -459,8 +413,6 @@ func normalizeSolution(body string) (string, error) {
 	return body, nil
 }
 
-// shareSubject holds a subject of the sector while one of its solutions is
-// written.
 func shareSubject(ctx context.Context, q *db.Queries, sectorID, id int64) (db.Subject, error) {
 	subject, err := q.GetSubjectForShare(ctx, db.GetSubjectForShareParams{ID: id, SectorID: sectorID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -472,7 +424,6 @@ func shareSubject(ctx context.Context, q *db.Queries, sectorID, id int64) (db.Su
 	return subject, nil
 }
 
-// lockSolution holds the subject of the sector and locks its solution.
 func lockSolution(ctx context.Context, q *db.Queries, sectorID, subjectID, id int64) (db.SubjectSolution, error) {
 	if _, err := shareSubject(ctx, q, sectorID, subjectID); err != nil {
 		return db.SubjectSolution{}, err
@@ -511,7 +462,6 @@ func recordSolution(ctx context.Context, q *db.Queries, solutionID int64, action
 	return nil
 }
 
-// solutionError converts constraint violations into domain errors.
 func solutionError(op string, err error) error {
 	switch {
 	case isConstraint(err, "subject_solutions_subject_id_body_key"):
@@ -547,7 +497,6 @@ func recordSubject(ctx context.Context, q *db.Queries, subjectID int64, action s
 	return nil
 }
 
-// subjectError converts constraint violations into domain errors.
 func subjectError(op string, err error) error {
 	switch {
 	case isConstraint(err, "subjects_module_name_key"), isConstraint(err, "subjects_unclassified_name_key"):

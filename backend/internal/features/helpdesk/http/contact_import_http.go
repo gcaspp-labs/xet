@@ -12,13 +12,11 @@ import (
 )
 
 type savedContactResponse struct {
-	Name  string `json:"name"`
-	Phone string `json:"phone"`
-	// Exists reports a contact with this phone, with or without the ninth digit.
-	Exists bool `json:"exists"`
+	Name   string `json:"name"`
+	Phone  string `json:"phone"`
+	Exists bool   `json:"exists"`
 }
 
-// listSavedContacts shows the address book of the sector number, to choose whom to import.
 func (h *Handler) listSavedContacts(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
@@ -37,7 +35,6 @@ func (h *Handler) listSavedContacts(w http.ResponseWriter, r *http.Request) {
 }
 
 type importContactsRequest struct {
-	// Phones are the chosen entries; the names are read again by the service.
 	Phones         []string `json:"phones" validate:"max=10000"`
 	OrganizationID int64    `json:"organizationId"`
 }

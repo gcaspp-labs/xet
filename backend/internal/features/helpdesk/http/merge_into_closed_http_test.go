@@ -2,9 +2,6 @@ package helpdeskhttp
 
 import "testing"
 
-// TestWithThousandsSeparator covers the number of the refusal text (#685): the
-// limit reads like the other texts of the app, with a dot every three digits,
-// so the message follows the constant of the rule.
 func TestWithThousandsSeparator(t *testing.T) {
 	t.Parallel()
 

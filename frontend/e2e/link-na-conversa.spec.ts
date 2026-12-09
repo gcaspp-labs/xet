@@ -1,7 +1,6 @@
 import { expect, request as apiRequest, type APIRequestContext } from '@playwright/test'
 import { admin, openQueued, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
-// PNG de 1×1 pixel, para a legenda de uma imagem de verdade.
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
@@ -68,7 +67,6 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
   const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
   await expect(received).toHaveCount(10)
 
-  // Endereço com esquema, www. e e-mail: cada um com o seu destino, e a frase sem alteração.
   const first = received.nth(0)
   await expect(first.locator('p.whitespace-pre-wrap')).toHaveText(
     'Site https://exemplo.com/a?b=1, www.exemplo.com e fulano@exemplo.com.br.',
@@ -83,27 +81,22 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
   await expect(email).toHaveAttribute('href', 'mailto:fulano@exemplo.com.br')
   await expect(email).not.toHaveAttribute('target', '_blank')
 
-  // O parêntese que a URL abriu fica no link; o que fecha a frase não.
   await expect(
     received.nth(1).getByRole('link', { name: 'https://x.com/a_(b)', exact: true }),
   ).toHaveAttribute('href', 'https://x.com/a_(b)')
 
-  // Esquema perigoso e domínio solto não viram link.
   await expect(received.nth(2).getByRole('link')).toHaveCount(0)
 
-  // Legenda de imagem com URL mostra o link.
   await expect(
     received.nth(3).getByRole('link', { name: 'https://exemplo.com/recibo', exact: true }),
   ).toHaveAttribute('href', 'https://exemplo.com/recibo')
 
-  // Extensão de arquivo, número de versão e esquema que não abre site continuam texto.
   const plain = received.nth(4)
   await expect(plain.locator('p.whitespace-pre-wrap')).toHaveText(
     'veja o arquivo.pdf, a v1.2 e data:text/html,<b>oi</b>',
   )
   await expect(plain.getByRole('link')).toHaveCount(0)
 
-  // A pontuação do fim fica fora do link, uma a uma.
   const punctuation = received.nth(5)
   await expect(punctuation.locator('p.whitespace-pre-wrap')).toHaveText(
     'https://x.com/p1. https://x.com/p2, https://x.com/p3; https://x.com/p4: ' +
@@ -119,14 +112,12 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
     await expect(punctuated.nth(index)).toHaveAttribute('href', address)
   }
 
-  // O parêntese que abre a frase não entra no link, nem o que fecha.
   const parentheses = received.nth(6)
   await expect(parentheses.locator('p.whitespace-pre-wrap')).toHaveText('(https://x.com/a)')
   await expect(parentheses.getByRole('link')).toHaveCount(1)
   await expect(parentheses.getByRole('link')).toHaveText('https://x.com/a')
   await expect(parentheses.getByRole('link')).toHaveAttribute('href', 'https://x.com/a')
 
-  // Vários links na mesma frase, na ordem em que aparecem.
   const many = received.nth(7)
   const manyLinks = many.getByRole('link')
   await expect(manyLinks).toHaveCount(3)
@@ -139,16 +130,12 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
     await expect(manyLinks.nth(index)).toHaveAttribute('href', href)
   }
 
-  // Linha em branco e espaço duplo saem como vieram, sem link nenhum.
   const spacing = received.nth(8)
   expect(
     await spacing.locator('p.whitespace-pre-wrap').evaluate((element) => element.textContent),
   ).toBe('Bom dia!\n\nTudo bem?  Sim.')
   await expect(spacing.getByRole('link')).toHaveCount(0)
 
-  // "www." no meio de uma palavra não começa link, e o texto todo continua texto:
-  // colado depois de letra e ponto, de hífen ou de barra. Depois de pontuação de
-  // abertura, como o "(", ele começa.
   const glued = received.nth(9)
   await expect(glued.locator('p.whitespace-pre-wrap')).toHaveText(
     'abc.www.x.com, abc-www.x.com e a/www.x.com ficam texto; (www.x.com) vira link',
@@ -158,8 +145,6 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
   await expect(afterParen).toHaveText('www.x.com')
   await expect(afterParen).toHaveAttribute('href', 'https://www.x.com')
 
-  // Clicar abre numa aba nova, com o endereço do link, e não dispara ação do balão.
-  // O site de exemplo não existe: a resposta é servida aqui, sem sair para a internet.
   await context.route('https://exemplo.com/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/html', body: '<p>ok</p>' }),
   )
@@ -170,7 +155,6 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
   await expect(page).not.toHaveURL(/\/atendimentos/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // Mensagem enviada pelo atendente: o apelido continua em negrito e o link abre.
   const sending = page.waitForRequest(
     (req) => req.url().endsWith('/messages') && req.method() === 'POST',
   )
@@ -191,7 +175,6 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
     sent.getByRole('link', { name: 'https://exemplo.com/balancete.pdf', exact: true }),
   ).toHaveAttribute('href', 'https://exemplo.com/balancete.pdf')
 
-  // Recarregar não muda o que a conversa mostra.
   await page.reload()
   await expect(
     conversation

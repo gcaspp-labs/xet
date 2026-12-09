@@ -5,7 +5,6 @@ import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
-// Só para a gaveta da barra lateral no celular. Os formulários usam ui/dialog.tsx (design.md).
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />

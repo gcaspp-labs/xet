@@ -158,8 +158,6 @@ const messageStatusLabels: Record<
 
 const backToList = { to: '/atendimentos', label: 'Voltar à lista' }
 
-// Distância em pixels do fim que ainda conta como "estar no fim" da conversa: arredondamento e
-// zoom não podem fazer o botão de ir à última mensagem piscar.
 const NEAR_END_PX = 48
 
 const fileLabels: Record<string, string> = {
@@ -169,9 +167,22 @@ const fileLabels: Record<string, string> = {
   document: 'Documento',
 }
 
-// Os tipos que o navegador mostra na própria aba: a mesma lista do isPlayable de
-// backend/internal/features/helpdesk/http/media_http.go (PDF, imagem que não seja SVG, vídeo e
-// áudio). Mexeu em uma, mexa na outra.
+const imageExtensions: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+}
+
+function imageDownloadName(media: { mimeType: string; fileName: string | null }) {
+  if (media.fileName) {
+    return media.fileName
+  }
+  const mimeType = media.mimeType.split(';')[0].trim()
+  const extension = imageExtensions[mimeType] ?? mimeType.split('/')[1]
+  return `imagem.${extension}`
+}
+
 function opensInBrowser(mimeType: string) {
   if (mimeType.startsWith('image/svg')) {
     return false
@@ -184,9 +195,6 @@ function opensInBrowser(mimeType: string) {
   )
 }
 
-// Imagens e vídeos com pré-visualização e áudios com player na própria
-// conversa (a imagem abre ampliada por cima dela); os demais arquivos viram
-// um cartão com "Visualizar" e "Baixar" (regra 9 da conversa).
 function MessageMedia({ message, localSrc }: { message: Message; localSrc?: string }) {
   if (!message.media) {
     return null
@@ -194,9 +202,16 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
   const src = localSrc ?? `/api/media/${message.media.id}`
   switch (message.type) {
     case 'image':
-      return <ImageViewer src={src} />
+      return (
+        <ImageViewer
+          src={src}
+          download={{
+            href: localSrc ?? `${src}?download=1`,
+            name: imageDownloadName(message.media),
+          }}
+        />
+      )
     case 'sticker':
-      // Como no WhatsApp Web: uma imagem pequena, sem abrir em tela cheia e sem legenda.
       return <img src={src} alt="Figurinha" className="size-40 max-w-full object-contain" />
     case 'video':
       return (
@@ -209,8 +224,6 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
         />
       )
     case 'audio':
-      // O áudio recebido ocupa a largura do balão (21,5 rem, a mesma do cartão da prévia), para o
-      // texto da transcrição ter linha de leitura; o enviado fica na largura do player (18 rem).
       return (
         <AudioPlayer
           src={src}
@@ -221,13 +234,10 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
       )
   }
   const fileName = message.media.fileName ?? fileLabels[message.type] ?? 'Arquivo'
-  // Só o nome trunca: o ponto e a extensão ficam sempre à vista, como o tamanho.
   const dot = fileName.lastIndexOf('.')
   const baseName = dot > 0 ? fileName.slice(0, dot) : fileName
   const extension = dot > 0 ? fileName.slice(dot) : ''
   const playable = opensInBrowser(message.media.mimeType)
-  // O cartão recorta o que sai da borda: o anel de foco do teclado é desenhado por dentro da
-  // célula (outline-offset negativo).
   const action = cn(
     buttonVariants({ variant: 'ghost', size: 'sm' }),
     'flex-1 rounded-none py-2 text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]',
@@ -247,7 +257,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
           {formatFileSize(message.media.sizeBytes)}
         </span>
       </div>
-      {/* As ações são os dois links; clicar no nome ou no ícone de cima não abre nem baixa nada. */}
+
       <div className="flex items-stretch border-t border-line-soft">
         {playable && (
           <a
@@ -277,18 +287,12 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
   )
 }
 
-// O bloco da transcrição do áudio recebido, abaixo do player: o botão para transcrever, a espera
-// na fila e o andamento, o texto, a falha com "Tentar de novo" e o áudio longo demais (#569, #573,
-// #622). O texto é selecionável e copiável como qualquer texto do balão.
 function TranscriptionBlock({
   transcription,
   pending,
   onTranscribe,
 }: {
   transcription: MessageTranscription
-  // O pedido deste áudio está em andamento: o botão fica desabilitado (um clique duplo não pede
-  // duas vezes) e o bloco recebe o foco, que o botão desabilitado perde. O foco fica no bloco, e
-  // não no aviso, porque o aviso some quando o texto chega; o andamento é anunciado pelo aria-live.
   pending: boolean
   onTranscribe: () => void
 }) {
@@ -325,7 +329,6 @@ function TranscriptionBlock({
         >
           {transcription.status === 'pending' ? (
             <>
-              {/* Esperando a vez: o serviço transcreve um áudio por vez, então o relógio fica parado. */}
               <Clock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
               Na fila
             </>
@@ -375,14 +378,10 @@ function TranscriptionBlock({
   )
 }
 
-// O aviso de cadastro vale para quem abre o chamado, mesmo na fila (spec.md, Órgãos e contatos).
-// O pendente é só leitura: o cadastro fica para quem o retomar.
 function needsRegistration(ticket: TicketDetail) {
   return ticket.status !== 'closed' && ticket.status !== 'pending' && !ticket.contact.registered
 }
 
-// O que cada registro do chamado mostra na conversa: o ícone e o texto da ação. Fica num mapa só
-// para uma ação nova mexer num lugar só, sem um segundo switch para o ícone.
 const assignmentActions: Record<
   AssignmentLog['action'],
   { icon: LucideIcon; text: (log: AssignmentLog) => string }
@@ -410,13 +409,11 @@ const assignmentActions: Record<
     icon: CirclePlay,
     text: (log) => `${log.actor?.name ?? 'Sistema'} retomou o chamado`,
   },
-  // A retomada a partir de um chamado novo nomeia o chamado mesclado, que a tela não abre (spec #332).
   ticket_resumed_by_merge: {
     icon: CirclePlay,
     text: (log) =>
       `${log.actor?.name ?? 'Sistema'} retomou este chamado a partir do ${log.mergedProtocol ?? 'chamado mesclado'}`,
   },
-  // No chamado que foi mesclado, o destino aparece na própria ficha (spec #332, #339).
   ticket_merged: {
     icon: Merge,
     text: (log) => `${log.actor?.name ?? 'Sistema'} mesclou este chamado num pendente`,
@@ -438,8 +435,6 @@ const assignmentActions: Record<
     icon: Ban,
     text: (log) => `${log.actor?.name ?? 'Sistema'} cancelou o chamado`,
   },
-  // No atendimento que herdou o encerramento, no ponto da mesclagem (spec #332, #343). O protocolo
-  // vem sempre na mudança da mesclagem (#341); sem ele, o aviso não inventa um.
   ticket_closed_by_merge: {
     icon: Merge,
     text: (log) => {
@@ -447,7 +442,6 @@ const assignmentActions: Record<
       return `${log.actor?.name ?? 'Sistema'} mesclou ${merged} neste chamado`
     },
   },
-  // No atendimento encerrado que recebeu a conversa de um chamado novo (#682, spec #681).
   ticket_received_closed_merge: {
     icon: Merge,
     text: (log) =>
@@ -466,7 +460,6 @@ const assignmentActions: Record<
   },
 }
 
-// Registro de responsável ou de encerramento entre as mensagens, na ordem do tempo.
 function AssignmentEntry({ log, modern = false }: { log: AssignmentLog; modern?: boolean }) {
   const { icon: Icon, text } = assignmentActions[log.action]
   return (
@@ -497,9 +490,6 @@ type TimelineItem =
   | { kind: 'assignment'; at: number; log: AssignmentLog }
   | { kind: 'outbox'; at: number; item: OutboxItem }
 
-// Mensagens, envios ainda não confirmados e registros de responsável numa única sequência pelo
-// horário. Empate no mesmo milissegundo: o registro antes da mensagem, e o envio local depois de
-// tudo o que já estava no servidor, na ordem em que foi pedido.
 function timeline(
   messages: Message[],
   logs: AssignmentLog[],
@@ -519,7 +509,6 @@ function timeline(
   return items.sort((a, b) => a.at - b.at || rank(a) - rank(b))
 }
 
-// A mensagem do XET que esta cita, quando a citação está ligada a uma do mesmo chamado.
 function quotedOf(message: Message, byId: Map<number, Message>) {
   return message.quote?.messageId != null ? byId.get(message.quote.messageId) : undefined
 }
@@ -546,49 +535,34 @@ function MessageBubble({
   canRetry: boolean
   onRetry: () => void
   retrying: boolean
-  // Só o responsável reage; sem isto, a mensagem mostra as reações mas não oferece reagir.
   onReact?: (emoji: string) => void
-  // Só o responsável responde citando; sem isto, a mensagem mostra a citação mas não oferece responder.
   onReply?: () => void
-  // Só o responsável edita e exclui, e só a mensagem enviada pelo XET; sem isto, não há menu.
   onEdit?: () => void
   onDelete?: () => void
-  // Em Atendimentos, abre só para leitura as versões conhecidas e a exclusão da mensagem.
   onShowChanges?: () => void
-  // Transcrever o áudio recebido e tentar de novo: qualquer um que vê o chamado pode, também no
-  // atendimento encerrado. O envio local não tem áudio recebido, então pode faltar.
   onTranscribe?: () => void
-  // O pedido de transcrição desta mensagem está em andamento.
   transcribing?: boolean
-  // Em Chamados, o conteúdo excluído pelo XET (para todos ou para mim) vira um aviso.
   hideDeleted?: boolean
-  // A mensagem do XET que esta cita, quando está na conversa.
   quoted?: Message
   modern?: boolean
-  // Endereço local (blob) do arquivo ou áudio que ainda está saindo, antes de o servidor gravá-lo.
   localSrc?: string
-  // Balão da caixa de saída, que ainda não foi carregado do servidor.
   local?: boolean
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
+  const hidden = hideDeleted && isHiddenByXet(message)
   const author =
-    message.origin === 'phone' ? 'Enviada fora do sistema' : outbound ? message.author?.name : null
+    message.origin === 'phone'
+      ? 'Enviada fora do sistema'
+      : outbound && (!modern || hidden || message.type === 'audio' || message.type === 'contact')
+        ? message.author?.name
+        : null
   const prefix =
     outbound && message.origin === 'agent' ? message.body?.match(/^\*([^*\n]+:)\*(?:\n|$)/) : null
-  const hidden = hideDeleted && isHiddenByXet(message)
-  // A mensagem enviada pelo XET tem o menu (⋯), com Responder dentro; as demais, o botão de responder.
   const hasMenu =
     !!onEdit && !!onDelete && !hidden && !message.deletion && message.origin === 'agent'
   const mutedTone = modern && outbound ? 'text-primary-foreground' : 'text-ink-soft'
-  // O cartão da prévia só existe na mensagem recebida e visível (regra 48). Com ele, o balão fica
-  // do tamanho do cartão (320 px de conteúdo) e o texto quebra nessa largura, como no WhatsApp.
   const preview = !hidden && !outbound ? message.preview : null
-  // O balão do áudio recebido com player usa a largura do cartão da prévia (21,5 rem), para o
-  // texto da transcrição ter linha de leitura; o áudio enviado continua na largura do player
-  // (18 rem) e o aviso da mensagem apagada fica na largura do próprio texto.
-  // O cartão do documento também usa 21,5 rem no desktop e, no celular, 92% da lista: o nome
-  // precisa de mais espaço que um texto (78%).
   const documentCard = !hidden && message.type === 'document' && message.media !== null
   const wide =
     preview !== null ||
@@ -601,16 +575,11 @@ function MessageBubble({
       data-outbox={local ? 'true' : undefined}
       aria-label={outbound ? 'Mensagem enviada' : 'Mensagem recebida'}
       className={cn(
-        // A largura máxima da mensagem (78% da conversa) fica só em --msg-max: a linha do balão,
-        // abaixo, desfaz a mesma fração para chegar à largura da lista.
         'group/msg flex max-w-[calc(var(--msg-max)*100%)] flex-col gap-1 [--msg-max:0.78]',
         documentCard && '[--msg-max:0.92] md:[--msg-max:0.78]',
         outbound ? 'items-end self-end' : 'items-start self-start',
       )}
     >
-      {/* O balão com as ações pode passar da largura máxima da mensagem (o cartão de contato tem
-          largura fixa), mas não da largura da conversa: 100%/--msg-max do item é a largura da
-          lista. Numa janela estreita o balão encolhe, sem cobrir a coluna ao lado. */}
       <div
         className={cn(
           'flex max-w-[calc(100%/var(--msg-max))] items-center gap-1',
@@ -666,8 +635,6 @@ function MessageBubble({
           {hidden ? null : message.type === 'unsupported' ? (
             <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
           ) : message.type === 'contact' ? (
-            // Cartão de contato: um balão por mensagem, com um cartão para cada contato recebido
-            // de uma vez. Sem cartões, a mensagem cai no aviso de sempre.
             message.contactCards && message.contactCards.length > 0 ? (
               <ContactCards cards={message.contactCards} outbound={outbound} />
             ) : (
@@ -786,48 +753,32 @@ function Composer({
 }: {
   ticketId: number
   userId: number
-  // Avisa a área da conversa que a mensagem saiu daqui: ela sempre desce ao fim.
   onSent: () => void
-  // A mensagem que o responsável está editando: o campo de edição toma o lugar do compositor, que
-  // guarda o rascunho (texto, arquivo, áudio e citação) até a edição terminar.
   editing: Message | null
-  // O menu da mensagem pede a edição por aqui, para o compositor guardar o rascunho antes.
   beginEditRef: MutableRefObject<((messageId: number) => void) | null>
   onStartEditing: (messageId: number) => void
   onStopEditing: () => void
-  // A área da conversa entrega o arquivo solto; fica null quando o campo não aceita (áudio).
   attachRef: MutableRefObject<((file: File) => void) | null>
-  // A mensagem que a próxima resposta cita, escolhida no botão de responder.
   quoted: Message | null
   onCancelQuote: () => void
 }) {
   const queryClient = useQueryClient()
   const recorder = useVoiceRecorder()
-  // Limpar o erro do gravador na troca de chamado, com uma referência estável para as dependências.
   const clearRecorderError = recorder.setError
-  // O texto digitado fica guardado no navegador, por usuário e por chamado, até o envio: fechar a
-  // guia, recarregar ou trocar de chamado não perde o que estava escrito.
   const [text, setText] = useState(() => readDraft(userId, ticketId))
   const [textTicketId, setTextTicketId] = useState(ticketId)
   const [file, setFile] = useState<File | null>(null)
   const [voice, setVoice] = useState<Recording | null>(null)
-  // O áudio anexado agora, para a troca de chamado liberar a URL fora do render.
   const voiceRef = useRef<Recording | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
-  // A janela "Enviar contato" aberta no menu do anexo.
   const [contactOpen, setContactOpen] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const messageInput = useRef<HTMLTextAreaElement>(null)
-  // O chamado aberto agora: a confirmação do envio pode chegar depois de a pessoa trocar de chamado.
   const shownTicketId = useRef(ticketId)
   useLayoutEffect(() => {
     shownTicketId.current = ticketId
   }, [ticketId])
 
-  // Arquivo, áudio e erros do campo de mensagem são do chamado em que apareceram: ao trocar de
-  // chamado saem da tela, senão o arquivo do chamado anterior iria para o cliente do chamado novo e
-  // o aviso de erro de um apareceria no outro. O áudio tem a URL liberada aqui, fora do render. A
-  // gravação em andamento é descartada junto, sem anexar ao chamado novo.
   const attachedTicketId = useRef(ticketId)
   useLayoutEffect(() => {
     if (attachedTicketId.current === ticketId) return
@@ -843,14 +794,11 @@ function Composer({
     if (recorder.recording) recorder.cancel()
   }, [ticketId, recorder.recording, recorder.cancel, clearRecorderError])
 
-  // Trocar de chamado sem sair da tela troca o texto pelo rascunho do chamado novo, e não mistura
-  // o que foi escrito em cada um.
   if (textTicketId !== ticketId) {
     setTextTicketId(ticketId)
     setText(readDraft(userId, ticketId))
   }
 
-  // O rascunho volta com o cursor no fim do texto, pronto para continuar a frase.
   useEffect(() => {
     const input = messageInput.current
     if (input && input.value) {
@@ -858,8 +806,6 @@ function Composer({
     }
   }, [ticketId])
 
-  // Citar outra mensagem, ou cancelar a citação, muda a mensagem a enviar. Ao citar, o foco vai
-  // para o campo, para escrever a resposta.
   const quotedId = quoted?.id
   useEffect(() => {
     if (quotedId !== undefined) messageInput.current?.focus()
@@ -873,7 +819,6 @@ function Composer({
     saveDraft(userId, ticketId, value)
   }
 
-  // A mesma regra para o botão de anexo, a colagem e o soltar.
   const attachFile = (chosen: File) => {
     if (chosen.size > maxFileSize) {
       setFileError('O arquivo passa de 16 MB. Escolha um arquivo menor.')
@@ -889,7 +834,6 @@ function Composer({
     if (chosen) attachFile(chosen)
   }
 
-  // Com gravação em andamento ou pronta, colar e soltar não fazem nada.
   const accepts = !editing && !recorder.recording && !voice
   useEffect(() => {
     attachRef.current = accepts ? attachFile : null
@@ -897,7 +841,7 @@ function Composer({
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = event.clipboardData.files[0]
-    if (!pasted) return // só texto: cola normalmente
+    if (!pasted) return
     event.preventDefault()
     attachFile(pasted)
   }
@@ -913,9 +857,6 @@ function Composer({
   const finishRecording = async () => {
     const at = ticketId
     const recording = await recorder.stop()
-    // A gravação é do chamado em que começou. Na troca de chamado é o `cancel` do efeito acima que
-    // solta o microfone e descarta o áudio; esta checagem cobre o áudio que fecha no mesmo instante
-    // da troca, antes de o efeito rodar, para ele não ser anexado no chamado novo.
     if (shownTicketId.current !== at) {
       if (recording) URL.revokeObjectURL(recording.url)
       return
@@ -928,7 +869,6 @@ function Composer({
     changeVoice(recording)
   }
 
-  // O foco volta ao campo de mensagem quando a edição termina.
   const editingId = editing?.id
   const wasEditing = useRef(false)
   useEffect(() => {
@@ -940,8 +880,6 @@ function Composer({
     }
   }, [editingId])
 
-  // Ao fechar a janela "Enviar contato", o foco volta ao campo de mensagem, como ao terminar a
-  // edição. A espera é pelo fechamento da janela, que devolve o foco ao fim dele.
   const wasContactOpen = useRef(false)
   useEffect(() => {
     if (contactOpen) {
@@ -956,8 +894,6 @@ function Composer({
     return () => cancelAnimationFrame(frame)
   }, [contactOpen])
 
-  // Entrar em edição com uma gravação em andamento a conclui, para o áudio ficar guardado como
-  // rascunho em vez de se perder.
   useEffect(() => {
     beginEditRef.current = (messageId) => {
       if (recorder.recording) void finishRecording()
@@ -971,8 +907,6 @@ function Composer({
       return
     }
     const quotedMessageId = quoted?.id
-    // A caixa limpa na hora, como no WhatsApp Web: o balão local assume o conteúdo, e a pessoa já
-    // pode escrever e enviar a próxima mensagem. O envio segue na caixa de saída, um de cada vez.
     sendNow({
       ticketId,
       userId,
@@ -983,13 +917,10 @@ function Composer({
       quotedMessageId,
       queryClient,
     })
-    // O texto já saiu: o rascunho daquele chamado sai junto, e a falha fica no balão, nunca de
-    // volta no campo.
     changeText('')
     setFile(null)
     changeVoice(null)
     onCancelQuote()
-    // Mensagem enviada por aqui sempre desce ao fim, esteja a conversa onde estiver.
     onSent()
   }
 
@@ -1000,8 +931,6 @@ function Composer({
     }
   }
 
-  // A falha do envio não vira aviso no campo: ela fica no balão do chamado em que aconteceu, com
-  // o motivo e o "Reenviar".
   const error = fileError ?? recorder.error
 
   return (
@@ -1148,7 +1077,6 @@ function Composer({
   )
 }
 
-// Destaque da área enquanto um arquivo é arrastado sobre ela.
 function DropOverlay() {
   return (
     <div
@@ -1178,10 +1106,8 @@ export function ConversationCard({
   ticket: TicketDetail
   user: User
   onRegister: () => void
-  // Abre a janela Retomar chamado, que escolhe um dos pendentes do contato (spec #332).
   onResumePending: () => void
   modern?: boolean
-  // A tela Chamados define a altura do cartão; a ficha do chamado segue com a própria.
   className?: string
 }) {
   const { data: messages = [] } = useMessages(ticket.id)
@@ -1193,37 +1119,27 @@ export function ConversationCard({
   const transcribe = useTranscribeMessage(ticket.id)
   const list = useRef<HTMLDivElement>(null)
   const canReply = conducts(ticket, user)
-  // O aviso de pendentes no contato vale para o chamado em atendimento e para o da fila, que só
-  // avisa: retomar exige assumir antes (spec #332).
   const pendings = ticket.pendingTickets ?? []
   const showPendingNotice =
     (ticket.status === 'in_progress' || ticket.status === 'queued') && pendings.length > 0
   const canResumePendingNow = canResumePending(ticket, user)
-  // Chamado que não está mais com o usuário (encerrado, transferido, cancelado, devolvido) não
-  // mostra rascunho nem balão com falha: o que estava guardado é descartado, para não voltar num
-  // chamado futuro nem ficar no navegador para sempre.
   useEffect(() => {
     if (!canReply) {
       clearDraft(user.id, ticket.id)
       clearTicketOutbox(ticket.id)
     }
   }, [canReply, user.id, ticket.id])
-  // A citação em preparo é deste chamado: trocar de chamado a descarta, e perder o direito de
-  // responder (transferência, encerramento) também.
   const [quoting, setQuoting] = useState<number | null>(null)
   const [quotingTicketId, setQuotingTicketId] = useState(ticket.id)
   if (quotingTicketId !== ticket.id) {
     setQuotingTicketId(ticket.id)
     setQuoting(null)
   }
-  // Sem direito de responder, a citação em preparo é descartada de vez: ao reassumir, o campo volta limpo.
   if (!canReply && quoting !== null) setQuoting(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
-  // A conversa já carregou um envio confirmado: o balão local sai e o do servidor fica no lugar.
   useEffect(() => {
     pruneConfirmed(user.id, ticket.id, new Set(messages.map((message) => message.id)))
   }, [messages, user.id, ticket.id])
-  // O eco do servidor de um envio que ainda está saindo não aparece: o balão local já está na tela.
   const shownMessages = useMemo(() => {
     const confirmed = new Set(
       outbox.filter((item) => item.serverId !== undefined).map((item) => item.serverId!),
@@ -1233,7 +1149,6 @@ export function ConversationCard({
       (message) => !confirmed.has(message.id) && !isLocalEcho(message, user.id, ticket.id, claimed),
     )
   }, [messages, outbox, user.id, ticket.id])
-  // "Excluir para mim" de um balão que nunca chegou ao servidor: só o registro do navegador sai.
   const [localDeleting, setLocalDeleting] = useState<OutboxItem | null>(null)
   const [localDeletingTicketId, setLocalDeletingTicketId] = useState(ticket.id)
   if (localDeletingTicketId !== ticket.id) {
@@ -1241,12 +1156,7 @@ export function ConversationCard({
     setLocalDeleting(null)
   }
   const quotedDraft = canReply && quoting !== null ? (byId.get(quoting) ?? null) : null
-  // A mensagem citada que o XET passou a ocultar (excluída para todos ou para mim, aqui ou em outra
-  // sessão) sai da citação em preparo, para o conteúdo não ficar no compositor; o texto digitado fica.
   if (quotedDraft && isHiddenByXet(quotedDraft)) setQuoting(null)
-  // A edição e a janela de exclusão são deste chamado, e só do responsável. Trocar de chamado, perder
-  // o direito de responder ou a mensagem sair do alcance (excluída por outra via) as encerra; o que
-  // vale é a confirmação do servidor.
   const [editingId, setEditingId] = useState<number | null>(null)
   const beginEdit = useRef<((messageId: number) => void) | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
@@ -1265,13 +1175,10 @@ export function ConversationCard({
   if (editingId !== null && !editing && messages.length > 0) setEditingId(null)
   if (deletingId !== null && !deleting && messages.length > 0) setDeletingId(null)
 
-  // Arrastar e soltar na área inteira da conversa.
   const attach = useRef<((file: File) => void) | null>(null)
   const depth = useRef(0)
   const [dragging, setDragging] = useState(false)
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
-  // O cartão sempre cancela o soltar, para o navegador não abrir o arquivo na aba. Destaque e
-  // anexo só valem com `canReply` e o campo aceitando (sem gravação nem áudio pronto).
   const accepting = () => canReply && attach.current !== null
   const dropProps = {
     onDragEnter: (event: DragEvent) => {
@@ -1282,7 +1189,7 @@ export function ConversationCard({
     },
     onDragOver: (event: DragEvent) => {
       if (!hasFiles(event)) return
-      event.preventDefault() // o navegador não abre o arquivo na aba
+      event.preventDefault()
       event.dataTransfer.dropEffect = accepting() ? 'copy' : 'none'
     },
     onDragLeave: () => {
@@ -1294,47 +1201,27 @@ export function ConversationCard({
       event.preventDefault()
       depth.current = 0
       setDragging(false)
-      const dropped = event.dataTransfer.files[0] // vários: só o primeiro
+      const dropped = event.dataTransfer.files[0]
       if (dropped && accepting()) attach.current?.(dropped)
     },
   }
 
-  // A conversa segue a mensagem mais recente enquanto a pessoa está no fim; rolada para cima, ela
-  // fica onde está, e as mensagens que chegam contam no botão de ir ao fim (regra 44 de
-  // conversation.md). "No fim" tem uma tolerância em pixels, para arredondamento e zoom não
-  // fazerem o botão piscar. O contador é só da tela: não vai à API nem ao banco.
   const [following, setFollowing] = useState(true)
   const [missed, setMissed] = useState(0)
-  // A intenção em ref: o observador de altura e o efeito das mensagens leem o valor atual sem
-  // esperar o próximo render.
   const followingRef = useRef(true)
   const follow = (value: boolean) => {
     followingRef.current = value
     setFollowing(value)
   }
-  // O maior id de mensagem já visto neste chamado: null até a primeira carga, que abre no fim.
   const seen = useRef<{ ticket: number; newest: number | null }>({
     ticket: ticket.id,
     newest: null,
   })
-  // A rolagem do botão é suave: ele some já no clique, e os eventos de rolagem do meio do caminho
-  // não são a pessoa saindo do fim, então não podem trazê-lo de volta nem contar a mensagem que
-  // chegue enquanto a tela desce. Se a pessoa puxar a tela para cima no meio da descida, a
-  // descida automática para: ela fica onde está, e a próxima mensagem conta no botão. O
-  // temporizador é a rede de segurança, se a rolagem não chegar ao fim.
   const settling = useRef(false)
   const settleTimer = useRef<number | null>(null)
-  // Último scrollTop visto: diz se o passo de rolagem foi para cima (a mão da pessoa) ou para
-  // baixo (a descida automática).
   const lastTop = useRef(0)
-  // Altura do conteúdo na última rolagem: com a altura parada, uma mudança de posição é a mão da
-  // pessoa; com a altura mudando, é o layout que está assentando e não tira a conversa do fim.
   const scrollHeight = useRef(0)
-  // A pessoa pediu para subir pela roda, pelo teclado ou pelo dedo: só isso tira a conversa do fim.
   const manualUp = useRef(false)
-  // A primeira comparação parte do que a lista já mostra, e não de zero (posição e altura): sem
-  // isso, o primeiro evento de rolagem veria a altura mudar e a posição subir sem ninguém ter
-  // tocado na tela. Trocar de chamado semeia de novo.
   const seededTicket = useRef<number | null>(null)
   useLayoutEffect(() => {
     const element = list.current
@@ -1373,8 +1260,6 @@ export function ConversationCard({
       behavior: settling.current ? 'smooth' : 'auto',
     })
   }
-  // A roda, o teclado e o dedo são a mão da pessoa: para cima tiram a conversa do fim; para baixo
-  // devolvem a decisão ao próprio fim.
   const onWheel = (event: WheelEvent) => {
     if (event.deltaY < 0) manualUp.current = true
     else if (event.deltaY > 0) manualUp.current = false
@@ -1397,7 +1282,6 @@ export function ConversationCard({
     else if (y < touchY.current - 2) manualUp.current = false
     touchY.current = y
   }
-  // O botão aparece fora do fim, e o contador zera ao chegar nele por qualquer caminho.
   const onScroll = () => {
     const element = list.current
     if (!element) return
@@ -1410,8 +1294,6 @@ export function ConversationCard({
     scrollHeight.current = height
     const end = distance <= NEAR_END_PX
     if (settling.current && movingUp) {
-      // Rolagem manual para cima no meio da descida: cancela a descida automática. A conversa
-      // fica onde a pessoa a deixou e a mensagem que chegar agora conta no botão.
       stopSettling()
       follow(false)
       return
@@ -1421,25 +1303,19 @@ export function ConversationCard({
       follow(true)
       setMissed(0)
     } else if (manualUp.current || !heightChanged) {
-      // Fora do fim, pela mão da pessoa: a conversa fica onde está e o que chegar conta no botão.
-      // Quando só o layout se ajusta (a altura muda junto), ela continua seguindo o fim.
       follow(false)
     }
   }
-  // Uma mensagem nova: no fim, desce junto; fora do fim, fica onde está e conta. Edição, exclusão,
-  // reação e mudança de situação de entrega não mudam o id da mensagem e não contam.
   useEffect(() => {
     const element = list.current
     const newest = messages.reduce((max, message) => Math.max(max, message.id), 0)
     if (seen.current.ticket !== ticket.id) {
-      // Trocar de chamado abre no fim, sem botão e sem contador herdado.
       seen.current = { ticket: ticket.id, newest: null }
       follow(true)
       setMissed(0)
     }
     const before = seen.current.newest
     if (before === null) {
-      // Primeira carga deste chamado: abre no fim, sem contar o que já estava lá.
       seen.current.newest = newest || null
       if (newest > 0) element?.scrollTo({ top: element.scrollHeight })
       return
@@ -1452,23 +1328,14 @@ export function ConversationCard({
       setMissed((count) => count + messages.filter((message) => message.id > before).length)
     }
   }, [messages, ticket.id, following])
-  // Avisos do sistema não contam, mas também não puxam a conversa para baixo; no fim, continuam
-  // descendo junto com o resto.
   useEffect(() => {
-    // Durante a descida suave do botão, o salto daqui cancelaria a animação e o temporizador de
-    // segurança: a rolagem já está a caminho.
     if (following && !settling.current) list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [logs.length, following])
-  // A altura do conteúdo muda sozinha depois de rolar (a largura e as fontes assentam, um aviso
-  // entra): quem estava no fim continua no fim, e quem estava lendo mais acima fica onde está. Sem
-  // isso, abrir o chamado podia deixar a última mensagem por baixo do fim.
   useEffect(() => {
     const element = list.current
     const content = element?.firstElementChild
     if (!element || !content) return
     const observer = new ResizeObserver(() => {
-      // Quem está seguindo o fim continua no fim quando a altura assenta; quem saiu, pela mão da
-      // pessoa, fica onde está e não é arrastado de volta.
       if (followingRef.current) {
         element.scrollTop = element.scrollHeight
         setMissed(0)
@@ -1480,7 +1347,6 @@ export function ConversationCard({
 
   let notice: string | null = null
   if (ticket.status === 'pending') {
-    // O pendente é só leitura; a explicação fica no rodapé, com o Retomar no topo da tela.
     notice = null
   } else if (ticket.status === 'closed') {
     notice = ticket.closureType === 'cancelled' ? 'Chamado cancelado.' : 'Chamado encerrado.'
@@ -1579,8 +1445,6 @@ export function ConversationCard({
                             ? () => {}
                             : undefined
                       }
-                      // Em envio, o menu só explica por que editar e excluir não cabem, como no
-                      // balão do servidor; com falha, o Excluir abre a janela só do registro local.
                       onEdit={item.item.status === 'confirmed' ? undefined : () => {}}
                       localSrc={item.item.url}
                       local
@@ -1627,7 +1491,6 @@ export function ConversationCard({
           )}
         </div>
         {!following && (
-          // Por cima do último balão, sem cobrir o campo de mensagem (que fica fora desta área).
           <div className="pointer-events-none absolute right-4 bottom-4 z-10">
             <Button
               variant="outline"
@@ -1681,9 +1544,6 @@ export function ConversationCard({
           message={outboxMessage(localDeleting, ticket.id, user, byId)}
           ticketId={ticket.id}
           onClose={() => setLocalDeleting(null)}
-          // O envio confirmado (falhou no WhatsApp) já tem id no servidor: "Excluir para mim" passa
-          // pela API como qualquer mensagem com falha. Só o que nunca chegou ao servidor apaga o
-          // registro local.
           onDeleteLocal={
             localDeleting.serverId === undefined
               ? () => deleteOutbox(user.id, ticket.id, localDeleting.requestId)
@@ -1759,10 +1619,6 @@ function correctionValue(field: ShownField, value: CorrectionChange['from']) {
   return field === 'started_at' || field === 'ended_at' ? formatDateTime(value) : value
 }
 
-// Histórico de alterações do atendimento encerrado: autor, data, motivo e
-// valores anteriores e novos de cada campo corrigido.
-// As mudanças de "Falou com" de correções antigas não aparecem, e a correção que
-// só mudou isso sai da lista (a API as devolve até a migração que apaga esses dados).
 function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) {
   const corrections = all
     .map((c) => ({ ...c, changes: c.changes.filter(isShown) }))
@@ -1805,12 +1661,6 @@ function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) 
   )
 }
 
-// Situação do lançamento no legado 4R na ficha (spec #410, #421): faixa no topo de Detalhes, no
-// tom do estado, com ícone, pílula e o detalhe, na versão B aprovada. No erro, o motivo em
-// português e o Tentar de novo logo abaixo. A API só manda o bloco para o supervisor do
-// setor do chamado e para o administrador, então o atendente não vê nada.
-// Os três estados da faixa na versão B aprovada: cada um com o seu tom, a sua pílula e o seu
-// ícone. O status vem da API e é um destes três (spec #410, #421).
 const launchBand: Record<
   LegacyLaunch['status'],
   { label: string; tone: 'success' | 'danger' | 'neutral'; icon: LucideIcon; band: string }
@@ -1846,7 +1696,6 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
   function tryAgain() {
     setNotice(null)
     retry.mutate(ticketId, {
-      // Com a fila pausada, a API recusa com 409 e o caminho para retomar.
       onError: (error) =>
         setNotice(error instanceof ApiError ? error.message : 'Erro inesperado. Tente novamente.'),
     })
@@ -1900,8 +1749,6 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
 function DetailsTab({ ticket }: { ticket: TicketDetail }) {
   const status = ticketStatusLabel(ticket.status, ticket.closureType)
   const cancelled = ticket.closureType === 'cancelled'
-  // O cancelado e o mesclado não lançam o atendimento: não têm formulário de encerramento nem
-  // correções, e o mesclado perde assunto, resolução e módulos para o chamado original (spec #332).
   const merged = ticket.closureType === 'merged'
   const closed = ticket.status === 'closed' && !cancelled && !merged
   const { data: modules = [] } = useTicketModules(ticket.id, closed)
@@ -2033,8 +1880,6 @@ function HistoryTab({ ticket }: { ticket: TicketDetail }) {
   )
 }
 
-// Cadeia de transferências entre setores, no topo de Detalhes: a origem abre em /atendimentos/:id
-// (só leitura), este atendimento e o destino, que só mostra setor e protocolo.
 function TransferChain({ ticket }: { ticket: TicketDetail }) {
   const { previous, next } = ticket
   const step = (children: ReactNode, current = false) => (
@@ -2110,7 +1955,6 @@ function TransferChain({ ticket }: { ticket: TicketDetail }) {
   )
 }
 
-// Como o atendimento terminou, para o rodapé da conversa só leitura.
 function readOnlyNote(ticket: TicketDetail) {
   const at = ticket.closedAt ? formatDateTime(ticket.closedAt) : ''
   const by = ticket.closedBy ? ` por ${ticket.closedBy.name}` : ''
@@ -2123,7 +1967,6 @@ function readOnlyNote(ticket: TicketDetail) {
   return `Encerrado em ${at}${by}.`
 }
 
-// Na conversa só de leitura, soltar um arquivo não faz nada, mas o navegador não pode abri-lo na aba.
 const ignoreFileDrop = {
   onDragOver: (event: DragEvent) => {
     if (!event.dataTransfer.types.includes('Files')) return
@@ -2135,20 +1978,15 @@ const ignoreFileDrop = {
   },
 }
 
-// A conversa completa, só para leitura: sem campo de mensagem, áudio, anexo nem Reenviar, com os
-// avisos de sistema e de correção na ordem do tempo. A tela Chamados segue com a ConversationCard.
 function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   const { data: messages = [] } = useMessages(ticket.id)
   const { data: logs = [] } = useAssignments(ticket.id)
-  // O botão Transcrever também aparece aqui: só cria texto e não altera a conversa (spec #569).
   const transcribe = useTranscribeMessage(ticket.id)
   const list = useRef<HTMLDivElement>(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
-  // A mensagem cujas versões e exclusão estão à vista: a janela fica montada só aberta.
   const [changesId, setChangesId] = useState<number | null>(null)
   const changed = changesId === null ? undefined : byId.get(changesId)
 
-  // Abre no fim: o desfecho e as correções ficam à vista.
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [messages.length, logs.length])
@@ -2215,8 +2053,6 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   )
 }
 
-// O registro por telefone não tem conversa: no lugar dela, o aviso e a ligação, com
-// quem registrou e quando no pé. Corrigir continua no topo, como nos outros encerrados.
 function PhoneConversation({ ticket }: { ticket: TicketDetail }) {
   const callTime = ticket.startedAt ? formatTime(ticket.startedAt) : null
   const endTime = ticket.endedAt ? formatTime(ticket.endedAt) : null
@@ -2254,9 +2090,6 @@ function PhoneConversation({ ticket }: { ticket: TicketDetail }) {
   )
 }
 
-// O mesclado num pendente não tem conversa própria: as mensagens foram para o chamado original,
-// e a ficha só avisa disso e leva a ele (spec #332). O registro por telefone não tem mensagens:
-// os dados do atendimento foram para o original, e o aviso aparece do mesmo jeito.
 function MergedConversation({ ticket }: { ticket: TicketDetail }) {
   const mergedInto = ticket.mergedInto
   const byPhone = ticket.channel === 'phone'
@@ -2315,9 +2148,6 @@ export default function TicketPage() {
   const { data: recordedModules } = useTicketModules(ticketId, ticket?.status === 'closed')
   const [view, setView] = useTicketView(ticketId)
 
-  // Esta tela é só de chamado encerrado: id inválido, inexistente (404) ou ainda ativo é Não
-  // encontrado. O 403 e os erros de rede ou do servidor seguem com o erro de hoje. A decisão fica
-  // aqui dentro, sem trocar de componente, para a tela não desmontar enquanto a consulta recarrega.
   if (!validId || isNotFound(error) || (ticket && ticket.status !== 'closed')) {
     return <NotFoundPage />
   }
@@ -2338,20 +2168,15 @@ export default function TicketPage() {
     return null
   }
 
-  // Mesclar em pendente: o backend diz quem pode (encerrado ou cancelado, não transferido nem
-  // mesclado) e manda as escolhas; sem pendente do contato no setor, a ação não aparece. No
-  // cancelado ela aparece sem o Corrigir, que não existe para ele.
   const canMerge = ticket.canMergeIntoPending === true && (ticket.pendingTickets ?? []).length > 0
   const correctable = canCorrect(ticket, user)
 
-  // Na ficha só existem Detalhes e Histórico (a aba Assuntos não existe aqui).
   const tab =
     new URLSearchParams(location.search).has('historico') || view.tab === 'history'
       ? 'history'
       : 'details'
 
   return (
-    // A página tem a altura da janela e não rola: a conversa e a ficha rolam cada uma no seu painel.
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
       <Topbar
         back={back}
@@ -2359,9 +2184,6 @@ export default function TicketPage() {
         title={contactHeading(ticket.contact.name, ticket.organization)}
         avatar={<ContactPhotoButton contact={ticket.contact} />}
         action={
-          // As ações da ficha, visíveis e sem menu ⋯: Corrigir é primária e, quando o contato tem
-          // um pendente do setor, "Mesclar em pendente" vem ao lado como secundária (spec #332,
-          // #343). Nada aparece em chamado transferido ou mesclado.
           (correctable || canMerge) && (
             <div className="flex items-center gap-2">
               {canMerge && (
@@ -2380,12 +2202,12 @@ export default function TicketPage() {
           )
         }
       />
-      {/* Montados só abertos: começam com os dados atuais do atendimento. */}
+
       {correcting && recordedModules && (
         <CorrectionSheet ticket={ticket} recorded={recordedModules} onOpenChange={setCorrecting} />
       )}
       {merging && <MergeIntoPendingSheet ticket={ticket} open onOpenChange={setMerging} />}
-      {/* A tela de conversas usa a largura toda (design.md). */}
+
       <div className="grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-4 px-4 py-4 md:px-[30px] md:py-[30px] lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)]">
         {ticket.mergedInto ? (
           <MergedConversation ticket={ticket} />

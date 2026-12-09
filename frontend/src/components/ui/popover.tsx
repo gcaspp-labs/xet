@@ -1,8 +1,6 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"
 
-// Camada flutuante do design system (design.md): superfície com sombra, como o
-// menu. Só as partes usadas pelo sistema (sino de notificações).
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />
 }

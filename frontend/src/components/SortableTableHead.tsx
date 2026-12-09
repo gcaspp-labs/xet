@@ -3,8 +3,6 @@ import { TableHead } from '@/components/ui/table'
 import type { PagedList } from '@/lib/paging'
 import { cn } from '@/lib/utils'
 
-// Título de coluna que ordena a lista: uma coluna ativa por vez, com a setinha da
-// direção; clicar de novo inverte.
 export function SortableTableHead({
   label,
   column,

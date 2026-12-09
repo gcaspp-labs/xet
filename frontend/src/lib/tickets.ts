@@ -2,8 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Role } from '@/lib/auth'
 
-// 'contact' é o cartão de contato, mostrado como cartão na conversa (spec #312).
-// 'sticker' é a figurinha recebida, mostrada como imagem pequena (#494).
 export type MessageType =
   | 'text'
   | 'image'
@@ -33,33 +31,23 @@ export type TicketSummary = {
   organizationName: string | null
   municipalityName: string | null
   assignee: { id: number; name: string } | null
-  // Momento até onde o responsável leu o chamado; nulo quando não há responsável (na fila).
-  // Separa a mensagem que chega depois de uma leitura da reserva anterior do alerta, inclusive
-  // lida noutro aparelho.
   readAt: string | null
-  // Mensagens recebidas do cliente depois da última leitura do responsável; 0 na fila e no pendente.
   unreadCount: number
   lastMessage: {
     type: MessageType
     body: string | null
     origin: 'customer' | 'agent' | 'phone'
     sentAt: string
-    // Mensagem excluída só no XET ("para mim"): a lista mostra um aviso, e o conteúdo não vem.
     hidden?: boolean
-    // Nome do primeiro cartão da mensagem de contato; nulo nos outros tipos.
     contactName?: string | null
   } | null
 }
 
-// Chamado original de um mesclado, como a ficha e a lista de Atendimentos o mostram.
 export type MergedInto = { id: number; protocol: string; status: TicketStatus }
 
-// Endereço do chamado pela situação: ativo abre em Chamados; encerrado, em Atendimentos.
 export const ticketPath = (ticket: { id: number; status: TicketStatus }) =>
   ticket.status === 'closed' ? `/atendimentos/${ticket.id}` : `/chamados/${ticket.id}`
 
-// Chamado pendente do setor: o motivo, quem marcou e desde quando, para a aba Pendentes
-// (queue.md, regras da spec #332). A lista vem do servidor, mais antigos primeiro.
 export type PendingTicket = {
   id: number
   protocol: string
@@ -85,7 +73,6 @@ export function pendingTicketsQuery(sectorId: number) {
   }
 }
 
-// Chamados pendentes do setor, atualizados pelo WebSocket.
 export function usePendingTickets(sectorId: number | undefined) {
   return useQuery({
     ...pendingTicketsQuery(sectorId ?? 0),
@@ -93,7 +80,6 @@ export function usePendingTickets(sectorId: number | undefined) {
   })
 }
 
-// Número do chamado no endereço; `null` quando não é um id válido (ex.: /chamados/abc).
 export function parseTicketId(param: string | undefined) {
   return param !== undefined && /^[1-9]\d{0,14}$/.test(param) ? Number(param) : null
 }
@@ -115,17 +101,11 @@ export const ticketsQuery = (sectorId: number) => ({
   queryFn: () => api<TicketSummary[]>(`/sectors/${sectorId}/tickets`),
 })
 
-// Marca como lido o chamado aberto pelo responsável (spec #310). Para os demais, o servidor
-// responde sucesso sem mudar nada, então a tela chama sem conferir quem é o responsável.
 export function useMarkTicketRead() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (ticketId: number) => api<void>(`/tickets/${ticketId}/read`, { method: 'POST' }),
     onSuccess: async () => {
-      // A recarga traz o novo momento da leitura, que muda a chave da reserva das mensagens: a
-      // mensagem que chega depois alerta mesmo dentro dos 10 s do alerta anterior (spec #310). A
-      // lista pedida antes desta leitura é descartada, para não voltar com as não lidas antigas
-      // nem repetir o alerta de uma mensagem já lida (#392).
       await queryClient.cancelQueries({
         predicate: (query) => query.queryKey[0] === 'sectors' && query.queryKey[2] === 'tickets',
       })
@@ -134,7 +114,6 @@ export function useMarkTicketRead() {
   })
 }
 
-// Chamados abertos do setor (fila e em atendimento), atualizados pelo WebSocket.
 export function useTickets(sectorId: number | undefined) {
   return useQuery({
     ...ticketsQuery(sectorId ?? 0),
@@ -142,7 +121,6 @@ export function useTickets(sectorId: number | undefined) {
   })
 }
 
-// Chamados em atendimento por pessoa do setor; informativo, sem limite.
 export function useWorkload(sectorId: number | undefined) {
   return useQuery({
     queryKey: workloadKey(sectorId ?? 0),
@@ -162,7 +140,6 @@ const mediaLabels: Record<Exclude<MessageType, 'text'>, string> = {
   media_unavailable: 'Arquivo não pôde ser baixado',
 }
 
-// Prévia da última mensagem do chamado, como na lista de conversas do WhatsApp.
 export function lastMessagePreview(ticket: TicketSummary) {
   const message = ticket.lastMessage
   if (!message) {
@@ -177,8 +154,7 @@ export function lastMessagePreview(ticket: TicketSummary) {
       : message.body
   const content =
     message.type === 'contact'
-      ? // Cartão de contato: o nome do primeiro cartão, como no WhatsApp.
-        `👤 ${message.contactName ?? 'Contato'}`
+      ? `👤 ${message.contactName ?? 'Contato'}`
       : message.type === 'text'
         ? (body ?? '')
         : body
@@ -189,19 +165,13 @@ export function lastMessagePreview(ticket: TicketSummary) {
 
 type StartedConversation = {
   ticketId: number
-  // Verdadeiro quando o contato já tinha chamado aberto no setor: nada foi enviado.
   existing: boolean
 }
 
-// Chamado aberto do contato no setor, conferido ao escolher o contato.
 export function openTicketOf(sectorId: number, contactId: number) {
   return api<{ ticketId: number | null }>(`/sectors/${sectorId}/contacts/${contactId}/open-ticket`)
 }
 
-// Abre a conversa pelo número do setor: a primeira mensagem cria o chamado atribuído ao usuário, e
-// o mesmo requestId numa nova tentativa não duplica. Sem setor (o administrador ainda escolhendo em
-// "Todos os setores", ou com um setor desativado no filtro), nada é enviado: a janela só chama
-// depois da escolha, e o aviso de erro é a rede de segurança.
 export function useStartConversation(sectorId: number | undefined) {
   const queryClient = useQueryClient()
   return useMutation({

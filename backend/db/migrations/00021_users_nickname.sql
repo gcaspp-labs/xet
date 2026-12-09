@@ -1,8 +1,4 @@
 -- +goose Up
--- Apelido que o cliente vê nas mensagens (modelo-dados.md). Os usuários existentes
--- recebem o primeiro e o último nome; em caso de repetição, o menor id fica com o
--- apelido e os demais recebem um número. Cada candidato é conferido contra os já
--- gravados, porque um nome pode gerar sozinho o mesmo texto de um número ("Ana 2").
 alter table users add column nickname text;
 
 -- +goose StatementBegin

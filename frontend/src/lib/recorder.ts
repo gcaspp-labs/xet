@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-// Áudio gravado no navegador, ainda no formato do MediaRecorder (WebM/Opus no
-// Chrome e no Firefox, MP4 no Safari); o backend converte para mensagem de voz.
 export type Recording = { blob: Blob; url: string; seconds: number }
 
-// Formatos em ordem de preferência; o navegador escolhe o padrão se nenhum servir.
 const formats = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
 
 function recorderError(error: unknown) {
@@ -17,8 +14,6 @@ function recorderError(error: unknown) {
   return 'Não foi possível gravar o áudio. Tente de novo.'
 }
 
-// Gravação de áudio com o MediaRecorder nativo. O navegador só libera o
-// microfone em HTTPS ou em localhost.
 export function useVoiceRecorder() {
   const [recording, setRecording] = useState(false)
   const [elapsed, setElapsed] = useState(0)
@@ -32,7 +27,6 @@ export function useVoiceRecorder() {
     setRecording(false)
   }, [])
 
-  // Solta o microfone se a tela for fechada durante a gravação.
   useEffect(() => release, [release])
 
   useEffect(() => {
@@ -64,7 +58,6 @@ export function useVoiceRecorder() {
     }
   }
 
-  // Encerra a gravação e devolve o áudio; vazio se nada foi gravado.
   const stop = () =>
     new Promise<Recording | null>((resolve) => {
       const media = recorder.current
@@ -83,7 +76,6 @@ export function useVoiceRecorder() {
       media.stop()
     })
 
-  // Estável entre renders: é dependência do efeito de troca de chamado no compositor.
   const cancel = useCallback(() => {
     const media = recorder.current
     if (media) {
