@@ -165,7 +165,12 @@ await journey('reply', async (t) => {
     await agentPage.getByRole('button', { name: 'Enviar mensagem' }).click()
     const message = sent('Mensagem com o número caído')
     await expect(message).toContainText('Falhou')
-    await expect(message).toContainText('Número do setor desconectado.')
+    const retry = message.getByRole('button', { name: 'Reenviar' })
+    await expect(retry).toHaveAccessibleName('Reenviar. Número do setor desconectado.')
+    await retry.hover()
+    await expect(
+      agentPage.getByText('Número do setor desconectado. Toque para reenviar.'),
+    ).toBeVisible()
     await t.shot(agentPage, 'mensagem-falhou')
   })
 
