@@ -13,21 +13,29 @@ import (
 )
 
 type closedTicketResponse struct {
-	ID               int64                 `json:"id"`
-	Protocol         string                `json:"protocol"`
-	ClosureType      *db.ClosureType       `json:"closureType"`
-	Channel          db.TicketChannel      `json:"channel"`
-	ClosedAt         *time.Time            `json:"closedAt"`
-	Subject          *string               `json:"subject"`
-	Contact          ticketContactResponse `json:"contact"`
-	OrganizationName *string               `json:"organizationName"`
-	MunicipalityName *string               `json:"municipalityName"`
-	Sector           httpx.Ref             `json:"sector"`
-	Assignee         *httpx.Ref            `json:"assignee"`
-	TransferredTo    *httpx.Ref            `json:"transferredTo"`
-	MergedInto       *mergedTicketResponse `json:"mergedInto"`
-	Modules          []string              `json:"modules"`
-	Match            *matchResponse        `json:"match"`
+	ID               int64                    `json:"id"`
+	Protocol         string                   `json:"protocol"`
+	ClosureType      *db.ClosureType          `json:"closureType"`
+	Channel          db.TicketChannel         `json:"channel"`
+	ClosedAt         *time.Time               `json:"closedAt"`
+	Subject          *string                  `json:"subject"`
+	Contact          ticketContactResponse    `json:"contact"`
+	OrganizationName *string                  `json:"organizationName"`
+	MunicipalityName *string                  `json:"municipalityName"`
+	Sector           httpx.Ref                `json:"sector"`
+	Assignee         *httpx.Ref               `json:"assignee"`
+	TransferredTo    *httpx.Ref               `json:"transferredTo"`
+	MergedInto       *mergedTicketResponse    `json:"mergedInto"`
+	Modules          []string                 `json:"modules"`
+	Match            *matchResponse           `json:"match"`
+	LegacyLaunch     *legacyLaunchRowResponse `json:"legacyLaunch"`
+}
+
+type legacyLaunchRowResponse struct {
+	State        helpdesk.LegacyLaunchState `json:"state"`
+	LegacyNumber *string                    `json:"legacyNumber"`
+	LaunchedAt   *time.Time                 `json:"launchedAt"`
+	ErrorReason  *string                    `json:"errorReason"`
 }
 
 func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.ClosedTicketsFilter, bool) {
@@ -137,6 +145,14 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 		}
 		if t.Match != nil {
 			item.Match = &matchResponse{Field: t.Match.Field, Excerpt: t.Match.Excerpt}
+		}
+		if t.LegacyLaunch != nil {
+			item.LegacyLaunch = &legacyLaunchRowResponse{
+				State:        t.LegacyLaunch.State,
+				LegacyNumber: t.LegacyLaunch.LegacyNumber,
+				LaunchedAt:   t.LegacyLaunch.LaunchedAt,
+				ErrorReason:  t.LegacyLaunch.ErrorReason,
+			}
 		}
 		out[i] = item
 	}

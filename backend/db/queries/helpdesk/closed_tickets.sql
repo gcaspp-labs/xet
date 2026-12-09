@@ -47,6 +47,8 @@ select
     t.assignee_id, u.name as assignee_name,
     ns.id as transferred_sector_id, ns.name as transferred_sector_name,
     mt.id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
+    l.status as legacy_status, l.claimed_at as legacy_claimed_at,
+    l.legacy_number as legacy_number, l.launched_at as legacy_launched_at, l.error_reason as legacy_error_reason,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names,
     case
@@ -135,6 +137,7 @@ left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
+left join legacy_launches l on l.ticket_id = t.id
 left join lateral (
     select msg.body
     from messages msg
