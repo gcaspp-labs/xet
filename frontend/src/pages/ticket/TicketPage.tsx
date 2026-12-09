@@ -180,7 +180,7 @@ function imageDownloadName(media: { mimeType: string; fileName: string | null })
   }
   const mimeType = media.mimeType.split(';')[0].trim()
   const extension = imageExtensions[mimeType] ?? mimeType.split('/')[1]
-  return `imagem.${extension || 'jpg'}`
+  return `imagem.${extension}`
 }
 
 function opensInBrowser(mimeType: string) {
