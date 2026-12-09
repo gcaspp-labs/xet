@@ -159,6 +159,16 @@ test('supervisor vê e opera os seis estados no computador e no celular', async 
   await page.keyboard.press('Escape')
   await expect(reasonCard).toHaveCount(0)
 
+  await page.getByRole('heading', { name: 'Atendimentos' }).click()
+  await trigger.focus()
+  await expect(reasonCard).toBeVisible()
+  const box = await reasonCard.boundingBox()
+  expect(box).not.toBeNull()
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
+  await expect(page).toHaveURL(/\/atendimentos$/)
+  await expect(reasonCard).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+
   await trigger.click()
   await expect(reasonCard).toBeVisible()
   await page.getByRole('heading', { name: 'Atendimentos' }).click()
