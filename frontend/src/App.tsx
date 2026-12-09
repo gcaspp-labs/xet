@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype755 from '@/pages/Prototype755'
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
@@ -41,6 +42,11 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #755: estados do balão da mensagem em envio no chat de Chamados.
+  // Descartável: a implementação reescreve a mudança a partir das capturas e do componente.
+  if (new URLSearchParams(window.location.search).get('prototype') === '755') {
+    return <Prototype755 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
