@@ -172,6 +172,19 @@ await journey('reply', async (t) => {
       agentPage.getByText('Número do setor desconectado. Toque para reenviar.'),
     ).toBeVisible()
     await t.shot(agentPage, 'mensagem-falhou')
+
+    const supervisorMessage = supervisorConversation
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Mensagem com o número caído' })
+    await expect(supervisorMessage).toContainText('Falhou')
+    const reason = supervisorMessage.getByRole('img', {
+      name: 'Falhou. Número do setor desconectado.',
+    })
+    await expect(reason).toBeVisible()
+    await expect(supervisorMessage.getByRole('button', { name: 'Reenviar' })).toHaveCount(0)
+    await reason.hover()
+    await expect(supervisorPage.getByText('Número do setor desconectado.')).toBeVisible()
+    await t.shot(supervisorPage, 'supervisor-ve-motivo')
   })
 
   await t.step('Com o número de volta, o responsável reenvia sem duplicar', async () => {
