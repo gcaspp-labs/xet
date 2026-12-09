@@ -43,6 +43,9 @@ func TestLoginAndLogout(t *testing.T) {
 	if resp.Body["role"] != "agent" || resp.Body["sectorId"] != float64(sector.ID) {
 		t.Fatalf("login body: %v", resp.Body)
 	}
+	if resp.Body["nickname"] != "ana@exemplo.com" {
+		t.Fatalf("login nickname: %v", resp.Body["nickname"])
+	}
 
 	var stored int
 	if err := e.Pool.QueryRow(t.Context(), "select count(*) from sessions where user_id = $1 and token_hash <> $2", agent.ID, cookie.Value).Scan(&stored); err != nil {
@@ -55,6 +58,9 @@ func TestLoginAndLogout(t *testing.T) {
 	me := e.Do(http.MethodGet, "/api/auth/me", cookie.Value, nil)
 	if me.Status != http.StatusOK || me.Body["email"] != "ana@exemplo.com" {
 		t.Fatalf("me: status %d, body %v", me.Status, me.Body)
+	}
+	if me.Body["nickname"] != "ana@exemplo.com" {
+		t.Fatalf("me nickname: %v", me.Body["nickname"])
 	}
 
 	if resp := e.Do(http.MethodPost, "/api/auth/logout", cookie.Value, nil); resp.Status != http.StatusNoContent {

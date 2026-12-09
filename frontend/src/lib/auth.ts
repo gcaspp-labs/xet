@@ -10,6 +10,7 @@ export type Role = 'agent' | 'supervisor' | 'admin'
 export type User = {
   id: number
   name: string
+  nickname: string
   email: string
   role: Role
   sectorId: number | null

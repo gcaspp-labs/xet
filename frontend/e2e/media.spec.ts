@@ -152,6 +152,23 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
 
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
+
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() === 'POST') {
+      await gate
+    }
+    await route.continue()
+  })
+  const mediaRequests: string[] = []
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/media/')) mediaRequests.push(pathname)
+  })
+
   await page.getByRole('button', { name: 'Gravar áudio' }).click()
   await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toContainText('Gravando')
   await page.waitForTimeout(1500)
@@ -160,17 +177,32 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   await page.getByRole('button', { name: 'Enviar áudio' }).click()
 
   const voice = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
+  await expect(voice).toContainText('Enviando')
+  const localSrc = await voice.locator('audio').getAttribute('src')
+  expect(localSrc).toMatch(/^blob:/)
+
+  release()
   await expect(voice).toContainText('Enviada', { timeout: 15_000 })
   await expect(voice.getByText(agentName, { exact: true })).toBeVisible()
   await expect(voice.getByLabel('Duração do áudio')).toHaveText(/^0:0[12]$/)
+  // A confirmação não pode trocar a fonte do player nem baixar o áudio de novo do servidor.
+  await expect(voice.locator('audio')).toHaveAttribute('src', localSrc!)
   const ticketId = page.url().split('/').pop()
   const messages = (await (await page.request.get(`/api/tickets/${ticketId}/messages`)).json()) as {
+    id: number
     direction: string
     body: string | null
+    media: { id: number } | null
   }[]
-  expect(messages.filter((m) => m.direction === 'outbound').map((m) => m.body)).toEqual([null])
-  const src = await voice.locator('audio').getAttribute('src')
-  const file = await page.request.get(src!)
+  const outbound = messages.filter((m) => m.direction === 'outbound')
+  expect(outbound.map((m) => m.body)).toEqual([null])
+  const localBytes = await page.evaluate(async (src) => {
+    const response = await fetch(src)
+    return Array.from(new Uint8Array(await response.arrayBuffer()))
+  }, localSrc!)
+  expect(localBytes.length).toBeGreaterThan(0)
+  expect(mediaRequests).not.toContain(`/api/media/${outbound[0].media!.id}`)
+  const file = await page.request.get(`/api/media/${outbound[0].media!.id}`)
   expect(file.ok()).toBeTruthy()
   expect(file.headers()['content-type']).toBe('audio/ogg; codecs=opus')
   expect((await file.body()).subarray(0, 4).toString()).toBe('OggS')
@@ -319,8 +351,12 @@ test('player de áudio toca, avança e responde ao teclado na gravação e nas m
   const sentPlayer = sent.getByRole('group', { name: 'Áudio' })
   await playAndPause(sentPlayer)
 
-  const src = await sent.locator('audio').getAttribute('src')
-  const file = await page.request.get(src!)
+  const ticketId = page.url().split('/').pop()
+  const sentMessages = (await (
+    await page.request.get(`/api/tickets/${ticketId}/messages`)
+  ).json()) as { direction: string; media: { id: number } | null }[]
+  const sentMediaId = sentMessages.filter((m) => m.direction === 'outbound').at(-1)!.media!.id
+  const file = await page.request.get(`/api/media/${sentMediaId}`)
   await receive((await file.body()).toString('base64'))
   await expect(received).toHaveCount(2)
   const receivedPlayer = received.nth(1).getByRole('group', { name: 'Áudio' })

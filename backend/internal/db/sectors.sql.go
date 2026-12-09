@@ -165,6 +165,39 @@ func (q *Queries) ListSectors(ctx context.Context) ([]Sector, error) {
 	return items, nil
 }
 
+const setSectorLegacySector = `-- name: SetSectorLegacySector :one
+update sectors
+set legacy_sector = $1
+where id = $2
+returning id, name, phone, provider, external_account_id, connection_status, last_connected_at, active, created_at, updated_at, connection_error, email, legacy_sector
+`
+
+type SetSectorLegacySectorParams struct {
+	LegacySector *string
+	ID           int64
+}
+
+func (q *Queries) SetSectorLegacySector(ctx context.Context, arg SetSectorLegacySectorParams) (Sector, error) {
+	row := q.db.QueryRow(ctx, setSectorLegacySector, arg.LegacySector, arg.ID)
+	var i Sector
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Phone,
+		&i.Provider,
+		&i.ExternalAccountID,
+		&i.ConnectionStatus,
+		&i.LastConnectedAt,
+		&i.Active,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ConnectionError,
+		&i.Email,
+		&i.LegacySector,
+	)
+	return i, err
+}
+
 const updateSector = `-- name: UpdateSector :one
 update sectors
 set name = $1,

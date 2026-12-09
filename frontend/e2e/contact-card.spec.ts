@@ -260,7 +260,9 @@ test('cartão enviado mostra a situação de entrega, falha com o número descon
     has: card(page, `Bruno ${id}`),
   })
   await expect(brunoBubble).toContainText('Falhou')
-  await expect(brunoBubble).toContainText('Número do setor desconectado.')
+  await expect(brunoBubble.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
+    'Reenviar. Número do setor desconectado.',
+  )
 
   await connectSector(baseURL!, sector.id)
   await brunoBubble.getByRole('button', { name: 'Reenviar' }).click()
