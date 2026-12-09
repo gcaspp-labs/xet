@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
+	"github.com/gcaspp-labs/xet/backend/internal/testapi"
 )
 
 type legacyLaunchFixture struct {
@@ -235,7 +236,7 @@ func TestClosedTicketsLegacyLaunchPageHasNoQueryPerRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(traced.Close)
-	view := startServer(t, traced, nil)
+	view := startServerWith(t, traced, testapi.Options{WithoutTranscriber: true})
 
 	counter.total.Store(0)
 	full, _ := view.DoPage("/api/closed-tickets", c.adminToken)
