@@ -9,6 +9,7 @@ import {
 import {
   admin,
   adminApi,
+  agentDisplayName,
   json,
   ok,
   openMenuAndWait,
@@ -484,6 +485,7 @@ test('excluir para mim: cancelar não chama a API; confirmar oculta o conteúdo 
   await expect(dialog).toHaveCount(0)
   expect(calls).toHaveLength(1)
   await expect(bubble).toContainText('Mensagem excluída no XET')
+  await expect(bubble.getByText(agentDisplayName(agent), { exact: true })).toBeVisible()
   await expect(conversation).not.toContainText('Mensagem enviada por engano')
   await bubble.hover()
   await expect(bubble.getByRole('button', { name: 'Ações da mensagem' })).toHaveCount(0)
@@ -498,9 +500,11 @@ test('excluir para mim: cancelar não chama a API; confirmar oculta o conteúdo 
   expect(stored.deletion).toMatchObject({ scope: 'local', origin: 'agent' })
 
   await expect(other.conversation).toContainText('Mensagem excluída no XET')
+  await expect(other.conversation.getByText(agentDisplayName(agent), { exact: true })).toBeVisible()
   await expect(other.conversation).not.toContainText('Mensagem enviada por engano')
   await page.reload()
   await expect(bubble).toContainText('Mensagem excluída no XET')
+  await expect(bubble.getByText(agentDisplayName(agent), { exact: true })).toBeVisible()
   await expect(conversation).not.toContainText('Mensagem enviada por engano')
   await other.context.close()
 })

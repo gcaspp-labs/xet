@@ -526,15 +526,15 @@ function MessageBubble({
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
+  const hidden = hideDeleted && isHiddenByXet(message)
   const author =
     message.origin === 'phone'
       ? 'Enviada fora do sistema'
-      : outbound && (!modern || message.type === 'audio' || message.type === 'contact')
+      : outbound && (!modern || hidden || message.type === 'audio' || message.type === 'contact')
         ? message.author?.name
         : null
   const prefix =
     outbound && message.origin === 'agent' ? message.body?.match(/^\*([^*\n]+:)\*(?:\n|$)/) : null
-  const hidden = hideDeleted && isHiddenByXet(message)
   const hasMenu =
     !!onEdit && !!onDelete && !hidden && !message.deletion && message.origin === 'agent'
   const mutedTone = modern && outbound ? 'text-primary-foreground' : 'text-ink-soft'
