@@ -611,16 +611,21 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Concluir gravação' }).click()
     await page.getByRole('button', { name: 'Enviar áudio' }).click()
     const outbound = page.getByRole('listitem', { name: 'Mensagem enviada' })
+    const statuses = outbound.locator('[data-slot="message-status"]')
     const audio = outbound.filter({ has: page.getByRole('group', { name: 'Áudio' }) })
     await expect(audio).toBeVisible({ timeout: 15000 })
-    // O envio otimista mostra "Enviando" até o POST terminar e "Enviada" depois. Esperar o
-    // estado final do áudio (e dos envios anteriores) evita derrubar o setor com a requisição
-    // ainda em andamento, sem sleep fixo.
-    await expect(audio).toContainText('Enviada', { timeout: 15000 })
+    // O envio otimista mostra "Enviando" até o POST terminar e "Enviada", "Entregue" ou "Lida"
+    // depois. Esperar o estado final do áudio (e dos envios anteriores) evita derrubar o setor
+    // com a requisição ainda em andamento, sem sleep fixo. O estado é lido só no elemento de
+    // status do balão, nunca no texto da mensagem.
+    await expect(audio.locator('[data-slot="message-status"]')).toHaveText(
+      /Enviada|Entregue|Lida/,
+      { timeout: 15000 },
+    )
     await expect
       .poll(
         async () =>
-          (await outbound.allTextContents()).filter((text) => /Enviando|Falhou/.test(text)).length,
+          (await statuses.allTextContents()).filter((text) => /Enviando|Falhou/.test(text)).length,
         { timeout: 15000 },
       )
       .toBe(0)
