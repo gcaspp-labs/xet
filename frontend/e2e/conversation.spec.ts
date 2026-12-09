@@ -388,6 +388,8 @@ test('o balão em envio já tem o apelido e continua o mesmo nó, sem mudar de t
     .filter({ hasText: 'Bom dia, pessoal' })
   const box = bubble.locator('[data-slot="message-bubble"]')
   await expect(box).toHaveAttribute('data-state', 'sending')
+  await expect(box).toHaveClass(/border-primary/)
+  await expect(box).toHaveClass(/bg-accent-soft/)
   await expect(bubble).toContainText('· Enviando')
   await expect(bubble.locator('strong').first()).toHaveText(`${agentDisplayName(agent)}:`)
   const before = await box.boundingBox()
@@ -395,6 +397,8 @@ test('o balão em envio já tem o apelido e continua o mesmo nó, sem mudar de t
 
   release()
   await expect(box).toHaveAttribute('data-state', 'sent', { timeout: 15000 })
+  await expect(box).toHaveClass(/border-primary/)
+  await expect(box).toHaveClass(/bg-primary/)
   await expect(box).toHaveAttribute('data-e2e', 'pinned')
   await expect(bubble).toContainText('Enviada')
   await expect(bubble.locator('strong').first()).toHaveText(`${agentDisplayName(agent)}:`)
@@ -451,6 +455,10 @@ test('o motivo do Reenviar aparece no tooltip ao passar o mouse, no foco de tecl
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Falha com dica' })
   await expect(bubble).toContainText('Falhou')
+  const failedBox = bubble.locator('[data-slot="message-bubble"]')
+  await expect(failedBox).toHaveAttribute('data-state', 'failed')
+  await expect(failedBox).toHaveClass(/border-danger/)
+  await expect(failedBox).toHaveClass(/bg-danger-soft/)
   const retry = bubble.getByRole('button', { name: 'Reenviar' })
   await expect(retry).toHaveAccessibleName('Reenviar. Não foi possível enviar agora.')
 
