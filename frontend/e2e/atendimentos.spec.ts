@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import {
   type APIRequestContext,
   expect,
@@ -1003,9 +1004,18 @@ test('a imagem do chamado encerrado também abre ampliada em /atendimentos/:id',
   await expect(page).not.toHaveURL(/\/login$/)
   await page.goto(`/atendimentos/${ticket.id}`)
   await expect(page.getByRole('status', { name: 'Só leitura' })).toBeVisible()
+  const imageDownload = page.getByRole('link', { name: 'Baixar imagem.png' })
+  await expect(imageDownload).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(imageDownload).toHaveAttribute('download', 'imagem.png')
+  await expect(imageDownload).toHaveAttribute('title', 'imagem.png')
+  const downloaded = page.waitForEvent('download')
+  await imageDownload.click()
+  const downloadedBytes = await readFile((await (await downloaded).path())!)
+  expect(downloadedBytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
   await page.getByRole('button', { name: 'Ampliar imagem' }).click()
   const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
   await expect(viewer).toBeVisible()
+  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ticket.id}$`))
   await viewer.getByRole('button', { name: 'Aumentar zoom' }).click()
   await expect(viewer.getByLabel('Zoom atual')).toHaveText('150%')
