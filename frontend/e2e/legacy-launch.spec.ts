@@ -592,7 +592,7 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   await expect(banner).toContainText(reason)
   await banner.getByRole('button', { name: 'Tentar de novo' }).click()
 
-  await expect(banner).toContainText('A lançar')
+  await expect(banner).toContainText('Na fila')
   await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
 
   await clearSession(page)
