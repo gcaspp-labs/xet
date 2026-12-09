@@ -143,9 +143,7 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 			ErrorReason:  t.ErrorReason,
 			MarkedAt:     t.LegacyMarkedAt,
 		}
-		if t.LegacyMarkedByID != nil && t.LegacyMarkedByName != nil {
-			out.LegacyLaunch.MarkedBy = legacyLaunchMarkedBy(t.LegacyMarkedByID, t.LegacyMarkedByName)
-		}
+		out.LegacyLaunch.MarkedBy = legacyLaunchMarkedBy(t.LegacyMarkedByID, t.LegacyMarkedByName)
 	}
 	mergeable := mayMergeIntoPending(t, auth.CurrentUser(r.Context()))
 	if t.Status == db.TicketStatusInProgress || t.Status == db.TicketStatusQueued || mergeable {
