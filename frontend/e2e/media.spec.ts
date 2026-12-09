@@ -118,8 +118,6 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   const href = (await imageDownload.getAttribute('href'))!
   const downloaded = page.waitForEvent('download')
   await imageDownload.click()
-  // A imagem recebida não tem nome guardado: o navegador salva com o nome que o
-  // Content-Disposition da mídia traz; o que importa é o arquivo baixado ser a imagem.
   const downloadedFile = (await (await downloaded).path())!
   const downloadedBytes = await readFile(downloadedFile)
   expect(downloadedBytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')

@@ -174,7 +174,6 @@ const imageExtensions: Record<string, string> = {
   'image/gif': 'gif',
 }
 
-// A imagem recebida do WhatsApp não traz nome: usa imagem.<extensão> a partir do mimeType.
 function imageDownloadName(media: { mimeType: string; fileName: string | null }) {
   if (media.fileName) {
     return media.fileName
