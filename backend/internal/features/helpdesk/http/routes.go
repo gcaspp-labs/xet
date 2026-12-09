@@ -40,6 +40,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.RequireRole(db.UserRoleAdmin)).Post("/batch", h.enqueueLegacyLaunchBatch)
 		r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/status", h.legacyLaunchStatus)
 		r.With(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin)).Post("/{ticketID}/retry", h.retryLegacyLaunch)
+		r.With(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin)).Post("/{ticketID}/enqueue", h.enqueueLegacyLaunch)
 	})
 	r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/legacy-launch-settings", h.getLegacyLaunchSettings)
 	r.With(auth.RequireRole(db.UserRoleAdmin)).Put("/legacy-launch-settings", h.updateLegacyLaunchSettings)

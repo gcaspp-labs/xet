@@ -16,6 +16,11 @@ const (
 	msgLegacyLaunchPaused        = "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado."
 	msgLegacyLaunchNotRetryable  = "O lançamento não está com erro ou já está sendo tentado."
 	msgLegacyLaunchNotFound      = "Lançamento não encontrado."
+	msgLegacyLaunchNotLaunchable = "Este chamado não pode ser lançado no sistema legado."
+	msgLegacyLaunchLaunched      = "Este chamado já foi lançado no sistema legado."
+	msgLegacyLaunchNeedsRetry    = "O lançamento está com erro. Use Tentar de novo."
+	msgLegacyLaunchWillRetry     = "O lançamento está com erro e será tentado de novo automaticamente. Se preferir, use Tentar de novo."
+	msgLegacyLaunchInProgress    = "Este chamado está sendo lançado no sistema legado agora. Tente de novo em alguns minutos."
 )
 
 func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
@@ -129,6 +134,33 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 		out.Paused = &legacyLaunchPauseResponse{Reason: overview.Paused.Reason, At: overview.Paused.At}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) enqueueLegacyLaunch(w http.ResponseWriter, r *http.Request) {
+	ticketID, ok := urlTicketID(w, r)
+	if !ok {
+		return
+	}
+	switch err := h.service.EnqueueLegacyLaunchTicket(r.Context(), auth.CurrentUser(r.Context()), ticketID); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotLaunchable):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNotLaunchable)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchAlreadyLaunched):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchLaunched)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNeedsRetry):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNeedsRetry)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchWillRetry):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchWillRetry)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
+	default:
+		httpx.InternalError(h.logger, w, r, err)
+	}
 }
 
 func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {

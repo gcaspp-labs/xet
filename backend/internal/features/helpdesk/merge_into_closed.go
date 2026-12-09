@@ -102,8 +102,7 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 			}
 		}
 
-		if a.ID == b.ID || a.Status != db.TicketStatusClosed ||
-			!a.ClosureType.Valid || a.ClosureType.ClosureType != db.ClosureTypeResolved ||
+		if a.ID == b.ID || !legacyLaunchable(a) ||
 			a.Channel != db.TicketChannelWhatsapp ||
 			a.ContactID != b.ContactID || a.SectorID != b.SectorID {
 			return ErrMergeTargetNotEligible
