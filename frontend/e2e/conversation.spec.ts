@@ -85,6 +85,7 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
   baseURL,
 }) => {
   const { sector, agent, supervisor } = await seedSector(baseURL!)
+  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
@@ -124,6 +125,7 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Segue o balancete em anexo.' })
   await expect(sent).toContainText('Enviada')
+  await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
   await expect(sent.locator('strong')).toHaveText(/agent \d+:/)
   await expect(sent.locator('p.whitespace-pre-wrap')).toHaveText(
     /agent \d+:\nSegue o balancete em anexo\./,
@@ -154,6 +156,7 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'balancete.pdf' })
   await expect(file).toContainText('Enviada')
+  await expect(file.getByText(agentName, { exact: true })).toHaveCount(0)
   await expect(file.locator('strong')).toHaveText(/agent \d+:/)
   await expect(file.locator('p.whitespace-pre-wrap')).toHaveText(/agent \d+:\nBalancete de outubro/)
   await expect(file.locator('p.whitespace-pre-wrap')).not.toContainText('*')

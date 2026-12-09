@@ -68,6 +68,7 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   baseURL,
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
+  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
@@ -118,6 +119,7 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
 
   const voice = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
   await expect(voice).toContainText('Enviada', { timeout: 15_000 })
+  await expect(voice.getByText(agentName, { exact: true })).toBeVisible()
   await expect(voice.getByLabel('Duração do áudio')).toHaveText(/^0:0[12]$/)
   const ticketId = page.url().split('/').pop()
   const messages = (await (await page.request.get(`/api/tickets/${ticketId}/messages`)).json()) as {

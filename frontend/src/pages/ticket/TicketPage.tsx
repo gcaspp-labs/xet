@@ -527,7 +527,11 @@ function MessageBubble({
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
   const author =
-    message.origin === 'phone' ? 'Enviada fora do sistema' : outbound ? message.author?.name : null
+    message.origin === 'phone'
+      ? 'Enviada fora do sistema'
+      : outbound && (!modern || message.type === 'audio' || message.type === 'contact')
+        ? message.author?.name
+        : null
   const prefix =
     outbound && message.origin === 'agent' ? message.body?.match(/^\*([^*\n]+:)\*(?:\n|$)/) : null
   const hidden = hideDeleted && isHiddenByXet(message)
