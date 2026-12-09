@@ -31,7 +31,46 @@ const closedTicketsContentMin = 3
 
 type ClosedTicketEntry struct {
 	db.ListClosedTicketsPageRow
-	Match *HistoryMatch
+	Match        *HistoryMatch
+	LegacyLaunch *ClosedTicketLegacyLaunch
+}
+
+type LegacyLaunchState string
+
+const (
+	LegacyLaunchStateNotSent       LegacyLaunchState = "notSent"
+	LegacyLaunchStateQueued        LegacyLaunchState = "queued"
+	LegacyLaunchStateSending       LegacyLaunchState = "sending"
+	LegacyLaunchStateLaunched      LegacyLaunchState = "launched"
+	LegacyLaunchStateFailed        LegacyLaunchState = "failed"
+	LegacyLaunchStateNotApplicable LegacyLaunchState = "notApplicable"
+)
+
+type ClosedTicketLegacyLaunch struct {
+	State        LegacyLaunchState
+	LegacyNumber *string
+	LaunchedAt   *time.Time
+	ErrorReason  *string
+}
+
+func closedTicketLegacyLaunch(row db.ListClosedTicketsPageRow) *ClosedTicketLegacyLaunch {
+	if !row.LegacyStatus.Valid {
+		if row.ClosureType.Valid && row.ClosureType.ClosureType == db.ClosureTypeResolved {
+			return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateNotSent}
+		}
+		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateNotApplicable}
+	}
+	switch row.LegacyStatus.LegacyLaunchStatus {
+	case db.LegacyLaunchStatusLaunched:
+		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateLaunched, LegacyNumber: row.LegacyNumber, LaunchedAt: row.LegacyLaunchedAt}
+	case db.LegacyLaunchStatusFailed:
+		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateFailed, ErrorReason: row.LegacyErrorReason}
+	default:
+		if row.LegacyClaimedAt != nil {
+			return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateSending}
+		}
+		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateQueued}
+	}
 }
 
 func closedTicketsContent(search *string) *string {
@@ -96,10 +135,14 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		return nil, 0, page, fmt.Errorf("list closed tickets: %w", err)
 	}
 	out := make([]ClosedTicketEntry, len(rows))
+	seesLegacyLaunch := actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin)
 	for i, r := range rows {
 		out[i] = ClosedTicketEntry{ListClosedTicketsPageRow: r}
 		if r.MatchField != "" {
 			out[i].Match = &HistoryMatch{Field: r.MatchField, Excerpt: historyExcerpt(r.MatchText, *search)}
+		}
+		if seesLegacyLaunch && actor.CanAccessSector(r.SectorID) {
+			out[i].LegacyLaunch = closedTicketLegacyLaunch(r)
 		}
 	}
 	return out, total, page, nil
