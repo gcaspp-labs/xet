@@ -49,14 +49,12 @@ export function ContactSearch({
   variant,
   onChoose,
   onRegister,
-  checking = false,
   selectedId,
   selectedRow,
 }: {
   variant: ContactSearchVariant
   onChoose: (contact: Contact) => void
   onRegister?: () => void
-  checking?: boolean
   selectedId?: number
   selectedRow?: Ref<HTMLButtonElement>
 }) {
@@ -137,7 +135,7 @@ export function ContactSearch({
               <button
                 ref={contact.id === selectedId ? selectedRow : undefined}
                 type="button"
-                disabled={checking || !contact.phone}
+                disabled={!contact.phone}
                 onClick={() => onChoose(contact)}
                 onFocus={() => loadMoreOnFocus(index)}
                 className={cn(

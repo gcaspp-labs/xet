@@ -96,60 +96,60 @@ function ContactSectors({ contact }: { contact: Contact }) {
   )
 }
 
+type ContactActionHandlers = {
+  onNew?: (contact: Contact) => void
+  onHistory: (contact: Contact) => void
+  onEdit: (contact: Contact) => void
+}
+
 function ContactActions({
   contact,
-  onNew,
-  onHistory,
-  onEdit,
+  actions,
 }: {
   contact: Contact
-  onNew: () => void
-  onHistory: () => void
-  onEdit: () => void
+  actions: ContactActionHandlers
 }) {
+  const { onNew } = actions
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label={`Novo chamado para ${contact.name}`}
-        onClick={onNew}
-      >
-        Novo chamado
-      </Button>
+      {onNew && (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Novo chamado para ${contact.name}`}
+          onClick={() => onNew(contact)}
+        >
+          Novo chamado
+        </Button>
+      )}
       <Button
         variant="ghost"
         size="sm"
         aria-label={`Histórico de ${contact.name}`}
-        onClick={onHistory}
+        onClick={() => actions.onHistory(contact)}
       >
         Histórico
       </Button>
-      <Button variant="ghost" size="sm" aria-label={`Editar ${contact.name}`} onClick={onEdit}>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`Editar ${contact.name}`}
+        onClick={() => actions.onEdit(contact)}
+      >
         Editar
       </Button>
     </div>
   )
 }
 
-function ContactCard({
-  contact,
-  onNew,
-  onHistory,
-  onEdit,
-}: {
-  contact: Contact
-  onNew: () => void
-  onHistory: () => void
-  onEdit: () => void
-}) {
+function ContactCard({ contact, actions }: { contact: Contact; actions: ContactActionHandlers }) {
   return (
     <li className="flex flex-col gap-2 border-b border-line-soft px-4 py-3 last:border-0">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
         <div className="min-w-[10rem] flex-1">
           <ContactIdentity contact={contact} />
         </div>
-        <ContactActions contact={contact} onNew={onNew} onHistory={onHistory} onEdit={onEdit} />
+        <ContactActions contact={contact} actions={actions} />
       </div>
       <div className="flex min-w-0 flex-col gap-1 pl-[42px]">
         <ContactOrganization organization={contact.organization} />
@@ -161,25 +161,15 @@ function ContactCard({
 
 function ContactCards({
   contacts,
-  onNew,
-  onHistory,
-  onEdit,
+  actions,
 }: {
   contacts: Contact[]
-  onNew: (contact: Contact) => void
-  onHistory: (contact: Contact) => void
-  onEdit: (contact: Contact) => void
+  actions: ContactActionHandlers
 }) {
   return (
     <ul aria-label="Contatos">
       {contacts.map((contact) => (
-        <ContactCard
-          key={contact.id}
-          contact={contact}
-          onNew={() => onNew(contact)}
-          onHistory={() => onHistory(contact)}
-          onEdit={() => onEdit(contact)}
-        />
+        <ContactCard key={contact.id} contact={contact} actions={actions} />
       ))}
     </ul>
   )
@@ -263,12 +253,8 @@ export default function ContactsPage() {
   const [newContact, setNewContact] = useState<Contact | null>(null)
   const [newOpen, setNewOpen] = useState(false)
   const [newKey, setNewKey] = useState(0)
-  const startSectorId =
-    user === undefined || user === null
-      ? undefined
-      : user.role === 'admin'
-        ? undefined
-        : (user.sectorId ?? undefined)
+  const startSectorId = user?.role === 'admin' ? undefined : (user?.sectorId ?? undefined)
+  const canStartConversation = user?.role === 'admin' || startSectorId !== undefined
 
   const openSheet = (contact: Contact | null) => {
     setEditing(contact)
@@ -280,6 +266,16 @@ export default function ContactsPage() {
     setNewContact(contact)
     setNewKey((key) => key + 1)
     setNewOpen(true)
+  }
+
+  const openHistory = (contact: Contact) => {
+    history.open({ kind: 'contact', id: contact.id, name: contact.name })
+  }
+
+  const actions: ContactActionHandlers = {
+    onNew: canStartConversation ? openNewConversation : undefined,
+    onHistory: openHistory,
+    onEdit: openSheet,
   }
 
   return (
@@ -345,14 +341,7 @@ export default function ContactsPage() {
                         <ContactSectors contact={contact} />
                       </TableCell>
                       <TableCell className="whitespace-normal px-3 py-3 align-top">
-                        <ContactActions
-                          contact={contact}
-                          onNew={() => openNewConversation(contact)}
-                          onHistory={() =>
-                            history.open({ kind: 'contact', id: contact.id, name: contact.name })
-                          }
-                          onEdit={() => openSheet(contact)}
-                        />
+                        <ContactActions contact={contact} actions={actions} />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -361,14 +350,7 @@ export default function ContactsPage() {
             ) : (
               <>
                 <ContactSort list={list} />
-                <ContactCards
-                  contacts={contacts}
-                  onNew={openNewConversation}
-                  onHistory={(contact) =>
-                    history.open({ kind: 'contact', id: contact.id, name: contact.name })
-                  }
-                  onEdit={openSheet}
-                />
+                <ContactCards contacts={contacts} actions={actions} />
               </>
             )
           ) : (
@@ -403,7 +385,7 @@ export default function ContactsPage() {
         onOpenChange={setImportOpen}
       />
       <HistorySheet target={history.target} onClose={history.close} />
-      {startSectorId !== undefined || user?.role === 'admin' ? (
+      {canStartConversation ? (
         <NewConversationSheet
           key={`new-${newKey}`}
           initialContact={newContact}

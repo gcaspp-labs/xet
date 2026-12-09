@@ -22,6 +22,8 @@ import { type Contact } from '@/lib/directory'
 import { openTicketOf, useStartConversation } from '@/lib/tickets'
 
 const existingNotice = 'O contato já tem um chamado aberto no setor.'
+const noPhoneNotice =
+  'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.'
 
 export function NewConversationSheet({
   sectorId: fixedSectorId,
@@ -101,9 +103,7 @@ export function NewConversationSheet({
       return
     }
     if (!contact.phone) {
-      setError(
-        'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.',
-      )
+      setError(noPhoneNotice)
       return
     }
     if (!text) {
@@ -142,9 +142,7 @@ export function NewConversationSheet({
       >
         <Alert variant="warning">
           <TriangleAlert strokeWidth={1.7} aria-hidden />
-          <AlertDescription>
-            Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.
-          </AlertDescription>
+          <AlertDescription>{noPhoneNotice}</AlertDescription>
         </Alert>
         <Field>
           <FieldLabel>Contato</FieldLabel>
