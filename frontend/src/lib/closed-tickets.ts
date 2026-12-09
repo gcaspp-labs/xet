@@ -13,6 +13,16 @@ export type TicketChannel = 'whatsapp' | 'phone'
 
 type Ref = { id: number; name: string }
 
+export type LegacyLaunchRowState =
+  'notSent' | 'queued' | 'sending' | 'launched' | 'failed' | 'notApplicable'
+
+export type ClosedTicketLegacyLaunch = {
+  state: LegacyLaunchRowState
+  legacyNumber: string | null
+  launchedAt: string | null
+  errorReason: string | null
+}
+
 export type ClosedTicket = {
   id: number
   protocol: string
@@ -35,6 +45,7 @@ export type ClosedTicket = {
   mergedInto?: MergedInto | null
   modules: string[]
   match?: HistoryMatch | null
+  legacyLaunch?: ClosedTicketLegacyLaunch | null
 }
 
 export type ClosedTicketSort =

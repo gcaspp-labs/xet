@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, CircleAlert, Inbox, Plus } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { Pagination } from '@/components/Pagination'
 import { PhoneRegistrationSheet } from '@/components/PhoneRegistrationSheet'
@@ -379,15 +380,18 @@ function ModulesCell({ modules }: { modules: string[] }) {
 function TicketRow({
   ticket,
   isAdmin,
+  showsLegacyLaunch,
   term,
 }: {
   ticket: ClosedTicket
   isAdmin: boolean
+  showsLegacyLaunch: boolean
   term: string
 }) {
   const organization = ticketOrganization(ticket)
   const match = ticket.match ?? null
-  const columns = isAdmin ? 9 : 8
+  const [notice, setNotice] = useState<string | null>(null)
+  const columns = (isAdmin ? 9 : 8) + (showsLegacyLaunch ? 1 : 0)
   return (
     <>
       <TableRow className={cn('relative', match && 'border-b-0 has-[+tr:hover]:bg-muted/50')}>
@@ -430,6 +434,17 @@ function TicketRow({
         <TableCell>
           <SituationCell ticket={ticket} />
         </TableCell>
+        {showsLegacyLaunch && (
+          <TableCell>
+            {ticket.legacyLaunch && (
+              <LegacyLaunchStatus
+                ticketId={ticket.id}
+                launch={ticket.legacyLaunch}
+                onNotice={setNotice}
+              />
+            )}
+          </TableCell>
+        )}
       </TableRow>
       {match && (
         <TableRow className="relative [tr:hover+&]:bg-muted/50">
@@ -445,6 +460,16 @@ function TicketRow({
           </TableCell>
         </TableRow>
       )}
+      {notice && (
+        <TableRow className="relative">
+          <TableCell colSpan={columns} className="px-4 pt-0 pb-2.5 whitespace-normal">
+            <Alert variant="warning">
+              <CircleAlert strokeWidth={1.7} aria-hidden />
+              <AlertDescription>{notice}</AlertDescription>
+            </Alert>
+          </TableCell>
+        </TableRow>
+      )}
     </>
   )
 }
@@ -453,12 +478,15 @@ function TicketCard({
   ticket,
   term,
   isAdmin,
+  showsLegacyLaunch,
 }: {
   ticket: ClosedTicket
   term: string
   isAdmin: boolean
+  showsLegacyLaunch: boolean
 }) {
   const organization = ticketOrganization(ticket)
+  const [notice, setNotice] = useState<string | null>(null)
   return (
     <li className="relative flex flex-col gap-1 border-b border-line-soft px-4 py-3 last:border-0">
       <div className="flex items-center gap-2">
@@ -498,6 +526,22 @@ function TicketCard({
         <MergedIntoLink mergedInto={ticket.mergedInto} className="relative z-10 self-start" />
       )}
       {ticket.match && <MatchLine match={ticket.match} term={term} className="mt-0.5" />}
+      {showsLegacyLaunch && ticket.legacyLaunch && (
+        <div className="mt-1 flex flex-col gap-2 border-t border-line-soft pt-2">
+          <LegacyLaunchStatus
+            ticketId={ticket.id}
+            launch={ticket.legacyLaunch}
+            mobile
+            onNotice={setNotice}
+          />
+          {notice && (
+            <Alert variant="warning">
+              <CircleAlert strokeWidth={1.7} aria-hidden />
+              <AlertDescription>{notice}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+      )}
     </li>
   )
 }
@@ -574,15 +618,23 @@ function TicketCards({
   tickets,
   term,
   isAdmin,
+  showsLegacyLaunch,
 }: {
   tickets: ClosedTicket[]
   term: string
   isAdmin: boolean
+  showsLegacyLaunch: boolean
 }) {
   return (
     <ul aria-label="Atendimentos">
       {tickets.map((ticket) => (
-        <TicketCard key={ticket.id} ticket={ticket} term={term} isAdmin={isAdmin} />
+        <TicketCard
+          key={ticket.id}
+          ticket={ticket}
+          term={term}
+          isAdmin={isAdmin}
+          showsLegacyLaunch={showsLegacyLaunch}
+        />
       ))}
     </ul>
   )
@@ -604,6 +656,7 @@ export default function AtendimentosPage() {
     }
   }, [served, correctPage])
   const { data: user } = useCurrentUser()
+  const showsLegacyLaunch = user?.role === 'admin' || user?.role === 'supervisor'
   const sector = sectors.find(
     (item) => item.id === (filter.isAdmin ? filter.sectorId : user?.sectorId),
   )
@@ -614,7 +667,7 @@ export default function AtendimentosPage() {
         breadcrumb={sector?.name ?? (filter.isAdmin ? 'Todos os setores' : undefined)}
         title="Atendimentos"
       />
-      <div className="mx-auto flex min-h-0 w-full max-w-(--content-max) flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
         <Filters filter={filter} onRegister={() => setRegistering(true)} />
         <PhoneRegistrationSheet
           key={registering ? 'open' : 'closed'}
@@ -641,7 +694,12 @@ export default function AtendimentosPage() {
               <div className="flex min-h-0 flex-1 flex-col">
                 <MobileSort list={list} isAdmin={filter.isAdmin} />
                 <div className="min-h-0 flex-1 overflow-y-auto">
-                  <TicketCards tickets={tickets} term={filter.query} isAdmin={filter.isAdmin} />
+                  <TicketCards
+                    tickets={tickets}
+                    term={filter.query}
+                    isAdmin={filter.isAdmin}
+                    showsLegacyLaunch={showsLegacyLaunch}
+                  />
                 </div>
               </div>
             ) : (
@@ -659,6 +717,7 @@ export default function AtendimentosPage() {
                     <SortableTableHead label="Assunto" column="assunto" list={list} />
                     <TableHead>Módulos</TableHead>
                     <SortableTableHead label="Situação" column="situacao" list={list} />
+                    {showsLegacyLaunch && <TableHead>Status no legado</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -667,6 +726,7 @@ export default function AtendimentosPage() {
                       key={ticket.id}
                       ticket={ticket}
                       isAdmin={filter.isAdmin}
+                      showsLegacyLaunch={showsLegacyLaunch}
                       term={filter.query}
                     />
                   ))}

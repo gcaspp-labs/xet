@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { closedTicketsKey } from '@/lib/closed-tickets'
 import { ticketKey } from '@/lib/conversation'
 
 export type LegacyLaunchError = {
@@ -69,6 +70,19 @@ export function useEnqueueLegacyLaunchBatch() {
   })
 }
 
+export function useEnqueueLegacyLaunch() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ticketId: number) =>
+      api<void>(`/legacy-launch/${ticketId}/enqueue`, { method: 'POST' }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+        queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
+      ]),
+  })
+}
+
 export function useRetryLegacyLaunch() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -78,6 +92,7 @@ export function useRetryLegacyLaunch() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
         queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
       ]),
   })
 }
