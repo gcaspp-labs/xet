@@ -459,7 +459,8 @@ function PeriodTable({
       )}
       {hasWithoutPerson && (
         <p className="caption border-t border-line-soft px-5 py-3 text-ink-faint">
-          Sem atendente: chamados iniciados pelo celular do setor, sem pessoa atribuída.
+          Sem atendente: chamados iniciados pelo celular do setor, ainda sem registro de quem
+          assumiu primeiro.
         </p>
       )}
     </Card>

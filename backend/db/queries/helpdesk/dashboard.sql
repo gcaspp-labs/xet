@@ -12,10 +12,11 @@ where t.status in ('queued', 'in_progress')
 select
     count(*) filter (where a.came_in) as received,
     count(*) filter (where not a.came_in
-        and (sqlc.narg(assignee_id)::bigint is null or a.created_by_id = sqlc.narg(assignee_id))) as started
+        and (sqlc.narg(assignee_id)::bigint is null or a.started_by = sqlc.narg(assignee_id))) as started
 from (
     select
         t.created_by_id,
+        coalesce(t.created_by_id, ticket_first_assignment(t.id)) as started_by,
         t.previous_ticket_id is not null or (t.created_by_id is null
             and coalesce(
                 (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
@@ -99,14 +100,28 @@ from (
       and (sqlc.narg(assignee_id)::bigint is null or t.assignee_id = sqlc.narg(assignee_id))
       and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id))
     union all
-    select t.sector_id, t.created_by_id,
+    select t.sector_id, coalesce(t.created_by_id, first_assignment.user_id),
         0, 1, 0, 0, 0, 0, 0::float8
     from tickets t
-    where t.created_by_id is not null and t.channel <> 'phone'
+    cross join lateral (
+        select ticket_first_assignment(t.id) as user_id
+    ) first_assignment
+    where t.channel <> 'phone'
+      and coalesce(t.created_by_id, first_assignment.user_id) is not null
+      and (t.created_by_id is not null or (t.previous_ticket_id is null and coalesce(
+          (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
+          (select m.origin
+           from audit_logs a
+           cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
+           join messages m on m.id = mid.id::bigint
+           where a.ticket_id = t.id and a.action = 'ticket_merged'
+           order by m.id
+           limit 1)) = 'phone'))
       and sqlc.narg(module_id)::bigint is null and sqlc.narg(channel)::ticket_channel is null
       and t.arrived_at >= @period_start::timestamptz and t.arrived_at < @period_end::timestamptz
       and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-      and (sqlc.narg(assignee_id)::bigint is null or t.created_by_id = sqlc.narg(assignee_id))
+      and (sqlc.narg(assignee_id)::bigint is null
+          or coalesce(t.created_by_id, first_assignment.user_id) = sqlc.narg(assignee_id))
       and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id))
     union all
     select c.sector_id, c.assignee_id,
