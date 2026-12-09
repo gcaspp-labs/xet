@@ -1358,3 +1358,40 @@ test('em tamanho Maior no celular, as ações e a janela Novo chamado continuam 
   await expectLockedDialog(page, sheet)
   await expectNoHorizontalScroll(page)
 })
+
+test('as ações do contato aparecem juntas, com o usuário ainda carregando', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Tereza Cristina ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+  await signIn(page, agent, userPassword)
+
+  let releaseUser = () => {}
+  const userGate = new Promise<void>((resolve) => {
+    releaseUser = resolve
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    await userGate
+    await route.continue()
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/contatos?busca=${id}`)
+  await expect(page.getByRole('button', { name: `Histórico de ${name}` })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: `Editar ${name}` })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: `Novo chamado para ${name}` })).toHaveCount(0)
+
+  releaseUser()
+  const action = page.getByRole('button', { name: `Novo chamado para ${name}` })
+  await expect(action).toBeVisible()
+  await expect(page.getByRole('button', { name: `Histórico de ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Editar ${name}` })).toBeVisible()
+  await page.unroute('**/api/auth/me')
+})

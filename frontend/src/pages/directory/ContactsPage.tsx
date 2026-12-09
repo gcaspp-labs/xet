@@ -107,8 +107,11 @@ function ContactActions({
   actions,
 }: {
   contact: Contact
-  actions: ContactActionHandlers
+  actions: ContactActionHandlers | null
 }) {
+  if (!actions) {
+    return null
+  }
   const { onNew } = actions
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
@@ -142,7 +145,13 @@ function ContactActions({
   )
 }
 
-function ContactCard({ contact, actions }: { contact: Contact; actions: ContactActionHandlers }) {
+function ContactCard({
+  contact,
+  actions,
+}: {
+  contact: Contact
+  actions: ContactActionHandlers | null
+}) {
   return (
     <li className="flex flex-col gap-2 border-b border-line-soft px-4 py-3 last:border-0">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
@@ -164,7 +173,7 @@ function ContactCards({
   actions,
 }: {
   contacts: Contact[]
-  actions: ContactActionHandlers
+  actions: ContactActionHandlers | null
 }) {
   return (
     <ul aria-label="Contatos">
@@ -243,7 +252,7 @@ export default function ContactsPage() {
     }
   }, [served, correctPage])
   const wide = useMinWidth(TABLE_BREAKPOINT)
-  const { data: user } = useCurrentUser()
+  const { data: user, isPending: userPending } = useCurrentUser()
   const [editing, setEditing] = useState<Contact | null>(null)
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
@@ -272,11 +281,13 @@ export default function ContactsPage() {
     history.open({ kind: 'contact', id: contact.id, name: contact.name })
   }
 
-  const actions: ContactActionHandlers = {
-    onNew: canStartConversation ? openNewConversation : undefined,
-    onHistory: openHistory,
-    onEdit: openSheet,
-  }
+  const actions: ContactActionHandlers | null = userPending
+    ? null
+    : {
+        onNew: canStartConversation ? openNewConversation : undefined,
+        onHistory: openHistory,
+        onEdit: openSheet,
+      }
 
   return (
     <>
