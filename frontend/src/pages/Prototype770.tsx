@@ -3,7 +3,7 @@
 // perfis, filtro de usuário e Lançado manualmente na lista de erros), a #771 (estado e ação
 // Lançado manualmente na listagem de Atendimentos, número opcional e desfazer) e a #773
 // (Lançar em lote e Andamento lado a lado no desktop).
-//   ?prototype=770&variant=A|B|C&perfil=atendente|supervisor|admin
+//   ?prototype=770&perfil=atendente|supervisor|admin
 //   &tela=legado|atendimentos&tema=claro|escuro&filtro=todos|ana|carlos|juliana|marcos|renata
 //   &pausado=1&recusa=1&janela=manual|desfazer&captura=1
 // Dados fictícios (o repositório é público).
@@ -68,14 +68,12 @@ import { cn } from '@/lib/utils'
 
 // --- parâmetros -------------------------------------------------------------
 
-type Variante = 'A' | 'B' | 'C'
 type Perfil = 'atendente' | 'supervisor' | 'admin'
 type Tela = 'legado' | 'atendimentos'
 type Tema = 'claro' | 'escuro'
 
 const params = new URLSearchParams(window.location.search)
 const captura = params.get('captura') === '1'
-const varianteInicial = (params.get('variant') ?? 'A') as Variante
 const perfilInicial = (params.get('perfil') ?? 'admin') as Perfil
 const telaInicial = (params.get('tela') ?? 'legado') as Tela
 const temaInicial = (params.get('tema') ?? 'claro') as Tema
@@ -652,18 +650,10 @@ function AlertaPausa() {
   )
 }
 
-function ConteudoLote({
-  contagem,
-  contagemRotulo,
-  estreito = false,
-}: {
-  contagem: number
-  contagemRotulo: string
-  estreito?: boolean
-}) {
+function ConteudoLote({ contagem, contagemRotulo }: { contagem: number; contagemRotulo: string }) {
   return (
     <div className="flex flex-col gap-4">
-      <div className={cn('flex flex-col gap-4', !estreito && 'sm:flex-row sm:items-end')}>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
         <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
           <FieldLabel htmlFor="legado-data">Encerrados desde</FieldLabel>
           <Input id="legado-data" type="date" defaultValue="2026-12-01" />
@@ -685,34 +675,6 @@ function ConteudoLote({
         Subir lote
       </Button>
     </div>
-  )
-}
-
-function CartaoLote({
-  contagem,
-  contagemRotulo,
-  comTitulo = true,
-  estreito = false,
-}: {
-  contagem: number
-  contagemRotulo: string
-  comTitulo?: boolean
-  estreito?: boolean
-}) {
-  return (
-    <Card>
-      {comTitulo && (
-        <CardHeader>
-          <CardTitle>Lançar em lote</CardTitle>
-          <CardDescription>
-            Escolha desde quando lançar os chamados que já foram encerrados.
-          </CardDescription>
-        </CardHeader>
-      )}
-      <CardContent>
-        <ConteudoLote contagem={contagem} contagemRotulo={contagemRotulo} estreito={estreito} />
-      </CardContent>
-    </Card>
   )
 }
 
@@ -741,30 +703,6 @@ function ConteudoAndamento({
         Lançado inclui os marcados como Lançado manualmente, que saem da esteira do robô.
       </p>
     </div>
-  )
-}
-
-function CartaoAndamento({
-  numeros,
-  filtro,
-}: {
-  numeros: { lancados: number; erros: number; naFila: number; total: number }
-  filtro?: ReactNode
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Andamento</CardTitle>
-        <CardDescription>Atualiza sozinho a cada 5 segundos.</CardDescription>
-        <CardAction>
-          <Badge tone="warning">Em andamento</Badge>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {filtro && <div className="border-b border-line-soft pb-4">{filtro}</div>}
-        <ConteudoAndamento numeros={numeros} />
-      </CardContent>
-    </Card>
   )
 }
 
@@ -871,7 +809,6 @@ function CartaoErros({
 
 function TelaLegado({
   perfil,
-  variante,
   filtro,
   onFiltro,
   erros,
@@ -880,7 +817,6 @@ function TelaLegado({
   onRetryErro,
 }: {
   perfil: Perfil
-  variante: Variante
   filtro: string
   onFiltro: (valor: string) => void
   erros: ErroLegado[]
@@ -897,46 +833,6 @@ function TelaLegado({
         : perfil === 'supervisor'
           ? 'Contagem dos chamados do setor Suporte Sistemas.'
           : 'Contagem dos chamados de todos os usuários.'
-  const filtroCompacto = <FiltroUsuario perfil={perfil} valor={filtro} onChange={onFiltro} />
-
-  if (variante === 'A') {
-    return (
-      <PageContent>
-        {perfil === 'admin' && pausado && <AlertaPausa />}
-        {perfil === 'admin' && <CartaoAutomatico ligado={false} />}
-        <Card>
-          <CardContent className="flex flex-wrap items-end gap-x-4 gap-y-2 py-3">
-            <FiltroUsuario perfil={perfil} valor={filtro} onChange={onFiltro} />
-            <p className="caption flex-1 pb-2 text-ink-faint">
-              {perfil === 'atendente'
-                ? 'Estes números são só dos chamados que você encerrou.'
-                : 'O filtro vale para a contagem, o lote, o Andamento e os erros.'}
-            </p>
-          </CardContent>
-        </Card>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <CartaoLote contagem={contagem} contagemRotulo={rotuloContagem} />
-          <CartaoAndamento numeros={numeros} />
-        </div>
-        <CartaoErros erros={erros} perfil={perfil} onMarcar={onMarcarErro} onRetry={onRetryErro} />
-      </PageContent>
-    )
-  }
-
-  if (variante === 'B') {
-    return (
-      <PageContent>
-        {perfil === 'admin' && pausado && <AlertaPausa />}
-        {perfil === 'admin' && <CartaoAutomatico ligado={false} />}
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(320px,380px)_1fr]">
-          <CartaoLote contagem={contagem} contagemRotulo={rotuloContagem} estreito />
-          <CartaoAndamento numeros={numeros} filtro={filtroCompacto} />
-        </div>
-        <CartaoErros erros={erros} perfil={perfil} onMarcar={onMarcarErro} onRetry={onRetryErro} />
-      </PageContent>
-    )
-  }
-
   return (
     <PageContent>
       {perfil === 'admin' && pausado && <AlertaPausa />}
@@ -1274,23 +1170,8 @@ function JanelaDesfazer({
 
 // --- barra do protótipo -----------------------------------------------------
 
-function BarraPrototipo({
-  variante,
-  perfil,
-  tela,
-  tema,
-}: {
-  variante: Variante
-  perfil: Perfil
-  tela: Tela
-  tema: Tema
-}) {
+function BarraPrototipo({ perfil, tela, tema }: { perfil: Perfil; tela: Tela; tema: Tema }) {
   if (captura) return null
-  const trocarVariante = (passo: number) => {
-    const ordem: Variante[] = ['A', 'B', 'C']
-    const atual = ordem.indexOf(variante)
-    trocarParam({ variant: ordem[(atual + passo + ordem.length) % ordem.length] })
-  }
   const botao = (label: string, ativo: boolean, onClick: () => void) => (
     <button
       key={label}
@@ -1306,26 +1187,6 @@ function BarraPrototipo({
   )
   return (
     <div className="fixed bottom-4 left-1/2 z-[100] flex -translate-x-1/2 items-center gap-2 rounded-(--radius-12) bg-zinc-900 px-2.5 py-2 text-white shadow-lg ring-1 ring-white/15">
-      <button
-        type="button"
-        aria-label="Versão anterior"
-        className="rounded px-1.5 py-1 hover:bg-white/10"
-        onClick={() => trocarVariante(-1)}
-      >
-        ‹
-      </button>
-      <span className="min-w-11 text-center text-[calc(11px*var(--text-scale))] font-semibold">
-        {variante}
-      </span>
-      <button
-        type="button"
-        aria-label="Próxima versão"
-        className="rounded px-1.5 py-1 hover:bg-white/10"
-        onClick={() => trocarVariante(1)}
-      >
-        ›
-      </button>
-      <span className="mx-1 h-5 w-px bg-white/20" />
       {(['atendente', 'supervisor', 'admin'] as Perfil[]).map((item) =>
         botao(
           item === 'admin' ? 'Administrador' : item === 'supervisor' ? 'Supervisor' : 'Atendente',
@@ -1349,7 +1210,6 @@ function BarraPrototipo({
 // --- raiz -------------------------------------------------------------------
 
 export default function Prototype770() {
-  const [variante] = useState<Variante>(varianteInicial)
   const [perfil] = useState<Perfil>(perfilInicial)
   const [tela] = useState<Tela>(telaInicial)
   const [tema] = useState<Tema>(temaInicial)
@@ -1459,7 +1319,6 @@ export default function Prototype770() {
             <div className="min-h-0 flex-1 overflow-y-auto">
               <TelaLegado
                 perfil={perfil}
-                variante={variante}
                 filtro={filtro}
                 onFiltro={(valor) => setFiltro(filtroValido(perfil, valor))}
                 erros={erros}
@@ -1506,7 +1365,7 @@ export default function Prototype770() {
         />
       )}
 
-      <BarraPrototipo variante={variante} perfil={perfil} tela={tela} tema={tema} />
+      <BarraPrototipo perfil={perfil} tela={tela} tema={tema} />
     </>
   )
 }
