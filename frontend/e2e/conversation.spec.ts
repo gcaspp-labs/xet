@@ -492,6 +492,64 @@ test('o motivo do Reenviar aparece no tooltip ao passar o mouse, no foco de tecl
   await touchContext.close()
 })
 
+test('quem só pode ler vê o motivo da falha no ícone, sem a ação de reenviar', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const colleague = await seedColleague(baseURL!, sector.id)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Rita Leitura ${unique().id}`
+  const { phone: rita } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: rita,
+    contactName,
+    body: 'Olá',
+  })
+
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, rita)
+  await phone(request, sector.id, 'drop')
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Falha para quem só lê')
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+  await expect(
+    page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
+      hasText: 'Falha para quem só lê',
+    }),
+  ).toContainText('Falhou')
+  const ticketUrl = page.url()
+
+  const readerContext = await browser.newContext()
+  const readerPage = await readerContext.newPage()
+  await signIn(readerPage, colleague.email, userPassword)
+  await readerPage.goto(ticketUrl)
+  const conversation = readerPage.getByRole('region', { name: 'Conversa', exact: true })
+  const bubble = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Falha para quem só lê' })
+  await expect(bubble).toContainText('Falhou')
+  const failedBox = bubble.locator('[data-slot="message-bubble"]')
+  await expect(failedBox).toHaveAttribute('data-state', 'failed')
+  await expect(failedBox).toHaveClass(/border-danger/)
+  await expect(failedBox).toHaveClass(/bg-danger-soft/)
+  await expect(bubble.getByRole('button', { name: 'Reenviar' })).toHaveCount(0)
+  const icon = bubble.getByRole('img', { name: 'Falhou. Número do setor desconectado.' })
+  await expect(icon).toBeVisible()
+
+  await icon.hover()
+  await expect(readerPage.getByText('Número do setor desconectado.')).toBeVisible()
+  await readerPage.mouse.move(0, 0)
+  await expect(readerPage.getByText('Número do setor desconectado.')).toHaveCount(0)
+  await icon.focus()
+  await expect(readerPage.getByText('Número do setor desconectado.')).toBeVisible()
+  await readerPage.keyboard.press('Escape')
+  await readerContext.close()
+})
+
 test('envio que falha fica no balão, volta ao recarregar e reenvia o mesmo identificador', async ({
   page,
   request,

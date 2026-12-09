@@ -39,6 +39,7 @@ import {
   type DragEvent,
   type MutableRefObject,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   type TouchEvent,
   type WheelEvent,
@@ -526,15 +527,7 @@ const outboxStates: Record<MessageStatus, OutboxState> = {
   failed: 'failed',
 }
 
-function StatusFooter({
-  state,
-  label,
-  failureReason,
-}: {
-  state: OutboxState
-  label: string
-  failureReason: string | null
-}) {
+function StatusFooter({ state, label }: { state: OutboxState; label: string }) {
   return (
     <span className="grid caption font-medium">
       <span aria-hidden className="invisible col-start-1 row-start-1">
@@ -544,7 +537,6 @@ function StatusFooter({
         · Entregue
       </span>
       <span
-        title={state === 'failed' ? (failureReason ?? undefined) : undefined}
         className={cn(
           'col-start-1 row-start-1',
           state === 'failed'
@@ -562,6 +554,72 @@ function StatusFooter({
 
 function RetryIconSlot() {
   return <span aria-hidden className="-my-2 size-8 shrink-0" />
+}
+
+function useTouchTooltip() {
+  const [open, setOpen] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'touch') return
+    setOpen(true)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setOpen(false), 4000)
+  }
+  return { open, setOpen, onPointerDown }
+}
+
+function FailureIcon({
+  reason,
+  onRetry,
+  retrying = false,
+  tooltip,
+}: {
+  reason: string | null
+  onRetry?: () => void
+  retrying?: boolean
+  tooltip: ReturnType<typeof useTouchTooltip>
+}) {
+  return (
+    <Tooltip open={tooltip.open} onOpenChange={tooltip.setOpen}>
+      <TooltipTrigger
+        delay={0}
+        closeOnClick={false}
+        render={
+          onRetry ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={reason ? `Reenviar. ${reason}` : 'Reenviar'}
+              disabled={retrying}
+              onClick={onRetry}
+              onPointerDown={tooltip.onPointerDown}
+              className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
+            >
+              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+            </Button>
+          ) : (
+            <span
+              role="img"
+              tabIndex={0}
+              aria-label={reason ? `Falhou. ${reason}` : 'Falhou'}
+              onPointerDown={tooltip.onPointerDown}
+              className="-my-2 grid size-8 shrink-0 place-items-center rounded-(--radius-7) text-danger outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            >
+              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+            </span>
+          )
+        }
+      />
+      <TooltipContent>
+        {onRetry
+          ? reason
+            ? `${reason} Toque para reenviar.`
+            : 'Toque para reenviar.'
+          : (reason ?? 'Falhou')}
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 function MessageBubble({
@@ -604,15 +662,9 @@ function MessageBubble({
   const state = outbound && message.status ? outboxStates[message.status] : null
   const modernOutbound = modern && outbound && state !== null
   const onPrimary = modernOutbound && state === 'sent'
-  const showRetry =
-    modernOutbound &&
-    state === 'failed' &&
-    !message.deletion &&
-    canRetry &&
-    message.origin === 'agent'
-  const [retryTipOpen, setRetryTipOpen] = useState(false)
-  const retryTipTimer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(retryTipTimer.current), [])
+  const retryable =
+    modernOutbound && state === 'failed' && !message.deletion && message.origin === 'agent'
+  const failureTooltip = useTouchTooltip()
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
     message.origin === 'phone'
@@ -764,50 +816,18 @@ function MessageBubble({
               <span className={cn('caption font-medium', mutedTone)}>· Excluída</span>
             )}
             {status && modernOutbound && state ? (
-              <StatusFooter
-                state={state}
-                label={status.label}
-                failureReason={message.failureReason}
-              />
+              <StatusFooter state={state} label={status.label} />
             ) : status ? (
               <Badge tone={status.tone}>{status.label}</Badge>
             ) : null}
             {modernOutbound &&
-              (showRetry ? (
-                <Tooltip open={retryTipOpen} onOpenChange={setRetryTipOpen}>
-                  <TooltipTrigger
-                    delay={0}
-                    closeOnClick={false}
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={
-                          message.failureReason ? `Reenviar. ${message.failureReason}` : 'Reenviar'
-                        }
-                        disabled={retrying}
-                        onClick={onRetry}
-                        onPointerDown={(event) => {
-                          if (event.pointerType !== 'touch') return
-                          setRetryTipOpen(true)
-                          window.clearTimeout(retryTipTimer.current)
-                          retryTipTimer.current = window.setTimeout(
-                            () => setRetryTipOpen(false),
-                            4000,
-                          )
-                        }}
-                        className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
-                      >
-                        <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
-                      </Button>
-                    }
-                  />
-                  <TooltipContent>
-                    {message.failureReason
-                      ? `${message.failureReason} Toque para reenviar.`
-                      : 'Toque para reenviar.'}
-                  </TooltipContent>
-                </Tooltip>
+              (retryable ? (
+                <FailureIcon
+                  reason={message.failureReason}
+                  onRetry={canRetry ? onRetry : undefined}
+                  retrying={retrying}
+                  tooltip={failureTooltip}
+                />
               ) : (
                 <RetryIconSlot />
               ))}
