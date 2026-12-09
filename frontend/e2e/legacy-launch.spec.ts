@@ -438,7 +438,10 @@ test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({
   await expect(page.getByText('Em andamento', { exact: true })).toHaveCount(0)
 })
 
-test('atendente e supervisor não abrem a tela do sistema legado', async ({ page, baseURL }) => {
+test('atendente e supervisor ainda não abrem a tela do sistema legado, mas alcançam as rotas do seu alcance', async ({
+  page,
+  baseURL,
+}) => {
   const { agent, supervisor } = await seedSector(baseURL!)
 
   await signIn(page, agent, userPassword)
@@ -448,13 +451,17 @@ test('atendente e supervisor não abrem a tela do sistema legado', async ({ page
   await page.getByRole('button', { name: 'Configurações' }).click()
   await expect(page.getByRole('menuitem', { name: 'Sistema legado' })).toHaveCount(0)
   await page.keyboard.press('Escape')
+  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch/users')).status()).toBe(403)
 
   await clearSession(page)
   await signIn(page, supervisor, userPassword)
   await page.goto('/admin/legado')
   await expect(page).toHaveURL(/\/dashboard$/)
 
-  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(403)
+  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch/users')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch-settings')).status()).toBe(403)
 })
 
 test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a limpa', async ({
