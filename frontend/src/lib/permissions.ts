@@ -1,8 +1,12 @@
 import type { User } from '@/lib/auth'
 import type { TicketDetail } from '@/lib/conversation'
 
+export function worksInSector(sectorId: number, user: User) {
+  return user.role === 'admin' || user.sectorId === sectorId
+}
+
 export function worksIn(ticket: TicketDetail, user: User) {
-  return user.role === 'admin' || user.sectorId === ticket.sector.id
+  return worksInSector(ticket.sector.id, user)
 }
 
 export function conducts(ticket: TicketDetail, user: User) {
@@ -34,7 +38,7 @@ export function canCancel(ticket: TicketDetail, user: User) {
 }
 
 export function canCancelFromQueue(sectorId: number, user: User) {
-  return user.role === 'admin' || user.sectorId === sectorId
+  return worksInSector(sectorId, user)
 }
 
 export function canResume(ticket: TicketDetail, user: User) {
