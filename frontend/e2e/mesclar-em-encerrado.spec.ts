@@ -1,4 +1,4 @@
-import { expect, request as apiRequest, type Page } from '@playwright/test'
+import { expect, request as apiRequest, type Locator, type Page } from '@playwright/test'
 import {
   adminApi,
   json,
@@ -25,11 +25,19 @@ const agentNameOf = (email: string) => {
 
 const sheetOf = (page: Page) => page.getByRole('dialog')
 
-async function openMergeSheet(page: Page) {
+async function openActionsMenu(page: Page) {
   await page.getByRole('button', { name: 'Mais ações' }).click()
   const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
+  return menu
+}
+
+async function clickMergeIntoClosed(menu: Locator) {
   await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
+}
+
+async function openMergeSheet(page: Page) {
+  await clickMergeIntoClosed(await openActionsMenu(page))
 }
 
 async function mergeWithoutEditing(page: Page) {
@@ -168,9 +176,7 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   await expect(page.getByRole('button', { name: 'Mesclar em encerrado', exact: true })).toHaveCount(
     0,
   )
-  await page.getByRole('button', { name: 'Mais ações' }).click()
-  const menu = page.getByRole('menu')
-  await expect(menu).toBeVisible()
+  const menu = await openActionsMenu(page)
   await expect(
     menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }),
   ).toBeVisible()
@@ -183,7 +189,7 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
     'Cancelar chamado',
   ])
   await expect(menu.getByRole('separator')).toHaveCount(1)
-  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
+  await clickMergeIntoClosed(menu)
 
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
@@ -260,9 +266,7 @@ test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrad
 
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${queued!.id}`)
-  await page.getByRole('button', { name: 'Mais ações' }).click()
-  const menu = page.getByRole('menu')
-  await expect(menu).toBeVisible()
+  const menu = await openActionsMenu(page)
   expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
     'Retomar chamado',
     'Mesclar em encerrado',
@@ -273,8 +277,11 @@ test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrad
     'Cancelar chamado',
   ])
   await expect(menu.getByRole('separator')).toHaveCount(2)
+  // O divisor separa grupos: o menu termina num item, nunca num divisor solto.
+  const lastRole = await menu.evaluate((element) => element.lastElementChild?.getAttribute('role'))
+  expect(lastRole).toBe('menuitem')
 
-  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
+  await clickMergeIntoClosed(menu)
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
   await expect(sheet.getByRole('radio')).toHaveCount(2)
@@ -452,9 +459,7 @@ test('supervisor que não é o responsável não vê a ação, e a API recusa a 
   await page.goto(`/chamados/${seed.newTicket.id}`)
   await expect(page.getByRole('heading', { name: seed.contact })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Mais ações' }).click()
-  const menu = page.getByRole('menu')
-  await expect(menu).toBeVisible()
+  const menu = await openActionsMenu(page)
   await expect(
     menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }),
   ).toHaveCount(0)
