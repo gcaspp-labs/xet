@@ -71,6 +71,11 @@ export async function seedSector(baseURL: string) {
   return result
 }
 
+// Nome exibido do atendente criado por seedSector, a partir do e-mail.
+export function agentDisplayName(email: string) {
+  return email.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+}
+
 export async function seedPendingWithNewTicket(baseURL: string) {
   const seed = await seedSector(baseURL)
   const adminApi = await request.newContext({ baseURL })

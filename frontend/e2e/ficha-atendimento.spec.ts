@@ -1,6 +1,7 @@
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
+  agentDisplayName,
   clearSession,
   defaultMunicipality,
   json,
@@ -88,7 +89,7 @@ test('a ficha do atendimento encerrado é só leitura e o Corrigir fica visível
   baseURL,
 }) => {
   const { ticketId, agent, otherAgent, supervisor } = await seedClosedTicket(baseURL!)
-  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const agentName = agentDisplayName(agent)
 
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
@@ -157,7 +158,7 @@ test('a ficha do chamado cancelado é só leitura e nunca oferece Corrigir', asy
   baseURL,
 }) => {
   const { ticketId, agent, supervisor } = await seedCancelledTicket(baseURL!)
-  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const agentName = agentDisplayName(agent)
 
   for (const [email, password] of [
     [agent, userPassword],
@@ -226,7 +227,7 @@ test('a ficha mostra a cadeia de transferências e o destino lê o chamado anter
     }),
   )
   await originApi.dispose()
-  const originName = origin.agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const originName = agentDisplayName(origin.agent)
 
   await signIn(page, origin.agent, userPassword)
   await page.goto(`/atendimentos/${originTicket.id}`)
@@ -397,7 +398,7 @@ test('a ficha do atendimento encerrado mantém a linha com o nome no balão envi
   )
   await agentApi.dispose()
 
-  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const agentName = agentDisplayName(agent)
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticket.id}`)
   const sent = conversation(page)

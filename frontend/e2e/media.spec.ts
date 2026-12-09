@@ -5,7 +5,15 @@ import {
   type APIRequestContext,
   type Locator,
 } from '@playwright/test'
-import { admin, seedSector, signIn, unique, userPassword, openQueued } from './fixtures'
+import {
+  admin,
+  agentDisplayName,
+  seedSector,
+  signIn,
+  unique,
+  userPassword,
+  openQueued,
+} from './fixtures'
 
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -68,7 +76,7 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   baseURL,
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
-  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const agentName = agentDisplayName(agent)
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()

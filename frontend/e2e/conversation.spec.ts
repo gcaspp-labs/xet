@@ -7,6 +7,7 @@ import {
 } from '@playwright/test'
 import {
   admin,
+  agentDisplayName,
   chooseAction,
   seedSector,
   signIn,
@@ -85,7 +86,7 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
   baseURL,
 }) => {
   const { sector, agent, supervisor } = await seedSector(baseURL!)
-  const agentName = agent.replace(/^agent\.(\d+)@.*$/, 'agent $1')
+  const agentName = agentDisplayName(agent)
   await connectSector(baseURL!, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
