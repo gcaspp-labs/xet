@@ -44,18 +44,30 @@ type LegacyLaunchPause struct {
 	At     time.Time
 }
 
-func (s *Service) CountLegacyLaunchBatch(ctx context.Context, since time.Time) (int64, error) {
-	total, err := s.q.CountLaunchableTicketsSince(ctx, &since)
+func (s *Service) CountLegacyLaunchBatch(ctx context.Context, actor auth.User, since time.Time, userID *int64) (int64, error) {
+	scope, err := s.legacyLaunchScope(ctx, actor, userID)
+	if err != nil {
+		return 0, err
+	}
+	total, err := s.q.CountLaunchableTicketsSince(ctx, db.CountLaunchableTicketsSinceParams{
+		Since: &since, ClosedByID: scope.closedByID, SectorID: scope.sectorID,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("count launchable tickets since: %w", err)
 	}
 	return total, nil
 }
 
-func (s *Service) EnqueueLegacyLaunchBatch(ctx context.Context, since time.Time) (int64, error) {
+func (s *Service) EnqueueLegacyLaunchBatch(ctx context.Context, actor auth.User, since time.Time, userID *int64) (int64, error) {
+	scope, err := s.legacyLaunchScope(ctx, actor, userID)
+	if err != nil {
+		return 0, err
+	}
 	var created int64
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		n, err := s.q.WithTx(tx).EnqueueLegacyLaunchBatch(ctx, &since)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		n, err := s.q.WithTx(tx).EnqueueLegacyLaunchBatch(ctx, db.EnqueueLegacyLaunchBatchParams{
+			Since: &since, ClosedByID: scope.closedByID, SectorID: scope.sectorID,
+		})
 		created = n
 		if err != nil {
 			return fmt.Errorf("enqueue legacy launch batch: %w", err)
@@ -71,12 +83,20 @@ func (s *Service) EnqueueLegacyLaunchBatch(ctx context.Context, since time.Time)
 	return created, nil
 }
 
-func (s *Service) LegacyLaunchOverview(ctx context.Context) (LegacyLaunchOverview, error) {
-	counts, err := s.q.CountLegacyLaunchesOverview(ctx, legacyLaunchMaxAttempts)
+func (s *Service) LegacyLaunchOverview(ctx context.Context, actor auth.User, userID *int64) (LegacyLaunchOverview, error) {
+	scope, err := s.legacyLaunchScope(ctx, actor, userID)
+	if err != nil {
+		return LegacyLaunchOverview{}, err
+	}
+	counts, err := s.q.CountLegacyLaunchesOverview(ctx, db.CountLegacyLaunchesOverviewParams{
+		MaxAttempts: legacyLaunchMaxAttempts, ClosedByID: scope.closedByID, SectorID: scope.sectorID,
+	})
 	if err != nil {
 		return LegacyLaunchOverview{}, fmt.Errorf("count legacy launches: %w", err)
 	}
-	rows, err := s.q.ListFailedLegacyLaunches(ctx)
+	rows, err := s.q.ListFailedLegacyLaunches(ctx, db.ListFailedLegacyLaunchesParams{
+		ClosedByID: scope.closedByID, SectorID: scope.sectorID,
+	})
 	if err != nil {
 		return LegacyLaunchOverview{}, fmt.Errorf("list failed legacy launches: %w", err)
 	}
