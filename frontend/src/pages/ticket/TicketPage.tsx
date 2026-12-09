@@ -230,7 +230,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
     case 'audio':
       return (
         <AudioPlayer
-          src={actionSrc}
+          src={src}
           label="Áudio"
           durationSeconds={message.media.durationSeconds}
           className={message.direction === 'inbound' ? 'w-full' : 'w-72 max-w-full'}
