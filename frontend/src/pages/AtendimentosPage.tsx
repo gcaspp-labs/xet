@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, CircleAlert, Inbox, Plus } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
+import { LegacyLaunchNotice, LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { Pagination } from '@/components/Pagination'
 import { PhoneRegistrationSheet } from '@/components/PhoneRegistrationSheet'
@@ -463,10 +463,7 @@ function TicketRow({
       {notice && (
         <TableRow className="relative">
           <TableCell colSpan={columns} className="px-4 pt-0 pb-2.5 whitespace-normal">
-            <Alert variant="warning">
-              <CircleAlert strokeWidth={1.7} aria-hidden />
-              <AlertDescription>{notice}</AlertDescription>
-            </Alert>
+            <LegacyLaunchNotice message={notice} />
           </TableCell>
         </TableRow>
       )}
@@ -534,12 +531,7 @@ function TicketCard({
             mobile
             onNotice={setNotice}
           />
-          {notice && (
-            <Alert variant="warning">
-              <CircleAlert strokeWidth={1.7} aria-hidden />
-              <AlertDescription>{notice}</AlertDescription>
-            </Alert>
-          )}
+          <LegacyLaunchNotice message={notice} />
         </div>
       )}
     </li>

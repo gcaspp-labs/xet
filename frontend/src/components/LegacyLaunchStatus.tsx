@@ -1,6 +1,7 @@
-import { ListPlus, RotateCcw } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { CircleAlert, ListPlus, RotateCcw } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
@@ -47,17 +48,44 @@ type Anchor = { top: number; right: number }
 function ReasonCard({ reason, anchor }: { reason: string; anchor: Anchor }) {
   const width = Math.min(cardWidth, window.innerWidth - 24)
   const left = Math.max(12, Math.min(anchor.right - width, window.innerWidth - width - 12))
-  const top = Math.max(12, Math.min(anchor.top + 4, window.innerHeight - 148))
+  const card = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number | null>(null)
+
+  useLayoutEffect(() => {
+    if (card.current) {
+      setHeight(card.current.offsetHeight)
+    }
+  }, [reason, width])
+
+  const maxHeight = window.innerHeight - 24
+  const top =
+    height === null
+      ? anchor.top + 4
+      : Math.max(12, Math.min(anchor.top + 4, window.innerHeight - height - 12))
+
   return createPortal(
     <div
+      ref={card}
       aria-hidden
-      className="fixed z-[70] flex flex-col gap-1 rounded-(--radius-12) border border-line bg-card p-3 shadow-lg"
-      style={{ top, left, width }}
+      className="fixed z-[70] flex flex-col gap-1 overflow-y-auto rounded-(--radius-12) border border-line bg-card p-3 shadow-lg"
+      style={{ top, left, width, maxHeight }}
     >
       <p className="overline text-ink-faint">Motivo do erro</p>
       <p className="text-[calc(12.5px*var(--text-scale))] break-words">{reason}</p>
     </div>,
     document.body,
+  )
+}
+
+export function LegacyLaunchNotice({ message }: { message: string | null }) {
+  if (!message) {
+    return null
+  }
+  return (
+    <Alert variant="warning">
+      <CircleAlert strokeWidth={1.7} aria-hidden />
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
   )
 }
 
