@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import {
   expect,
   request as apiRequest,
@@ -108,7 +109,42 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
   await expect(received.nth(0)).toContainText('Foto do recibo')
   await expect(received.nth(0).getByRole('button', { name: 'Ampliar imagem' })).toBeVisible()
-  await expect(received.nth(0).getByRole('link')).toHaveCount(0)
+  await expect(received.nth(0).getByRole('link')).toHaveCount(1)
+  const photo = received.nth(0)
+  const imageDownload = photo.getByRole('link', { name: 'Baixar imagem.png' })
+  await expect(imageDownload).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(imageDownload).toHaveAttribute('download', 'imagem.png')
+  await expect(imageDownload).toHaveAttribute('title', 'imagem.png')
+  const href = (await imageDownload.getAttribute('href'))!
+  const downloaded = page.waitForEvent('download')
+  await imageDownload.click()
+  // A imagem recebida não tem nome guardado: o navegador salva com o nome que o
+  // Content-Disposition da mídia traz; o que importa é o arquivo baixado ser a imagem.
+  const downloadedFile = (await (await downloaded).path())!
+  const downloadedBytes = await readFile(downloadedFile)
+  expect(downloadedBytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  await photo.getByRole('button', { name: 'Ampliar imagem' }).click()
+  await expect(viewer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+
+  await photo.getByRole('button', { name: 'Ampliar imagem' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(imageDownload).toBeFocused()
+  await expect(imageDownload).toHaveCSS('outline-width', '2px')
+
+  const otherSector = await seedSector(baseURL!)
+  const other = await apiRequest.newContext({ baseURL })
+  expect(
+    (
+      await other.post('/api/auth/login', {
+        data: { email: otherSector.agent, password: userPassword },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  expect((await other.get(href)).status()).toBe(403)
+  await other.dispose()
   await expect(received.nth(1).locator('video[controls]')).toHaveAttribute(
     'src',
     /^\/api\/media\/\d+$/,
@@ -141,6 +177,71 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   expect(file.headers()['content-type']).toBe('audio/ogg; codecs=opus')
   expect((await file.body()).subarray(0, 4).toString()).toBe('OggS')
   await expect(page.getByRole('button', { name: 'Gravar áudio' })).toBeVisible()
+})
+
+test('imagem enviada mostra Baixar com a URL local enquanto envia e a rota da mídia depois', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    body: 'Manda a foto?',
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() === 'POST') {
+      await gate
+    }
+    await route.continue()
+  })
+
+  const name = 'recibo-dezembro.png'
+  await page.getByLabel('Arquivo para enviar').setInputFiles({
+    name,
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  })
+  await page.getByRole('button', { name: 'Enviar mensagem' }).click()
+
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const sent = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
+  await expect(sent).toContainText('Enviando')
+  const localDownload = sent.getByRole('link', { name: `Baixar ${name}` })
+  await expect(localDownload).toHaveAttribute('download', name)
+  await expect(localDownload).toHaveAttribute('title', name)
+  await expect(localDownload).toHaveAttribute('href', /^blob:/)
+
+  release()
+  await expect(sent).toContainText('Enviada', { timeout: 15_000 })
+  const download = sent.getByRole('link', { name: `Baixar ${name}` })
+  await expect(download).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(download).toHaveAttribute('download', name)
+  const downloaded = page.waitForEvent('download')
+  await download.click()
+  expect((await downloaded).suggestedFilename()).toBe(name)
+
+  await sent.getByRole('button', { name: 'Ampliar imagem' }).click()
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  await expect(viewer).toBeVisible()
+  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
 })
 
 async function playAndPause(player: Locator) {
@@ -288,6 +389,7 @@ test('a imagem abre por cima da conversa, com zoom, arrastar e abrir o original'
   await open()
   expect(page.url()).toBe(chamado)
   expect(popups).toHaveLength(0)
+  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
   await expect(zoom).toHaveText('100%')
   await expect(zoomOut).toBeDisabled()
   await expect(zoomIn).toBeEnabled()

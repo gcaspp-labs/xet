@@ -167,6 +167,23 @@ const fileLabels: Record<string, string> = {
   document: 'Documento',
 }
 
+const imageExtensions: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+}
+
+// A imagem recebida do WhatsApp não traz nome: usa imagem.<extensão> a partir do mimeType.
+function imageDownloadName(media: { mimeType: string; fileName: string | null }) {
+  if (media.fileName) {
+    return media.fileName
+  }
+  const mimeType = media.mimeType.split(';')[0].trim()
+  const extension = imageExtensions[mimeType] ?? mimeType.split('/')[1]
+  return `imagem.${extension || 'jpg'}`
+}
+
 function opensInBrowser(mimeType: string) {
   if (mimeType.startsWith('image/svg')) {
     return false
@@ -186,7 +203,15 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
   const src = localSrc ?? `/api/media/${message.media.id}`
   switch (message.type) {
     case 'image':
-      return <ImageViewer src={src} />
+      return (
+        <ImageViewer
+          src={src}
+          download={{
+            href: localSrc ?? `${src}?download=1`,
+            name: imageDownloadName(message.media),
+          }}
+        />
+      )
     case 'sticker':
       return <img src={src} alt="Figurinha" className="size-40 max-w-full object-contain" />
     case 'video':
