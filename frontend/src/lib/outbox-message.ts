@@ -3,8 +3,6 @@ import type { Message, MessageStatus } from '@/lib/conversation'
 import type { OutboxItem } from '@/lib/message-outbox'
 import type { MessageType } from '@/lib/tickets'
 
-// Mesmo formato do servidor (`formatNickname` em helpdesk/send.go): a mensagem
-// aparece já com o apelido para não mudar de forma quando o servidor confirma.
 export function formatNickname(nickname: string, body: string) {
   if (body.trim() === '') {
     return `*${nickname}:*`

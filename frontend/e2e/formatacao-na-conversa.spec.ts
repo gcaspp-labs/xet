@@ -185,8 +185,6 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   const sentBlock = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'bloco' })
-  // Regra 13 alterada no ticket #755: o balão local continua na conversa depois
-  // que o servidor confirma, em vez de dar lugar à mensagem gravada.
   await expect(sentBlock).toHaveAttribute('data-outbox', 'true')
   const sentBlockCode = sentBlock.locator('code')
   await expect(sentBlockCode).toHaveText('bloco\nenviado')

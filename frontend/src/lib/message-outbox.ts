@@ -198,9 +198,6 @@ export function isLocalEcho(
   return false
 }
 
-// O item confirmado continua sendo o balão do chamado: o mesmo nó do DOM segue na
-// conversa, com o status do servidor copiado a cada atualização, sem remontar nem
-// recarregar a mídia. Ele só é liberado ao sair do chamado (`releaseConfirmed`).
 export function syncConfirmed(
   userId: number,
   ticketId: number,

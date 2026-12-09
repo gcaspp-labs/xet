@@ -202,23 +202,16 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
     return null
   }
   const serverSrc = `/api/media/${message.media.id}`
-  // Enquanto a mensagem é o balão local, a imagem e o vídeo continuam no blob:
-  // trocar para a URL do servidor recarregaria a mídia na tela. Os links de
-  // ação, o áudio e a mídia do servidor usam a rota gravada assim que ela existe.
   const src = localSrc ?? serverSrc
   const actionSrc = message.media.id > 0 ? serverSrc : src
+  const downloadHref =
+    message.media.id > 0 ? `${serverSrc}?download=1` : (localSrc ?? `${serverSrc}?download=1`)
   switch (message.type) {
     case 'image':
       return (
         <ImageViewer
           src={src}
-          download={{
-            href:
-              message.media.id > 0
-                ? `${serverSrc}?download=1`
-                : (localSrc ?? `${serverSrc}?download=1`),
-            name: imageDownloadName(message.media),
-          }}
+          download={{ href: downloadHref, name: imageDownloadName(message.media) }}
         />
       )
     case 'sticker':
@@ -283,11 +276,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
           </a>
         )}
         <a
-          href={
-            message.media.id > 0
-              ? `${serverSrc}?download=1`
-              : (localSrc ?? `${serverSrc}?download=1`)
-          }
+          href={downloadHref}
           download={fileName}
           aria-label={`Baixar ${fileName}`}
           title={fileName}
@@ -527,6 +516,54 @@ function quotedOf(message: Message, byId: Map<number, Message>) {
   return message.quote?.messageId != null ? byId.get(message.quote.messageId) : undefined
 }
 
+type OutboxState = 'sending' | 'sent' | 'failed'
+
+const outboxStates: Record<MessageStatus, OutboxState> = {
+  pending: 'sending',
+  sent: 'sent',
+  delivered: 'sent',
+  read: 'sent',
+  failed: 'failed',
+}
+
+function StatusFooter({
+  state,
+  label,
+  failureReason,
+}: {
+  state: OutboxState
+  label: string
+  failureReason: string | null
+}) {
+  return (
+    <span className="grid caption font-medium">
+      <span aria-hidden className="invisible col-start-1 row-start-1">
+        · Enviando
+      </span>
+      <span aria-hidden className="invisible col-start-1 row-start-1">
+        · Entregue
+      </span>
+      <span
+        title={state === 'failed' ? (failureReason ?? undefined) : undefined}
+        className={cn(
+          'col-start-1 row-start-1',
+          state === 'failed'
+            ? 'text-danger'
+            : state === 'sent'
+              ? 'text-primary-foreground'
+              : 'text-ink-soft',
+        )}
+      >
+        · {label}
+      </span>
+    </span>
+  )
+}
+
+function RetryIconSlot() {
+  return <span aria-hidden className="-my-2 size-8 shrink-0" />
+}
+
 function MessageBubble({
   message,
   canRetry,
@@ -564,17 +601,18 @@ function MessageBubble({
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
-  const state =
-    outbound && message.status
-      ? message.status === 'pending'
-        ? 'sending'
-        : message.status === 'failed'
-          ? 'failed'
-          : 'sent'
-      : null
+  const state = outbound && message.status ? outboxStates[message.status] : null
   const modernOutbound = modern && outbound && state !== null
   const onPrimary = modernOutbound && state === 'sent'
+  const showRetry =
+    modernOutbound &&
+    state === 'failed' &&
+    !message.deletion &&
+    canRetry &&
+    message.origin === 'agent'
   const [retryTipOpen, setRetryTipOpen] = useState(false)
+  const retryTipTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(retryTipTimer.current), [])
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
     message.origin === 'phone'
@@ -725,36 +763,17 @@ function MessageBubble({
             {message.deletion && !hidden && (
               <span className={cn('caption font-medium', mutedTone)}>· Excluída</span>
             )}
-            {status &&
-              (modern && outbound ? (
-                // A célula reserva a largura do maior rótulo, para o rodapé ter a
-                // mesma largura em Enviando, Enviada e Falhou.
-                <span className="grid caption font-medium">
-                  <span aria-hidden className="invisible col-start-1 row-start-1">
-                    · Enviando
-                  </span>
-                  <span aria-hidden className="invisible col-start-1 row-start-1">
-                    · Entregue
-                  </span>
-                  <span
-                    title={state === 'failed' ? (message.failureReason ?? undefined) : undefined}
-                    className={cn(
-                      'col-start-1 row-start-1',
-                      state === 'failed'
-                        ? 'text-danger'
-                        : onPrimary
-                          ? 'text-primary-foreground'
-                          : 'text-ink-soft',
-                    )}
-                  >
-                    · {status.label}
-                  </span>
-                </span>
-              ) : (
-                <Badge tone={status.tone}>{status.label}</Badge>
-              ))}
+            {status && modernOutbound && state ? (
+              <StatusFooter
+                state={state}
+                label={status.label}
+                failureReason={message.failureReason}
+              />
+            ) : status ? (
+              <Badge tone={status.tone}>{status.label}</Badge>
+            ) : null}
             {modernOutbound &&
-              (state === 'failed' && !message.deletion && canRetry && message.origin === 'agent' ? (
+              (showRetry ? (
                 <Tooltip open={retryTipOpen} onOpenChange={setRetryTipOpen}>
                   <TooltipTrigger
                     delay={0}
@@ -769,10 +788,13 @@ function MessageBubble({
                         disabled={retrying}
                         onClick={onRetry}
                         onPointerDown={(event) => {
-                          if (event.pointerType === 'touch') {
-                            setRetryTipOpen(true)
-                            window.setTimeout(() => setRetryTipOpen(false), 4000)
-                          }
+                          if (event.pointerType !== 'touch') return
+                          setRetryTipOpen(true)
+                          window.clearTimeout(retryTipTimer.current)
+                          retryTipTimer.current = window.setTimeout(
+                            () => setRetryTipOpen(false),
+                            4000,
+                          )
                         }}
                         className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
                       >
@@ -787,8 +809,7 @@ function MessageBubble({
                   </TooltipContent>
                 </Tooltip>
               ) : (
-                // O espaço do ícone existe nos três estados, para a falha não alargar o balão.
-                <span aria-hidden className="-my-2 size-8 shrink-0" />
+                <RetryIconSlot />
               ))}
           </div>
           {!modernOutbound && message.status === 'failed' && !message.deletion && (
@@ -1512,9 +1533,6 @@ export function ConversationCard({
                   )
                 }
                 if (item.kind === 'outbox') {
-                  // O balão local continua sendo o mesmo nó depois da confirmação:
-                  // a mensagem do servidor só completa os dados (status, reações,
-                  // edição), sem remontar; a mídia segue no blob local.
                   const local = item.item
                   const server = local.serverId !== undefined ? byId.get(local.serverId) : undefined
                   const message = server ?? outboxMessage(local, ticket.id, user, byId)
