@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -57,7 +58,6 @@ func TestEnqueueLegacyLaunchCreatesThePendingLaunch(t *testing.T) {
 	if calls != 1 || len(seenAt) != 1 || seenAt[0] != 1 {
 		t.Fatalf("wake calls = %d, launch visible at the wake = %v, want one call after the commit", calls, seenAt)
 	}
-
 }
 
 func TestEnqueueLegacyLaunchIgnoresTheAutomaticKey(t *testing.T) {
@@ -251,6 +251,73 @@ func TestEnqueueLegacyLaunchRefusesLaunchedFailedAndClaimed(t *testing.T) {
 		}
 	})
 
+	t.Run("failed but retrying automatically", func(t *testing.T) {
+		t.Parallel()
+		c := queuedLegacyLaunch(t)
+		e := c.e
+		claim := e.claimLegacyLaunch()
+		reason := "Legado fora do ar."
+		next := time.Now().Add(time.Minute)
+		if _, err := e.Q.RecordLegacyLaunchFailed(t.Context(), db.RecordLegacyLaunchFailedParams{
+			ErrorKind:     db.NullLegacyLaunchError{LegacyLaunchError: db.LegacyLaunchErrorUnavailable, Valid: true},
+			ErrorReason:   &reason,
+			NextAttemptAt: &next,
+			TicketID:      c.ticket.ID,
+			ClaimID:       claim.ClaimID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := e.legacyLaunch(c.ticket.ID)
+
+		resp := e.enqueueLegacyLaunch(c.ticket.ID, c.adminToken)
+		if resp.Status != http.StatusConflict || resp.Body["error"] != "O lançamento está com erro e será tentado de novo automaticamente." {
+			t.Fatalf("enqueue of the transient failure: status %d, body %v", resp.Status, resp.Body)
+		}
+		after, _ := e.legacyLaunch(c.ticket.ID)
+		if after.Status != db.LegacyLaunchStatusFailed || after.Attempts != before.Attempts ||
+			after.ErrorReason == nil || *after.ErrorReason != reason || after.ClaimedAt != nil ||
+			after.NextAttemptAt == nil || !after.NextAttemptAt.Equal(*before.NextAttemptAt) {
+			t.Fatalf("launch after the refusal = %+v, want it untouched", after)
+		}
+	})
+
+	t.Run("failed transient after the last attempt", func(t *testing.T) {
+		t.Parallel()
+		c := queuedLegacyLaunch(t)
+		e := c.e
+		reason := "Legado fora do ar."
+		past := time.Now().Add(-time.Minute)
+		for i := 0; i < 5; i++ {
+			claim := e.claimLegacyLaunch()
+			params := db.RecordLegacyLaunchFailedParams{
+				ErrorKind:   db.NullLegacyLaunchError{LegacyLaunchError: db.LegacyLaunchErrorUnavailable, Valid: true},
+				ErrorReason: &reason,
+				TicketID:    c.ticket.ID,
+				ClaimID:     claim.ClaimID,
+			}
+			if i < 4 {
+				params.NextAttemptAt = &past
+			}
+			if _, err := e.Q.RecordLegacyLaunchFailed(t.Context(), params); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, _ := e.legacyLaunch(c.ticket.ID)
+		if before.Attempts != 5 || before.NextAttemptAt != nil {
+			t.Fatalf("launch before the enqueue = %+v, want the fifth attempt spent with no next one", before)
+		}
+
+		resp := e.enqueueLegacyLaunch(c.ticket.ID, c.adminToken)
+		if resp.Status != http.StatusConflict || resp.Body["error"] != "O lançamento está com erro. Use Tentar de novo." {
+			t.Fatalf("enqueue of the exhausted transient failure: status %d, body %v", resp.Status, resp.Body)
+		}
+		after, _ := e.legacyLaunch(c.ticket.ID)
+		if after.Status != db.LegacyLaunchStatusFailed || after.Attempts != before.Attempts ||
+			after.ErrorReason == nil || *after.ErrorReason != reason || after.ClaimedAt != nil {
+			t.Fatalf("launch after the refusal = %+v, want it untouched", after)
+		}
+	})
+
 	t.Run("claimed by the robot", func(t *testing.T) {
 		t.Parallel()
 		c := queuedLegacyLaunch(t)
@@ -351,8 +418,8 @@ func TestEnqueueLegacyLaunchWithoutTheRobot(t *testing.T) {
 	if resp := c.e.enqueueLegacyLaunch(c.ticket.ID, c.adminToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("enqueue with the robot down: status %d, body %v", resp.Status, resp.Body)
 	}
-	if launch, ok := c.e.legacyLaunch(c.ticket.ID); !ok || launch.Status != db.LegacyLaunchStatusPending {
-		t.Fatalf("launch with the robot down = %+v, want pending", launch)
-	}
 	c.e.TicketService.Wait()
+	if launch, ok := c.e.legacyLaunch(c.ticket.ID); !ok || launch.Status != db.LegacyLaunchStatusPending {
+		t.Fatalf("launch after the failed wake = %+v, want pending", launch)
+	}
 }

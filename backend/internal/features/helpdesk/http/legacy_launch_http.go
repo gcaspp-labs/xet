@@ -19,6 +19,7 @@ const (
 	msgLegacyLaunchNotLaunchable = "Este chamado não pode ser lançado no sistema legado."
 	msgLegacyLaunchLaunched      = "Este chamado já foi lançado no sistema legado."
 	msgLegacyLaunchNeedsRetry    = "O lançamento está com erro. Use Tentar de novo."
+	msgLegacyLaunchWillRetry     = "O lançamento está com erro e será tentado de novo automaticamente."
 	msgLegacyLaunchInProgress    = "Este chamado está sendo lançado no sistema legado agora. Tente de novo em alguns minutos."
 )
 
@@ -153,6 +154,8 @@ func (h *Handler) enqueueLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchLaunched)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchNeedsRetry):
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNeedsRetry)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchWillRetry):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchWillRetry)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
 	default:
