@@ -144,7 +144,7 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 			MarkedAt:     t.LegacyMarkedAt,
 		}
 		if t.LegacyMarkedByID != nil && t.LegacyMarkedByName != nil {
-			out.LegacyLaunch.MarkedBy = &httpx.Ref{ID: *t.LegacyMarkedByID, Name: *t.LegacyMarkedByName}
+			out.LegacyLaunch.MarkedBy = legacyLaunchMarkedBy(t.LegacyMarkedByID, t.LegacyMarkedByName)
 		}
 	}
 	mergeable := mayMergeIntoPending(t, auth.CurrentUser(r.Context()))

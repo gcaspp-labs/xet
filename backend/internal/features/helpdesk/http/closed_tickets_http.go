@@ -157,7 +157,7 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 				MarkedAt:     t.LegacyLaunch.MarkedAt,
 			}
 			if t.LegacyLaunch.MarkedByID != nil && t.LegacyLaunch.MarkedByName != nil {
-				item.LegacyLaunch.MarkedBy = &httpx.Ref{ID: *t.LegacyLaunch.MarkedByID, Name: *t.LegacyLaunch.MarkedByName}
+				item.LegacyLaunch.MarkedBy = legacyLaunchMarkedBy(t.LegacyLaunch.MarkedByID, t.LegacyLaunch.MarkedByName)
 			}
 		}
 		out[i] = item
