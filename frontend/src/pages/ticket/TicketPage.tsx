@@ -133,9 +133,10 @@ import {
   clearTicketOutbox,
   deleteOutbox,
   isLocalEcho,
-  pruneConfirmed,
+  releaseConfirmed,
   retryOutbox,
   sendNow,
+  syncConfirmed,
   useOutbox,
 } from '@/lib/message-outbox'
 import { outboxMessage } from '@/lib/outbox-message'
@@ -144,6 +145,7 @@ import { cn } from '@/lib/utils'
 import NotFoundPage from '@/pages/NotFoundPage'
 import { ImageViewer } from '@/pages/ticket/ImageViewer'
 import { useTicketView } from '@/pages/ticket/useTicketView'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 const messageStatusLabels: Record<
   MessageStatus,
@@ -199,14 +201,22 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
   if (!message.media) {
     return null
   }
-  const src = localSrc ?? `/api/media/${message.media.id}`
+  const serverSrc = `/api/media/${message.media.id}`
+  // Enquanto a mensagem é o balão local, a imagem e o vídeo continuam no blob:
+  // trocar para a URL do servidor recarregaria a mídia na tela. Os links de
+  // ação, o áudio e a mídia do servidor usam a rota gravada assim que ela existe.
+  const src = localSrc ?? serverSrc
+  const actionSrc = message.media.id > 0 ? serverSrc : src
   switch (message.type) {
     case 'image':
       return (
         <ImageViewer
           src={src}
           download={{
-            href: localSrc ?? `${src}?download=1`,
+            href:
+              message.media.id > 0
+                ? `${serverSrc}?download=1`
+                : (localSrc ?? `${serverSrc}?download=1`),
             name: imageDownloadName(message.media),
           }}
         />
@@ -226,7 +236,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
     case 'audio':
       return (
         <AudioPlayer
-          src={src}
+          src={actionSrc}
           label="Áudio"
           durationSeconds={message.media.durationSeconds}
           className={message.direction === 'inbound' ? 'w-full' : 'w-72 max-w-full'}
@@ -261,7 +271,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
       <div className="flex items-stretch border-t border-line-soft">
         {playable && (
           <a
-            href={src}
+            href={actionSrc}
             target="_blank"
             rel="noopener"
             aria-label={`Visualizar ${fileName}`}
@@ -273,7 +283,11 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
           </a>
         )}
         <a
-          href={localSrc ?? `${src}?download=1`}
+          href={
+            message.media.id > 0
+              ? `${serverSrc}?download=1`
+              : (localSrc ?? `${serverSrc}?download=1`)
+          }
           download={fileName}
           aria-label={`Baixar ${fileName}`}
           title={fileName}
@@ -550,6 +564,17 @@ function MessageBubble({
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
+  const state =
+    outbound && message.status
+      ? message.status === 'pending'
+        ? 'sending'
+        : message.status === 'failed'
+          ? 'failed'
+          : 'sent'
+      : null
+  const modernOutbound = modern && outbound && state !== null
+  const onPrimary = modernOutbound && state === 'sent'
+  const [retryTipOpen, setRetryTipOpen] = useState(false)
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
     message.origin === 'phone'
@@ -561,7 +586,7 @@ function MessageBubble({
     outbound && message.origin === 'agent' ? message.body?.match(/^\*([^*\n]+:)\*(?:\n|$)/) : null
   const hasMenu =
     !!onEdit && !!onDelete && !hidden && !message.deletion && message.origin === 'agent'
-  const mutedTone = modern && outbound ? 'text-primary-foreground' : 'text-ink-soft'
+  const mutedTone = onPrimary ? 'text-primary-foreground' : 'text-ink-soft'
   const preview = !hidden && !outbound ? message.preview : null
   const documentCard = !hidden && message.type === 'document' && message.media !== null
   const wide =
@@ -588,13 +613,21 @@ function MessageBubble({
       >
         <div
           data-slot="message-bubble"
+          data-state={modernOutbound ? state : undefined}
           className={cn(
             'flex min-w-0 flex-col gap-1 rounded-(--radius-12) border',
             wide ? 'w-[21.5rem] max-w-full' : null,
             message.type === 'contact' && !hidden ? 'p-2' : 'px-3 py-2',
             modern
               ? outbound
-                ? 'rounded-br-(--radius-6) border-primary bg-primary text-primary-foreground'
+                ? cn(
+                    'rounded-br-(--radius-6)',
+                    state === 'failed'
+                      ? 'border-danger bg-danger-soft text-ink'
+                      : state === 'sending'
+                        ? 'border-primary bg-accent-soft text-ink'
+                        : 'border-primary bg-primary text-primary-foreground',
+                  )
                 : 'rounded-bl-(--radius-6) border-line bg-card'
               : outbound
                 ? 'border-accent-soft bg-accent-soft'
@@ -605,7 +638,7 @@ function MessageBubble({
             <p
               className={cn(
                 'caption font-medium',
-                modern && outbound ? 'text-primary-foreground' : 'text-ink-soft',
+                onPrimary ? 'text-primary-foreground' : 'text-ink-soft',
               )}
             >
               {author}
@@ -616,7 +649,7 @@ function MessageBubble({
             <QuoteBlock
               quote={message.quote}
               quoted={quoted}
-              onPrimary={modern && outbound}
+              onPrimary={onPrimary}
               hideDeleted={hideDeleted}
             />
           )}
@@ -676,7 +709,9 @@ function MessageBubble({
               className={cn(
                 'mono-num caption',
                 modern && outbound
-                  ? 'text-primary-foreground'
+                  ? onPrimary
+                    ? 'text-primary-foreground'
+                    : 'text-ink-soft'
                   : modern
                     ? 'text-ink-soft'
                     : 'text-ink-faint',
@@ -692,24 +727,74 @@ function MessageBubble({
             )}
             {status &&
               (modern && outbound ? (
-                <span className="caption font-medium text-primary-foreground">
-                  · {status.label}
+                // A célula reserva a largura do maior rótulo, para o rodapé ter a
+                // mesma largura em Enviando, Enviada e Falhou.
+                <span className="grid caption font-medium">
+                  <span aria-hidden className="invisible col-start-1 row-start-1">
+                    · Enviando
+                  </span>
+                  <span aria-hidden className="invisible col-start-1 row-start-1">
+                    · Entregue
+                  </span>
+                  <span
+                    title={state === 'failed' ? (message.failureReason ?? undefined) : undefined}
+                    className={cn(
+                      'col-start-1 row-start-1',
+                      state === 'failed'
+                        ? 'text-danger'
+                        : onPrimary
+                          ? 'text-primary-foreground'
+                          : 'text-ink-soft',
+                    )}
+                  >
+                    · {status.label}
+                  </span>
                 </span>
               ) : (
                 <Badge tone={status.tone}>{status.label}</Badge>
               ))}
+            {modernOutbound &&
+              (state === 'failed' && !message.deletion && canRetry && message.origin === 'agent' ? (
+                <Tooltip open={retryTipOpen} onOpenChange={setRetryTipOpen}>
+                  <TooltipTrigger
+                    delay={0}
+                    closeOnClick={false}
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={
+                          message.failureReason ? `Reenviar. ${message.failureReason}` : 'Reenviar'
+                        }
+                        disabled={retrying}
+                        onClick={onRetry}
+                        onPointerDown={(event) => {
+                          if (event.pointerType === 'touch') {
+                            setRetryTipOpen(true)
+                            window.setTimeout(() => setRetryTipOpen(false), 4000)
+                          }
+                        }}
+                        className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
+                      >
+                        <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>
+                    {message.failureReason
+                      ? `${message.failureReason} Toque para reenviar.`
+                      : 'Toque para reenviar.'}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                // O espaço do ícone existe nos três estados, para a falha não alargar o balão.
+                <span aria-hidden className="-my-2 size-8 shrink-0" />
+              ))}
           </div>
-          {message.status === 'failed' && !message.deletion && (
+          {!modernOutbound && message.status === 'failed' && !message.deletion && (
             <div className="flex flex-wrap items-center justify-end gap-2">
               {message.failureReason && (
-                <span
-                  className={cn(
-                    'caption',
-                    modern && outbound ? 'text-primary-foreground' : 'text-danger',
-                  )}
-                >
-                  {message.failureReason}
-                </span>
+                <span className={cn('caption', 'text-danger')}>{message.failureReason}</span>
               )}
               {canRetry && message.origin === 'agent' && (
                 <Button size="sm" variant="outline" disabled={retrying} onClick={onRetry}>
@@ -1138,8 +1223,11 @@ export function ConversationCard({
   if (!canReply && quoting !== null) setQuoting(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   useEffect(() => {
-    pruneConfirmed(user.id, ticket.id, new Set(messages.map((message) => message.id)))
+    syncConfirmed(user.id, ticket.id, messages)
   }, [messages, user.id, ticket.id])
+  useEffect(() => {
+    return () => releaseConfirmed(user.id, ticket.id)
+  }, [user.id, ticket.id])
   const shownMessages = useMemo(() => {
     const confirmed = new Set(
       outbox.filter((item) => item.serverId !== undefined).map((item) => item.serverId!),
@@ -1424,29 +1512,56 @@ export function ConversationCard({
                   )
                 }
                 if (item.kind === 'outbox') {
-                  const message = outboxMessage(item.item, ticket.id, user, byId)
+                  // O balão local continua sendo o mesmo nó depois da confirmação:
+                  // a mensagem do servidor só completa os dados (status, reações,
+                  // edição), sem remontar; a mídia segue no blob local.
+                  const local = item.item
+                  const server = local.serverId !== undefined ? byId.get(local.serverId) : undefined
+                  const message = server ?? outboxMessage(local, ticket.id, user, byId)
                   return (
                     <MessageBubble
-                      key={`outbox-${item.item.requestId}`}
+                      key={`outbox-${local.requestId}`}
                       message={message}
+                      quoted={quotedOf(message, byId)}
                       modern={modern}
                       canRetry={canReply}
                       retrying={retry.isPending}
                       onRetry={() =>
-                        item.item.serverId !== undefined
-                          ? retry.mutate(item.item.serverId)
-                          : retryOutbox(user.id, ticket.id, item.item.requestId, queryClient)
+                        local.serverId !== undefined
+                          ? retry.mutate(local.serverId)
+                          : retryOutbox(user.id, ticket.id, local.requestId, queryClient)
+                      }
+                      onReact={
+                        server && canReply
+                          ? (emoji) => react.mutate({ messageId: message.id, emoji, actor: user })
+                          : undefined
+                      }
+                      onReply={server && canReply ? () => setQuoting(message.id) : undefined}
+                      onEdit={
+                        server
+                          ? canReply
+                            ? () => (beginEdit.current ?? setEditingId)(message.id)
+                            : undefined
+                          : local.status === 'confirmed'
+                            ? undefined
+                            : () => {}
                       }
                       onDelete={
-                        item.item.status === 'failed' ||
-                        (item.item.status === 'confirmed' && item.item.serverStatus === 'failed')
-                          ? () => setLocalDeleting(item.item)
-                          : item.item.status === 'sending'
-                            ? () => {}
+                        server
+                          ? canReply
+                            ? () => setDeletingId(message.id)
                             : undefined
+                          : local.status === 'failed'
+                            ? () => setLocalDeleting(local)
+                            : local.status === 'sending'
+                              ? () => {}
+                              : undefined
                       }
-                      onEdit={item.item.status === 'confirmed' ? undefined : () => {}}
-                      localSrc={item.item.url}
+                      onTranscribe={server ? () => transcribe.mutate(message.id) : undefined}
+                      transcribing={
+                        server && transcribe.isPending && transcribe.variables === message.id
+                      }
+                      localSrc={local.url}
                       local
                       hideDeleted
                     />

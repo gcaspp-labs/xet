@@ -198,14 +198,44 @@ export function isLocalEcho(
   return false
 }
 
-export function pruneConfirmed(userId: number, ticketId: number, serverIds: Set<number>) {
+// O item confirmado continua sendo o balão do chamado: o mesmo nó do DOM segue na
+// conversa, com o status do servidor copiado a cada atualização, sem remontar nem
+// recarregar a mídia. Ele só é liberado ao sair do chamado (`releaseConfirmed`).
+export function syncConfirmed(
+  userId: number,
+  ticketId: number,
+  messages: { id: number; status: MessageStatus | null; failureReason: string | null }[],
+) {
   const key = keyOf(userId, ticketId)
   const list = items.get(key)
   if (!list) return
-  const kept = list.filter((item) => !(item.serverId !== undefined && serverIds.has(item.serverId)))
+  const byId = new Map(messages.map((message) => [message.id, message]))
+  let changed = false
+  for (const item of list) {
+    if (item.status !== 'confirmed' || item.serverId === undefined) continue
+    const server = byId.get(item.serverId)
+    if (!server) continue
+    const status = server.status ?? 'pending'
+    if (item.serverStatus !== status) {
+      item.serverStatus = status
+      changed = true
+    }
+    if (item.failureReason !== server.failureReason) {
+      item.failureReason = server.failureReason
+      changed = true
+    }
+  }
+  if (changed) notify()
+}
+
+export function releaseConfirmed(userId: number, ticketId: number) {
+  const key = keyOf(userId, ticketId)
+  const list = items.get(key)
+  if (!list) return
+  const kept = list.filter((item) => item.status !== 'confirmed')
   if (kept.length === list.length) return
   for (const item of list) {
-    if (item.serverId !== undefined && serverIds.has(item.serverId)) release(item)
+    if (item.status === 'confirmed') release(item)
   }
   items.set(key, kept)
   notify()
