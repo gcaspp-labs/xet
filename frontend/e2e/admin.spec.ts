@@ -767,6 +767,31 @@ test('administrador e supervisor gravam o de-para do módulo', async ({
   const row = page.getByRole('row', { name: new RegExp(name) })
   await expect(row).toContainText('No legado: Sistema SISTEMA · Setor SOCIAL')
 
+  await page.getByRole('button', { name: `Editar ${name}` }).click()
+  const edit = page.getByRole('dialog', { name: 'Editar módulo' })
+  await expect(edit.getByLabel('Sistema no legado')).toHaveValue('SISTEMA')
+  await expect(edit.getByLabel('Setor no legado')).toHaveValue('SOCIAL')
+  await edit.getByLabel('Setor no legado').fill('')
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row).toContainText('No legado: Sistema SISTEMA')
+  await expect(row).not.toContainText('SOCIAL')
+
+  await page.getByRole('button', { name: `Editar ${name}` }).click()
+  await edit.getByLabel('Sistema no legado').fill('   ')
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit.getByRole('alert')).toHaveText('O Sistema no legado não pode ficar em branco.')
+  await edit.getByLabel('Sistema no legado').fill('')
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row).not.toContainText('No legado')
+
+  await page.getByRole('button', { name: `Editar ${name}` }).click()
+  await edit.getByLabel('Sistema no legado').fill('SISTEMA')
+  await edit.getByLabel('Setor no legado').fill('SOCIAL')
+  await edit.getByRole('button', { name: 'Salvar' }).click()
+  await expect(edit).toBeHidden()
+
   const modules = await page.request.get(`/api/sectors/${sector.id}/modules`)
   const list = (await modules.json()) as { id: number; name: string }[]
   const moduleID = list.find((module) => module.name === name)!.id
@@ -776,7 +801,7 @@ test('administrador e supervisor gravam o de-para do módulo', async ({
   await signIn(supPage, supervisor, userPassword)
   await supPage.goto('/modulos')
   const supRow = supPage.getByRole('row', { name: new RegExp(name) })
-  await expect(supRow).not.toContainText('No legado')
+  await expect(supRow).toContainText('No legado: Sistema SISTEMA · Setor SOCIAL')
   await supPage.getByRole('button', { name: `Editar ${name}` }).click()
   const supDrawer = supPage.getByRole('dialog', { name: 'Editar módulo' })
   await expect(supDrawer.getByLabel('Sistema no legado')).toHaveValue('SISTEMA')
@@ -785,6 +810,21 @@ test('administrador e supervisor gravam o de-para do módulo', async ({
   await supDrawer.getByLabel('Sistema no legado').fill('SISTEMA SUP')
   await supDrawer.getByRole('button', { name: 'Salvar' }).click()
   await expect(supDrawer).toBeHidden()
+
+  const supRenamed = supPage.getByRole('row', { name: new RegExp(`${name} revisado`) })
+  await expect(supRenamed).toContainText('No legado: Sistema SISTEMA SUP · Setor SOCIAL')
+  await supPage.getByRole('button', { name: `Editar ${name} revisado` }).click()
+  await supDrawer.getByLabel('Setor no legado').fill('')
+  await supDrawer.getByRole('button', { name: 'Salvar' }).click()
+  await expect(supDrawer).toBeHidden()
+  await expect(supRenamed).toContainText('No legado: Sistema SISTEMA SUP')
+  await expect(supRenamed).not.toContainText('SOCIAL')
+
+  await supPage.getByRole('button', { name: `Editar ${name} revisado` }).click()
+  await supDrawer.getByLabel('Sistema no legado').fill('')
+  await supDrawer.getByRole('button', { name: 'Salvar' }).click()
+  await expect(supDrawer).toBeHidden()
+  await expect(supRenamed).not.toContainText('No legado')
 
   const systemPath = `/api/sectors/${sector.id}/modules/${moduleID}/legacy-system`
   const sectorPath = `/api/sectors/${sector.id}/modules/${moduleID}/legacy-sector`

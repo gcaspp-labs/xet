@@ -177,9 +177,9 @@ func TestModuleLegacyRoutes(t *testing.T) {
 		t.Fatalf("unknown module: status %d, want 404", resp.Status)
 	}
 
-	resp = e.Do(http.MethodPut, systemPath, tokens["admin"], map[string]string{"legacySystem": ""})
+	resp = e.Do(http.MethodPut, systemPath, tokens["supervisor"], map[string]string{"legacySystem": ""})
 	if resp.Status != http.StatusOK || resp.Body["legacySystem"] != nil || resp.Body["legacySector"] != "SOCIAL" {
-		t.Fatalf("clear legacy system: status %d, body %v", resp.Status, resp.Body)
+		t.Fatalf("supervisor clear legacy system: status %d, body %v", resp.Status, resp.Body)
 	}
 	resp = e.Do(http.MethodPut, sectorPath, tokens["admin"], map[string]string{"legacySector": ""})
 	if resp.Status != http.StatusOK || resp.Body["legacySector"] != nil {
