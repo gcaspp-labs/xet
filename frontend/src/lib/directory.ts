@@ -10,7 +10,12 @@ import { useId, useEffect, useRef, useState } from 'react'
 import type { Module } from '@/lib/admin'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
-import { normalizePhone, normalizeSearch, organizationLabel } from '@/lib/format'
+import {
+  normalizePhone,
+  normalizeSearch,
+  organizationLabel,
+  organizationNameFromLabel,
+} from '@/lib/format'
 import { type Page, type PageRequest, pageParams, useQueryState } from '@/lib/paging'
 
 export type MunicipalityRef = { id: number; name: string }
@@ -279,7 +284,7 @@ export function useContactByPhone(phone: string) {
 }
 
 export function useOrganizationMatch(text: string | null) {
-  const namePart = text?.split(' — ')[0]?.trim() ?? ''
+  const namePart = organizationNameFromLabel(text)
   const query = useQuery({
     queryKey: [...organizationsKey, 'match', namePart],
     queryFn: () =>

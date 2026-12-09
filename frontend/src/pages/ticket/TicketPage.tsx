@@ -126,7 +126,7 @@ import {
 } from '@/lib/format'
 import { ApiError, isNotFound } from '@/lib/api'
 import { useRetryLegacyLaunch } from '@/lib/legacy-launch'
-import { canCorrect, canResumePending, conducts } from '@/lib/permissions'
+import { canCorrect, canResumePending, conducts, worksIn } from '@/lib/permissions'
 import { clearDraft, readDraft, saveDraft } from '@/lib/message-draft'
 import { type Recording, useVoiceRecorder } from '@/lib/recorder'
 import {
@@ -1254,10 +1254,10 @@ export function ConversationCard({
   const transcribe = useTranscribeMessage(ticket.id)
   const list = useRef<HTMLDivElement>(null)
   const canReply = conducts(ticket, user)
-  const contactCardActions: ContactCardActions = {
-    sectorId: ticket.sector.id,
-    canStart: user.role === 'admin' || user.sectorId === ticket.sector.id,
-  }
+  const contactCardActions = useMemo<ContactCardActions>(
+    () => ({ sectorId: ticket.sector.id, canStart: worksIn(ticket, user) }),
+    [ticket, user],
+  )
   const pendings = ticket.pendingTickets ?? []
   const showPendingNotice =
     (ticket.status === 'in_progress' || ticket.status === 'queued') && pendings.length > 0

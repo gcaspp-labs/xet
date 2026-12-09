@@ -28,8 +28,16 @@ export function formatCnpj(cnpj: string) {
   return `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`
 }
 
+const organizationSeparator = ' — '
+
 export function organizationLabel(name: string, municipality: string | null) {
-  return municipality ? `${name} — ${municipality}` : name
+  return municipality ? `${name}${organizationSeparator}${municipality}` : name
+}
+
+// Desfaz o rótulo de organizationLabel: devolve o nome, sem o município.
+export function organizationNameFromLabel(label: string | null) {
+  const [name] = (label ?? '').split(organizationSeparator)
+  return name.trim()
 }
 
 export function contactHeading(name: string, organization: TicketDetail['organization']) {
