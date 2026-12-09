@@ -337,8 +337,10 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       .getByRole('button', { name: `Assumir chamado de ${customer.name}` })
       .click()
     await expect(page).toHaveURL(/\/chamados\/\d+$/)
-    await expect(page.getByRole('button', { name: 'Mesclar em encerrado' })).toBeVisible()
+    await page.getByRole('button', { name: 'Mais ações' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Mesclar em encerrado' })).toBeVisible()
     await t.shot(page, 'assumido-com-a-acao')
+    await page.keyboard.press('Escape')
 
     const ticketId = Number(page.url().split('/').pop())
     const [ticket] = t.sql(`select id, protocol from tickets where id = ${ticketId}`)
@@ -348,7 +350,8 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
   await t.step(
     'A janela marca o último encerrado e bloqueia o outro destino em envio ao 4R',
     async () => {
-      await page.getByRole('button', { name: 'Mesclar em encerrado' }).click()
+      await page.getByRole('button', { name: 'Mais ações' }).click()
+      await page.getByRole('menuitem', { name: 'Mesclar em encerrado' }).click()
       const dialog = page.getByRole('dialog', { name: 'Mesclar com atendimento encerrado' })
       await expect(dialog.getByRole('radio')).toHaveCount(2)
       await expect(dialog).toContainText('Atendimentos avulsos não entram.')
@@ -391,7 +394,8 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
 
       // Um evento de chamado atualiza a lista de destinos; a mensagem entra no chamado novo.
       await t.phone(sector.id).receive(customer, refreshMessage)
-      await page.getByRole('button', { name: 'Mesclar em encerrado' }).click()
+      await page.getByRole('button', { name: 'Mais ações' }).click()
+      await page.getByRole('menuitem', { name: 'Mesclar em encerrado' }).click()
 
       const dialog = page.getByRole('dialog', { name: 'Mesclar com atendimento encerrado' })
       await expect(dialog.getByRole('radio')).toHaveCount(2)

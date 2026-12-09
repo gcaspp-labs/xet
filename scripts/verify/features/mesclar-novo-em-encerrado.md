@@ -1,13 +1,13 @@
 # Mesclar um chamado novo num atendimento encerrado
 
-O contato volta a falar depois do encerramento e o chamado novo entra na Fila. Em vez de cancelar um "obrigado", a pessoa mescla esse chamado num atendimento **já encerrado** do mesmo contato, setor e canal WhatsApp, de dois jeitos: pelo × da Fila, sem assumir, ou pela ação **Mesclar em encerrado** depois de assumir, escolhendo qualquer encerrado elegível e podendo editar a resolução do destino (spec #681, tickets #683, #684, #685 e #686).
+O contato volta a falar depois do encerramento e o chamado novo entra na Fila. Em vez de cancelar um "obrigado", a pessoa mescla esse chamado num atendimento **já encerrado** do mesmo contato, setor e canal WhatsApp, de dois jeitos: pelo × da Fila, sem assumir, ou pelo item **Mesclar em encerrado** do menu **Mais ações** depois de assumir, escolhendo qualquer encerrado elegível e podendo editar a resolução do destino (spec #681, tickets #683, #684, #685 e #686).
 
 ## Sub-features
 
 - [jornada] O × do chamado na Fila abre **Mesclar com o último encerrado**, com protocolo, data de encerramento, assunto, módulos, responsável e a situação do lançamento do destino, a lista do que a mesclagem faz e as ações **Cancelar chamado** e **Mesclar com este atendimento**. Sem encerrado elegível, a janela só oferece cancelar. Enquanto o robô envia o destino ao 4R, a janela mostra **Enviando**, avisa "Este atendimento está sendo enviado ao 4R agora. Aguarde o envio ao 4R para mesclar." e desabilita **Mesclar com este atendimento**.
 - [jornada] A mesclagem pela Fila não assume o chamado: as mensagens do chamado novo passam para o destino, que continua **Encerrado** com assunto, resolução, módulos, órgão, responsável e lançamento; o fim passa ao momento da mesclagem e a conversa mostra "<quem> mesclou o chamado <protocolo> neste atendimento".
 - [jornada] O chamado novo aparece em Atendimentos como **Mesclado**, com o link "Ver chamado <protocolo do destino>", e nada é enviado ao cliente.
-- [jornada] Depois de assumir, o responsável vê **Mesclar em encerrado** ao lado de Encerrar. A janela lista os encerrados do contato no setor e no WhatsApp, com o último marcado; a escolha de outro destino troca o cartão e o botão **Continuar**.
+- [jornada] Depois de assumir, o responsável acha **Mesclar em encerrado** no menu **Mais ações** (⋯), depois de **Retomar chamado** e antes de **Devolver à fila**. A janela lista os encerrados do contato no setor e no WhatsApp, com o último marcado; a escolha de outro destino troca o cartão e o botão **Continuar**.
 - [jornada] Enquanto o robô envia o destino ao 4R, a janela mostra **Enviando**, avisa "Este atendimento está sendo enviado ao sistema legado agora. Tente mesclar de novo em alguns minutos." e desabilita o Continuar.
 - [jornada] Depois do envio, a janela mostra **Lançado** com o número, pergunta **"Editar a resolução?"**, e a edição abre o campo com a resolução atual do destino e a situação do lançamento. Só a resolução muda; a auditoria registra o valor anterior e o motivo gerado "Mesclagem do chamado <protocolo>".
 - [não coberto] Outro atendimento encerrado com a janela aberta, a recusa do robô (`409`), a recusa de quem não é o responsável, o chamado que saiu da Fila, o destino que deixou de ser elegível e a resolução inválida: ficam nos testes de `frontend/e2e/fila-mesclar-em-encerrado.spec.ts`, `frontend/e2e/mesclar-em-encerrado.spec.ts` e do backend.
@@ -18,7 +18,7 @@ O contato volta a falar depois do encerramento e o chamado novo entra na Fila. E
 
 1. Entre como atendente do setor e tenha um contato cadastrado num órgão, com dois atendimentos já encerrados no WhatsApp, os dois com lançamento no legado (um já **Lançado**, o outro **Enviando**).
 2. O contato escreve de novo: o chamado novo entra na Fila. Na linha dele, o **×** (nome acessível "Cancelar chamado de <contato>") abre a janela do último encerrado; enquanto o destino está em envio ao 4R, a janela bloqueia a mesclagem, e depois do envio **Mesclar com este atendimento** leva a conversa para ele sem assumir.
-3. Para o outro caminho, o contato escreve mais uma vez e o atendente assume o chamado novo. No topo, **Mesclar em encerrado** abre a escolha; **Continuar**, a pergunta da resolução; **Editar resolução**, o campo. A mesclagem abre a ficha do destino em `/atendimentos/<destino>`.
+3. Para o outro caminho, o contato escreve mais uma vez e o atendente assume o chamado novo. No menu ⋯, **Mesclar em encerrado** abre a escolha; **Continuar**, a pergunta da resolução; **Editar resolução**, o campo. A mesclagem abre a ficha do destino em `/atendimentos/<destino>`.
 
 ## Driving it
 
