@@ -66,6 +66,15 @@ export function useSaveSector() {
   })
 }
 
+export function useSaveSectorLegacy() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, legacySector }: { id: number; legacySector: string }) =>
+      api<Sector>(`/sectors/${id}/legacy-sector`, { method: 'PUT', body: { legacySector } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sectorsKey }),
+  })
+}
+
 export type UserSort = 'name' | 'role' | 'sector' | 'status'
 
 export const userColumns: Record<string, UserSort> = {

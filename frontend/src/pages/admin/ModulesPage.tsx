@@ -65,13 +65,11 @@ type FormValues = z.infer<typeof schema>
 function ModuleSheet({
   sectorId,
   module,
-  admin,
   open,
   onOpenChange,
 }: {
   sectorId: number
   module: Module | null
-  admin: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -94,16 +92,14 @@ function ModuleSheet({
   })
 
   const onSubmit = handleSubmit((values) => {
-    const legacy = admin
-      ? {
-          ...(values.legacySystem.trim() !== (current?.legacySystem ?? '')
-            ? { legacySystem: values.legacySystem }
-            : {}),
-          ...(values.legacySector.trim() !== (current?.legacySector ?? '')
-            ? { legacySector: values.legacySector }
-            : {}),
-        }
-      : {}
+    const legacy = {
+      ...(values.legacySystem.trim() !== (current?.legacySystem ?? '')
+        ? { legacySystem: values.legacySystem }
+        : {}),
+      ...(values.legacySector.trim() !== (current?.legacySector ?? '')
+        ? { legacySector: values.legacySector }
+        : {}),
+    }
     save.mutate(
       {
         id: current?.id,
@@ -141,36 +137,32 @@ function ModuleSheet({
         <FieldError errors={[errors.name]} />
       </Field>
 
-      {admin && (
-        <Field data-invalid={!!errors.legacySystem}>
-          <FieldLabel htmlFor="module-legacy">Sistema no legado</FieldLabel>
-          <Input
-            id="module-legacy"
-            className="max-w-[260px]"
-            aria-invalid={!!errors.legacySystem}
-            {...register('legacySystem')}
-          />
-          <FieldDescription>
-            Opcional. Item da lista Sistema do legado; o robô preenche o campo Sistema.
-          </FieldDescription>
-          <FieldError errors={[errors.legacySystem]} />
-        </Field>
-      )}
-      {admin && (
-        <Field data-invalid={!!errors.legacySector}>
-          <FieldLabel htmlFor="module-legacy-sector">Setor no legado</FieldLabel>
-          <Input
-            id="module-legacy-sector"
-            className="max-w-[260px]"
-            aria-invalid={!!errors.legacySector}
-            {...register('legacySector')}
-          />
-          <FieldDescription>
-            Opcional. Setor do módulo no legado; tem prioridade sobre o setor do chamado.
-          </FieldDescription>
-          <FieldError errors={[errors.legacySector]} />
-        </Field>
-      )}
+      <Field data-invalid={!!errors.legacySystem}>
+        <FieldLabel htmlFor="module-legacy">Sistema no legado</FieldLabel>
+        <Input
+          id="module-legacy"
+          className="max-w-[260px]"
+          aria-invalid={!!errors.legacySystem}
+          {...register('legacySystem')}
+        />
+        <FieldDescription>
+          Opcional. Item da lista Sistema do legado; o robô preenche o campo Sistema.
+        </FieldDescription>
+        <FieldError errors={[errors.legacySystem]} />
+      </Field>
+      <Field data-invalid={!!errors.legacySector}>
+        <FieldLabel htmlFor="module-legacy-sector">Setor no legado</FieldLabel>
+        <Input
+          id="module-legacy-sector"
+          className="max-w-[260px]"
+          aria-invalid={!!errors.legacySector}
+          {...register('legacySector')}
+        />
+        <FieldDescription>
+          Opcional. Setor do módulo no legado; tem prioridade sobre o setor do chamado.
+        </FieldDescription>
+        <FieldError errors={[errors.legacySector]} />
+      </Field>
       {current && (
         <Field orientation="horizontal">
           <Controller
@@ -205,7 +197,6 @@ function ModuleLegacyLine({ module }: { module: Module }) {
 
 export default function ModulesPage() {
   const { data: user } = useCurrentUser()
-  const admin = user?.role === 'admin'
   const { data: sectors = [] } = useSectors()
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
@@ -276,7 +267,7 @@ export default function ModulesPage() {
                     <TableCell className="whitespace-normal">
                       <p className="body-strong">{module.name}</p>
 
-                      {admin && <ModuleLegacyLine module={module} />}
+                      <ModuleLegacyLine module={module} />
                     </TableCell>
                     <TableCell>
                       <Badge tone={module.active ? 'success' : 'neutral'}>
@@ -318,7 +309,6 @@ export default function ModulesPage() {
           key={sheetKey}
           sectorId={sectorId}
           module={editing}
-          admin={admin}
           open={open}
           onOpenChange={setOpen}
         />
