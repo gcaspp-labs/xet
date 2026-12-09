@@ -540,6 +540,64 @@ test('número já salvo no cartão mostra só Novo chamado e abre a janela com o
   expect(ticket.sector.id).toBe(sector.id)
 })
 
+test('contato existente mas não cadastrado com o telefone do cartão abre o cadastro sobre ele, sem conflito', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { id, phone: sender } = unique()
+  const cardPhone = `5519${id.slice(-9)}`
+  const name = `João ${id}`
+  await seedDirectory(baseURL!, [{ name: `Prefeitura ${id}` }], [])
+  // Mensagem do próprio número cria o contato não cadastrado que o cartão vai encontrar.
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${id}-existente`,
+    phone: cardPhone,
+    contactName: `Fulano ${id}`,
+    body: 'Bom dia',
+  })
+  const admin = await adminApi(baseURL!)
+  const existing = await json<{
+    items: { name: string; phone: string | null; registered: boolean }[]
+  }>(await admin.get(`/api/contacts?q=${cardPhone}`))
+  await admin.dispose()
+  const saved = existing.items.find((contact) => contact.phone === cardPhone)
+  expect(saved).toMatchObject({ name: `Fulano ${id}`, registered: false })
+
+  await receivedCardWith(request, sector.id, sender, `Clara ${id}`, {
+    name,
+    organization: `Prefeitura ${id} — Itu`,
+    phones: [{ phone: cardPhone, whatsAppId: cardPhone }],
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, `Clara ${id}`, sender)
+  const joao = card(page, name)
+  const save = joao.getByRole('button', { name: `Salvar contato ${phoneLabel(cardPhone)}` })
+  await expect(save).toBeVisible()
+  await save.click()
+
+  const sheet = page.getByRole('dialog', { name: 'Editar contato' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByLabel('Nome')).toHaveValue(name)
+  await expect(sheet.getByLabel('Telefone (WhatsApp)')).toHaveValue(cardPhone)
+  await expect(sheet.getByLabel('Órgão')).toHaveValue(`Prefeitura ${id} — Itu`)
+  await sheet.getByRole('button', { name: 'Salvar', exact: true }).click()
+  await expect(page.getByText('Contato salvo')).toBeVisible()
+
+  await expect(joao.getByRole('button', { name: /^Salvar contato / })).toHaveCount(0)
+  const updated = await json<{
+    items: { name: string; phone: string | null; registered: boolean }[]
+  }>(await page.request.get(`/api/contacts?q=${cardPhone}`))
+  expect(updated.items.find((contact) => contact.phone === cardPhone)).toMatchObject({
+    name,
+    registered: true,
+  })
+})
+
 test('usuário sem acesso ao setor vê o cartão sem Novo chamado', async ({
   page,
   request,
