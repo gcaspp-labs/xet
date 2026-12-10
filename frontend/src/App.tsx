@@ -42,7 +42,7 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
-  // PROTÓTIPO #792: gráficos Volume e Espera por hora no Dashboard (#789).
+  // PROTÓTIPO #792: gráficos Volume e anel Atendimentos por atendente no Dashboard (#789).
   if (new URLSearchParams(window.location.search).get('prototype') === '792') {
     return <Prototype792 />
   }
