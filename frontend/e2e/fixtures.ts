@@ -15,7 +15,48 @@ export const admin = {
 
 export const userPassword = 'Senha@Teste1'
 
+// O banco é compartilhado e acumula um setor por teste que usa seedSector. Em Chamados, o
+// administrador busca a fila e os pendentes de todos os setores; com centenas de setores no fim
+// da suíte, cada abertura da tela dispara milhares de requisições, satura o backend e derruba por
+// tempo de espera testes de outras telas. Cada página autenticada passa a ver só os setores da
+// própria jornada, criados por seedSector ou pela tela; a fila e o tempo real seguem do backend.
+const testSectorIds = new Set<number>()
+const scopedPages = new WeakSet<Page>()
+// Uma página que já limita os setores por onlySectors mantém a lista exata que o teste escolheu.
+const explicitSectorList = new WeakSet<Page>()
+
+async function scopeSectorList(page: Page) {
+  if (scopedPages.has(page) || explicitSectorList.has(page)) {
+    return
+  }
+  scopedPages.add(page)
+  await page.route('**/api/sectors', async (route) => {
+    const request = route.request()
+    try {
+      const response = await route.fetch()
+      if (request.method() === 'GET') {
+        const sectors = (await response.json()) as SectorData[]
+        await route.fulfill({
+          response,
+          json: sectors.filter((sector) => testSectorIds.has(sector.id)),
+        })
+        return
+      }
+      if (request.method() === 'POST' && response.ok()) {
+        const sector = (await response.json()) as SectorData
+        testSectorIds.add(sector.id)
+        await route.fulfill({ response, json: sector })
+        return
+      }
+      await route.fulfill({ response })
+    } catch {
+      // A página fechou no fim do teste com a busca em voo; nenhuma conferência a espera.
+    }
+  })
+}
+
 export async function login(page: Page, email: string, password: string) {
+  await scopeSectorList(page)
   await page.goto('/login')
   await page.getByLabel('E-mail').fill(email)
   await page.getByLabel('Senha').fill(password)
@@ -52,6 +93,7 @@ export async function seedSector(baseURL: string) {
   const sector = await api.post('/api/sectors', { data: { name: `Setor ${id}` } })
   expect(sector.ok()).toBeTruthy()
   const data = (await sector.json()) as SectorData
+  testSectorIds.add(data.id)
 
   const createUser = async (role: 'agent' | 'supervisor') => {
     const email = `${role}.${id}@e2e.test`
@@ -139,11 +181,23 @@ export async function unrouteRoutes(...pages: Page[]) {
   )
 }
 
-export const test = base.extend<{ onlySectors: (...ids: number[]) => Promise<void> }>({
+export const test = base.extend<{
+  onlySectors: (...ids: number[]) => Promise<void>
+  sectorScope: void
+}>({
+  // Cada teste começa sem os setores do anterior no mesmo processo do worker.
+  sectorScope: [
+    async ({ page: _page }, provide) => {
+      testSectorIds.clear()
+      await provide()
+    },
+    { auto: true },
+  ],
   onlySectors: async ({ page }, provide) => {
     let routed = false
     await provide(async (...ids) => {
       routed = true
+      explicitSectorList.add(page)
       await page.route('**/api/sectors', async (route) => {
         const response = await route.fetch()
         const sectors = (await response.json()) as SectorData[]

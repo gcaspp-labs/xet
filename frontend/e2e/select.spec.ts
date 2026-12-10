@@ -1,5 +1,5 @@
-import { expect, request as apiRequest, test, type Locator, type Page } from '@playwright/test'
-import { admin, seedSector, signIn, userPassword } from './fixtures'
+import { expect, request as apiRequest, type Locator, type Page } from '@playwright/test'
+import { admin, seedSector, signIn, test, userPassword } from './fixtures'
 
 async function sectorWithModules(baseURL: string) {
   const seed = await seedSector(baseURL)

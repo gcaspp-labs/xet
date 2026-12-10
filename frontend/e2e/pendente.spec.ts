@@ -1,4 +1,4 @@
-import { expect, request as apiRequest, test, type Page } from '@playwright/test'
+import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
   chooseAction,
@@ -11,6 +11,7 @@ import {
   signIn,
   unique,
   userPassword,
+  test,
 } from './fixtures'
 
 async function apiAs(baseURL: string, email: string, password = userPassword) {
