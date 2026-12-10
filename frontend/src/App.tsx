@@ -62,8 +62,8 @@ export default function App() {
           </Route>
           <Route element={<RequireRole roles={['admin']} />}>
             <Route path="/admin/usuarios" element={<UsersPage />} />
-            <Route path="/admin/legado" element={<LegacyLaunchPage />} />
           </Route>
+          <Route path="/admin/legado" element={<LegacyLaunchPage />} />
 
           <Route path="*" element={<NotFoundPage />} />
         </Route>
