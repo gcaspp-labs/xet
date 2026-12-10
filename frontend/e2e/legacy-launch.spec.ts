@@ -518,6 +518,9 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
     page.getByRole('option', { name: agentDisplayName(seed.agent), exact: true }),
   ).toBeVisible()
   await page.keyboard.press('Escape')
+  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch/users')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch-settings')).status()).toBe(403)
 
   const supervisorRow = page.getByRole('row', { name: new RegExp(protocol) })
   await expect(supervisorRow).toBeVisible({ timeout: 15_000 })
@@ -537,6 +540,8 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
   await expect(page.getByLabel('Quem encerrou')).toHaveCount(0)
   await expect(page.getByText('Lançamento automático')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Retomar lançamentos' })).toHaveCount(0)
+  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch/users')).status()).toBe(403)
 
   const agentRow = page.getByRole('row', { name: new RegExp(protocol) })
   await expect(agentRow).toBeVisible({ timeout: 15_000 })
