@@ -389,9 +389,17 @@ test('o balão em envio já tem o apelido e continua o mesmo nó, sem mudar de t
   const box = bubble.locator('[data-slot="message-bubble"]')
   await expect(box).toHaveAttribute('data-state', 'sending')
   await expect(box).toHaveClass(/border-primary/)
-  await expect(box).toHaveClass(/bg-accent-soft/)
+  await expect(box).toHaveClass(/bg-primary/)
+  await expect(box).toHaveClass(/text-primary-foreground/)
   await expect(bubble).toContainText('· Enviando')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveClass(
+    /text-primary-foreground/,
+  )
   await expect(bubble.locator('strong').first()).toHaveText(`${agentDisplayName(agent)}:`)
+  const sendingClass = await box.getAttribute('class')
+  const sendingStatusClass = await bubble
+    .locator('[data-slot="message-status"]')
+    .getAttribute('class')
   const before = await box.boundingBox()
   await box.evaluate((element) => element.setAttribute('data-e2e', 'pinned'))
 
@@ -399,7 +407,12 @@ test('o balão em envio já tem o apelido e continua o mesmo nó, sem mudar de t
   await expect(box).toHaveAttribute('data-state', 'sent', { timeout: 15000 })
   await expect(box).toHaveClass(/border-primary/)
   await expect(box).toHaveClass(/bg-primary/)
+  await expect(box).toHaveClass(/text-primary-foreground/)
   await expect(box).toHaveAttribute('data-e2e', 'pinned')
+  expect(await box.getAttribute('class')).toBe(sendingClass)
+  expect(await bubble.locator('[data-slot="message-status"]').getAttribute('class')).toBe(
+    sendingStatusClass,
+  )
   await expect(bubble).toContainText('Enviada')
   await expect(bubble.locator('strong').first()).toHaveText(`${agentDisplayName(agent)}:`)
   const after = await box.boundingBox()
