@@ -1845,6 +1845,12 @@ const launchBand: Record<
     icon: CircleCheck,
     band: 'bg-success-soft text-success',
   },
+  manual: {
+    label: 'Lançado manualmente',
+    tone: 'success',
+    icon: CircleCheck,
+    band: 'bg-success-soft text-success',
+  },
   pending: {
     label: 'Na fila',
     tone: 'neutral',
@@ -1858,6 +1864,7 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
   const [notice, setNotice] = useState<string | null>(null)
   const failed = launch.status === 'failed'
   const launched = launch.status === 'launched'
+  const manual = launch.status === 'manual'
   const band = launchBand[launch.status]
   const Icon = band.icon
 
@@ -1887,6 +1894,18 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
                 nº <span className="mono-num">{launch.legacyNumber}</span> em{' '}
                 <span className="mono-num">
                   {launch.launchedAt ? formatDateTime(launch.launchedAt) : '—'}
+                </span>
+              </>
+            ) : manual ? (
+              <>
+                {launch.legacyNumber && (
+                  <>
+                    nº <span className="mono-num">{launch.legacyNumber}</span> ·{' '}
+                  </>
+                )}
+                Marcado por {launch.markedBy?.name ?? '—'} em{' '}
+                <span className="mono-num">
+                  {launch.markedAt ? formatDateTime(launch.markedAt) : '—'}
                 </span>
               </>
             ) : failed ? (

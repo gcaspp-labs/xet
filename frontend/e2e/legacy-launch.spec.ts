@@ -646,3 +646,27 @@ test('a ficha mostra o número e a data do lançamento concluído', async ({ pag
   )
   await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
 })
+
+test('a ficha mostra o Lançado manualmente com o número, quem marcou e a data', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedClosedTicket(baseURL!)
+
+  await signIn(page, admin.email, admin.password)
+  const manual = await page.request.post(`/api/legacy-launch/${seed.ticketId}/manual`, {
+    data: { legacyNumber: '005432' },
+  })
+  expect(manual.status()).toBe(204)
+
+  await clearSession(page)
+  await signIn(page, seed.supervisor, userPassword)
+  await page.goto(`/atendimentos/${seed.ticketId}`)
+  const banner = page.getByRole('status', { name: 'Lançamento no 4R' })
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+  await expect(banner).toContainText('Lançado manualmente')
+  await expect(banner).toContainText('nº 005432')
+  await expect(banner).toContainText('Administrador E2E')
+  await expect(banner).toContainText(/\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/)
+  await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+})
