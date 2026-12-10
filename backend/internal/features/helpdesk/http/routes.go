@@ -66,10 +66,13 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/closed-tickets/filters", h.closedTicketFilterOptions)
 	r.Get("/closed-tickets/subjects", h.listClosedTicketSubjects)
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin))
-		r.Get("/dashboard", h.dashboard)
+		r.Use(auth.RequireRole(db.UserRoleAgent, db.UserRoleSupervisor, db.UserRoleAdmin))
 		r.Get("/dashboard/tickets", h.dashboardTickets)
 		r.Get("/dashboard/pending", h.dashboardPending)
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin))
+		r.Get("/dashboard", h.dashboard)
 		r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/dashboard/assignees", h.listDashboardAssignees)
 	})
 	r.With(auth.RequireSector("sectorID")).Post("/sectors/{sectorID}/conversations", h.startConversation)
