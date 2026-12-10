@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype793 from '@/pages/Prototype793'
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
@@ -41,6 +42,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #793: Dashboard do atendente, as listas ao vivo do setor (#789).
+  if (new URLSearchParams(window.location.search).get('prototype') === '793') {
+    return <Prototype793 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
