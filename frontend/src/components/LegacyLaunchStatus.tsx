@@ -1,6 +1,11 @@
-import { CircleAlert, ListPlus, RotateCcw } from 'lucide-react'
+import { CircleAlert, ListPlus, RotateCcw, Undo2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  type LegacyLaunchManualTarget,
+  MarkLegacyLaunchManualDialog,
+  UndoLegacyLaunchManualDialog,
+} from '@/components/LegacyLaunchManualDialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,6 +22,7 @@ const stateMeta: Record<
   queued: { label: 'Na fila', tone: 'neutral' },
   sending: { label: 'Enviando', tone: 'warning' },
   launched: { label: 'Lançado', tone: 'success' },
+  manual: { label: 'Lançado manualmente', tone: 'success' },
   failed: { label: 'Erro', tone: 'danger' },
   notApplicable: { label: 'Não se aplica', tone: 'neutral' },
 }
@@ -91,12 +97,18 @@ export function LegacyLaunchNotice({ message }: { message: string | null }) {
 
 export function LegacyLaunchStatus({
   ticketId,
+  protocol,
+  contact,
   launch,
+  canManage,
   mobile = false,
   onNotice,
 }: {
   ticketId: number
+  protocol: string
+  contact: string
   launch: ClosedTicketLegacyLaunch
+  canManage: boolean
   mobile?: boolean
   onNotice?: (message: string | null) => void
 }) {
@@ -104,12 +116,16 @@ export function LegacyLaunchStatus({
   const retry = useRetryLegacyLaunch()
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
+  const [dialog, setDialog] = useState<'mark' | 'undo' | null>(null)
   const cell = useRef<HTMLDivElement>(null)
   const reasonId = useId()
   const meta = stateMeta[launch.state]
   const failed = launch.state === 'failed'
+  const manual = launch.state === 'manual'
   const reason = launch.errorReason ?? 'O lançamento falhou. Tente de novo.'
   const pending = enqueue.isPending || retry.isPending
+  const target: LegacyLaunchManualTarget = { ticketId, protocol, contact }
+  const canMark = launch.state === 'notSent' || failed
 
   function locate() {
     const rect = cell.current?.getBoundingClientRect()
@@ -206,7 +222,24 @@ export function LegacyLaunchStatus({
           </span>
         )}
 
-        {launch.state === 'notSent' && (
+        {manual && (
+          <span className="flex flex-col text-ink-soft">
+            <span className="caption whitespace-nowrap">
+              {launch.legacyNumber && (
+                <>
+                  nº <span className="mono-num">{launch.legacyNumber}</span>
+                  {' · '}
+                </>
+              )}
+              <span>{launch.markedBy?.name ?? '—'}</span>
+            </span>
+            <span className="caption mono-num whitespace-nowrap">
+              {launch.markedAt ? formatLaunchedAt(launch.markedAt) : '—'}
+            </span>
+          </span>
+        )}
+
+        {launch.state === 'notSent' && canManage && (
           <Button
             size="sm"
             variant="outline"
@@ -219,7 +252,7 @@ export function LegacyLaunchStatus({
           </Button>
         )}
 
-        {failed && (
+        {failed && canManage && (
           <Button
             size="sm"
             variant="outline"
@@ -231,7 +264,48 @@ export function LegacyLaunchStatus({
             Tentar de novo
           </Button>
         )}
+
+        {canMark && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label="Lançado manualmente"
+            onClick={() => {
+              onNotice?.(null)
+              setDialog('mark')
+            }}
+          >
+            <ListPlus strokeWidth={1.7} aria-hidden />
+            Lançado manualmente
+          </Button>
+        )}
+
+        {manual && canManage && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Desfazer"
+            onClick={() => {
+              onNotice?.(null)
+              setDialog('undo')
+            }}
+          >
+            <Undo2 strokeWidth={1.7} aria-hidden />
+            Desfazer
+          </Button>
+        )}
       </div>
+
+      <MarkLegacyLaunchManualDialog
+        target={dialog === 'mark' ? target : null}
+        onOpenChange={(open) => setDialog(open ? 'mark' : null)}
+        onError={(message) => onNotice?.(message)}
+      />
+      <UndoLegacyLaunchManualDialog
+        target={dialog === 'undo' ? target : null}
+        onOpenChange={(open) => setDialog(open ? 'undo' : null)}
+        onError={(message) => onNotice?.(message)}
+      />
 
       {failed && (
         <>

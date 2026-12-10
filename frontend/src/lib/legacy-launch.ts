@@ -97,6 +97,37 @@ export function useRetryLegacyLaunch() {
   })
 }
 
+export function useMarkLegacyLaunchManual() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ ticketId, legacyNumber }: { ticketId: number; legacyNumber?: string }) =>
+      api<void>(`/legacy-launch/${ticketId}/manual`, {
+        method: 'POST',
+        body: legacyNumber === undefined ? {} : { legacyNumber },
+      }),
+    onSettled: (_data, _error, { ticketId }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+        queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
+      ]),
+  })
+}
+
+export function useUnmarkLegacyLaunchManual() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ticketId: number) =>
+      api<void>(`/legacy-launch/${ticketId}/manual`, { method: 'DELETE' }),
+    onSettled: (_data, _error, ticketId) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+        queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
+      ]),
+  })
+}
+
 const settingsKey = [...legacyLaunchKey, 'settings']
 
 export const legacyLaunchSettingsQuery = {
