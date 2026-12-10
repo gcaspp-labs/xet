@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { CircleAlert, Inbox, MessagesSquare, UserCheck } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -12,16 +11,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
-import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import { useAssignTicket } from '@/lib/conversation'
+import { type DashboardLiveTicket as LiveTicket, useDashboardTickets } from '@/lib/dashboard'
 import { organizationLabel } from '@/lib/format'
 import { useQueryState } from '@/lib/paging'
-import type { TicketSummary } from '@/lib/tickets'
 import { canCancelFromQueue } from '@/lib/permissions'
-
-type LiveTicket = TicketSummary & { sector: { id: number; name: string } }
-type Lists = { queued: LiveTicket[]; inProgress: LiveTicket[] }
 
 const pageSize = 5
 
@@ -162,10 +157,7 @@ export function DashboardLists({
   const progressPage = pageIn(url, pageParams.progress)
   const setPage = (name: string, page: number) =>
     update({ [name]: page === 1 ? null : String(page) })
-  const { data, error } = useQuery({
-    queryKey: ['dashboard', 'tickets', search],
-    queryFn: () => api<Lists>(`/dashboard/tickets?${search}`),
-  })
+  const { data, error } = useDashboardTickets(search)
   useEffect(() => {
     if (!data) {
       return

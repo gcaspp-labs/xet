@@ -1,5 +1,7 @@
 import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
+import { useCurrentUser } from '@/lib/auth'
+import AgentDashboardPage from '@/pages/AgentDashboardPage'
 import { DashboardLists } from '@/components/DashboardLists'
 import { DashboardPending } from '@/components/DashboardPending'
 import { OrganizationPicker } from '@/components/ContactSheet'
@@ -467,7 +469,7 @@ function PeriodTable({
   )
 }
 
-export default function DashboardPage() {
+function StaffDashboard() {
   const filter = useDashboardFilter()
   const { data, error } = useDashboard(filter.search, filter.datesValid)
   const { data: sectors = [] } = useSectors()
@@ -521,4 +523,12 @@ export default function DashboardPage() {
       </PageContent>
     </>
   )
+}
+
+export default function DashboardPage() {
+  const { data: user } = useCurrentUser()
+  if (user?.role === 'agent') {
+    return <AgentDashboardPage />
+  }
+  return <StaffDashboard />
 }
