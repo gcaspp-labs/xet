@@ -31,6 +31,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
         { key: 'failed', name: 'Regina Erro' },
         { key: 'cancelled', name: 'Aline Cancelada' },
         { key: 'extraNotSent', name: 'Bruno Não Enviado' },
+        { key: 'extraNotSent2', name: 'Diego Não Enviado' },
       ].map((person) => ({ ...person, customer: t.customer(person.name) }))
       for (const person of people) {
         await t.apiOk(
@@ -315,6 +316,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     await expect(page.getByRole('table')).toHaveCount(0)
     await expect(cardOf(page, 'notSent')).toContainText('Na fila')
     await expect(cardOf(page, 'extraNotSent')).toContainText('Não enviado')
+    await expect(cardOf(page, 'extraNotSent2')).toContainText('Não enviado')
     await expect(cardOf(page, 'sending')).toContainText('Enviando')
     await expect(cardOf(page, 'launched')).toContainText('Lançado')
     await expect(cardOf(page, 'failed')).toContainText('Erro')
@@ -332,8 +334,45 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     await expect(cardOf(page, 'failed')).toContainText('Erro')
     await t.shot(page, 'aviso-da-pausa-celular')
 
-    await cardOf(page, 'extraNotSent').getByRole('button', { name: 'Colocar na fila' }).click()
-    await expect(cardOf(page, 'extraNotSent')).toContainText('Na fila')
+    await cardOf(page, 'extraNotSent2').getByRole('button', { name: 'Colocar na fila' }).click()
+    await expect(cardOf(page, 'extraNotSent2')).toContainText('Na fila')
+  })
+
+  await page.setViewportSize({ width: 1620, height: 1000 })
+
+  await t.step('Supervisor marca Lançado manualmente com o número e desfaz', async () => {
+    await rowOf(page, 'extraNotSent').getByRole('button', { name: 'Lançado manualmente' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'Lançado manualmente' })).toBeVisible()
+    await dialog.getByLabel('Número no 4R (opcional)').fill('4788')
+    await dialog.getByRole('button', { name: 'Marcar como lançado' }).click()
+    await expect(rowOf(page, 'extraNotSent')).toContainText('Lançado manualmente')
+    await expect(rowOf(page, 'extraNotSent')).toContainText('nº 4788')
+    await expect(rowOf(page, 'extraNotSent')).toContainText(sector.supervisor.name)
+    await expect(rowOf(page, 'extraNotSent')).toContainText('Hoje')
+    await expect(
+      rowOf(page, 'extraNotSent').getByRole('button', { name: 'Desfazer' }),
+    ).toBeVisible()
+    const [marked] = t.sql(
+      `select status, legacy_number from legacy_launches where ticket_id = ${tickets.extraNotSent.id}`,
+    )
+    expect(marked).toMatchObject({ status: 'manual', legacy_number: '4788' })
+    await t.shot(page, 'lancado-manualmente')
+
+    await rowOf(page, 'extraNotSent').getByRole('button', { name: 'Desfazer' }).click()
+    const undo = page.getByRole('dialog')
+    await expect(undo.getByRole('heading', { name: 'Desfazer Lançado manualmente' })).toBeVisible()
+    await undo.getByRole('button', { name: 'Voltar para Não enviado' }).click()
+    await expect(rowOf(page, 'extraNotSent')).toContainText('Não enviado')
+    expect(
+      t.sql(`select 1 from legacy_launches where ticket_id = ${tickets.extraNotSent.id}`),
+    ).toEqual([])
+    await t.shot(page, 'lancado-manualmente-desfeito')
+
+    await rowOf(page, 'extraNotSent').getByRole('button', { name: 'Lançado manualmente' }).click()
+    await page.getByRole('dialog').getByLabel('Número no 4R (opcional)').fill('4788')
+    await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
+    await expect(rowOf(page, 'extraNotSent')).toContainText('nº 4788')
   })
 
   const adminPage = await t.signIn(
@@ -355,28 +394,45 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     await t.shot(adminPage, 'admin-coluna')
   })
 
-  const agentPage = await t.signIn(sector.agents[1])
+  const agentPage = await t.signIn(sector.agents[0])
 
-  await t.step('Atendente vê a lista como hoje, sem coluna, ação ou detalhe', async () => {
-    await agentPage.goto('/atendimentos')
-    await expect(agentPage.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
-    await expect(
-      agentPage.getByRole('table').getByRole('columnheader', { name: 'Status no legado' }),
-    ).toHaveCount(0)
-    await expect(agentPage.getByText('No legado')).toHaveCount(0)
-    await expect(agentPage.getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
-    await expect(agentPage.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
-    await agentPage.setViewportSize({ width: 390, height: 844 })
-    await expect(agentPage.getByRole('list', { name: 'Atendimentos' })).toContainText(
-      nameOf('notSent'),
-    )
-    await expect(agentPage.getByText('No legado')).toHaveCount(0)
-    await t.shot(agentPage, 'atendente')
-  })
+  await t.step(
+    'Atendente vê a coluna só nos chamados que ele encerrou, com a ação Lançado manualmente',
+    async () => {
+      await agentPage.goto('/atendimentos')
+      await expect(agentPage.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+      await expect(
+        agentPage.getByRole('table').getByRole('columnheader', { name: 'Status no legado' }),
+      ).toBeVisible()
+      await expect(agentPage.getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
+      await expect(agentPage.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+      const manualRow = rows(agentPage).filter({ hasText: tickets.extraNotSent.protocol })
+      await expect(manualRow).toContainText('Lançado manualmente')
+      await expect(manualRow).toContainText('nº 4788')
+      await expect(manualRow.getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
+      await expect(
+        rows(agentPage)
+          .filter({ hasText: tickets.failed.protocol })
+          .getByRole('button', { name: 'Lançado manualmente' }),
+      ).toBeVisible()
+      await t.shot(agentPage, 'atendente')
+
+      await agentPage.setViewportSize({ width: 390, height: 844 })
+      await expect(agentPage.getByRole('list', { name: 'Atendimentos' })).toContainText(
+        nameOf('extraNotSent'),
+      )
+      const manualCard = cardOf(agentPage, 'extraNotSent')
+      await expect(manualCard).toContainText('No legado')
+      await expect(manualCard).toContainText('Lançado manualmente')
+      await expect(manualCard.getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
+      await t.shot(agentPage, 'atendente-celular')
+    },
+  )
 
   await t.step('Estado final no banco', async () => {
     const launches = t.sql(
-      `select t.protocol, l.status, l.claimed_at is not null as reserved, l.legacy_number
+      `select t.protocol, l.status, l.claimed_at is not null as reserved, l.legacy_number,
+              l.marked_by_id is not null as marked
          from legacy_launches l
          join tickets t on t.id = l.ticket_id
         where t.sector_id = ${sector.id}
@@ -393,5 +449,10 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
         where t.sector_id = ${sector.id} and l.status = 'pending' and l.claimed_at is null`,
     )
     expect(paused[0].n).toBeGreaterThanOrEqual(2)
+    const [manual] = t.sql(
+      `select status, legacy_number, marked_by_id from legacy_launches
+        where ticket_id = ${tickets.extraNotSent.id}`,
+    )
+    expect(manual).toMatchObject({ status: 'manual', legacy_number: '4788' })
   })
 })
