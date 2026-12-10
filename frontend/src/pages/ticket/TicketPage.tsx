@@ -540,11 +540,7 @@ function StatusFooter({ state, label }: { state: OutboxState; label: string }) {
         data-slot="message-status"
         className={cn(
           'col-start-1 row-start-1',
-          state === 'failed'
-            ? 'text-danger'
-            : state === 'sent'
-              ? 'text-primary-foreground'
-              : 'text-ink-soft',
+          state === 'failed' ? 'text-danger' : 'text-primary-foreground',
         )}
       >
         · {label}
@@ -664,7 +660,7 @@ function MessageBubble({
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
   const state = outbound && message.status ? outboxStates[message.status] : null
   const modernOutbound = modern && outbound && state !== null
-  const onPrimary = modernOutbound && state === 'sent'
+  const onPrimary = modernOutbound && state !== 'failed'
   const retryable =
     modernOutbound && state === 'failed' && !message.deletion && message.origin === 'agent'
   const failureTooltip = useTouchTooltip()
@@ -717,9 +713,7 @@ function MessageBubble({
                     'rounded-br-(--radius-6)',
                     state === 'failed'
                       ? 'border-danger bg-danger-soft text-ink'
-                      : state === 'sending'
-                        ? 'border-primary bg-accent-soft text-ink'
-                        : 'border-primary bg-primary text-primary-foreground',
+                      : 'border-primary bg-primary text-primary-foreground',
                   )
                 : 'rounded-bl-(--radius-6) border-line bg-card'
               : outbound
