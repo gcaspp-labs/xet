@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CircleAlert, Inbox, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Inbox, Plus } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { LegacyLaunchNotice, LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
@@ -20,9 +20,11 @@ import {
 } from '@/components/ui/autocomplete'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -50,6 +52,8 @@ import {
   type ClosedTicketsFilter,
   closedTicketColumns,
   defaultClosedTicketColumn,
+  type LegacyLaunchRowState,
+  legacyLaunchRowStates,
   type PeriodChoice,
   useClosedTicketFilterOptions,
   useClosedTicketSubjects,
@@ -57,6 +61,7 @@ import {
   useClosedTicketsFilter,
 } from '@/lib/closed-tickets'
 import { closureTypeLabels, formatPhone, organizationLabel } from '@/lib/format'
+import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
 import { type PagedList, usePagedList } from '@/lib/paging'
 import { cn } from '@/lib/utils'
 
@@ -240,6 +245,54 @@ function SubjectField({ filter }: { filter: ClosedTicketsFilter }) {
   )
 }
 
+const legacyStatusTrigger =
+  'flex w-full items-center justify-between gap-1.5 rounded-(--radius-7) border border-input bg-card px-[11px] py-2 text-[calc(13px*var(--text-scale))] text-foreground whitespace-nowrap transition-colors outline-none select-none focus:border-primary'
+
+function LegacyStatusFilter({ filter }: { filter: ClosedTicketsFilter }) {
+  const selected = filter.legacyStatus
+  const summary =
+    selected.length === 0
+      ? 'Todos'
+      : selected.length === 1
+        ? legacyLaunchStateMeta[selected[0]].label
+        : `${selected.length} status`
+  const toggle = (state: LegacyLaunchRowState, checked: boolean) =>
+    filter.setLegacyStatus(
+      checked ? [...selected, state] : selected.filter((value) => value !== state),
+    )
+  return (
+    <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
+      <FieldLabel htmlFor="atendimentos-status-legado">Status no legado</FieldLabel>
+      <Popover>
+        <PopoverTrigger
+          id="atendimentos-status-legado"
+          type="button"
+          className={legacyStatusTrigger}
+          aria-label={`Status no legado: ${summary}`}
+        >
+          <span className="line-clamp-1 text-left">{summary}</span>
+          <ChevronDown strokeWidth={1.7} aria-hidden className="size-4 text-muted-foreground" />
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-60 p-1">
+          {legacyLaunchRowStates.map((state) => (
+            <label
+              key={state}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[calc(13px*var(--text-scale))] outline-none hover:bg-accent"
+            >
+              <Checkbox
+                aria-label={legacyLaunchStateMeta[state].label}
+                checked={selected.includes(state)}
+                onCheckedChange={(checked) => toggle(state, checked === true)}
+              />
+              {legacyLaunchStateMeta[state].label}
+            </label>
+          ))}
+        </PopoverContent>
+      </Popover>
+    </Field>
+  )
+}
+
 function Filters({ filter, onRegister }: { filter: ClosedTicketsFilter; onRegister: () => void }) {
   const { data: sectors = [] } = useSectors()
   const { data: options } = useClosedTicketFilterOptions(filter)
@@ -326,6 +379,7 @@ function Filters({ filter, onRegister }: { filter: ClosedTicketsFilter; onRegist
         />
         <ModuleField filter={filter} modules={options?.modules ?? []} disabled={locked} />
         <SubjectField filter={filter} />
+        <LegacyStatusFilter filter={filter} />
       </div>
     </div>
   )

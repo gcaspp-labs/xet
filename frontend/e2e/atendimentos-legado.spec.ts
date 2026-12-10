@@ -78,7 +78,12 @@ async function mockLegacyList(
     const url = new URL(route.request().url())
     const path = url.pathname
     if (path === '/api/closed-tickets') {
-      const items = withState()
+      const statuses = url.searchParams.getAll('legacyStatus').flatMap((value) => value.split(','))
+      const items = withState().filter(
+        (item) =>
+          statuses.length === 0 ||
+          (item.legacyLaunch !== null && statuses.includes(item.legacyLaunch.state)),
+      )
       await route.fulfill({
         json: { items, total: items.length, page: 1, pageSize: 20 },
       })
@@ -256,6 +261,42 @@ test('supervisor vê e opera os seis estados no computador e no celular', async 
 
   await extraCard.getByRole('button', { name: 'Colocar na fila' }).click()
   await expect(extraCard).toContainText('Na fila')
+})
+
+test('o filtro Status no legado escolhe vários, fica no endereço e recorta a lista', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const rows = legacyRows()
+  await mockLegacyList(page, rows, sector)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/atendimentos')
+  await expect(rowsOf(page)).toHaveCount(rows.length)
+
+  await page.getByRole('button', { name: 'Status no legado: Todos' }).click()
+  await page.getByRole('checkbox', { name: 'Erro' }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
+  await expect(page.getByRole('button', { name: 'Status no legado: 2 status' })).toBeVisible()
+  await expect(rowsOf(page)).toHaveCount(3)
+  await expect(page.getByRole('table')).toContainText('Regina Erro')
+  await expect(page.getByRole('table')).toContainText('Rita Não Enviado')
+  await expect(page.getByRole('table')).not.toContainText('Marcos Lançado')
+
+  await page.reload()
+  await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
+  await expect(page.getByRole('button', { name: 'Status no legado: 2 status' })).toBeVisible()
+  await expect(rowsOf(page)).toHaveCount(3)
+
+  await page.getByRole('button', { name: 'Status no legado: 2 status' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Erro' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Não enviado' })).toBeChecked()
+  await page.getByRole('checkbox', { name: 'Erro' }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await expect(page).not.toHaveURL(/status-legado/)
+  await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
+  await expect(rowsOf(page)).toHaveCount(rows.length)
 })
 
 test('o resto da linha continua abrindo a ficha; o status não', async ({ page, baseURL }) => {
