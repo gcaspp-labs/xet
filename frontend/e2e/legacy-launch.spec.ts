@@ -196,7 +196,8 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   await expect(dialog).toBeHidden()
 
   await expect(page.getByText(/chamados? no lote/)).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByRole('img', { name: /a lançar, de/ })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Na fila', { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('img', { name: /na fila, de/ })).toBeVisible({ timeout: 15_000 })
 
   await drainRobotQueue()
   await expect
@@ -216,7 +217,7 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   await row
     .getByRole('button', { name: `Tentar de novo o protocolo ${withError.protocol}` })
     .click()
-  await expect(page.getByText('Chamado de volta para A lançar')).toBeVisible()
+  await expect(page.getByText('Chamado de volta para Na fila')).toBeVisible()
   await expect(page.getByRole('row', { name: new RegExp(withError.protocol) })).toHaveCount(0)
 
   await expect
@@ -531,6 +532,7 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   const alert = page.getByRole('alert').filter({ hasText: 'Lançamento pausado' })
   await expect(alert).toContainText(`O login no legado foi recusado em ${expectedPausedAt}`)
   await expect(alert).toContainText('Nada foi perdido')
+  await expect(alert).toContainText('continua Na fila')
 
   await clearSession(page)
   await signIn(page, agent, userPassword)
@@ -590,7 +592,7 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   await expect(banner).toContainText(reason)
   await banner.getByRole('button', { name: 'Tentar de novo' }).click()
 
-  await expect(banner).toContainText('A lançar')
+  await expect(banner).toContainText('Na fila')
   await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
 
   await clearSession(page)
