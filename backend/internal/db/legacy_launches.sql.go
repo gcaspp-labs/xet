@@ -85,10 +85,18 @@ where t.status = 'closed'
   and t.closure_type = 'resolved'
   and t.closed_at >= $1
   and l.ticket_id is null
+  and ($2::bigint is null or t.closed_by_id = $2)
+  and ($3::bigint is null or t.sector_id = $3)
 `
 
-func (q *Queries) CountLaunchableTicketsSince(ctx context.Context, since *time.Time) (int64, error) {
-	row := q.db.QueryRow(ctx, countLaunchableTicketsSince, since)
+type CountLaunchableTicketsSinceParams struct {
+	Since      *time.Time
+	ClosedByID *int64
+	SectorID   *int64
+}
+
+func (q *Queries) CountLaunchableTicketsSince(ctx context.Context, arg CountLaunchableTicketsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countLaunchableTicketsSince, arg.Since, arg.ClosedByID, arg.SectorID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -128,16 +136,25 @@ func (q *Queries) CountLegacyLaunchesByStatus(ctx context.Context) ([]CountLegac
 
 const countLegacyLaunchesOverview = `-- name: CountLegacyLaunchesOverview :one
 select
-    count(*) filter (where status in ('launched', 'manual'))::bigint as launched,
-    count(*) filter (where status = 'failed'
-        and not (error_kind in ('unavailable', 'unknown_result')
-                 and attempts < $1::int))::bigint as failed,
-    count(*) filter (where status = 'pending')::bigint as pending,
-    count(*) filter (where status = 'failed'
-        and error_kind in ('unavailable', 'unknown_result')
-        and attempts < $1::int)::bigint as waiting_retry
-from legacy_launches
+    count(*) filter (where l.status in ('launched', 'manual'))::bigint as launched,
+    count(*) filter (where l.status = 'failed'
+        and not (l.error_kind in ('unavailable', 'unknown_result')
+                 and l.attempts < $1::int))::bigint as failed,
+    count(*) filter (where l.status = 'pending')::bigint as pending,
+    count(*) filter (where l.status = 'failed'
+        and l.error_kind in ('unavailable', 'unknown_result')
+        and l.attempts < $1::int)::bigint as waiting_retry
+from legacy_launches l
+join tickets t on t.id = l.ticket_id
+where ($2::bigint is null or t.closed_by_id = $2)
+  and ($3::bigint is null or t.sector_id = $3)
 `
+
+type CountLegacyLaunchesOverviewParams struct {
+	MaxAttempts int32
+	ClosedByID  *int64
+	SectorID    *int64
+}
 
 type CountLegacyLaunchesOverviewRow struct {
 	Launched     int64
@@ -146,8 +163,8 @@ type CountLegacyLaunchesOverviewRow struct {
 	WaitingRetry int64
 }
 
-func (q *Queries) CountLegacyLaunchesOverview(ctx context.Context, maxAttempts int32) (CountLegacyLaunchesOverviewRow, error) {
-	row := q.db.QueryRow(ctx, countLegacyLaunchesOverview, maxAttempts)
+func (q *Queries) CountLegacyLaunchesOverview(ctx context.Context, arg CountLegacyLaunchesOverviewParams) (CountLegacyLaunchesOverviewRow, error) {
+	row := q.db.QueryRow(ctx, countLegacyLaunchesOverview, arg.MaxAttempts, arg.ClosedByID, arg.SectorID)
 	var i CountLegacyLaunchesOverviewRow
 	err := row.Scan(
 		&i.Launched,
@@ -214,11 +231,19 @@ where t.status = 'closed'
   and t.closure_type = 'resolved'
   and t.closed_at >= $1
   and l.ticket_id is null
+  and ($2::bigint is null or t.closed_by_id = $2)
+  and ($3::bigint is null or t.sector_id = $3)
 on conflict (ticket_id) do nothing
 `
 
-func (q *Queries) EnqueueLegacyLaunchBatch(ctx context.Context, since *time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, enqueueLegacyLaunchBatch, since)
+type EnqueueLegacyLaunchBatchParams struct {
+	Since      *time.Time
+	ClosedByID *int64
+	SectorID   *int64
+}
+
+func (q *Queries) EnqueueLegacyLaunchBatch(ctx context.Context, arg EnqueueLegacyLaunchBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, enqueueLegacyLaunchBatch, arg.Since, arg.ClosedByID, arg.SectorID)
 	if err != nil {
 		return 0, err
 	}
@@ -274,6 +299,24 @@ func (q *Queries) GetLegacyLaunchByClaimID(ctx context.Context, claimID pgtype.U
 		&i.MarkedByID,
 		&i.MarkedAt,
 	)
+	return i, err
+}
+
+const getLegacyLaunchFilterUser = `-- name: GetLegacyLaunchFilterUser :one
+select u.id, u.sector_id
+from users u
+where u.id = $1
+`
+
+type GetLegacyLaunchFilterUserRow struct {
+	ID       int64
+	SectorID *int64
+}
+
+func (q *Queries) GetLegacyLaunchFilterUser(ctx context.Context, id int64) (GetLegacyLaunchFilterUserRow, error) {
+	row := q.db.QueryRow(ctx, getLegacyLaunchFilterUser, id)
+	var i GetLegacyLaunchFilterUserRow
+	err := row.Scan(&i.ID, &i.SectorID)
 	return i, err
 }
 
@@ -380,8 +423,15 @@ join tickets t on t.id = l.ticket_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
 where l.status = 'failed'
+  and ($1::bigint is null or t.closed_by_id = $1)
+  and ($2::bigint is null or t.sector_id = $2)
 order by l.ticket_id desc
 `
+
+type ListFailedLegacyLaunchesParams struct {
+	ClosedByID *int64
+	SectorID   *int64
+}
 
 type ListFailedLegacyLaunchesRow struct {
 	TicketID         int64
@@ -402,8 +452,8 @@ type ListFailedLegacyLaunchesRow struct {
 	OrganizationName *string
 }
 
-func (q *Queries) ListFailedLegacyLaunches(ctx context.Context) ([]ListFailedLegacyLaunchesRow, error) {
-	rows, err := q.db.Query(ctx, listFailedLegacyLaunches)
+func (q *Queries) ListFailedLegacyLaunches(ctx context.Context, arg ListFailedLegacyLaunchesParams) ([]ListFailedLegacyLaunchesRow, error) {
+	rows, err := q.db.Query(ctx, listFailedLegacyLaunches, arg.ClosedByID, arg.SectorID)
 	if err != nil {
 		return nil, err
 	}
@@ -466,6 +516,39 @@ func (q *Queries) ListLaunchableTicketsSince(ctx context.Context, since *time.Ti
 	for rows.Next() {
 		var i ListLaunchableTicketsSinceRow
 		if err := rows.Scan(&i.ID, &i.Protocol, &i.ClosedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLegacyLaunchFilterUsers = `-- name: ListLegacyLaunchFilterUsers :many
+select u.id, u.name, u.active
+from users u
+where ($1::bigint is null or u.sector_id = $1)
+order by lower(immutable_unaccent(u.name)), u.id
+`
+
+type ListLegacyLaunchFilterUsersRow struct {
+	ID     int64
+	Name   string
+	Active bool
+}
+
+func (q *Queries) ListLegacyLaunchFilterUsers(ctx context.Context, sectorID *int64) ([]ListLegacyLaunchFilterUsersRow, error) {
+	rows, err := q.db.Query(ctx, listLegacyLaunchFilterUsers, sectorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLegacyLaunchFilterUsersRow
+	for rows.Next() {
+		var i ListLegacyLaunchFilterUsersRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Active); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -152,6 +152,8 @@ join tickets t on t.id = l.ticket_id
 join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
 where l.status = 'failed'
+  and (sqlc.narg('closed_by_id')::bigint is null or t.closed_by_id = sqlc.narg('closed_by_id'))
+  and (sqlc.narg('sector_id')::bigint is null or t.sector_id = sqlc.narg('sector_id'))
 order by l.ticket_id desc;
 
 -- name: ListLaunchableTicketsSince :many
@@ -171,7 +173,9 @@ left join legacy_launches l on l.ticket_id = t.id
 where t.status = 'closed'
   and t.closure_type = 'resolved'
   and t.closed_at >= @since
-  and l.ticket_id is null;
+  and l.ticket_id is null
+  and (sqlc.narg('closed_by_id')::bigint is null or t.closed_by_id = sqlc.narg('closed_by_id'))
+  and (sqlc.narg('sector_id')::bigint is null or t.sector_id = sqlc.narg('sector_id'));
 
 -- name: EnqueueLegacyLaunchBatch :execrows
 insert into legacy_launches (ticket_id, next_attempt_at)
@@ -182,16 +186,32 @@ where t.status = 'closed'
   and t.closure_type = 'resolved'
   and t.closed_at >= @since
   and l.ticket_id is null
+  and (sqlc.narg('closed_by_id')::bigint is null or t.closed_by_id = sqlc.narg('closed_by_id'))
+  and (sqlc.narg('sector_id')::bigint is null or t.sector_id = sqlc.narg('sector_id'))
 on conflict (ticket_id) do nothing;
 
 -- name: CountLegacyLaunchesOverview :one
 select
-    count(*) filter (where status in ('launched', 'manual'))::bigint as launched,
-    count(*) filter (where status = 'failed'
-        and not (error_kind in ('unavailable', 'unknown_result')
-                 and attempts < sqlc.arg('max_attempts')::int))::bigint as failed,
-    count(*) filter (where status = 'pending')::bigint as pending,
-    count(*) filter (where status = 'failed'
-        and error_kind in ('unavailable', 'unknown_result')
-        and attempts < sqlc.arg('max_attempts')::int)::bigint as waiting_retry
-from legacy_launches;
+    count(*) filter (where l.status in ('launched', 'manual'))::bigint as launched,
+    count(*) filter (where l.status = 'failed'
+        and not (l.error_kind in ('unavailable', 'unknown_result')
+                 and l.attempts < sqlc.arg('max_attempts')::int))::bigint as failed,
+    count(*) filter (where l.status = 'pending')::bigint as pending,
+    count(*) filter (where l.status = 'failed'
+        and l.error_kind in ('unavailable', 'unknown_result')
+        and l.attempts < sqlc.arg('max_attempts')::int)::bigint as waiting_retry
+from legacy_launches l
+join tickets t on t.id = l.ticket_id
+where (sqlc.narg('closed_by_id')::bigint is null or t.closed_by_id = sqlc.narg('closed_by_id'))
+  and (sqlc.narg('sector_id')::bigint is null or t.sector_id = sqlc.narg('sector_id'));
+
+-- name: ListLegacyLaunchFilterUsers :many
+select u.id, u.name, u.active
+from users u
+where (sqlc.narg('sector_id')::bigint is null or u.sector_id = sqlc.narg('sector_id'))
+order by lower(immutable_unaccent(u.name)), u.id;
+
+-- name: GetLegacyLaunchFilterUser :one
+select u.id, u.sector_id
+from users u
+where u.id = @id;

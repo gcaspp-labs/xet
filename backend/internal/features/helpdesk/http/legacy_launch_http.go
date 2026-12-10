@@ -3,6 +3,7 @@ package helpdeskhttp
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -25,7 +26,31 @@ const (
 	msgLegacyLaunchNumberTaken   = "Este número do 4R já está em outro atendimento."
 	msgLegacyLaunchNotManual     = "Este atendimento não está marcado como Lançado manualmente."
 	msgLegacyLaunchManualSet     = "Este atendimento está marcado como Lançado manualmente. Desfaça a marcação para enviá-lo."
+	msgLegacyLaunchFilterInvalid = "Filtro de usuário inválido."
+	msgLegacyLaunchOutOfScope    = "Você não tem acesso a este usuário."
 )
+
+// legacyLaunchFilterUserID reads the optional filter by the user who closed the
+// ticket, the one the screen offers to the supervisor and the administrator.
+func legacyLaunchFilterUserID(w http.ResponseWriter, raw string) (*int64, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchFilterInvalid)
+		return nil, false
+	}
+	return &id, true
+}
+
+func (h *Handler) writeLegacyLaunchError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, helpdesk.ErrForbidden) {
+		httpx.WriteError(w, http.StatusForbidden, msgLegacyLaunchOutOfScope)
+		return
+	}
+	httpx.InternalError(h.logger, w, r, err)
+}
 
 // legacyLaunchMarkedBy builds the reference to who marked the launch, used by
 // the listing and the detail screens.
@@ -64,9 +89,13 @@ func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	count, err := h.service.CountLegacyLaunchBatch(r.Context(), since)
+	userID, ok := legacyLaunchFilterUserID(w, r.URL.Query().Get("userId"))
+	if !ok {
+		return
+	}
+	count, err := h.service.CountLegacyLaunchBatch(r.Context(), auth.CurrentUser(r.Context()), since, userID)
 	if err != nil {
-		httpx.InternalError(h.logger, w, r, err)
+		h.writeLegacyLaunchError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchPreviewResponse{Since: since.Format(time.DateOnly), Count: count})
@@ -74,7 +103,8 @@ func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) enqueueLegacyLaunchBatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Since string `json:"since"`
+		Since  string `json:"since"`
+		UserID *int64 `json:"userId"`
 	}
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
@@ -83,9 +113,13 @@ func (h *Handler) enqueueLegacyLaunchBatch(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	created, err := h.service.EnqueueLegacyLaunchBatch(r.Context(), since)
+	if body.UserID != nil && *body.UserID <= 0 {
+		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchFilterInvalid)
+		return
+	}
+	created, err := h.service.EnqueueLegacyLaunchBatch(r.Context(), auth.CurrentUser(r.Context()), since, body.UserID)
 	if err != nil {
-		httpx.InternalError(h.logger, w, r, err)
+		h.writeLegacyLaunchError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchResponse{Since: since.Format(time.DateOnly), Created: created})
@@ -117,10 +151,33 @@ type legacyLaunchStatusResponse struct {
 	Paused              *legacyLaunchPauseResponse  `json:"paused"`
 }
 
-func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
-	overview, err := h.service.LegacyLaunchOverview(r.Context())
+type legacyLaunchFilterUserResponse struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
+func (h *Handler) legacyLaunchFilterUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := h.service.LegacyLaunchFilterUsers(r.Context(), auth.CurrentUser(r.Context()))
 	if err != nil {
-		httpx.InternalError(h.logger, w, r, err)
+		h.writeLegacyLaunchError(w, r, err)
+		return
+	}
+	out := make([]legacyLaunchFilterUserResponse, len(users))
+	for i, u := range users {
+		out[i] = legacyLaunchFilterUserResponse{ID: u.ID, Name: u.Name, Active: u.Active}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
+	userID, ok := legacyLaunchFilterUserID(w, r.URL.Query().Get("userId"))
+	if !ok {
+		return
+	}
+	overview, err := h.service.LegacyLaunchOverview(r.Context(), auth.CurrentUser(r.Context()), userID)
+	if err != nil {
+		h.writeLegacyLaunchError(w, r, err)
 		return
 	}
 	out := legacyLaunchStatusResponse{

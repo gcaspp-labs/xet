@@ -124,7 +124,7 @@ select
     c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
     t.sector_id, s.name as sector_name,
-    t.assignee_id, u.name as assignee_name,
+    t.assignee_id, u.name as assignee_name, t.closed_by_id,
     ns.id as transferred_sector_id, ns.name as transferred_sector_name,
     mt.id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
     l.status as legacy_status, l.claimed_at as legacy_claimed_at,
@@ -276,6 +276,7 @@ type ListClosedTicketsPageRow struct {
 	SectorName             string
 	AssigneeID             *int64
 	AssigneeName           *string
+	ClosedByID             *int64
 	TransferredSectorID    *int64
 	TransferredSectorName  *string
 	MergedIntoID           *int64
@@ -335,6 +336,7 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 			&i.SectorName,
 			&i.AssigneeID,
 			&i.AssigneeName,
+			&i.ClosedByID,
 			&i.TransferredSectorID,
 			&i.TransferredSectorName,
 			&i.MergedIntoID,

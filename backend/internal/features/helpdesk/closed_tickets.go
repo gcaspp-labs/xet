@@ -147,17 +147,26 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		return nil, 0, page, fmt.Errorf("list closed tickets: %w", err)
 	}
 	out := make([]ClosedTicketEntry, len(rows))
-	seesLegacyLaunch := actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin)
 	for i, r := range rows {
 		out[i] = ClosedTicketEntry{ListClosedTicketsPageRow: r}
 		if r.MatchField != "" {
 			out[i].Match = &HistoryMatch{Field: r.MatchField, Excerpt: historyExcerpt(r.MatchText, *search)}
 		}
-		if seesLegacyLaunch && actor.CanAccessSector(r.SectorID) {
+		if seesLegacyLaunch(actor, r) {
 			out[i].LegacyLaunch = closedTicketLegacyLaunch(r)
 		}
 	}
 	return out, total, page, nil
+}
+
+// seesLegacyLaunch is the server-side permission of the legacy launch column:
+// the supervisor of the ticket's sector and the administrator see every ticket
+// they reach, and the attendant only the tickets he closed.
+func seesLegacyLaunch(actor auth.User, row db.ListClosedTicketsPageRow) bool {
+	if actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
+		return actor.CanAccessSector(row.SectorID)
+	}
+	return row.ClosedByID != nil && *row.ClosedByID == actor.ID
 }
 
 type ClosedTicketOptions struct {
