@@ -8,7 +8,7 @@ await journey('instalar-como-app', async (t) => {
   const sector = await t.step('Preparar um setor com um atendente', () =>
     t.seedSector({ agents: 1 }),
   )
-  const page = await t.signIn(sector.agents[0])
+  const page = await t.openChamados(await t.signIn(sector.agents[0]))
 
   await t.step(
     'A página liga o manifest com as credenciais do Access e o ícone do iPhone',

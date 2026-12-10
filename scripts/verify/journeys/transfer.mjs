@@ -153,7 +153,8 @@ await journey('transfer', async (t) => {
     'Responsável assume um segundo chamado para mandar a outro setor',
     async () => {
       await agentPage.goto('/')
-      await expect(agentPage).toHaveURL(/\/chamados$/)
+      await expect(agentPage).toHaveURL(/\/dashboard$/)
+      await t.openChamados(agentPage)
       await panelOf(agentPage)
         .getByRole('button', { name: `Assumir chamado de ${lucia.name}` })
         .click()
@@ -188,7 +189,7 @@ await journey('transfer', async (t) => {
     await t.shot(agentPage, 'origem-no-historico')
   })
 
-  const destinationPage = await t.signIn(destination.agents[0])
+  const destinationPage = await t.openChamados(await t.signIn(destination.agents[0]))
   let destinationTicketId
 
   await t.step('Destino recebe na fila, assume e responde', async () => {

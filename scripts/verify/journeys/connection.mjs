@@ -123,7 +123,7 @@ await journey('connection', async (t) => {
   })
 
   await t.step(
-    'Atendente não vê a conexão nem o aviso no sino, e a rota o devolve à tela Chamados',
+    'Atendente não vê a conexão nem o aviso no sino, e a rota o devolve ao Dashboard',
     async () => {
       const agentPage = await t.openChamados(await t.signIn(sector.agents[0]))
       await expect(agentPage.getByRole('heading', { name: 'Chamados' })).toBeVisible()
@@ -132,7 +132,7 @@ await journey('connection', async (t) => {
         'Notificações',
       )
       await agentPage.goto('/conexao')
-      await expect(agentPage).toHaveURL(/\/chamados$/)
+      await expect(agentPage).toHaveURL(/\/dashboard$/)
       await t.shot(agentPage, 'atendente-sem-conexao')
       const blocked = await agentPage.request.post(`/api/sectors/${sector.id}/connection`)
       expect(blocked.status()).toBe(403)
