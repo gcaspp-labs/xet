@@ -77,8 +77,6 @@ const pageSize = 10
 const pageParam = 'pagina'
 const filterParam = 'usuario'
 
-// A refusal stays on screen while the ticket is still in the error list, so it can be
-// dropped as soon as the ticket leaves it or another action succeeds.
 type LegacyLaunchRefusal = { ticketId: number; message: string }
 
 function Metric({
@@ -718,8 +716,6 @@ export default function LegacyLaunchPage() {
     }
   }, [askedUser, filterUsers.data, update])
 
-  // A refusal belongs to a ticket: it is shown while the ticket is still in the error list,
-  // and disappears as soon as the ticket leaves it.
   const errors = status.data?.errors
   const listed = (refusal: LegacyLaunchRefusal | undefined) =>
     refusal !== undefined &&
