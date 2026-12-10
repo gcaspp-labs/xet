@@ -119,13 +119,25 @@ func TestDashboardGraphsVolumeMatchesTheNumbers(t *testing.T) {
 		t.Fatalf("point at %s, want %s", at, dashboardDay.Format(time.RFC3339))
 	}
 
-	numbers := d.numbers(d.supToken, query)
 	arrived, left := volumeSums(points)
-	if want := numbers["received"].(int) + numbers["started"].(int); arrived != want {
-		t.Errorf("arrived = %d, want received + started = %d", arrived, want)
+	if want := ticketNumbers(d, d.supToken, query); arrived != want[0] || left != want[1] {
+		t.Errorf("arrived %d, left %d; want %v", arrived, left, want)
 	}
-	if want := numbers["resolved"].(int) + numbers["transferred"].(int) + numbers["cancelled"].(int); left != want {
-		t.Errorf("left = %d, want resolved + transferred + cancelled = %d", left, want)
+
+	other := filtered("sectorId", d.contab.ID, "organizationId", d.orgA)
+	_, points = volume(t, d.graphs(d.supToken, other))
+	arrived, left = volumeSums(points)
+	if want := ticketNumbers(d, d.supToken, other); arrived != want[0] || left != want[1] {
+		t.Errorf("organization: arrived %d, left %d; want %v", arrived, left, want)
+	}
+}
+
+func ticketNumbers(d *dashboardFixture, token string, query url.Values) [2]int {
+	d.e.T.Helper()
+	got := d.numbers(token, query)
+	return [2]int{
+		got["received"].(int) + got["started"].(int),
+		got["resolved"].(int) + got["transferred"].(int) + got["cancelled"].(int),
 	}
 }
 
