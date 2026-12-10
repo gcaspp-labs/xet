@@ -122,9 +122,34 @@ func TestClosedTicketsLegacyLaunchStateOnEachRow(t *testing.T) {
 		t.Errorf("supervisor cancelled = %v", block)
 	}
 
-	for _, item := range e.DoPageItems("/api/closed-tickets", c.anaToken) {
-		if item["legacyLaunch"] != nil {
-			t.Errorf("%s: attendant legacyLaunch = %v, want null", item["protocol"], item["legacyLaunch"])
+	for protocol, state := range map[string]string{
+		"9001-000001": "queued",
+		"9001-000004": "notApplicable",
+		"9001-000010": "failed",
+		"9001-000011": "notSent",
+		"9001-000012": "notApplicable",
+	} {
+		if block := legacyLaunchBlock(t, e.DoPageItems("/api/closed-tickets", c.anaToken), protocol); block["state"] != state {
+			t.Errorf("%s: attendant legacyLaunch = %v, want %s", protocol, block, state)
+		}
+	}
+	for _, protocol := range []string{"9001-000002", "9001-000003"} {
+		for _, item := range e.DoPageItems("/api/closed-tickets", c.anaToken) {
+			if item["protocol"] == protocol && item["legacyLaunch"] != nil {
+				t.Errorf("%s: attendant legacyLaunch = %v, want null: another attendant closed it", protocol, item["legacyLaunch"])
+			}
+		}
+	}
+	for _, item := range e.DoPageItems("/api/closed-tickets", c.biaToken) {
+		block, _ := item["legacyLaunch"].(map[string]any)
+		if item["protocol"] == "9001-000002" {
+			if block == nil || block["state"] != "sending" {
+				t.Errorf("%s: attendant legacyLaunch = %v, want the sending state", item["protocol"], item["legacyLaunch"])
+			}
+			continue
+		}
+		if block != nil {
+			t.Errorf("%s: legacyLaunch = %v, want null: another attendant closed it", item["protocol"], block)
 		}
 	}
 

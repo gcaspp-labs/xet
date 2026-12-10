@@ -2,6 +2,7 @@ import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
   adminApi,
+  agentDisplayName,
   clearSession,
   e2eBackendURL,
   json,
@@ -30,8 +31,9 @@ type Status = {
   errors: { ticketId: number; protocol: string; reason: string; kind: string }[]
 }
 
-async function statusOf(page: Page) {
-  const response = await page.request.get('/api/legacy-launch/status')
+async function statusOf(page: Page, userId?: number) {
+  const query = userId === undefined ? '' : `?userId=${userId}`
+  const response = await page.request.get(`/api/legacy-launch/status${query}`)
   expect(response.ok()).toBeTruthy()
   return (await response.json()) as Status
 }
@@ -41,6 +43,7 @@ type FakeLaunchError = {
   protocol: string
   contact: string
   organization: string
+  closedBy: string
   reason: string
   kind: string
   attempts: number
@@ -52,6 +55,7 @@ const fakeLaunchError = (n: number): FakeLaunchError => ({
   protocol: `2026120300${String(n).padStart(3, '0')}`,
   contact: `Contato ${n}`,
   organization: 'Prefeitura de Campinas',
+  closedBy: 'Ana Paula Souza',
   reason: 'Legado fora do ar.',
   kind: 'unavailable',
   attempts: 2,
@@ -196,7 +200,8 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   await expect(dialog).toBeHidden()
 
   await expect(page.getByText(/chamados? no lote/)).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByRole('img', { name: /a lançar, de/ })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Na fila', { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('img', { name: /na fila, de/ })).toBeVisible({ timeout: 15_000 })
 
   await drainRobotQueue()
   await expect
@@ -216,7 +221,7 @@ test('administrador sobe um lote e trata um erro pelo Tentar de novo', async ({
   await row
     .getByRole('button', { name: `Tentar de novo o protocolo ${withError.protocol}` })
     .click()
-  await expect(page.getByText('Chamado de volta para A lançar')).toBeVisible()
+  await expect(page.getByText('Chamado de volta para Na fila')).toBeVisible()
   await expect(page.getByRole('row', { name: new RegExp(withError.protocol) })).toHaveCount(0)
 
   await expect
@@ -284,6 +289,88 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
   await expect(page.getByText('Contato 10', { exact: true })).toBeVisible()
   await expect(page.getByText(/Página \d+ de \d+/)).toHaveCount(0)
   await expect(page).not.toHaveURL(/[?&]pagina=/)
+})
+
+test('o aviso de recusa some quando o chamado sai da lista ou outra ação dá certo', async ({
+  page,
+}) => {
+  let errors = [fakeLaunchError(1), fakeLaunchError(2)]
+  let statusCalls = 0
+  const status = () => ({
+    launched: 0,
+    failed: errors.length,
+    pending: 0,
+    waitingRetry: 0,
+    waitingRetryAttempt: 0,
+    errors,
+    paused: null,
+  })
+  await page.route('**/api/legacy-launch/status', (route) => {
+    statusCalls++
+    return route.fulfill({ json: status() })
+  })
+  await page.route('**/api/legacy-launch/*/retry', async (route) => {
+    const ticketId = Number(new URL(route.request().url()).pathname.split('/').at(-2))
+    if (ticketId === 1) {
+      await route.fulfill({
+        status: 409,
+        json: {
+          error:
+            'O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado.',
+        },
+      })
+      return
+    }
+    errors = errors.filter((item) => item.ticketId !== ticketId)
+    await route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/legacy-launch/*/manual', async (route) => {
+    const ticketId = Number(new URL(route.request().url()).pathname.split('/').at(-2))
+    if (ticketId === 1) {
+      await route.fulfill({ status: 409, json: { error: 'O chamado já está lançado no legado.' } })
+      return
+    }
+    errors = errors.filter((item) => item.ticketId !== ticketId)
+    await route.fulfill({ status: 204 })
+  })
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/legado')
+  const row = (n: number) => page.getByRole('row', { name: new RegExp(`Contato ${n}\\b`) })
+  await expect(row(1)).toBeVisible()
+  await expect(row(2)).toBeVisible()
+
+  // A recusa do Tentar de novo fica na tela enquanto o chamado continua na lista, mesmo
+  // com a atualização automática do andamento.
+  await page.getByRole('button', { name: 'Tentar de novo o protocolo 2026120300001' }).click()
+  const pauseRefusal = page
+    .getByRole('alert')
+    .filter({ hasText: 'O lançamento está pausado por falhas seguidas.' })
+  await expect(pauseRefusal).toBeVisible()
+  const callsAfterRefusal = statusCalls
+  await expect.poll(() => statusCalls, { timeout: 10_000 }).toBeGreaterThan(callsAfterRefusal)
+  await expect(pauseRefusal).toBeVisible()
+
+  // Outra ação que dá certo limpa o aviso, sem esperar o chamado sair da lista.
+  await page.getByRole('button', { name: 'Lançado manualmente o protocolo 2026120300002' }).click()
+  const otherDialog = page.getByRole('dialog', { name: 'Lançado manualmente' })
+  await otherDialog.getByRole('button', { name: 'Marcar como lançado' }).click()
+  await expect(page.getByText('Chamado marcado como Lançado manualmente')).toBeVisible()
+  await expect(pauseRefusal).toHaveCount(0)
+  await expect(row(1)).toBeVisible()
+
+  // A recusa do Lançado manualmente some quando o chamado sai da lista de erros.
+  await page.getByRole('button', { name: 'Lançado manualmente o protocolo 2026120300001' }).click()
+  const manualDialog = page.getByRole('dialog', { name: 'Lançado manualmente' })
+  await manualDialog.getByRole('button', { name: 'Marcar como lançado' }).click()
+  const manualRefusal = page
+    .getByRole('alert')
+    .filter({ hasText: 'O chamado já está lançado no legado.' })
+  await expect(manualRefusal).toBeVisible()
+
+  errors = []
+  await expect(manualRefusal).toHaveCount(0, { timeout: 15_000 })
+  await expect(row(1)).toHaveCount(0)
 })
 
 test('a página pedida no endereço se mantém quando a primeira consulta falha', async ({ page }) => {
@@ -438,23 +525,171 @@ test('o andamento só conclui sem nada a lançar nem a tentar de novo', async ({
   await expect(page.getByText('Em andamento', { exact: true })).toHaveCount(0)
 })
 
-test('atendente e supervisor não abrem a tela do sistema legado', async ({ page, baseURL }) => {
-  const { agent, supervisor } = await seedSector(baseURL!)
+test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado manualmente nos erros', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedClosedTicket(baseURL!)
 
-  await signIn(page, agent, userPassword)
+  // Administrador: a tela completa, com a chave do automático e o filtro de qualquer usuário.
+  await signIn(page, admin.email, admin.password)
+  const users = await json<{ id: number; name: string }[]>(
+    await page.request.get('/api/legacy-launch/users'),
+  )
+  const agentUser = users.find((item) => item.name === agentDisplayName(seed.agent))
+  expect(agentUser).toBeTruthy()
+  const otherAgentUser = users.find(
+    (item) => item.name === seed.otherAgent.replace(/^agent2\.(\d+)@.*$/, 'agent2 $1'),
+  )
+  expect(otherAgentUser).toBeTruthy()
+  ok(
+    await page.request.put(`/api/users/${otherAgentUser!.id}`, {
+      data: {
+        name: otherAgentUser!.name,
+        email: seed.otherAgent,
+        role: 'agent',
+        sectorId: seed.sector.id,
+        active: false,
+      },
+    }),
+  )
+
   await page.goto('/admin/legado')
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
+  await expect(page.getByText('Você vê os chamados de todos os usuários.')).toBeVisible()
+  await expect(page.getByText('Lançamento automático')).toBeVisible()
+  const filter = page.getByLabel('Quem encerrou')
+  await expect(filter).toBeVisible()
 
-  await page.getByRole('button', { name: 'Configurações' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Sistema legado' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await filter.click()
+  await expect(
+    page.getByRole('option', { name: `${otherAgentUser!.name} (inativo)`, exact: true }),
+  ).toBeVisible()
+  await page.getByRole('option', { name: agentDisplayName(seed.agent), exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`[?&]usuario=${agentUser!.id}(&|$)`))
+  await expect(
+    page.getByText(`Você vê os chamados que ${agentDisplayName(seed.agent)} encerrou.`),
+  ).toBeVisible()
 
+  await page.getByLabel('Encerrados desde').fill(today())
+  await expect(page.getByText(/1 chamado encerrado desde .* ainda não lançado\./)).toBeVisible()
+  await page.getByRole('button', { name: 'Subir lote' }).click()
+  const subir = page.getByRole('dialog', { name: 'Subir lote' })
+  await subir.getByRole('button', { name: 'Subir lote' }).click()
+  await expect(page.getByText('Lote enviado')).toBeVisible()
+
+  await expect
+    .poll(
+      async () => {
+        await drainRobotQueue()
+        return (await statusOf(page, agentUser!.id)).errors.some(
+          (item) => item.ticketId === seed.ticketId,
+        )
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true)
+  const protocol = (await statusOf(page, agentUser!.id)).errors.find(
+    (item) => item.ticketId === seed.ticketId,
+  )!.protocol
+
+  // A tabela de erros mostra os títulos em português.
+  const adminRow = page.getByRole('row', { name: new RegExp(protocol) })
+  await expect(adminRow).toBeVisible({ timeout: 15_000 })
+  await expect(adminRow.getByText(`Encerrado por ${agentDisplayName(seed.agent)}`)).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Tentativas' })).toBeVisible()
+
+  // Supervisor: abre a tela, vê o filtro do setor e o Tentar de novo nos erros.
   await clearSession(page)
-  await signIn(page, supervisor, userPassword)
+  await signIn(page, seed.supervisor, userPassword)
   await page.goto('/admin/legado')
-  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page).toHaveURL(/\/admin\/legado$/)
+  await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
+  await expect(page.getByText(`Você vê os chamados do setor ${seed.sector.name}.`)).toBeVisible()
+  await expect(page.getByText('Lançamento automático')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Retomar lançamentos' })).toHaveCount(0)
+  await page.getByLabel('Quem encerrou').click()
+  await page.getByRole('option', { name: agentDisplayName(seed.agent), exact: true }).click()
+  await expect(
+    page.getByText(
+      `Você vê os chamados que ${agentDisplayName(seed.agent)} encerrou, no setor ${seed.sector.name}.`,
+    ),
+  ).toBeVisible()
+  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch/users')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch-settings')).status()).toBe(403)
 
-  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(403)
+  const supervisorRow = page.getByRole('row', { name: new RegExp(protocol) })
+  await expect(supervisorRow).toBeVisible({ timeout: 15_000 })
+  await expect(
+    supervisorRow.getByRole('button', { name: `Tentar de novo o protocolo ${protocol}` }),
+  ).toBeVisible()
+  await expect(
+    supervisorRow.getByRole('button', { name: `Lançado manualmente o protocolo ${protocol}` }),
+  ).toBeVisible()
+
+  // Atendente: só os chamados dele, sem filtro, sem automático e com o Lançado manualmente.
+  await clearSession(page)
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/admin/legado')
+  await expect(page).toHaveURL(/\/admin\/legado$/)
+  await expect(page.getByText('Meus chamados')).toBeVisible()
+  await expect(page.getByText('Você vê só os chamados que você encerrou.')).toBeVisible()
+  await expect(page.getByLabel('Quem encerrou')).toHaveCount(0)
+  await expect(page.getByText('Lançamento automático')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Retomar lançamentos' })).toHaveCount(0)
+  expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(200)
+  expect((await page.request.get('/api/legacy-launch/users')).status()).toBe(403)
+
+  const agentRow = page.getByRole('row', { name: new RegExp(protocol) })
+  await expect(agentRow).toBeVisible({ timeout: 15_000 })
+  await expect(
+    agentRow.getByRole('button', { name: `Tentar de novo o protocolo ${protocol}` }),
+  ).toHaveCount(0)
+  await agentRow
+    .getByRole('button', { name: `Lançado manualmente o protocolo ${protocol}` })
+    .click()
+  const manual = page.getByRole('dialog', { name: 'Lançado manualmente' })
+  await expect(manual).toBeVisible()
+  const legacyNumber = unique().id
+  await manual.getByLabel('Número no 4R (opcional)').fill(legacyNumber)
+  await manual.getByRole('button', { name: 'Marcar como lançado' }).click()
+  await expect(page.getByText('Chamado marcado como Lançado manualmente')).toBeVisible()
+  await expect(page.getByRole('row', { name: new RegExp(protocol) })).toHaveCount(0)
+
+  const afterMark = await statusOf(page)
+  expect(afterMark.errors.some((item) => item.ticketId === seed.ticketId)).toBe(false)
+  expect(afterMark.launched).toBeGreaterThanOrEqual(1)
+
+  // De volta ao administrador: o filtro recorta o Andamento e os erros.
+  await clearSession(page)
+  await signIn(page, admin.email, admin.password)
+  await page.goto(`/admin/legado?usuario=${agentUser!.id}`)
+  await expect(page.getByText('Nenhum lançamento com erro.')).toBeVisible({ timeout: 15_000 })
+  const agentStatus = await statusOf(page, agentUser!.id)
+  expect(agentStatus.launched).toBeGreaterThanOrEqual(1)
+  expect(agentStatus.errors).toHaveLength(0)
+
+  const none = await statusOf(page, otherAgentUser!.id)
+  expect(none.launched + none.pending + none.failed).toBe(0)
+
+  // Desktop: Lançar em lote e Andamento lado a lado; no celular, empilhados.
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const lote = page.getByRole('region', { name: 'Lançar em lote' })
+  const andamento = page.getByRole('region', { name: 'Andamento' })
+  await expect
+    .poll(async () => {
+      const [first, second] = [await lote.boundingBox(), await andamento.boundingBox()]
+      return first !== null && second !== null && Math.abs(first.y - second.y) < 2
+    })
+    .toBe(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect
+    .poll(async () => {
+      const [first, second] = [await lote.boundingBox(), await andamento.boundingBox()]
+      return first !== null && second !== null && second.y >= first.y + first.height - 1
+    })
+    .toBe(true)
 })
 
 test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a limpa', async ({
@@ -531,6 +766,7 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   const alert = page.getByRole('alert').filter({ hasText: 'Lançamento pausado' })
   await expect(alert).toContainText(`O login no legado foi recusado em ${expectedPausedAt}`)
   await expect(alert).toContainText('Nada foi perdido')
+  await expect(alert).toContainText('continua Na fila')
 
   await clearSession(page)
   await signIn(page, agent, userPassword)
@@ -590,7 +826,7 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   await expect(banner).toContainText(reason)
   await banner.getByRole('button', { name: 'Tentar de novo' }).click()
 
-  await expect(banner).toContainText('A lançar')
+  await expect(banner).toContainText('Na fila')
   await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
 
   await clearSession(page)
@@ -641,6 +877,53 @@ test('a ficha mostra o número e a data do lançamento concluído', async ({ pag
   await expect(banner).toContainText('Lançado')
   await expect(banner).toContainText(
     new RegExp(`nº ${legacyNumber} em \\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}`),
+  )
+  await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+})
+
+test('a ficha mostra o Lançado manualmente com o número, quem marcou e a data', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedClosedTicket(baseURL!)
+
+  await signIn(page, admin.email, admin.password)
+  const manual = await page.request.post(`/api/legacy-launch/${seed.ticketId}/manual`, {
+    data: { legacyNumber: '005432' },
+  })
+  expect(manual.status()).toBe(204)
+
+  await clearSession(page)
+  await signIn(page, seed.supervisor, userPassword)
+  await page.goto(`/atendimentos/${seed.ticketId}`)
+  const banner = page.getByRole('status', { name: 'Lançamento no 4R' })
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+  await expect(banner).toContainText('Lançado manualmente')
+  await expect(banner).toContainText('nº 005432')
+  await expect(banner).toContainText('Administrador E2E')
+  await expect(banner).toContainText(/\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/)
+  await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+})
+
+test('a ficha mostra o Lançado manualmente sem número, sem o nº solto', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedClosedTicket(baseURL!)
+
+  await signIn(page, admin.email, admin.password)
+  const manual = await page.request.post(`/api/legacy-launch/${seed.ticketId}/manual`)
+  expect(manual.status()).toBe(204)
+
+  await clearSession(page)
+  await signIn(page, seed.supervisor, userPassword)
+  await page.goto(`/atendimentos/${seed.ticketId}`)
+  const banner = page.getByRole('status', { name: 'Lançamento no 4R' })
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+  await expect(banner).toContainText('Lançado manualmente')
+  await expect(banner).not.toContainText('nº')
+  await expect(banner).toContainText(
+    /Marcado por Administrador E2E em \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/,
   )
   await expect(banner.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
 })

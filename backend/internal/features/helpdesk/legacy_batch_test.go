@@ -131,15 +131,17 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("preview count of tomorrow = %d, want 0", n)
 	}
 
-	for _, token := range []string{c.anaToken, c.supToken} {
-		for name, resp := range map[string]response{
+	for name, token := range map[string]string{"attendant": c.anaToken, "supervisor": c.supToken} {
+		for route, resp := range map[string]response{
 			"preview": e.legacyLaunchBatchPreview(token, batchSince(1)),
-			"batch":   e.legacyLaunchBatch(token, batchSince(1)),
 			"status":  e.legacyLaunchStatus(token),
 		} {
-			if resp.Status != http.StatusForbidden {
-				t.Fatalf("%s as a non-admin: status %d, want 403", name, resp.Status)
+			if resp.Status != http.StatusOK {
+				t.Fatalf("%s %s: status %d, want 200, body %v", name, route, resp.Status, resp.Body)
 			}
+		}
+		if resp := e.legacyLaunchSettings(token); resp.Status != http.StatusForbidden {
+			t.Fatalf("%s settings: status %d, want 403", name, resp.Status)
 		}
 	}
 
@@ -238,6 +240,15 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		row := item.(map[string]any)
 		if row["protocol"] == "" || row["contact"] == "" || row["reason"] == "" || row["ticketId"] == nil {
 			t.Fatalf("error item without the screen data: %v", row)
+		}
+		var closedBy string
+		if err := e.Pool.QueryRow(t.Context(), `
+			select u.name from tickets t join users u on u.id = t.closed_by_id where t.id = $1`,
+			int64(row["ticketId"].(float64))).Scan(&closedBy); err != nil {
+			t.Fatal(err)
+		}
+		if row["closedBy"] != closedBy {
+			t.Fatalf("closedBy = %v, want the name of who closed the ticket (%s)", row["closedBy"], closedBy)
 		}
 		if row["organization"] != "Prefeitura de Campinas" {
 			t.Fatalf("organization = %v, want the contact's organization", row["organization"])

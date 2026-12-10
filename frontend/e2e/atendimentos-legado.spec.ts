@@ -6,14 +6,20 @@ test.describe.configure({ mode: 'serial' })
 const pauseMessage =
   'O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado.'
 const failedReason = 'Módulo não configurado: Social sem Sistema no legado'
+const refusalMessage =
+  'Só um atendimento Não enviado ou com Erro pode ser marcado como Lançado manualmente.'
 
-type State = 'notSent' | 'queued' | 'sending' | 'launched' | 'failed' | 'notApplicable'
+type State = 'notSent' | 'queued' | 'sending' | 'launched' | 'manual' | 'failed' | 'notApplicable'
 
 type Row = {
   id: number
   protocol: string
   name: string
   state: State
+  legacyNumber?: string
+  markedBy?: string
+  // The API only sends the block to whoever may see the column for that ticket.
+  hasLaunch?: boolean
 }
 
 function ticketRow(row: Row, sectorId: number, sectorName: string) {
@@ -39,12 +45,23 @@ function ticketRow(row: Row, sectorId: number, sectorName: string) {
     mergedInto: null,
     modules: ['Folha'],
     match: null,
-    legacyLaunch: {
-      state: row.state,
-      legacyNumber: row.state === 'launched' ? '458721' : null,
-      launchedAt: row.state === 'launched' ? '2026-12-07T15:10:00-03:00' : null,
-      errorReason: row.state === 'failed' ? failedReason : null,
-    },
+    legacyLaunch:
+      row.hasLaunch === false
+        ? null
+        : {
+            state: row.state,
+            legacyNumber:
+              row.state === 'launched'
+                ? '458721'
+                : row.state === 'manual'
+                  ? (row.legacyNumber ?? null)
+                  : null,
+            launchedAt: row.state === 'launched' ? '2026-12-07T15:10:00-03:00' : null,
+            errorReason: row.state === 'failed' ? failedReason : null,
+            markedBy:
+              row.state === 'manual' ? { id: 9, name: row.markedBy ?? 'Ana Paula Souza' } : null,
+            markedAt: row.state === 'manual' ? '2026-12-08T14:32:00-03:00' : null,
+          },
   }
 }
 
@@ -54,15 +71,8 @@ async function mockLegacyList(
   sector: { id: number; name: string },
   options: { paused?: boolean } = {},
 ) {
-  const state = { paused: options.paused ?? false }
-  const withState = () =>
-    rows.map((row) => {
-      const item = ticketRow(row, sector.id, sector.name)
-      if (row.state === 'failed') {
-        item.legacyLaunch.errorReason = failedReason
-      }
-      return item
-    })
+  const state = { paused: options.paused ?? false, refuse: false }
+  const withState = () => rows.map((row) => ticketRow(row, sector.id, sector.name))
 
   const handle = async (route: Route) => {
     const url = new URL(route.request().url())
@@ -72,6 +82,30 @@ async function mockLegacyList(
       await route.fulfill({
         json: { items, total: items.length, page: 1, pageSize: 20 },
       })
+      return
+    }
+    const manual = path.match(/^\/api\/legacy-launch\/(\d+)\/manual$/)
+    if (manual) {
+      const row = rows.find((item) => item.id === Number(manual[1]))!
+      if (route.request().method() === 'DELETE') {
+        row.state = 'notSent'
+        row.legacyNumber = undefined
+        row.markedBy = undefined
+        await route.fulfill({ status: 204, body: '' })
+        return
+      }
+      if (state.refuse) {
+        row.state = 'launched'
+        row.legacyNumber = '458721'
+        row.markedBy = undefined
+        await route.fulfill({ status: 409, json: { error: refusalMessage } })
+        return
+      }
+      const body = route.request().postDataJSON() as { legacyNumber?: string }
+      row.state = 'manual'
+      row.legacyNumber = body.legacyNumber
+      row.markedBy = 'Ana Paula Souza'
+      await route.fulfill({ status: 204, body: '' })
       return
     }
     const action = path.match(/^\/api\/legacy-launch\/(\d+)\/(enqueue|retry)$/)
@@ -106,6 +140,14 @@ function legacyRows(): Row[] {
     { id: 5, protocol: '2026-000005', name: 'Regina Erro', state: 'failed' },
     { id: 6, protocol: '2026-000006', name: 'Aline Cancelado', state: 'notApplicable' },
     { id: 7, protocol: '2026-000007', name: 'Bruno Não Enviado', state: 'notSent' },
+    {
+      id: 8,
+      protocol: '2026-000008',
+      name: 'Sônia Manual',
+      state: 'manual',
+      legacyNumber: '4754',
+      markedBy: 'Carlos Menezes',
+    },
   ]
 }
 
@@ -246,27 +288,121 @@ test('administrador vê a coluna e as ações', async ({ page, baseURL }) => {
   await expect(page.getByRole('button', { name: 'Colocar na fila' }).first()).toBeVisible()
 })
 
-test('atendente não vê coluna, ação nem detalhe, mesmo com a API devolvendo o bloco', async ({
+test('supervisor vê o Lançado manualmente, marca e desfaz', async ({ page, baseURL }) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const rows = legacyRows()
+  await mockLegacyList(page, rows, sector)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/atendimentos')
+
+  const manual = rows[7]
+  await expect(rowOf(page, manual)).toContainText('Lançado manualmente')
+  await expect(rowOf(page, manual)).toContainText('nº 4754')
+  await expect(rowOf(page, manual)).toContainText('Carlos Menezes')
+  await expect(rowOf(page, manual)).toContainText('08/12/2026')
+  await expect(rowOf(page, manual).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+  await expect(
+    rowOf(page, manual).getByRole('button', { name: 'Lançado manualmente' }),
+  ).toHaveCount(0)
+
+  const notSent = rows[0]
+  await expect(rowOf(page, notSent).getByRole('button', { name: 'Colocar na fila' })).toBeVisible()
+  await rowOf(page, notSent).getByRole('button', { name: 'Lançado manualmente' }).click()
+  const markDialog = page.getByRole('dialog')
+  await expect(markDialog.getByRole('heading', { name: 'Lançado manualmente' })).toBeVisible()
+  await markDialog.getByLabel('Número no 4R (opcional)').fill('9001')
+  await markDialog.getByRole('button', { name: 'Marcar como lançado' }).click()
+  await expect(markDialog).toHaveCount(0)
+  await expect(rowOf(page, notSent)).toContainText('Lançado manualmente')
+  await expect(rowOf(page, notSent)).toContainText('nº 9001')
+  await expect(rowOf(page, notSent)).toContainText('Ana Paula Souza')
+  await expect(rowOf(page, notSent).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+  await expect(rowOf(page, notSent)).not.toContainText('Não enviado')
+
+  await rowOf(page, notSent).getByRole('button', { name: 'Desfazer' }).click()
+  const undoDialog = page.getByRole('dialog')
+  await expect(
+    undoDialog.getByRole('heading', { name: 'Desfazer Lançado manualmente' }),
+  ).toBeVisible()
+  await undoDialog.getByRole('button', { name: 'Voltar para Não enviado' }).click()
+  await expect(undoDialog).toHaveCount(0)
+  await expect(rowOf(page, notSent)).toContainText('Não enviado')
+  await expect(rowOf(page, notSent).getByRole('button', { name: 'Colocar na fila' })).toBeVisible()
+
+  const failed = rows[4]
+  await expect(
+    rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }),
+  ).toBeVisible()
+  await rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
+  await expect(rowOf(page, failed)).toContainText('Lançado manualmente')
+  await expect(rowOf(page, failed)).toContainText('Ana Paula Souza')
+  await expect(rowOf(page, failed)).toContainText('08/12/2026')
+  await expect(rowOf(page, failed)).not.toContainText('nº')
+  await expect(rowOf(page, failed).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+})
+
+test('a recusa da API aparece na linha, com o motivo em português', async ({ page, baseURL }) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const rows = legacyRows()
+  const state = await mockLegacyList(page, rows, sector)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/atendimentos')
+
+  state.refuse = true
+  const notSent = rows[0]
+  await rowOf(page, notSent).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
+  await expect(page.getByText(refusalMessage)).toBeVisible()
+  await expect(rowOf(page, notSent)).toContainText('Lançado')
+  await expect(rowOf(page, notSent)).toContainText('nº 458721')
+  await expect(rowOf(page, notSent).getByRole('button')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/atendimentos$/)
+})
+
+test('atendente vê a coluna só nos chamados que ele encerrou, e só Lançado manualmente', async ({
   page,
   baseURL,
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
-  const rows = legacyRows().map((row) => ({ ...row, state: 'failed' as State }))
+  const rows = legacyRows().map((row) => ({ ...row, hasLaunch: row.id <= 2 }))
+  rows[0].state = 'manual'
+  rows[0].legacyNumber = '4754'
+  rows[0].markedBy = 'Ana Paula Souza'
+  rows[1].state = 'failed'
   await mockLegacyList(page, rows, sector)
   await signIn(page, agent, userPassword)
   await page.goto('/atendimentos')
-  await expect(page.getByText('Regina Erro', { exact: true })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: 'Status no legado' })).toHaveCount(0)
-  await expect(page.getByText('Status no legado')).toHaveCount(0)
-  await expect(page.getByText('No legado')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
-  await expect(page.getByText('Motivo do erro')).toHaveCount(0)
+
+  await expect(page.getByRole('columnheader', { name: 'Status no legado' })).toBeVisible()
+  const [manual, failed] = rows
+  await expect(rowOf(page, manual)).toContainText('Lançado manualmente')
+  await expect(rowOf(page, manual)).toContainText('nº 4754')
+  await expect(rowOf(page, manual)).toContainText('Ana Paula Souza')
+  await expect(rowOf(page, manual).getByRole('button')).toHaveCount(0)
+  await expect(rowOf(page, failed)).toContainText('Erro')
+  await expect(
+    rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }),
+  ).toBeVisible()
+  await expect(rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+  await expect(rowOf(page, failed).getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
+
+  const other = rows[3]
+  await expect(rowOf(page, other).getByRole('cell').last()).toBeEmpty()
+  await expect(rowOf(page, other).getByRole('button')).toHaveCount(0)
+
+  await rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
+  await expect(rowOf(page, failed)).toContainText('Lançado manualmente')
+  await expect(rowOf(page, failed).getByRole('button')).toHaveCount(0)
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.getByRole('list', { name: 'Atendimentos' })).toContainText('Regina Erro')
-  await expect(page.getByText('No legado')).toHaveCount(0)
-  await expect(page.getByText('Motivo do erro')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+  const cards = page.getByRole('list', { name: 'Atendimentos' })
+  await expect(cards).toContainText('Rita Não Enviado')
+  const otherCard = cards.locator('li').filter({ hasText: 'Marcos Lançado' })
+  await expect(otherCard).not.toContainText('No legado')
+  const manualCard = cards.locator('li').filter({ hasText: 'Rita Não Enviado' })
+  await expect(manualCard).toContainText('No legado')
+  await expect(manualCard).toContainText('Lançado manualmente')
+  await expect(manualCard.getByRole('button')).toHaveCount(0)
 })

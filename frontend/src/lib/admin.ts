@@ -51,8 +51,8 @@ const sectorsKey = ['sectors']
 const usersKey = ['users']
 const modulesKey = (sectorId: number) => ['sectors', sectorId, 'modules']
 
-export function useSectors() {
-  return useQuery({ queryKey: sectorsKey, queryFn: () => api<Sector[]>('/sectors') })
+export function useSectors(enabled = true) {
+  return useQuery({ queryKey: sectorsKey, queryFn: () => api<Sector[]>('/sectors'), enabled })
 }
 
 export function useSaveSector() {

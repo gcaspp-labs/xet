@@ -75,7 +75,7 @@ erDiagram
 | `message_type` | `text`, `image`, `video`, `audio`, `document`, `contact`, `sticker`, `unsupported`, `media_unavailable` | `contact` é o cartão de contato do WhatsApp, com os cartões em `messages.contact_cards` (#323; os contatos recebidos antes, gravados como `unsupported`, ficam como estão, sem conversão); `sticker` é a figurinha recebida, guardada como imagem webp em `media_files` (#494; as antigas, gravadas como `unsupported`, ficam como estão); `unsupported` cobre localização e outros tipos fora do piloto (as reações recebidas deixaram de ser gravadas como mensagem: vão para `message_reactions`; as antigas, já gravadas como `unsupported`, ficam como estão); `media_unavailable` é o arquivo recebido acima do limite ou que não baixou |
 | `message_status` | `pending`, `sent`, `delivered`, `read`, `failed` | Situação de entrega das mensagens enviadas |
 | `reaction_side` | `customer`, `sector` | Lado da reação: do cliente ou do número do setor |
-| `legacy_launch_status` | `pending`, `launched`, `failed` | Situação do lançamento no legado: A lançar, Lançado (com o número e a data) ou Erro (com o tipo e o motivo; spec [#410](https://github.com/gcaspp-labs/xet/issues/410)) |
+| `legacy_launch_status` | `pending`, `launched`, `failed`, `manual` | Situação do lançamento no legado: A lançar, Lançado (com o número e a data), Erro (com o tipo e o motivo; spec [#410](https://github.com/gcaspp-labs/xet/issues/410)) ou Lançado manualmente (não vai ao robô, com quem marcou e quando; spec [#765](https://github.com/gcaspp-labs/xet/issues/765)) |
 | `legacy_launch_error` | `mapping_missing`, `unavailable`, `login_refused`, `screen_unrecognized`, `field_refused`, `unknown_result` | Tipo do erro do lançamento: de-para incompleto, legado indisponível, login recusado, tela não reconhecida, campo recusado e resultado desconhecido. `unavailable` e `unknown_result` são passageiros e voltam à fila sozinhos; os outros esperam alguém corrigir e clicar em **Tentar de novo** |
 
 ## Organização interna
@@ -326,7 +326,7 @@ A situação de cada atendimento no sistema legado (spec [#410](https://github.c
 | --- | --- | --- |
 | `ticket_id` | bigint → `tickets` | Chave primária: no máximo um lançamento por chamado |
 | `status` | legacy_launch_status | Obrigatório, padrão `pending` |
-| `legacy_number` | text | Número que o legado devolveu; único quando preenchido (`legacy_launches_number_key`) |
+| `legacy_number` | text | Número do atendimento no legado: o que o legado devolveu ao lançar, ou o informado no Lançado manualmente; único quando preenchido (`legacy_launches_number_key`) |
 | `launched_at` | timestamptz | Quando o legado confirmou |
 | `error_kind` | legacy_launch_error | Tipo do erro, quando `failed` |
 | `error_reason` | text | Motivo em português, não em branco quando preenchido |
@@ -334,6 +334,8 @@ A situação de cada atendimento no sistema legado (spec [#410](https://github.c
 | `claimed_at` | timestamptz | Reserva de quem está lançando agora; vazio quando ninguém está |
 | `claim_id` | uuid | Identificador da reserva entregue ao robô; vazio quando ninguém está |
 | `next_attempt_at` | timestamptz | Próxima tentativa automática; vazio enquanto a reserva está em curso ou quando não há mais tentativa possível |
+| `marked_by_id` | bigint → `users` | Quem marcou o Lançado manualmente; preenchido só em `manual` |
+| `marked_at` | timestamptz | Quando marcou o Lançado manualmente; preenchido só em `manual` |
 | `created_at` | timestamptz | Padrão `now()` |
 
 Restrições:
@@ -341,8 +343,12 @@ Restrições:
 - `status = 'launched'` ⇒ `legacy_number` e `launched_at` preenchidos e `error_kind` e `error_reason` vazios (`legacy_launches_launched_fields`).
 - `status = 'failed'` ⇒ `error_kind` e `error_reason` preenchidos (`legacy_launches_failed_fields`).
 - `status = 'pending'` ⇒ `error_kind` e `error_reason` vazios (`legacy_launches_pending_clear`).
+- `status = 'manual'` ⇔ `marked_by_id` e `marked_at` preenchidos (`legacy_launches_manual_fields`).
+- `status = 'manual'` ⇒ `error_kind` e `error_reason` vazios e nenhuma reserva (`legacy_launches_manual_clear`); o número é opcional e, quando informado, vale a unicidade de `legacy_number`.
 - `error_reason` preenchido ⇒ não em branco (`legacy_launches_error_reason_not_blank`).
 - `claimed_at` preenchido ⇔ `claim_id` preenchido (`legacy_launches_claim_fields`).
+
+O Lançado manualmente é a barreira que impede o reenvio: o robô nunca reserva `manual` (a fila só pega `pending` e `failed` passageiro), e o lote, a contagem do lote, o envio individual e o Tentar de novo não o pegam nem o alteram. O Andamento conta o `manual` junto com o `launched`.
 
 Índice `legacy_launches_queue_idx` em `(next_attempt_at) where status in ('pending', 'failed')` para a fila, e índice parcial `legacy_launches_claimed_idx` em `(claimed_at) where claimed_at is not null` para o ramo da reserva em curso (a vencida volta para a fila e a soltura procura só por ela).
 

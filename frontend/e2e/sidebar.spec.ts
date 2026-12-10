@@ -117,6 +117,7 @@ test('atendente vê só os itens do seu papel, sem Usuários em Configurações'
     ])
   await page.getByRole('button', { name: 'Configurações' }).click()
   await expect(page.getByRole('menuitem', { name: 'Sair' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Sistema legado' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Usuários' })).toHaveCount(0)
 })
 
@@ -136,6 +137,7 @@ test('supervisor vê também Conexão, Módulos, Assuntos e Setores, com o bread
     ])
   await page.getByRole('button', { name: 'Configurações' }).click()
   await expect(page.getByRole('menuitem', { name: 'Sair' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Sistema legado' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Usuários' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 

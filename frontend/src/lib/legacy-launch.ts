@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { closedTicketsKey } from '@/lib/closed-tickets'
 import { ticketKey } from '@/lib/conversation'
@@ -8,6 +14,7 @@ export type LegacyLaunchError = {
   protocol: string
   contact: string
   organization: string
+  closedBy: string
   reason: string
   kind: string
   attempts: number
@@ -36,27 +43,64 @@ export type LegacyLaunchSettings = {
   consecutiveFailures: number
 }
 
+export type LegacyLaunchFilterUser = { id: number; name: string; active: boolean }
+
 const legacyLaunchKey = ['legacy-launch']
 
 const statusKey = [...legacyLaunchKey, 'status']
 
-export function useLegacyLaunchStatus() {
+// withUser appends the optional filter by who closed the ticket, the one the
+// server applies on top of the profile scope.
+const withUser = (path: string, userId: number | undefined) => {
+  if (userId === undefined) {
+    return path
+  }
+  return `${path}${path.includes('?') ? '&' : '?'}userId=${userId}`
+}
+
+export function useLegacyLaunchStatus(userId: number | undefined, enabled = true) {
   return useQuery({
-    queryKey: statusKey,
-    queryFn: () => api<LegacyLaunchStatus>('/legacy-launch/status'),
+    queryKey: [...statusKey, userId ?? 'all'],
+    queryFn: () => api<LegacyLaunchStatus>(withUser('/legacy-launch/status', userId)),
+    enabled,
     refetchInterval: 5000,
     retry: false,
     placeholderData: keepPreviousData,
   })
 }
 
-const batchCountKey = (since: string) => [...legacyLaunchKey, 'batch', since]
+function invalidateLegacyLaunch(queryClient: QueryClient, ticketId: number) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+    queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
+    queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
+  ])
+}
 
-export function useLegacyLaunchBatchCount(since: string) {
+const usersKey = [...legacyLaunchKey, 'users']
+
+export function useLegacyLaunchFilterUsers(enabled: boolean) {
   return useQuery({
-    queryKey: batchCountKey(since),
-    queryFn: () => api<LegacyLaunchBatchCount>(`/legacy-launch/batch?since=${since}`),
-    enabled: since !== '',
+    queryKey: usersKey,
+    queryFn: () => api<LegacyLaunchFilterUser[]>('/legacy-launch/users'),
+    enabled,
+    retry: false,
+  })
+}
+
+const batchCountKey = (since: string, userId: number | undefined) => [
+  ...legacyLaunchKey,
+  'batch',
+  since,
+  userId ?? 'all',
+]
+
+export function useLegacyLaunchBatchCount(since: string, userId?: number, ready = true) {
+  return useQuery({
+    queryKey: batchCountKey(since, userId),
+    queryFn: () =>
+      api<LegacyLaunchBatchCount>(withUser(`/legacy-launch/batch?since=${since}`, userId)),
+    enabled: since !== '' && ready,
     retry: false,
   })
 }
@@ -64,8 +108,11 @@ export function useLegacyLaunchBatchCount(since: string) {
 export function useEnqueueLegacyLaunchBatch() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ since }: { since: string }) =>
-      api<LegacyLaunchBatchResult>('/legacy-launch/batch', { method: 'POST', body: { since } }),
+    mutationFn: ({ since, userId }: { since: string; userId?: number }) =>
+      api<LegacyLaunchBatchResult>('/legacy-launch/batch', {
+        method: 'POST',
+        body: { since, userId },
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
   })
 }
@@ -88,12 +135,28 @@ export function useRetryLegacyLaunch() {
   return useMutation({
     mutationFn: (ticketId: number) =>
       api<void>(`/legacy-launch/${ticketId}/retry`, { method: 'POST' }),
-    onSuccess: (_data, ticketId) =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
-        queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
-        queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
-      ]),
+    onSuccess: (_data, ticketId) => invalidateLegacyLaunch(queryClient, ticketId),
+  })
+}
+
+export function useMarkLegacyLaunchManual() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ ticketId, legacyNumber }: { ticketId: number; legacyNumber?: string }) =>
+      api<void>(`/legacy-launch/${ticketId}/manual`, {
+        method: 'POST',
+        body: legacyNumber === undefined ? {} : { legacyNumber },
+      }),
+    onSettled: (_data, _error, { ticketId }) => invalidateLegacyLaunch(queryClient, ticketId),
+  })
+}
+
+export function useUnmarkLegacyLaunchManual() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ticketId: number) =>
+      api<void>(`/legacy-launch/${ticketId}/manual`, { method: 'DELETE' }),
+    onSettled: (_data, _error, ticketId) => invalidateLegacyLaunch(queryClient, ticketId),
   })
 }
 
@@ -104,8 +167,8 @@ export const legacyLaunchSettingsQuery = {
   queryFn: () => api<LegacyLaunchSettings>('/legacy-launch-settings'),
 }
 
-export function useLegacyLaunchSettings() {
-  return useQuery({ ...legacyLaunchSettingsQuery, retry: false })
+export function useLegacyLaunchSettings(enabled = true) {
+  return useQuery({ ...legacyLaunchSettingsQuery, enabled, retry: false })
 }
 
 export function useUpdateLegacyLaunchSettings() {

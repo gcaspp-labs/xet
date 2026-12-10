@@ -61,6 +61,8 @@ func mergeTargetLaunch(row db.ListMergeTargetsRow) mergeTargetLaunchResponse {
 	switch row.LaunchStatus.LegacyLaunchStatus {
 	case db.LegacyLaunchStatusLaunched:
 		return mergeTargetLaunchResponse{Status: "launched", LegacyNumber: row.LegacyNumber, LaunchedAt: row.LaunchedAt}
+	case db.LegacyLaunchStatusManual:
+		return mergeTargetLaunchResponse{Status: "manual", LegacyNumber: row.LegacyNumber}
 	case db.LegacyLaunchStatusFailed:
 		return mergeTargetLaunchResponse{Status: "failed", ErrorReason: row.ErrorReason}
 	default:

@@ -244,17 +244,15 @@ function SettingsMenu({ role }: { role: Role }) {
               Usuários
             </DropdownMenuItem>
           )}
-          {role === 'admin' && (
-            <DropdownMenuItem
-              onClick={() => {
-                setOpenMobile(false)
-                navigate('/admin/legado')
-              }}
-            >
-              <Database strokeWidth={1.7} aria-hidden />
-              Sistema legado
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem
+            onClick={() => {
+              setOpenMobile(false)
+              navigate('/admin/legado')
+            }}
+          >
+            <Database strokeWidth={1.7} aria-hidden />
+            Sistema legado
+          </DropdownMenuItem>
 
           <DropdownMenuItem onClick={() => setChangingPassword(true)}>
             <KeyRound strokeWidth={1.7} aria-hidden />

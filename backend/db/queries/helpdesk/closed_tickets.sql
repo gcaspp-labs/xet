@@ -44,11 +44,12 @@ select
     c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
     t.sector_id, s.name as sector_name,
-    t.assignee_id, u.name as assignee_name,
+    t.assignee_id, u.name as assignee_name, t.closed_by_id,
     ns.id as transferred_sector_id, ns.name as transferred_sector_name,
     mt.id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
     l.status as legacy_status, l.claimed_at as legacy_claimed_at,
     l.legacy_number as legacy_number, l.launched_at as legacy_launched_at, l.error_reason as legacy_error_reason,
+    l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names,
     case
@@ -138,6 +139,7 @@ left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
 left join legacy_launches l on l.ticket_id = t.id
+left join users mb on mb.id = l.marked_by_id
 left join lateral (
     select msg.body
     from messages msg

@@ -3,6 +3,7 @@ package helpdeskhttp
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -21,7 +22,44 @@ const (
 	msgLegacyLaunchNeedsRetry    = "O lançamento está com erro. Use Tentar de novo."
 	msgLegacyLaunchWillRetry     = "O lançamento está com erro e será tentado de novo automaticamente. Se preferir, use Tentar de novo."
 	msgLegacyLaunchInProgress    = "Este chamado está sendo lançado no sistema legado agora. Tente de novo em alguns minutos."
+	msgLegacyLaunchManualRefused = "Só um atendimento Não enviado ou com Erro pode ser marcado como Lançado manualmente."
+	msgLegacyLaunchNumberTaken   = "Este número do 4R já está em outro atendimento."
+	msgLegacyLaunchNotManual     = "Este atendimento não está marcado como Lançado manualmente."
+	msgLegacyLaunchManualSet     = "Este atendimento está marcado como Lançado manualmente. Desfaça a marcação para enviá-lo."
+	msgLegacyLaunchFilterInvalid = "Filtro de usuário inválido."
+	msgLegacyLaunchOutOfScope    = "Você não tem acesso a este usuário."
 )
+
+// legacyLaunchFilterUserID reads the optional filter by the user who closed the
+// ticket, the one the screen offers to the supervisor and the administrator.
+func legacyLaunchFilterUserID(w http.ResponseWriter, raw string) (*int64, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchFilterInvalid)
+		return nil, false
+	}
+	return &id, true
+}
+
+func (h *Handler) writeLegacyLaunchError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, helpdesk.ErrForbidden) {
+		httpx.WriteError(w, http.StatusForbidden, msgLegacyLaunchOutOfScope)
+		return
+	}
+	httpx.InternalError(h.logger, w, r, err)
+}
+
+// legacyLaunchMarkedBy builds the reference to who marked the launch, used by
+// the listing and the detail screens.
+func legacyLaunchMarkedBy(id *int64, name *string) *httpx.Ref {
+	if id == nil || name == nil {
+		return nil
+	}
+	return &httpx.Ref{ID: *id, Name: *name}
+}
 
 func legacyLaunchSince(w http.ResponseWriter, raw string) (time.Time, bool) {
 	if raw == "" {
@@ -51,9 +89,13 @@ func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	count, err := h.service.CountLegacyLaunchBatch(r.Context(), since)
+	userID, ok := legacyLaunchFilterUserID(w, r.URL.Query().Get("userId"))
+	if !ok {
+		return
+	}
+	count, err := h.service.CountLegacyLaunchBatch(r.Context(), auth.CurrentUser(r.Context()), since, userID)
 	if err != nil {
-		httpx.InternalError(h.logger, w, r, err)
+		h.writeLegacyLaunchError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchPreviewResponse{Since: since.Format(time.DateOnly), Count: count})
@@ -61,7 +103,8 @@ func (h *Handler) legacyLaunchBatchPreview(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) enqueueLegacyLaunchBatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Since string `json:"since"`
+		Since  string `json:"since"`
+		UserID *int64 `json:"userId"`
 	}
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
@@ -70,9 +113,13 @@ func (h *Handler) enqueueLegacyLaunchBatch(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	created, err := h.service.EnqueueLegacyLaunchBatch(r.Context(), since)
+	if body.UserID != nil && *body.UserID <= 0 {
+		httpx.WriteError(w, http.StatusBadRequest, msgLegacyLaunchFilterInvalid)
+		return
+	}
+	created, err := h.service.EnqueueLegacyLaunchBatch(r.Context(), auth.CurrentUser(r.Context()), since, body.UserID)
 	if err != nil {
-		httpx.InternalError(h.logger, w, r, err)
+		h.writeLegacyLaunchError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, legacyLaunchBatchResponse{Since: since.Format(time.DateOnly), Created: created})
@@ -83,6 +130,7 @@ type legacyLaunchErrorResponse struct {
 	Protocol     string `json:"protocol"`
 	Contact      string `json:"contact"`
 	Organization string `json:"organization"`
+	ClosedBy     string `json:"closedBy"`
 	Reason       string `json:"reason"`
 	Kind         string `json:"kind"`
 	Attempts     int32  `json:"attempts"`
@@ -104,10 +152,33 @@ type legacyLaunchStatusResponse struct {
 	Paused              *legacyLaunchPauseResponse  `json:"paused"`
 }
 
-func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
-	overview, err := h.service.LegacyLaunchOverview(r.Context())
+type legacyLaunchFilterUserResponse struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
+func (h *Handler) legacyLaunchFilterUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := h.service.LegacyLaunchFilterUsers(r.Context(), auth.CurrentUser(r.Context()))
 	if err != nil {
-		httpx.InternalError(h.logger, w, r, err)
+		h.writeLegacyLaunchError(w, r, err)
+		return
+	}
+	out := make([]legacyLaunchFilterUserResponse, len(users))
+	for i, u := range users {
+		out[i] = legacyLaunchFilterUserResponse{ID: u.ID, Name: u.Name, Active: u.Active}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
+	userID, ok := legacyLaunchFilterUserID(w, r.URL.Query().Get("userId"))
+	if !ok {
+		return
+	}
+	overview, err := h.service.LegacyLaunchOverview(r.Context(), auth.CurrentUser(r.Context()), userID)
+	if err != nil {
+		h.writeLegacyLaunchError(w, r, err)
 		return
 	}
 	out := legacyLaunchStatusResponse{
@@ -124,6 +195,7 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 			Protocol:     item.Protocol,
 			Contact:      item.Contact,
 			Organization: item.Organization,
+			ClosedBy:     item.ClosedBy,
 			Reason:       item.Reason,
 			Kind:         item.Kind,
 			Attempts:     item.Attempts,
@@ -158,6 +230,60 @@ func (h *Handler) enqueueLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchWillRetry)
 	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
 		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchManualSet):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualSet)
+	default:
+		httpx.InternalError(h.logger, w, r, err)
+	}
+}
+
+func (h *Handler) markLegacyLaunchManual(w http.ResponseWriter, r *http.Request) {
+	ticketID, ok := urlTicketID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		LegacyNumber *string `json:"legacyNumber"`
+	}
+	if r.ContentLength != 0 && !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	switch err := h.service.MarkLegacyLaunchManual(r.Context(), auth.CurrentUser(r.Context()), ticketID, body.LegacyNumber); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotLaunchable):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNotLaunchable)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchInProgress):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchInProgress)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchManualRefused):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualRefused)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchManualSet):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchManualSet)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNumberTaken):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNumberTaken)
+	default:
+		httpx.InternalError(h.logger, w, r, err)
+	}
+}
+
+func (h *Handler) unmarkLegacyLaunchManual(w http.ResponseWriter, r *http.Request) {
+	ticketID, ok := urlTicketID(w, r)
+	if !ok {
+		return
+	}
+	switch err := h.service.UnmarkLegacyLaunchManual(r.Context(), auth.CurrentUser(r.Context()), ticketID); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, helpdesk.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "Chamado não encontrado.")
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, msgSectorForbidden)
+	case errors.Is(err, helpdesk.ErrLegacyLaunchNotManual):
+		httpx.WriteError(w, http.StatusConflict, msgLegacyLaunchNotManual)
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}

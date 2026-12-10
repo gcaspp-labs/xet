@@ -430,10 +430,13 @@ test('atendente não acessa a administração', async ({ page, baseURL }) => {
   for (const name of ['Módulos', 'Setores', 'Usuários']) {
     await expect(page.getByRole('link', { name })).toHaveCount(0)
   }
-  for (const path of ['/modulos', '/admin/setores', '/admin/usuarios', '/admin/legado']) {
+  for (const path of ['/modulos', '/admin/setores', '/admin/usuarios']) {
     await page.goto(path)
     await expect(page).toHaveURL(/\/chamados$/)
   }
+  // O Sistema legado passa a ser dos três perfis (spec #765).
+  await page.goto('/admin/legado')
+  await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
 
   expect((await page.request.get('/api/users')).status()).toBe(403)
   expect((await page.request.post('/api/sectors', { data: { name: 'X' } })).status()).toBe(403)

@@ -67,10 +67,12 @@ export type TicketDetail = {
 }
 
 export type LegacyLaunch = {
-  status: 'pending' | 'launched' | 'failed'
+  status: 'pending' | 'launched' | 'failed' | 'manual'
   legacyNumber: string | null
   launchedAt: string | null
   errorReason: string | null
+  markedBy: { id: number; name: string } | null
+  markedAt: string | null
 }
 
 export type PendingChoice = {
@@ -82,7 +84,7 @@ export type PendingChoice = {
 }
 
 export type MergeTargetLaunch = {
-  status: 'launched' | 'pending' | 'failed' | 'sending' | 'none'
+  status: 'launched' | 'manual' | 'pending' | 'failed' | 'sending' | 'none'
   legacyNumber: string | null
   launchedAt: string | null
   errorReason: string | null

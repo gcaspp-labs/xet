@@ -14,13 +14,15 @@ export type TicketChannel = 'whatsapp' | 'phone'
 type Ref = { id: number; name: string }
 
 export type LegacyLaunchRowState =
-  'notSent' | 'queued' | 'sending' | 'launched' | 'failed' | 'notApplicable'
+  'notSent' | 'queued' | 'sending' | 'launched' | 'manual' | 'failed' | 'notApplicable'
 
 export type ClosedTicketLegacyLaunch = {
   state: LegacyLaunchRowState
   legacyNumber: string | null
   launchedAt: string | null
   errorReason: string | null
+  markedBy: { id: number; name: string } | null
+  markedAt: string | null
 }
 
 export type ClosedTicket = {

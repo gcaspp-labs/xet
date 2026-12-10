@@ -360,6 +360,29 @@ test('cada destino mostra a situação do lançamento, de Lançado a Sem lançam
   await expect(sheet).toContainText('Sem lançamento')
 })
 
+test('o destino lançado manualmente não aparece como A lançar', async ({ page, baseURL }) => {
+  const seed = await seedClosedTargets(baseURL!)
+  const manual = targetJSON(seed, seed.secondClosed, 'Lançado à mão no 4R', {
+    status: 'manual',
+    legacyNumber: '005100',
+  })
+  await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
+    route.fulfill({ json: [manual] }),
+  )
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto(`/chamados/${seed.newTicket.id}`)
+  await openMergeSheet(page)
+
+  const sheet = sheetOf(page)
+  await expect(sheet).toContainText('Lançado manualmente')
+  await expect(sheet).not.toContainText('A lançar')
+  await sheet.getByRole('button', { name: 'Continuar' }).click()
+  await expect(sheet).toContainText('nº 005100')
+  await sheet.getByRole('button', { name: 'Editar resolução' }).click()
+  await expect(sheet).toContainText('A edição não é reenviada ao 4R.')
+})
+
 test('destino sendo enviado ao 4R: o aviso aparece e a confirmação fica desabilitada', async ({
   page,
   baseURL,

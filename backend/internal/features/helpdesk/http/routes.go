@@ -36,11 +36,14 @@ func (h *Handler) Routes(r chi.Router) {
 	})
 
 	r.Route("/legacy-launch", func(r chi.Router) {
-		r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/batch", h.legacyLaunchBatchPreview)
-		r.With(auth.RequireRole(db.UserRoleAdmin)).Post("/batch", h.enqueueLegacyLaunchBatch)
-		r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/status", h.legacyLaunchStatus)
+		r.Get("/batch", h.legacyLaunchBatchPreview)
+		r.Post("/batch", h.enqueueLegacyLaunchBatch)
+		r.Get("/status", h.legacyLaunchStatus)
+		r.With(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin)).Get("/users", h.legacyLaunchFilterUsers)
 		r.With(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin)).Post("/{ticketID}/retry", h.retryLegacyLaunch)
 		r.With(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin)).Post("/{ticketID}/enqueue", h.enqueueLegacyLaunch)
+		r.Post("/{ticketID}/manual", h.markLegacyLaunchManual)
+		r.Delete("/{ticketID}/manual", h.unmarkLegacyLaunchManual)
 	})
 	r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/legacy-launch-settings", h.getLegacyLaunchSettings)
 	r.With(auth.RequireRole(db.UserRoleAdmin)).Put("/legacy-launch-settings", h.updateLegacyLaunchSettings)

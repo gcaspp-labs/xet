@@ -126,9 +126,9 @@ await journey('lancamento-em-lote', async (t) => {
     await t.shot(page, 'erro-de-cadastro')
   })
 
-  await t.step('Tentar de novo devolve o chamado para A lançar', async () => {
+  await t.step('Tentar de novo devolve o chamado para Na fila', async () => {
     await page.getByRole('button', { name: `Tentar de novo o protocolo ${protocol}` }).click()
-    await expect(page.getByText('Chamado de volta para A lançar')).toBeVisible()
+    await expect(page.getByText('Chamado de volta para Na fila')).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(protocol) })).toHaveCount(0)
     await t.shot(page, 'depois-do-tentar-de-novo')
   })

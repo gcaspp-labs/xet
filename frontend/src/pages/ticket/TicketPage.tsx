@@ -52,7 +52,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useParams } from 'react-router'
 import { AudioPlayer } from '@/components/AudioPlayer'
-import { ContactCards } from '@/components/ContactCards'
+import { ContactCards, type ContactCardActions } from '@/components/ContactCards'
 import { LinkPreviewCard } from '@/components/LinkPreviewCard'
 import { EmojiPicker } from '@/components/EmojiPicker'
 import { DeleteMessageDialog, MessageMenu } from '@/components/MessageActions'
@@ -126,7 +126,7 @@ import {
 } from '@/lib/format'
 import { ApiError, isNotFound } from '@/lib/api'
 import { useRetryLegacyLaunch } from '@/lib/legacy-launch'
-import { canCorrect, canResumePending, conducts } from '@/lib/permissions'
+import { canCorrect, canResumePending, conducts, worksIn } from '@/lib/permissions'
 import { clearDraft, readDraft, saveDraft } from '@/lib/message-draft'
 import { type Recording, useVoiceRecorder } from '@/lib/recorder'
 import {
@@ -540,11 +540,7 @@ function StatusFooter({ state, label }: { state: OutboxState; label: string }) {
         data-slot="message-status"
         className={cn(
           'col-start-1 row-start-1',
-          state === 'failed'
-            ? 'text-danger'
-            : state === 'sent'
-              ? 'text-primary-foreground'
-              : 'text-ink-soft',
+          state === 'failed' ? 'text-danger' : 'text-primary-foreground',
         )}
       >
         · {label}
@@ -640,6 +636,7 @@ function MessageBubble({
   modern = false,
   localSrc,
   local = false,
+  contactCardActions,
 }: {
   message: Message
   canRetry: boolean
@@ -657,12 +654,13 @@ function MessageBubble({
   modern?: boolean
   localSrc?: string
   local?: boolean
+  contactCardActions?: ContactCardActions
 }) {
   const outbound = message.direction === 'outbound'
   const status = message.status && outbound ? messageStatusLabels[message.status] : null
   const state = outbound && message.status ? outboxStates[message.status] : null
   const modernOutbound = modern && outbound && state !== null
-  const onPrimary = modernOutbound && state === 'sent'
+  const onPrimary = modernOutbound && state !== 'failed'
   const retryable =
     modernOutbound && state === 'failed' && !message.deletion && message.origin === 'agent'
   const failureTooltip = useTouchTooltip()
@@ -715,9 +713,7 @@ function MessageBubble({
                     'rounded-br-(--radius-6)',
                     state === 'failed'
                       ? 'border-danger bg-danger-soft text-ink'
-                      : state === 'sending'
-                        ? 'border-primary bg-accent-soft text-ink'
-                        : 'border-primary bg-primary text-primary-foreground',
+                      : 'border-primary bg-primary text-primary-foreground',
                   )
                 : 'rounded-bl-(--radius-6) border-line bg-card'
               : outbound
@@ -760,7 +756,11 @@ function MessageBubble({
             <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
           ) : message.type === 'contact' ? (
             message.contactCards && message.contactCards.length > 0 ? (
-              <ContactCards cards={message.contactCards} outbound={outbound} />
+              <ContactCards
+                cards={message.contactCards}
+                outbound={outbound}
+                actions={contactCardActions}
+              />
             ) : (
               <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
             )
@@ -1248,6 +1248,10 @@ export function ConversationCard({
   const transcribe = useTranscribeMessage(ticket.id)
   const list = useRef<HTMLDivElement>(null)
   const canReply = conducts(ticket, user)
+  const contactCardActions = useMemo<ContactCardActions>(
+    () => ({ sectorId: ticket.sector.id, canStart: worksIn(ticket, user) }),
+    [ticket, user],
+  )
   const pendings = ticket.pendingTickets ?? []
   const showPendingNotice =
     (ticket.status === 'in_progress' || ticket.status === 'queued') && pendings.length > 0
@@ -1605,6 +1609,7 @@ export function ConversationCard({
                       localSrc={local.url}
                       local
                       hideDeleted
+                      contactCardActions={contactCardActions}
                     />
                   )
                 }
@@ -1633,6 +1638,7 @@ export function ConversationCard({
                     onTranscribe={() => transcribe.mutate(item.message.id)}
                     transcribing={transcribe.isPending && transcribe.variables === item.message.id}
                     hideDeleted
+                    contactCardActions={contactCardActions}
                   />
                 )
               })}
@@ -1819,25 +1825,58 @@ function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) 
 
 const launchBand: Record<
   LegacyLaunch['status'],
-  { label: string; tone: 'success' | 'danger' | 'neutral'; icon: LucideIcon; band: string }
+  {
+    label: string
+    tone: 'success' | 'danger' | 'neutral'
+    icon: LucideIcon
+    band: string
+    caption: (launch: LegacyLaunch) => ReactNode
+  }
 > = {
   failed: {
     label: 'Erro',
     tone: 'danger',
     icon: CircleAlert,
     band: 'bg-danger-soft text-danger',
+    caption: (launch) => launch.errorReason ?? 'O lançamento falhou. Tente de novo.',
   },
   launched: {
     label: 'Lançado',
     tone: 'success',
     icon: CircleCheck,
     band: 'bg-success-soft text-success',
+    caption: (launch) => (
+      <>
+        nº <span className="mono-num">{launch.legacyNumber}</span> em{' '}
+        <span className="mono-num">
+          {launch.launchedAt ? formatDateTime(launch.launchedAt) : '—'}
+        </span>
+      </>
+    ),
+  },
+  manual: {
+    label: 'Lançado manualmente',
+    tone: 'success',
+    icon: CircleCheck,
+    band: 'bg-success-soft text-success',
+    caption: (launch) => (
+      <>
+        {launch.legacyNumber && (
+          <>
+            nº <span className="mono-num">{launch.legacyNumber}</span> ·{' '}
+          </>
+        )}
+        Marcado por {launch.markedBy?.name ?? '—'} em{' '}
+        <span className="mono-num">{launch.markedAt ? formatDateTime(launch.markedAt) : '—'}</span>
+      </>
+    ),
   },
   pending: {
-    label: 'A lançar',
+    label: 'Na fila',
     tone: 'neutral',
     icon: Clock,
     band: 'bg-surface-2 text-foreground',
+    caption: () => 'Aguardando o lançamento.',
   },
 }
 
@@ -1845,7 +1884,6 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
   const retry = useRetryLegacyLaunch()
   const [notice, setNotice] = useState<string | null>(null)
   const failed = launch.status === 'failed'
-  const launched = launch.status === 'launched'
   const band = launchBand[launch.status]
   const Icon = band.icon
 
@@ -1869,20 +1907,7 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
           <p className="body-strong flex flex-wrap items-center gap-2">
             Lançamento no 4R <Badge tone={band.tone}>{band.label}</Badge>
           </p>
-          <p className="caption break-words">
-            {launched ? (
-              <>
-                nº <span className="mono-num">{launch.legacyNumber}</span> em{' '}
-                <span className="mono-num">
-                  {launch.launchedAt ? formatDateTime(launch.launchedAt) : '—'}
-                </span>
-              </>
-            ) : failed ? (
-              (launch.errorReason ?? 'O lançamento falhou. Tente de novo.')
-            ) : (
-              'Aguardando o lançamento.'
-            )}
-          </p>
+          <p className="caption break-words">{band.caption(launch)}</p>
         </div>
       </div>
       {failed && (

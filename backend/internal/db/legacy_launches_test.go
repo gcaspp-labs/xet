@@ -569,7 +569,9 @@ func TestLegacyLaunchQueueAndReads(t *testing.T) {
 		t.Fatalf("counts by status = %v", byStatus)
 	}
 
-	failed, err := q.ListFailedLegacyLaunches(ctx)
+	failed, err := q.ListFailedLegacyLaunches(ctx, db.ListFailedLegacyLaunchesParams{
+		ClosedByID: nil, SectorID: nil,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

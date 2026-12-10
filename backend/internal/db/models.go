@@ -216,6 +216,7 @@ const (
 	LegacyLaunchStatusPending  LegacyLaunchStatus = "pending"
 	LegacyLaunchStatusLaunched LegacyLaunchStatus = "launched"
 	LegacyLaunchStatusFailed   LegacyLaunchStatus = "failed"
+	LegacyLaunchStatusManual   LegacyLaunchStatus = "manual"
 )
 
 func (e *LegacyLaunchStatus) Scan(src interface{}) error {
@@ -257,7 +258,8 @@ func (e LegacyLaunchStatus) Valid() bool {
 	switch e {
 	case LegacyLaunchStatusPending,
 		LegacyLaunchStatusLaunched,
-		LegacyLaunchStatusFailed:
+		LegacyLaunchStatusFailed,
+		LegacyLaunchStatusManual:
 		return true
 	}
 	return false
@@ -268,6 +270,7 @@ func AllLegacyLaunchStatusValues() []LegacyLaunchStatus {
 		LegacyLaunchStatusPending,
 		LegacyLaunchStatusLaunched,
 		LegacyLaunchStatusFailed,
+		LegacyLaunchStatusManual,
 	}
 }
 
@@ -1135,6 +1138,8 @@ type LegacyLaunch struct {
 	ClaimID       pgtype.UUID
 	NextAttemptAt *time.Time
 	CreatedAt     time.Time
+	MarkedByID    *int64
+	MarkedAt      *time.Time
 }
 
 type LegacyLaunchSetting struct {
