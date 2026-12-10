@@ -1846,7 +1846,7 @@ const launchBand: Record<
     band: 'bg-success-soft text-success',
   },
   pending: {
-    label: 'A lançar',
+    label: 'Na fila',
     tone: 'neutral',
     icon: Clock,
     band: 'bg-surface-2 text-foreground',
