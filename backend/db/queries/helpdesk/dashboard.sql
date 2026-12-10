@@ -17,17 +17,7 @@ from (
     select
         t.created_by_id,
         coalesce(t.created_by_id, ticket_first_assignment(t.id)) as started_by,
-        t.previous_ticket_id is not null or (t.created_by_id is null
-            and coalesce(
-                (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
-                (select m.origin
-                 from audit_logs a
-                 cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
-                 join messages m on m.id = mid.id::bigint
-                 where a.ticket_id = t.id and a.action = 'ticket_merged'
-                 order by m.id
-                 limit 1)
-            ) is distinct from 'phone') as came_in
+        ticket_came_in(t.id) as came_in
     from tickets t
     where t.arrived_at >= @period_start::timestamptz and t.arrived_at < @period_end::timestamptz
       and t.channel <> 'phone'
@@ -42,17 +32,7 @@ select
 from tickets t
 where t.assigned_at >= @period_start::timestamptz and t.assigned_at < @period_end::timestamptz
   and t.channel <> 'phone'
-  and (t.previous_ticket_id is not null or (t.created_by_id is null
-      and coalesce(
-          (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
-          (select m.origin
-           from audit_logs a
-           cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
-           join messages m on m.id = mid.id::bigint
-           where a.ticket_id = t.id and a.action = 'ticket_merged'
-           order by m.id
-           limit 1)
-      ) is distinct from 'phone'))
+  and ticket_came_in(t.id)
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
   and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id));
 
@@ -197,17 +177,7 @@ select
 from (
     select
         t.arrived_at,
-        t.previous_ticket_id is not null or (t.created_by_id is null
-            and coalesce(
-                (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
-                (select m.origin
-                 from audit_logs a
-                 cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
-                 join messages m on m.id = mid.id::bigint
-                 where a.ticket_id = t.id and a.action = 'ticket_merged'
-                 order by m.id
-                 limit 1)
-            ) is distinct from 'phone') as came_in
+        ticket_came_in(t.id) as came_in
     from tickets t
     where t.arrived_at >= @period_start::timestamptz and t.arrived_at < @period_end::timestamptz
       and t.channel <> 'phone'
