@@ -717,15 +717,15 @@ export default function LegacyLaunchPage() {
   }, [askedUser, filterUsers.data, update])
 
   const errors = status.data?.errors
-  const listed = (refusal: LegacyLaunchRefusal | undefined) =>
+  const stillInErrors = (refusal: LegacyLaunchRefusal | undefined) =>
     refusal !== undefined &&
     (errors === undefined || errors.some((item) => item.ticketId === refusal.ticketId))
   const retryRefusal: LegacyLaunchRefusal | undefined =
     retry.isError && retry.variables !== undefined && retry.error !== null
       ? { ticketId: retry.variables, message: retry.error.message }
       : undefined
-  const retryError = listed(retryRefusal) ? retryRefusal : undefined
-  const manualError = listed(manualRefusal) ? manualRefusal : undefined
+  const visibleRetryRefusal = stillInErrors(retryRefusal) ? retryRefusal : undefined
+  const visibleManualRefusal = stillInErrors(manualRefusal) ? manualRefusal : undefined
 
   const chosenName = filterUsers.data?.find((item) => item.id === chosenUser)?.name
   const scope = isAttendant
@@ -743,6 +743,11 @@ export default function LegacyLaunchPage() {
     })
   }
 
+  const clearRefusals = () => {
+    retry.reset()
+    setManualRefusal(undefined)
+  }
+
   const upload = () => {
     enqueue.mutate(
       { since, userId: chosenUser },
@@ -754,11 +759,6 @@ export default function LegacyLaunchPage() {
         },
       },
     )
-  }
-
-  const clearRefusals = () => {
-    retry.reset()
-    setManualRefusal(undefined)
   }
 
   const retryLaunch = (ticketId: number) => {
@@ -880,16 +880,16 @@ export default function LegacyLaunchPage() {
             </div>
           </CardContent>
         </Card>
-        {retryError && (
+        {visibleRetryRefusal && (
           <Alert variant="warning">
             <TriangleAlert strokeWidth={1.7} aria-hidden />
-            <AlertDescription>{retryError.message}</AlertDescription>
+            <AlertDescription>{visibleRetryRefusal.message}</AlertDescription>
           </Alert>
         )}
-        {manualError && (
+        {visibleManualRefusal && (
           <Alert variant="warning">
             <TriangleAlert strokeWidth={1.7} aria-hidden />
-            <AlertDescription>{manualError.message}</AlertDescription>
+            <AlertDescription>{visibleManualRefusal.message}</AlertDescription>
           </Alert>
         )}
         <ErrorsCard
