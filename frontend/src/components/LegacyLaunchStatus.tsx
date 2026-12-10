@@ -1,4 +1,4 @@
-import { CircleAlert, ListPlus, RotateCcw, Undo2 } from 'lucide-react'
+import { CircleAlert, CircleCheck, ListPlus, RotateCcw, Undo2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -275,7 +275,7 @@ export function LegacyLaunchStatus({
               setDialog('mark')
             }}
           >
-            <ListPlus strokeWidth={1.7} aria-hidden />
+            <CircleCheck strokeWidth={1.7} aria-hidden />
             Lançado manualmente
           </Button>
         )}
