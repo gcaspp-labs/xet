@@ -394,7 +394,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     await t.shot(adminPage, 'admin-coluna')
   })
 
-  const agentPage = await t.signIn(sector.agents[0])
+  const agentPage = await t.signIn(sector.agents[0], { viewport: { width: 1620, height: 1000 } })
 
   await t.step(
     'Atendente vê a coluna só nos chamados que ele encerrou, com a ação Lançado manualmente',
@@ -422,6 +422,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
         nameOf('extraNotSent'),
       )
       const manualCard = cardOf(agentPage, 'extraNotSent')
+      await manualCard.scrollIntoViewIfNeeded()
       await expect(manualCard).toContainText('No legado')
       await expect(manualCard).toContainText('Lançado manualmente')
       await expect(manualCard.getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
