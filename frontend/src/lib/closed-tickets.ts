@@ -168,18 +168,7 @@ export function useClosedTicketsFilter() {
       next.set('legacyStatus', legacyStatus.join(','))
     }
     return next
-  }, [
-    query,
-    period,
-    from,
-    to,
-    sectorId,
-    channel,
-    assigneeId,
-    module,
-    subject,
-    legacyStatus,
-  ])
+  }, [query, period, from, to, sectorId, channel, assigneeId, module, subject, legacyStatus])
 
   return {
     isAdmin,
