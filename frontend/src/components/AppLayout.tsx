@@ -69,7 +69,12 @@ import { type Theme, useTheme } from '@/lib/theme'
 type NavItem = { to: string; label: string; icon: LucideIcon; roles: Role[] }
 
 const homeItems: NavItem[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['supervisor', 'admin'] },
+  {
+    to: '/dashboard',
+    label: 'Dashboard',
+    icon: LayoutDashboard,
+    roles: ['agent', 'supervisor', 'admin'],
+  },
 ]
 
 const helpdeskItems: NavItem[] = [

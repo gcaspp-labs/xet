@@ -159,10 +159,13 @@ where t.status = 'pending'
 select
     t.id, t.protocol, t.pending_reason, t.pending_at,
     t.contact_id, c.name as contact_name,
+    o.name as organization_name, m.name as municipality_name,
     t.sector_id, s.name as sector_name
 from tickets t
 join contacts c on c.id = t.contact_id
 join sectors s on s.id = t.sector_id
+left join organizations o on o.id = t.organization_id
+left join municipalities m on m.id = o.municipality_id
 where t.status = 'pending'
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
 order by t.pending_at, t.id

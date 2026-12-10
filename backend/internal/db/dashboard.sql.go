@@ -548,10 +548,13 @@ const listDashboardPendingTickets = `-- name: ListDashboardPendingTickets :many
 select
     t.id, t.protocol, t.pending_reason, t.pending_at,
     t.contact_id, c.name as contact_name,
+    o.name as organization_name, m.name as municipality_name,
     t.sector_id, s.name as sector_name
 from tickets t
 join contacts c on c.id = t.contact_id
 join sectors s on s.id = t.sector_id
+left join organizations o on o.id = t.organization_id
+left join municipalities m on m.id = o.municipality_id
 where t.status = 'pending'
   and ($1::bigint is null or t.sector_id = $1)
 order by t.pending_at, t.id
@@ -559,14 +562,16 @@ limit 10
 `
 
 type ListDashboardPendingTicketsRow struct {
-	ID            int64
-	Protocol      string
-	PendingReason *string
-	PendingAt     *time.Time
-	ContactID     int64
-	ContactName   string
-	SectorID      int64
-	SectorName    string
+	ID               int64
+	Protocol         string
+	PendingReason    *string
+	PendingAt        *time.Time
+	ContactID        int64
+	ContactName      string
+	OrganizationName *string
+	MunicipalityName *string
+	SectorID         int64
+	SectorName       string
 }
 
 func (q *Queries) ListDashboardPendingTickets(ctx context.Context, sectorID *int64) ([]ListDashboardPendingTicketsRow, error) {
@@ -585,6 +590,8 @@ func (q *Queries) ListDashboardPendingTickets(ctx context.Context, sectorID *int
 			&i.PendingAt,
 			&i.ContactID,
 			&i.ContactName,
+			&i.OrganizationName,
+			&i.MunicipalityName,
 			&i.SectorID,
 			&i.SectorName,
 		); err != nil {

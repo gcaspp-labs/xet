@@ -12,7 +12,7 @@ await journey('message-revisions', async (t) => {
   const original = await t.step('Mensagem do cliente chega à fila', () =>
     phone.receive(maria, 'Preciso do balancete de setembro'),
   )
-  const page = await t.signIn(agent)
+  const page = await t.openChamados(await t.signIn(agent))
   const queue = panelOf(page)
   const conversation = conversationOf(page)
   const received = conversation.getByRole('listitem', {

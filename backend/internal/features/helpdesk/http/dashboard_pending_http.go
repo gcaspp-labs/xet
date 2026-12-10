@@ -16,12 +16,14 @@ type dashboardPendingContact struct {
 }
 
 type dashboardPendingTicketResponse struct {
-	ID        int64                   `json:"id"`
-	Protocol  string                  `json:"protocol"`
-	Contact   dashboardPendingContact `json:"contact"`
-	Reason    *string                 `json:"reason"`
-	PendingAt *time.Time              `json:"pendingAt"`
-	Sector    httpx.Ref               `json:"sector"`
+	ID               int64                   `json:"id"`
+	Protocol         string                  `json:"protocol"`
+	Contact          dashboardPendingContact `json:"contact"`
+	Reason           *string                 `json:"reason"`
+	PendingAt        *time.Time              `json:"pendingAt"`
+	OrganizationName *string                 `json:"organizationName"`
+	MunicipalityName *string                 `json:"municipalityName"`
+	Sector           httpx.Ref               `json:"sector"`
 }
 
 func (h *Handler) dashboardPending(w http.ResponseWriter, r *http.Request) {
@@ -54,10 +56,12 @@ func (h *Handler) dashboardPending(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		out.Tickets = append(out.Tickets, dashboardPendingTicketResponse{
 			ID: row.ID, Protocol: row.Protocol,
-			Contact:   dashboardPendingContact{ID: row.ContactID, Name: row.ContactName},
-			Reason:    row.PendingReason,
-			PendingAt: row.PendingAt,
-			Sector:    httpx.Ref{ID: row.SectorID, Name: row.SectorName},
+			Contact:          dashboardPendingContact{ID: row.ContactID, Name: row.ContactName},
+			Reason:           row.PendingReason,
+			PendingAt:        row.PendingAt,
+			OrganizationName: row.OrganizationName,
+			MunicipalityName: row.MunicipalityName,
+			Sector:           httpx.Ref{ID: row.SectorID, Name: row.SectorName},
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)

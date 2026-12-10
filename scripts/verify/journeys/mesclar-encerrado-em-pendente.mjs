@@ -39,7 +39,7 @@ await journey('mesclar-encerrado-em-pendente', async (t) => {
   )
   const agent = sector.agents[0]
 
-  const page = await t.signIn(agent)
+  const page = await t.openChamados(await t.signIn(agent))
 
   const pending = await t.step(
     'Atendente assume o chamado A e o coloca como pendente, com motivo',
