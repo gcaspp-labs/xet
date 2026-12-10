@@ -291,6 +291,88 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
   await expect(page).not.toHaveURL(/[?&]pagina=/)
 })
 
+test('o aviso de recusa some quando o chamado sai da lista ou outra ação dá certo', async ({
+  page,
+}) => {
+  let errors = [fakeLaunchError(1), fakeLaunchError(2)]
+  let statusCalls = 0
+  const status = () => ({
+    launched: 0,
+    failed: errors.length,
+    pending: 0,
+    waitingRetry: 0,
+    waitingRetryAttempt: 0,
+    errors,
+    paused: null,
+  })
+  await page.route('**/api/legacy-launch/status', (route) => {
+    statusCalls++
+    return route.fulfill({ json: status() })
+  })
+  await page.route('**/api/legacy-launch/*/retry', async (route) => {
+    const ticketId = Number(new URL(route.request().url()).pathname.split('/').at(-2))
+    if (ticketId === 1) {
+      await route.fulfill({
+        status: 409,
+        json: {
+          error:
+            'O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado.',
+        },
+      })
+      return
+    }
+    errors = errors.filter((item) => item.ticketId !== ticketId)
+    await route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/legacy-launch/*/manual', async (route) => {
+    const ticketId = Number(new URL(route.request().url()).pathname.split('/').at(-2))
+    if (ticketId === 1) {
+      await route.fulfill({ status: 409, json: { error: 'O chamado já está lançado no legado.' } })
+      return
+    }
+    errors = errors.filter((item) => item.ticketId !== ticketId)
+    await route.fulfill({ status: 204 })
+  })
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/legado')
+  const row = (n: number) => page.getByRole('row', { name: new RegExp(`Contato ${n}\\b`) })
+  await expect(row(1)).toBeVisible()
+  await expect(row(2)).toBeVisible()
+
+  // A recusa do Tentar de novo fica na tela enquanto o chamado continua na lista, mesmo
+  // com a atualização automática do andamento.
+  await page.getByRole('button', { name: 'Tentar de novo o protocolo 2026120300001' }).click()
+  const pauseRefusal = page
+    .getByRole('alert')
+    .filter({ hasText: 'O lançamento está pausado por falhas seguidas.' })
+  await expect(pauseRefusal).toBeVisible()
+  const callsAfterRefusal = statusCalls
+  await expect.poll(() => statusCalls, { timeout: 10_000 }).toBeGreaterThan(callsAfterRefusal)
+  await expect(pauseRefusal).toBeVisible()
+
+  // Outra ação que dá certo limpa o aviso, sem esperar o chamado sair da lista.
+  await page.getByRole('button', { name: 'Lançado manualmente o protocolo 2026120300002' }).click()
+  const otherDialog = page.getByRole('dialog', { name: 'Lançado manualmente' })
+  await otherDialog.getByRole('button', { name: 'Marcar como lançado' }).click()
+  await expect(page.getByText('Chamado marcado como Lançado manualmente')).toBeVisible()
+  await expect(pauseRefusal).toHaveCount(0)
+  await expect(row(1)).toBeVisible()
+
+  // A recusa do Lançado manualmente some quando o chamado sai da lista de erros.
+  await page.getByRole('button', { name: 'Lançado manualmente o protocolo 2026120300001' }).click()
+  const manualDialog = page.getByRole('dialog', { name: 'Lançado manualmente' })
+  await manualDialog.getByRole('button', { name: 'Marcar como lançado' }).click()
+  const manualRefusal = page
+    .getByRole('alert')
+    .filter({ hasText: 'O chamado já está lançado no legado.' })
+  await expect(manualRefusal).toBeVisible()
+
+  errors = []
+  await expect(manualRefusal).toHaveCount(0, { timeout: 15_000 })
+  await expect(row(1)).toHaveCount(0)
+})
+
 test('a página pedida no endereço se mantém quando a primeira consulta falha', async ({ page }) => {
   const errors = Array.from({ length: 11 }, (_, index) => fakeLaunchError(index + 1))
   let statusCalls = 0
