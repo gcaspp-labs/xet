@@ -76,34 +76,20 @@ func (s *Service) DashboardGraphs(ctx context.Context, actor auth.User, filter D
 		return graphs, nil
 	}
 
-	start, end := filter.From, filter.To.AddDate(0, 0, 1)
-	arrivals, err := s.q.DashboardVolumeArrivals(ctx, db.DashboardVolumeArrivalsParams{
-		Zone: protocolZone.String(), Unit: string(unit),
-		PeriodStart: start, PeriodEnd: end,
-		SectorID: filter.SectorID, OrganizationID: filter.OrganizationID,
-	})
+	scope := dashboardScopeOf(filter)
+	arrivals, err := s.q.DashboardVolumeArrivals(ctx, scope.volumeArrivals(unit))
 	if err != nil {
 		return DashboardGraphs{}, fmt.Errorf("dashboard volume arrivals: %w", err)
 	}
-	closures, err := s.q.DashboardVolumeClosures(ctx, db.DashboardVolumeClosuresParams{
-		Zone: protocolZone.String(), Unit: string(unit),
-		PeriodStart: start, PeriodEnd: end,
-		SectorID: filter.SectorID, OrganizationID: filter.OrganizationID,
-	})
+	closures, err := s.q.DashboardVolumeClosures(ctx, scope.volumeClosures(unit))
 	if err != nil {
 		return DashboardGraphs{}, fmt.Errorf("dashboard volume closures: %w", err)
 	}
-	assignees, err := s.q.DashboardByAssignee(ctx, db.DashboardByAssigneeParams{
-		PeriodStart: start, PeriodEnd: end,
-		SectorID: filter.SectorID, OrganizationID: filter.OrganizationID,
-	})
+	assignees, err := s.q.DashboardByAssignee(ctx, scope.byAssignee())
 	if err != nil {
 		return DashboardGraphs{}, fmt.Errorf("dashboard by assignee: %w", err)
 	}
-	unfinished, err := s.q.DashboardUnfinished(ctx, db.DashboardUnfinishedParams{
-		PeriodStart: start, PeriodEnd: end,
-		SectorID: filter.SectorID, OrganizationID: filter.OrganizationID,
-	})
+	unfinished, err := s.q.DashboardUnfinished(ctx, scope.unfinished())
 	if err != nil {
 		return DashboardGraphs{}, fmt.Errorf("dashboard unfinished: %w", err)
 	}
