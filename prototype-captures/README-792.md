@@ -6,6 +6,11 @@ atendente acima da tabela por atendente, dentro da seção "No período", para s
 administrador, com os estados vazio e "Não se aplica ao filtro". Não cobre a tela do atendente
 (é a #793). O gráfico Espera por hora saiu na rodada 5 e não está mais aqui.
 
+**Versão aprovada por Laboratório em 10/12/2026:** um painel só, com os gráficos empilhados —
+Volume na largura toda em cima, divisor, o anel embaixo com a legenda em duas colunas. O
+protótipo ficou só com ela; as versões A (dois cartões lado a lado) e C (painel com abas) foram
+descartadas.
+
 ## Como abrir
 
 ```bash
@@ -13,29 +18,20 @@ cd frontend
 npm run dev -- --port 5473
 ```
 
-`http://localhost:5473/?prototype=792` — a barra do rodapé troca a versão (A/B/C), o período,
-o estado, o perfil, o tema e o tamanho do texto. Parâmetros diretos:
+`http://localhost:5473/?prototype=792` — a barra do rodapé troca o período, o estado, o perfil,
+o tema e o tamanho do texto. Parâmetros diretos:
 
-`?prototype=792&variant=A|B|C&periodo=hoje|7d|30d&estado=normal|filtro|vazio&perfil=admin|supervisor&tema=claro|escuro&texto=normal|maior&aba=volume|atendentes&captura=1`
+`?prototype=792&periodo=hoje|7d|30d&estado=normal|filtro|vazio&perfil=admin|supervisor&tema=claro|escuro&texto=normal|maior&captura=1`
 
 `captura=1` esconde a barra de controle. As capturas de computador usam 1440 de largura; as de
 celular, 390, porque o aceite da #792 pede a tela legível no celular, inclusive com o texto
 "Maior" (esta é a exceção à regra de captura só no computador).
 
-## As três versões
+## Desenho aprovado
 
-- **A · dois cartões lado a lado** — Volume num cartão e o anel noutro, lado a lado no
-  computador. Compacta (cerca de 380px de altura), mas o Volume de 30 dias fica com ~570px e
-  cada dia com ~17px.
-- **B · um painel, gráficos empilhados** — um cartão só: Volume na largura toda em cima, divisor,
-  o anel embaixo com a legenda em duas colunas. É a recomendada: os 30 dias ficam folgados
-  (30 pares de barras em 1.120px), a legenda do anel cabe em duas colunas sem apertar o nome, e
-  a seção "No período" continua um painel só, como hoje. Custa ~510px de altura a mais.
-- **C · um painel com abas** — um gráfico por vez, na largura toda, com abas
-  Volume/Atendimentos por atendente. Economiza altura, mas esconde um dos gráficos atrás de um
-  clique, contra a leitura "de relance" que a spec pede.
-
-## Desenho dos gráficos
+Um cartão só dentro da seção "No período": o Volume na largura toda e, abaixo de um divisor, o
+anel Atendimentos por atendente com a legenda em duas colunas. Os 30 dias ficam folgados (30
+pares de barras em 1.120px) e a seção continua um painel só, como hoje.
 
 - **Volume**: barras agrupadas, Entraram em `--accent` (o `primary`) e Saíram em `--ink-faint`,
   com legenda de quadradinho e palavra. Por dia em 7 dias, 30 dias e Datas; por hora em "Hoje".
@@ -66,7 +62,7 @@ celular, 390, porque o aceite da #792 pede a tela legível no celular, inclusive
   filtro de setor).
 - **Com filtro**: atendente Ana Paula Souza ativo; cada gráfico mostra "—", "Não se aplica ao
   filtro" e a explicação "Os gráficos são uma visão do setor. Atendente, módulo e canal não
-  entram neles." O desenho some, o cabeçalho e a legenda continuam.
+  entram neles." O desenho some, o cabeçalho continua.
 - **Vazio**: período de datas 01/11 a 02/11/2026; Volume mostra "Nenhum chamado no período. O
   gráfico aparece quando houver movimento." e o anel, "Nenhum atendimento encerrado ou não
   finalizado no período. O anel aparece quando houver movimento."
@@ -75,8 +71,8 @@ celular, 390, porque o aceite da #792 pede a tela legível no celular, inclusive
 
 ## Celular
 
-- Em 390px os três desenhos empilham e a página não rola de lado (conferido em A, B e C, e em B
-  com o texto em "Maior"). O anel fica centralizado e a legenda ocupa a largura do cartão.
+- Em 390px o Volume e o anel empilham e a página não rola de lado (conferido também com o texto
+  em "Maior"). O anel fica centralizado e a legenda ocupa a largura do cartão, em uma coluna.
 - A tabela por atendente continua rolando dentro do próprio cartão, como hoje; o que não rola é a
   página.
 
@@ -84,20 +80,15 @@ celular, 390, porque o aceite da #792 pede a tela legível no celular, inclusive
 
 Computador, 1440 de largura:
 
-- `792-01-A-7d` — versão A, 7 dias, administrador.
-- `792-02-B-7d` — versão B, 7 dias, administrador (recomendada).
-- `792-03-C-7d-volume` — versão C, 7 dias, administrador, aba Volume.
-- `792-04-C-7d-atendentes` — versão C, 7 dias, administrador, aba Atendimentos por atendente.
-- `792-05-B-hoje` — versão B, período Hoje, Volume por hora e o anel com o total do dia.
-- `792-06-B-30d` — versão B, 30 dias (30 pares de barras, rótulos a cada 5 dias).
-- `792-07-B-filtro` — versão B, filtro de atendente ativo, "Não se aplica ao filtro" nos dois.
-- `792-08-B-vazio` — versão B, período sem chamado, avisos de vazio.
-- `792-09-B-supervisor` — versão B, supervisor: sem filtro de setor, tabela e anel só do setor.
-- `792-10-B-escuro` — versão B, tema escuro.
+- `792-01-7d` — 7 dias, administrador.
+- `792-02-hoje` — período Hoje, Volume por hora e o anel com o total do dia.
+- `792-03-30d` — 30 dias (30 pares de barras, rótulos a cada 5 dias).
+- `792-04-filtro` — filtro de atendente ativo, "Não se aplica ao filtro" nos dois gráficos.
+- `792-05-vazio` — período sem chamado, avisos de vazio.
+- `792-06-supervisor` — supervisor: sem filtro de setor, tabela e anel só do setor.
+- `792-07-escuro` — tema escuro.
 
 Celular, 390 de largura:
 
-- `792-11-B-celular` — versão B, a seção "No período" inteira.
-- `792-12-B-celular-maior` — versão B com o texto em "Maior" (130%).
-- `792-13-A-celular` — versão A empilhada.
-- `792-14-C-celular-atendentes` — versão C, aba Atendimentos por atendente.
+- `792-08-celular` — a seção "No período" inteira.
+- `792-09-celular-maior` — com o texto em "Maior" (130%).

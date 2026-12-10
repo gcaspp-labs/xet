@@ -1,8 +1,9 @@
 // PROTÓTIPO #792 — descartável, não vai para a main.
 // Dashboard para supervisor e administrador: Volume e o anel Atendimentos por atendente acima
 // da tabela por atendente, dentro da seção "No período" (spec #789, rodadas 5 e 6).
-//   ?prototype=792&variant=A|B|C&periodo=hoje|7d|30d&estado=normal|filtro|vazio
-//   &perfil=admin|supervisor&tema=claro|escuro&texto=normal|maior&aba=volume|atendentes&captura=1
+// Versão aprovada por Laboratório em 10/12/2026: B, um painel com os gráficos empilhados.
+//   ?prototype=792&periodo=hoje|7d|30d&estado=normal|filtro|vazio
+//   &perfil=admin|supervisor&tema=claro|escuro&texto=normal|maior&captura=1
 // Dados fictícios (o repositório é público).
 import {
   Bell,
@@ -26,14 +27,7 @@ import symbol from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo.
 import symbolDark from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo-escuro.svg'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -53,13 +47,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 
 // --- parâmetros -------------------------------------------------------------
 
-type Variant = 'A' | 'B' | 'C'
 type Periodo = 'hoje' | '7d' | '30d'
 type Estado = 'normal' | 'filtro' | 'vazio'
 type Perfil = 'admin' | 'supervisor'
@@ -68,20 +60,11 @@ type Texto = 'normal' | 'maior'
 
 const params = new URLSearchParams(window.location.search)
 const captura = params.get('captura') === '1'
-const variant = (params.get('variant') ?? 'A') as Variant
 const periodoInicial = (params.get('periodo') ?? '7d') as Periodo
 const estado = (params.get('estado') ?? 'normal') as Estado
 const perfil = (params.get('perfil') ?? 'admin') as Perfil
 const tema = (params.get('tema') ?? 'claro') as Tema
 const texto = (params.get('texto') ?? 'normal') as Texto
-const abaInicial = params.get('aba') ?? 'volume'
-
-const variantLabels: Record<Variant, string> = {
-  A: 'A · dois cartões lado a lado',
-  B: 'B · um painel, gráficos empilhados',
-  C: 'C · um painel com abas',
-}
-const variantOrder: Variant[] = ['A', 'B', 'C']
 
 function trocarParam(mudancas: Record<string, string | undefined>) {
   const url = new URL(window.location.href)
@@ -672,38 +655,9 @@ function tituloVolume(periodo: Periodo) {
 const tituloAnel = 'Atendimentos por atendente'
 const descricaoAnel = 'Chamados que cada pessoa encerrou no período, mais os não finalizados'
 
-// --- as três versões --------------------------------------------------------
+// --- a versão aprovada -------------------------------------------------------
 
-function VariantA({ periodo, estado }: { periodo: Periodo; estado: Estado }) {
-  const denso = periodo === '30d'
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle>Volume</CardTitle>
-          <CardDescription>{tituloVolume(periodo)}</CardDescription>
-          <CardAction>
-            <LegendVolume />
-          </CardAction>
-        </CardHeader>
-        <CardContent>
-          <GraficoVolume periodo={periodo} estado={estado} denso={denso} altura={200} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>{tituloAnel}</CardTitle>
-          <CardDescription>{descricaoAnel}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <GraficoAnel periodo={periodo} estado={estado} tamanho={180} colunas={1} />
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
-
-function VariantB({ periodo, estado }: { periodo: Periodo; estado: Estado }) {
+function Graficos({ periodo, estado }: { periodo: Periodo; estado: Estado }) {
   const denso = periodo === '30d'
   return (
     <Card>
@@ -734,53 +688,6 @@ function VariantB({ periodo, estado }: { periodo: Periodo; estado: Estado }) {
       </CardContent>
     </Card>
   )
-}
-
-function VariantC({ periodo, estado }: { periodo: Periodo; estado: Estado }) {
-  const denso = periodo === '30d'
-  return (
-    <Card>
-      <CardContent>
-        <Tabs defaultValue={abaInicial}>
-          <TabsList aria-label="Gráfico">
-            <TabsTrigger value="volume">Volume</TabsTrigger>
-            <TabsTrigger value="atendentes">{tituloAnel}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="volume">
-            <div className="mb-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-              <p className="caption text-ink-faint">{tituloVolume(periodo)}</p>
-              <LegendVolume />
-            </div>
-            <GraficoVolume
-              periodo={periodo}
-              estado={estado}
-              denso={denso}
-              altura={260}
-              barraMax={16}
-            />
-          </TabsContent>
-          <TabsContent value="atendentes">
-            <p className="mb-2 caption text-ink-faint">{descricaoAnel}</p>
-            <GraficoAnel periodo={periodo} estado={estado} tamanho={240} colunas={3} />
-          </TabsContent>
-        </Tabs>
-      </CardContent>
-    </Card>
-  )
-}
-
-function Graficos({
-  variant,
-  periodo,
-  estado,
-}: {
-  variant: Variant
-  periodo: Periodo
-  estado: Estado
-}) {
-  if (variant === 'A') return <VariantA periodo={periodo} estado={estado} />
-  if (variant === 'B') return <VariantB periodo={periodo} estado={estado} />
-  return <VariantC periodo={periodo} estado={estado} />
 }
 
 // --- tabela por atendente ---------------------------------------------------
@@ -1123,22 +1030,6 @@ function Section({
 // --- barra do protótipo -----------------------------------------------------
 
 function ControleBarra({ periodo }: { periodo: Periodo }) {
-  const indice = variantOrder.indexOf(variant)
-  const ciclo = (passo: number) => {
-    const proximo = variantOrder[(indice + passo + variantOrder.length) % variantOrder.length]
-    trocarParam({ variant: proximo })
-  }
-  useEffect(() => {
-    const aoTeclar = (evento: KeyboardEvent) => {
-      const alvo = evento.target as HTMLElement | null
-      if (alvo && ['INPUT', 'TEXTAREA', 'SELECT'].includes(alvo.tagName)) return
-      if (alvo?.isContentEditable) return
-      if (evento.key === 'ArrowLeft') ciclo(-1)
-      if (evento.key === 'ArrowRight') ciclo(1)
-    }
-    window.addEventListener('keydown', aoTeclar)
-    return () => window.removeEventListener('keydown', aoTeclar)
-  })
   if (captura) return null
   const opcao = (ativo: boolean) =>
     cn(
@@ -1147,16 +1038,7 @@ function ControleBarra({ periodo }: { periodo: Periodo }) {
     )
   return (
     <div className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-(--radius-12) border border-line bg-card px-3 py-2 shadow-(--shadow)">
-      <Button variant="outline" size="icon" aria-label="Versão anterior" onClick={() => ciclo(-1)}>
-        ←
-      </Button>
-      <span className="body-strong whitespace-nowrap">
-        <span className="md:hidden">{variant}</span>
-        <span className="hidden md:inline">{variantLabels[variant]}</span>
-      </span>
-      <Button variant="outline" size="icon" aria-label="Próxima versão" onClick={() => ciclo(1)}>
-        →
-      </Button>
+      <span className="body-strong whitespace-nowrap">B · um painel, gráficos empilhados</span>
       <span className="mx-1 hidden h-5 w-px bg-line md:block" aria-hidden />
       <div className="hidden items-center gap-1 md:flex">
         <span className="caption text-ink-faint">Período</span>
@@ -1284,7 +1166,7 @@ export default function Prototype792() {
             <p className="body text-ink-faint">Listas Fila, Em atendimento e Pendentes.</p>
           </Section>
           <Section title="No período" detail={detalheDoPeriodo(periodo, estado)}>
-            <Graficos variant={variant} periodo={periodo} estado={estado} />
+            <Graficos periodo={periodo} estado={estado} />
             <PeriodTable linhas={linhas} periodo={periodo} />
           </Section>
         </PageContent>
