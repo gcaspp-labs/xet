@@ -1474,6 +1474,26 @@ test('os gráficos Volume e Atendimentos por atendente mostram os números do pe
     'Volume por dia: Entraram 3 e Saíram 1.',
   )
   await expect(volumeGraph(page).getByRole('img')).toBeVisible()
+
+  await page.goto('/dashboard?from=2026-11-11&to=2026-12-10')
+  await expect(volumeGraph(page).getByRole('img')).toHaveAttribute('aria-label', /Volume por dia/)
+  const shownDays = ['11/11', '16/11', '21/11', '26/11', '01/12', '06/12', '10/12']
+  for (const day of shownDays) {
+    await expect(volumeGraph(page).getByText(day, { exact: true })).toBeVisible()
+  }
+  for (const day of ['12/11', '15/11', '17/11', '30/11', '09/12']) {
+    await expect(volumeGraph(page).getByText(day, { exact: true })).toHaveCount(0)
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const day of shownDays) {
+    await expect(volumeGraph(page).getByText(day, { exact: true })).toBeVisible()
+  }
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0)
 })
 
 test('com filtro de atendente, módulo ou canal, os gráficos dizem "Não se aplica ao filtro"', async ({

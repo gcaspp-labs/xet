@@ -233,7 +233,9 @@ function labelVisibility(index: number, count: number, unit: 'day' | 'hour', den
   if (!showsLabel(index, count, dense)) {
     return 'hidden'
   }
-  return index % 2 === 1 ? 'max-sm:hidden' : 'inline'
+  // Com todos os dias no eixo, o celular esconde um a cada dois; de 5 em 5 dias há
+  // espaço para todos, inclusive o último (é ele que mostra o dia de hoje).
+  return !dense && index % 2 === 1 ? 'max-sm:hidden' : 'inline'
 }
 
 function VolumeChart({
@@ -292,11 +294,14 @@ function VolumeChart({
           {points.map((point, index) => (
             <span
               key={point.at}
-              className="min-w-0 flex-1 text-center whitespace-nowrap caption text-ink-faint"
+              className={`min-w-0 flex-1 text-center whitespace-nowrap caption text-ink-faint ${labelVisibility(
+                index,
+                points.length,
+                unit,
+                dense,
+              )}`}
             >
-              <span className={labelVisibility(index, points.length, unit, dense)}>
-                {volumeLabel(point, unit)}
-              </span>
+              {showsLabel(index, points.length, dense) ? volumeLabel(point, unit) : ''}
             </span>
           ))}
         </div>
