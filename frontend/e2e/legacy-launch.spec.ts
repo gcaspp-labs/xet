@@ -562,7 +562,7 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
   const legacyNumber = unique().id
   await manual.getByLabel('Número no 4R (opcional)').fill(legacyNumber)
   await manual.getByRole('button', { name: 'Marcar como lançado' }).click()
-  await expect(page.getByText('Marcado como lançado manualmente')).toBeVisible()
+  await expect(page.getByText('Chamado marcado como Lançado manualmente')).toBeVisible()
   await expect(page.getByRole('row', { name: new RegExp(protocol) })).toHaveCount(0)
 
   const afterMark = await statusOf(page)

@@ -11,6 +11,10 @@ import {
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { FormDialog } from '@/components/FormDialog'
+import {
+  type LegacyLaunchManualTarget,
+  MarkLegacyLaunchManualDialog,
+} from '@/components/LegacyLaunchManualDialog'
 import { Pagination } from '@/components/Pagination'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -57,7 +61,6 @@ import {
   useLegacyLaunchFilterUsers,
   useLegacyLaunchSettings,
   useLegacyLaunchStatus,
-  useMarkLegacyLaunchManual,
   useRetryLegacyLaunch,
   useUpdateLegacyLaunchSettings,
 } from '@/lib/legacy-launch'
@@ -687,17 +690,15 @@ export default function LegacyLaunchPage() {
   const [since, setSince] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [retryError, setRetryError] = useState<string>()
-  const [settingsError, setSettingsError] = useState<string>()
-  const [manualTarget, setManualTarget] = useState<LegacyLaunchError>()
-  const [manualNumber, setManualNumber] = useState('')
   const [manualError, setManualError] = useState<string>()
+  const [settingsError, setSettingsError] = useState<string>()
+  const [manualTarget, setManualTarget] = useState<LegacyLaunchManualTarget>()
   const status = useLegacyLaunchStatus(chosenUser, filterReady)
   const settings = useLegacyLaunchSettings(isAdmin)
   const updateSettings = useUpdateLegacyLaunchSettings()
   const count = useLegacyLaunchBatchCount(since, chosenUser, filterReady)
   const enqueue = useEnqueueLegacyLaunchBatch()
   const retry = useRetryLegacyLaunch()
-  const markManual = useMarkLegacyLaunchManual()
 
   const countValue = count.data?.count ?? 0
   const canUpload = since !== '' && countValue > 0 && !count.isFetching && !count.isError
@@ -751,34 +752,8 @@ export default function LegacyLaunchPage() {
   }
 
   const openManual = (item: LegacyLaunchError) => {
-    setManualNumber('')
     setManualError(undefined)
     setManualTarget(item)
-  }
-
-  const closeManual = () => {
-    if (markManual.isPending) {
-      return
-    }
-    setManualTarget(undefined)
-    setManualError(undefined)
-  }
-
-  const confirmManual = () => {
-    if (!manualTarget) {
-      return
-    }
-    const number = manualNumber.trim()
-    markManual.mutate(
-      { ticketId: manualTarget.ticketId, legacyNumber: number === '' ? undefined : number },
-      {
-        onSuccess: () => {
-          setManualTarget(undefined)
-          toast.success('Marcado como lançado manualmente')
-        },
-        onError: (error) => setManualError(error.message),
-      },
-    )
   }
 
   const toggleAutomatic = (enabled: boolean) => {
@@ -887,6 +862,12 @@ export default function LegacyLaunchPage() {
             <AlertDescription>{retryError}</AlertDescription>
           </Alert>
         )}
+        {manualError && (
+          <Alert variant="warning">
+            <TriangleAlert strokeWidth={1.7} aria-hidden />
+            <AlertDescription>{manualError}</AlertDescription>
+          </Alert>
+        )}
         <ErrorsCard
           errors={status.data?.errors ?? []}
           loaded={status.data !== undefined}
@@ -935,39 +916,11 @@ export default function LegacyLaunchPage() {
         </FormDialog>
       )}
 
-      {manualTarget && (
-        <FormDialog
-          open
-          onOpenChange={(open) => !open && closeManual()}
-          title="Lançado manualmente"
-          description={`${manualTarget.protocol} · ${manualTarget.contact}`}
-          submitLabel="Marcar como lançado"
-          pending={markManual.isPending}
-          error={manualError}
-          onSubmit={(event) => {
-            event.preventDefault()
-            confirmManual()
-          }}
-        >
-          <p className="body">
-            O chamado sai da esteira do robô e do lote, e não será lançado de novo. O Andamento
-            passa a contar este chamado junto com os lançados.
-          </p>
-          <Field>
-            <FieldLabel htmlFor="manual-numero">Número no 4R (opcional)</FieldLabel>
-            <Input
-              id="manual-numero"
-              value={manualNumber}
-              onChange={(event) => setManualNumber(event.target.value)}
-              placeholder="Ex.: 004821"
-              inputMode="numeric"
-            />
-            <FieldDescription>
-              Se você já lançou no 4R e tem o número do atendimento, informe. Pode ficar em branco.
-            </FieldDescription>
-          </Field>
-        </FormDialog>
-      )}
+      <MarkLegacyLaunchManualDialog
+        target={manualTarget ?? null}
+        onOpenChange={(open) => !open && setManualTarget(undefined)}
+        onError={setManualError}
+      />
     </>
   )
 }
