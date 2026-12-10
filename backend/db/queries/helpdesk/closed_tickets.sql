@@ -44,7 +44,7 @@ select
     c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
     t.sector_id, s.name as sector_name,
-    t.assignee_id, u.name as assignee_name,
+    t.assignee_id, u.name as assignee_name, t.closed_by_id,
     ns.id as transferred_sector_id, ns.name as transferred_sector_name,
     mt.id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
     l.status as legacy_status, l.claimed_at as legacy_claimed_at,

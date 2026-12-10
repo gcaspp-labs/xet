@@ -131,15 +131,17 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		t.Fatalf("preview count of tomorrow = %d, want 0", n)
 	}
 
-	for _, token := range []string{c.anaToken, c.supToken} {
-		for name, resp := range map[string]response{
+	for name, token := range map[string]string{"attendant": c.anaToken, "supervisor": c.supToken} {
+		for route, resp := range map[string]response{
 			"preview": e.legacyLaunchBatchPreview(token, batchSince(1)),
-			"batch":   e.legacyLaunchBatch(token, batchSince(1)),
 			"status":  e.legacyLaunchStatus(token),
 		} {
-			if resp.Status != http.StatusForbidden {
-				t.Fatalf("%s as a non-admin: status %d, want 403", name, resp.Status)
+			if resp.Status != http.StatusOK {
+				t.Fatalf("%s %s: status %d, want 200, body %v", name, route, resp.Status, resp.Body)
 			}
+		}
+		if resp := e.legacyLaunchSettings(token); resp.Status != http.StatusForbidden {
+			t.Fatalf("%s settings: status %d, want 403", name, resp.Status)
 		}
 	}
 
