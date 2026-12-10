@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { closedTicketsKey } from '@/lib/closed-tickets'
 import { ticketKey } from '@/lib/conversation'
@@ -62,6 +68,14 @@ export function useLegacyLaunchStatus(userId: number | undefined, enabled = true
   })
 }
 
+function invalidateLegacyLaunch(queryClient: QueryClient, ticketId: number) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
+    queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
+    queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
+  ])
+}
+
 const usersKey = [...legacyLaunchKey, 'users']
 
 export function useLegacyLaunchFilterUsers(enabled: boolean) {
@@ -120,12 +134,7 @@ export function useRetryLegacyLaunch() {
   return useMutation({
     mutationFn: (ticketId: number) =>
       api<void>(`/legacy-launch/${ticketId}/retry`, { method: 'POST' }),
-    onSuccess: (_data, ticketId) =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
-        queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
-        queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
-      ]),
+    onSuccess: (_data, ticketId) => invalidateLegacyLaunch(queryClient, ticketId),
   })
 }
 
@@ -137,12 +146,16 @@ export function useMarkLegacyLaunchManual() {
         method: 'POST',
         body: legacyNumber === undefined ? {} : { legacyNumber },
       }),
-    onSuccess: (_data, { ticketId }) =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: legacyLaunchKey }),
-        queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
-        queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
-      ]),
+    onSettled: (_data, _error, { ticketId }) => invalidateLegacyLaunch(queryClient, ticketId),
+  })
+}
+
+export function useUnmarkLegacyLaunchManual() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ticketId: number) =>
+      api<void>(`/legacy-launch/${ticketId}/manual`, { method: 'DELETE' }),
+    onSettled: (_data, _error, ticketId) => invalidateLegacyLaunch(queryClient, ticketId),
   })
 }
 
