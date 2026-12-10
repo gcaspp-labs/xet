@@ -1,0 +1,199 @@
+import { UserCheck, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { toast } from 'sonner'
+import { CancelQueueButton } from '@/components/QueueCancel'
+import { QueueMergeDialog, type QueueMergeTicket } from '@/components/QueueMergeSheet'
+import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
+import { TableCell, TableRow } from '@/components/ui/table'
+import { useCurrentUser } from '@/lib/auth'
+import { useAssignTicket } from '@/lib/conversation'
+import { type DashboardLiveTicket as LiveTicket } from '@/lib/dashboard'
+import { organizationLabel } from '@/lib/format'
+import { useQueryState } from '@/lib/paging'
+import { canCancelFromQueue } from '@/lib/permissions'
+import { cn } from '@/lib/utils'
+
+export const livePageSize = 5
+
+export const livePageParams = { queue: 'paginaFila', progress: 'paginaAtendimento' } as const
+
+function pageIn(params: URLSearchParams, name: string) {
+  const page = Math.trunc(Number(params.get(name)))
+  return page >= 1 ? page : 1
+}
+
+export function useLivePage(tickets: LiveTicket[], name: string) {
+  const { params, update } = useQueryState()
+  const sorted = useMemo(
+    () => [...tickets].sort((a, b) => b.arrivedAt.localeCompare(a.arrivedAt)),
+    [tickets],
+  )
+  const totalPages = Math.max(1, Math.ceil(sorted.length / livePageSize))
+  const asked = pageIn(params, name)
+  const current = Math.min(asked, totalPages)
+  useEffect(() => {
+    if (asked > totalPages) {
+      update({ [name]: totalPages === 1 ? null : String(totalPages) }, true)
+    }
+  }, [asked, name, totalPages, update])
+  return {
+    sorted,
+    current,
+    shown: sorted.slice((current - 1) * livePageSize, current * livePageSize),
+    setPage: (next: number) => update({ [name]: next === 1 ? null : String(next) }),
+  }
+}
+
+export function Count({ value }: { value: number }) {
+  return <span className="mono-num font-semibold text-accent-strong">({value})</span>
+}
+
+export function EmptyList({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
+  return (
+    <Empty>
+      <EmptyMedia>
+        <Icon strokeWidth={1.7} aria-hidden />
+      </EmptyMedia>
+      <EmptyDescription>{text}</EmptyDescription>
+    </Empty>
+  )
+}
+
+export function FillerRows({ rows, action }: { rows: number; action?: boolean }) {
+  return Array.from({ length: rows }, (_, index) => (
+    <TableRow
+      key={`filler-${index}`}
+      aria-hidden
+      className="border-b border-transparent hover:bg-transparent"
+    >
+      <TableCell className="w-full max-w-0 whitespace-normal">
+        <span className="body-strong">&nbsp;</span>
+        <p className="caption truncate text-ink-faint">
+          <span className="mono-num">&nbsp;</span>
+        </p>
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-right">
+        <p className="mono-num">&nbsp;</p>
+        <p className="caption text-ink-faint">&nbsp;</p>
+      </TableCell>
+      {action && <TableCell className="w-0" />}
+    </TableRow>
+  ))
+}
+
+export type DashboardContactTicket = {
+  id: number
+  protocol: string
+  contact: { name: string }
+  organizationName: string | null
+  municipalityName: string | null
+}
+
+export function ticketOrganization(ticket: DashboardContactTicket) {
+  return ticket.organizationName
+    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
+    : 'Não cadastrado'
+}
+
+export function ContactLink({
+  ticket,
+  className,
+}: {
+  ticket: DashboardContactTicket
+  className?: string
+}) {
+  return (
+    <Link
+      to={`/chamados/${ticket.id}`}
+      className={cn(
+        'body-strong underline-offset-2 after:absolute after:inset-0 hover:text-accent-strong hover:underline',
+        className,
+      )}
+    >
+      {ticket.contact.name}
+    </Link>
+  )
+}
+
+export function ContactLine({
+  ticket,
+  lead,
+}: {
+  ticket: DashboardContactTicket
+  lead?: ReactNode
+}) {
+  return (
+    <p className="caption truncate text-ink-faint">
+      {lead && (
+        <>
+          {lead}
+          {' · '}
+        </>
+      )}
+      <span className="mono-num">{ticket.protocol}</span>
+      {' · '}
+      {ticketOrganization(ticket)}
+    </p>
+  )
+}
+
+export function ContactCell({
+  ticket,
+  className = 'w-full max-w-0',
+}: {
+  ticket: DashboardContactTicket
+  className?: string
+}) {
+  return (
+    <TableCell className={cn('whitespace-normal', className)}>
+      <ContactLink ticket={ticket} />
+      <ContactLine ticket={ticket} />
+    </TableCell>
+  )
+}
+
+export function useQueueActions() {
+  const { data: user } = useCurrentUser()
+  const assign = useAssignTicket()
+  const navigate = useNavigate()
+  const [mergeTicket, setMergeTicket] = useState<QueueMergeTicket | null>(null)
+  const assume = (ticket: LiveTicket) => (
+    <Button
+      size="sm"
+      className="relative z-10"
+      disabled={assign.isPending}
+      aria-label={`Assumir chamado de ${ticket.contact.name}`}
+      onClick={() =>
+        assign.mutate(
+          { ticketId: ticket.id, sectorId: ticket.sector.id },
+          {
+            onSuccess: () => {
+              toast.success('Chamado assumido')
+              void navigate(`/chamados/${ticket.id}`)
+            },
+          },
+        )
+      }
+    >
+      <UserCheck strokeWidth={1.7} aria-hidden />
+      Assumir
+    </Button>
+  )
+  const cancel = (ticket: LiveTicket) =>
+    user && canCancelFromQueue(ticket.sector.id, user) ? (
+      <CancelQueueButton
+        contactName={ticket.contact.name}
+        onClick={() =>
+          setMergeTicket({
+            id: ticket.id,
+            contactName: ticket.contact.name,
+            sectorId: ticket.sector.id,
+          })
+        }
+      />
+    ) : null
+  const dialog = <QueueMergeDialog ticket={mergeTicket} onClose={() => setMergeTicket(null)} />
+  return { assign, assume, cancel, dialog }
+}
