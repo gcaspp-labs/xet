@@ -1,7 +1,8 @@
 // PROTÓTIPO #792 — descartável, não vai para a main.
 // Dashboard para supervisor e administrador: Volume e o anel Atendimentos por atendente acima
 // da tabela por atendente, dentro da seção "No período" (spec #789, rodadas 5 e 6).
-// Versão aprovada por Laboratório em 10/12/2026: B, um painel com os gráficos empilhados.
+// Versão escolhida por Laboratório em 10/12/2026: A, dois cartões lado a lado, com o anel
+// Atendimentos por atendente à esquerda e o Volume à direita.
 //   ?prototype=792&periodo=hoje|7d|30d&estado=normal|filtro|vazio
 //   &perfil=admin|supervisor&tema=claro|escuro&texto=normal|maior&captura=1
 // Dados fictícios (o repositório é público).
@@ -27,7 +28,14 @@ import symbol from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo.
 import symbolDark from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo-escuro.svg'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -655,38 +663,35 @@ function tituloVolume(periodo: Periodo) {
 const tituloAnel = 'Atendimentos por atendente'
 const descricaoAnel = 'Chamados que cada pessoa encerrou no período, mais os não finalizados'
 
-// --- a versão aprovada -------------------------------------------------------
+// --- a versão escolhida ------------------------------------------------------
 
+// A · dois cartões lado a lado, com o anel à esquerda e o Volume à direita.
 function Graficos({ periodo, estado }: { periodo: Periodo; estado: Estado }) {
   const denso = periodo === '30d'
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-4">
-        <div>
-          <div className="mb-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-            <div>
-              <h3 className="body-strong">Volume</h3>
-              <p className="caption text-ink-faint">{tituloVolume(periodo)}</p>
-            </div>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card>
+        <CardHeader>
+          <CardTitle>{tituloAnel}</CardTitle>
+          <CardDescription>{descricaoAnel}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <GraficoAnel periodo={periodo} estado={estado} tamanho={180} colunas={1} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Volume</CardTitle>
+          <CardDescription>{tituloVolume(periodo)}</CardDescription>
+          <CardAction>
             <LegendVolume />
-          </div>
-          <GraficoVolume
-            periodo={periodo}
-            estado={estado}
-            denso={denso}
-            altura={180}
-            barraMax={22}
-          />
-        </div>
-        <div className="border-t border-line-soft pt-4">
-          <div className="mb-3">
-            <h3 className="body-strong">{tituloAnel}</h3>
-            <p className="caption text-ink-faint">{descricaoAnel}</p>
-          </div>
-          <GraficoAnel periodo={periodo} estado={estado} tamanho={200} colunas={2} />
-        </div>
-      </CardContent>
-    </Card>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <GraficoVolume periodo={periodo} estado={estado} denso={denso} altura={200} />
+        </CardContent>
+      </Card>
+    </div>
   )
 }
 
@@ -1038,7 +1043,7 @@ function ControleBarra({ periodo }: { periodo: Periodo }) {
     )
   return (
     <div className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-(--radius-12) border border-line bg-card px-3 py-2 shadow-(--shadow)">
-      <span className="body-strong whitespace-nowrap">B · um painel, gráficos empilhados</span>
+      <span className="body-strong whitespace-nowrap">A · anel à esquerda, Volume à direita</span>
       <span className="mx-1 hidden h-5 w-px bg-line md:block" aria-hidden />
       <div className="hidden items-center gap-1 md:flex">
         <span className="caption text-ink-faint">Período</span>

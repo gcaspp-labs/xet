@@ -6,10 +6,10 @@ atendente acima da tabela por atendente, dentro da seção "No período", para s
 administrador, com os estados vazio e "Não se aplica ao filtro". Não cobre a tela do atendente
 (é a #793). O gráfico Espera por hora saiu na rodada 5 e não está mais aqui.
 
-**Versão aprovada por Laboratório em 10/12/2026:** um painel só, com os gráficos empilhados —
-Volume na largura toda em cima, divisor, o anel embaixo com a legenda em duas colunas. O
-protótipo ficou só com ela; as versões A (dois cartões lado a lado) e C (painel com abas) foram
-descartadas.
+**Versão escolhida por Laboratório em 10/12/2026:** A, dois cartões lado a lado, com o anel
+Atendimentos por atendente à esquerda e o Volume à direita. A escolha anterior pela B (painel
+único, gráficos empilhados) foi um engano e não vale. O protótipo ficou só com a A; a B e a C
+(painel com abas) foram descartadas.
 
 ## Como abrir
 
@@ -27,11 +27,11 @@ o tema e o tamanho do texto. Parâmetros diretos:
 celular, 390, porque o aceite da #792 pede a tela legível no celular, inclusive com o texto
 "Maior" (esta é a exceção à regra de captura só no computador).
 
-## Desenho aprovado
+## Desenho proposto
 
-Um cartão só dentro da seção "No período": o Volume na largura toda e, abaixo de um divisor, o
-anel Atendimentos por atendente com a legenda em duas colunas. Os 30 dias ficam folgados (30
-pares de barras em 1.120px) e a seção continua um painel só, como hoje.
+Dois cartões lado a lado dentro da seção "No período": o anel Atendimentos por atendente à
+esquerda, com a legenda em uma coluna ao lado do anel, e o Volume à direita. No celular os
+cartões empilham nessa mesma ordem, o anel primeiro.
 
 - **Volume**: barras agrupadas, Entraram em `--accent` (o `primary`) e Saíram em `--ink-faint`,
   com legenda de quadradinho e palavra. Por dia em 7 dias, 30 dias e Datas; por hora em "Hoje".
@@ -71,8 +71,9 @@ pares de barras em 1.120px) e a seção continua um painel só, como hoje.
 
 ## Celular
 
-- Em 390px o Volume e o anel empilham e a página não rola de lado (conferido também com o texto
-  em "Maior"). O anel fica centralizado e a legenda ocupa a largura do cartão, em uma coluna.
+- Em 390px os cartões empilham com o anel primeiro e o Volume depois, e a página não rola de
+  lado (conferido também com o texto em "Maior"). O anel fica centralizado e a legenda ocupa a
+  largura do cartão, em uma coluna.
 - A tabela por atendente continua rolando dentro do próprio cartão, como hoje; o que não rola é a
   página.
 
