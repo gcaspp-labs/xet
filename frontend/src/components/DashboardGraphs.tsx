@@ -105,7 +105,7 @@ function Ring({
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span className="kpi-value leading-tight">{total}</span>
-        <span className="caption text-ink-faint">
+        <span className="caption max-w-[104px] text-balance text-ink-faint">
           {unit === 'hour' ? 'chamados hoje' : 'chamados'}
         </span>
       </div>
@@ -213,6 +213,17 @@ function showsLabel(index: number, count: number, dense: boolean) {
   return dense ? index % 5 === 0 || index === count - 1 : true
 }
 
+function labelVisibility(index: number, count: number, unit: 'day' | 'hour', dense: boolean) {
+  if (unit === 'hour') {
+    if (index % 4 === 0) return 'inline'
+    return index % 2 === 0 ? 'hidden sm:inline' : 'hidden'
+  }
+  if (!showsLabel(index, count, dense)) {
+    return 'hidden'
+  }
+  return index % 2 === 1 ? 'max-sm:hidden' : 'inline'
+}
+
 function VolumeChart({
   points,
   unit,
@@ -269,11 +280,11 @@ function VolumeChart({
           {points.map((point, index) => (
             <span
               key={point.at}
-              className={`min-w-0 flex-1 text-center whitespace-nowrap caption text-ink-faint ${
-                !dense && index % 2 === 1 ? 'max-sm:hidden' : ''
-              }`}
+              className="min-w-0 flex-1 text-center whitespace-nowrap caption text-ink-faint"
             >
-              {showsLabel(index, points.length, dense) ? volumeLabel(point, unit) : ''}
+              <span className={labelVisibility(index, points.length, unit, dense)}>
+                {volumeLabel(point, unit)}
+              </span>
             </span>
           ))}
         </div>
@@ -335,7 +346,7 @@ function VolumeCardBody({ graphs }: { graphs: DashboardGraphsData }) {
     <VolumeChart
       points={graphs.volume.points}
       unit={graphs.volume.unit}
-      dense={graphs.volume.points.length > 14}
+      dense={graphs.volume.unit === 'day' && graphs.volume.points.length > 14}
     />
   )
 }
