@@ -675,7 +675,7 @@ export default function LegacyLaunchPage() {
   const isAttendant = user?.role === 'agent'
   const { params, update } = useQueryState()
   const askedUser = isAttendant ? undefined : positiveId(params.get(filterParam))
-  const filterUsers = useLegacyLaunchFilterUsers(!isAttendant)
+  const filterUsers = useLegacyLaunchFilterUsers(user != null && user.role !== 'agent')
   const chosenUser =
     askedUser !== undefined && filterUsers.data?.some((item) => item.id === askedUser)
       ? askedUser
@@ -694,7 +694,7 @@ export default function LegacyLaunchPage() {
   const status = useLegacyLaunchStatus(chosenUser, filterReady)
   const settings = useLegacyLaunchSettings(isAdmin)
   const updateSettings = useUpdateLegacyLaunchSettings()
-  const count = useLegacyLaunchBatchCount(since, chosenUser)
+  const count = useLegacyLaunchBatchCount(since, chosenUser, filterReady)
   const enqueue = useEnqueueLegacyLaunchBatch()
   const retry = useRetryLegacyLaunch()
   const markManual = useMarkLegacyLaunchManual()

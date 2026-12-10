@@ -80,12 +80,12 @@ const batchCountKey = (since: string, userId: number | undefined) => [
   userId ?? 'all',
 ]
 
-export function useLegacyLaunchBatchCount(since: string, userId?: number) {
+export function useLegacyLaunchBatchCount(since: string, userId?: number, ready = true) {
   return useQuery({
     queryKey: batchCountKey(since, userId),
     queryFn: () =>
       api<LegacyLaunchBatchCount>(withUser(`/legacy-launch/batch?since=${since}`, userId)),
-    enabled: since !== '',
+    enabled: since !== '' && ready,
     retry: false,
   })
 }
