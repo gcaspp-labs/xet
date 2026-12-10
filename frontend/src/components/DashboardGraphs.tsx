@@ -225,17 +225,19 @@ function showsLabel(index: number, count: number, dense: boolean) {
   return dense ? index % 5 === 0 || index === count - 1 : true
 }
 
+// `invisible` esconde o rótulo sem tirar a coluna dele: com `hidden` a coluna some e os
+// rótulos que sobram dividem a largura inteira, saindo de cima das barras.
 function labelVisibility(index: number, count: number, unit: 'day' | 'hour', dense: boolean) {
   if (unit === 'hour') {
-    if (index % 4 === 0) return 'inline'
-    return index % 2 === 0 ? 'hidden sm:inline' : 'hidden'
+    if (index % 4 === 0) return ''
+    return index % 2 === 0 ? 'invisible sm:visible' : 'invisible'
   }
   if (!showsLabel(index, count, dense)) {
-    return 'hidden'
+    return 'invisible'
   }
   // Com todos os dias no eixo, o celular esconde um a cada dois; de 5 em 5 dias há
   // espaço para todos, inclusive o último (é ele que mostra o dia de hoje).
-  return !dense && index % 2 === 1 ? 'max-sm:hidden' : 'inline'
+  return !dense && index % 2 === 1 ? 'max-sm:invisible' : ''
 }
 
 function VolumeChart({
@@ -292,16 +294,17 @@ function VolumeChart({
         </div>
         <div className="mt-1 flex gap-[2px]" aria-hidden>
           {points.map((point, index) => (
-            <span
-              key={point.at}
-              className={`min-w-0 flex-1 text-center whitespace-nowrap caption text-ink-faint ${labelVisibility(
-                index,
-                points.length,
-                unit,
-                dense,
-              )}`}
-            >
-              {showsLabel(index, points.length, dense) ? volumeLabel(point, unit) : ''}
+            <span key={point.at} className="flex min-w-0 flex-1 justify-center">
+              <span
+                className={`whitespace-nowrap caption text-ink-faint ${labelVisibility(
+                  index,
+                  points.length,
+                  unit,
+                  dense,
+                )}`}
+              >
+                {volumeLabel(point, unit)}
+              </span>
             </span>
           ))}
         </div>

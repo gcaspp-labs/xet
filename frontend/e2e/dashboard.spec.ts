@@ -1482,13 +1482,32 @@ test('os gráficos Volume e Atendimentos por atendente mostram os números do pe
     await expect(volumeGraph(page).getByText(day, { exact: true })).toBeVisible()
   }
   for (const day of ['12/11', '15/11', '17/11', '30/11', '09/12']) {
-    await expect(volumeGraph(page).getByText(day, { exact: true })).toHaveCount(0)
+    await expect(volumeGraph(page).getByText(day, { exact: true })).not.toBeVisible()
   }
+
+  // Esconder o rótulo não pode tirar a coluna dele do eixo: cada data visível fica em
+  // cima da barra do seu dia, e a última (hoje) em cima da última barra.
+  async function expectLabelsOverColumns() {
+    for (const day of shownDays) {
+      const [labelBox, columnBox] = await Promise.all([
+        volumeGraph(page).getByText(day, { exact: true }).boundingBox(),
+        volumeGraph(page).locator(`[title^="${day}:"]`).boundingBox(),
+      ])
+      const drift = Math.abs(
+        labelBox!.x + labelBox!.width / 2 - (columnBox!.x + columnBox!.width / 2),
+      )
+
+      expect(drift, `rótulo ${day} centralizado sobre a barra dele`).toBeLessThanOrEqual(3)
+    }
+  }
+
+  await expectLabelsOverColumns()
 
   await page.setViewportSize({ width: 390, height: 844 })
   for (const day of shownDays) {
     await expect(volumeGraph(page).getByText(day, { exact: true })).toBeVisible()
   }
+  await expectLabelsOverColumns()
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
