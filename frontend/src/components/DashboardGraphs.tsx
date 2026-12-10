@@ -18,7 +18,14 @@ import {
   useDashboardGraphs,
 } from '@/lib/dashboard'
 
+/*
+ * Geometria dos gráficos. Alturas, diâmetros e larguras vêm do protótipo aprovado
+ * (prototype/792): o design system só tem tokens de espaço de 4px a 30px e de raio a
+ * partir de 6px, então esses valores não têm equivalente e ficam aqui, num lugar só.
+ */
 const chartHeight = 200
+const ringSize = 180
+const barMaxWidth = 'var(--space-14)'
 const notApplicable = 'Não se aplica ao filtro'
 const rampSteps = [100, 87, 75, 63, 53, 43, 35, 29]
 
@@ -54,22 +61,25 @@ function repeatedNames(slices: DashboardRingSlice[]) {
   return new Set([...counts].filter(([, count]) => count > 1).map(([name]) => name))
 }
 
-function Ring({
-  slices,
-  total,
-  unit,
-}: {
-  slices: DashboardRingSlice[]
-  total: number
-  unit: 'day' | 'hour'
-}) {
+type RingItem = {
+  key: string
+  slice: DashboardRingSlice
+  label: string
+  color: string
+  offset: number
+  length: number
+}
+
+function ringItems(slices: DashboardRingSlice[], total: number): RingItem[] {
   const repeated = repeatedNames(slices)
   let offset = 0
-  const drawn = slices.map((slice, index) => {
+  return slices.map((slice, index) => {
     const share = (slice.count / total) * 100
     const gap = Math.min(0.7, share * 0.35)
     const item = {
+      key: `${slice.kind}-${slice.user?.id ?? index}`,
       slice,
+      label: sliceLabel(slice, repeated),
       color: sliceColor(slice, index),
       offset,
       length: Math.max(share - gap, 0.15),
@@ -77,29 +87,32 @@ function Ring({
     offset += share
     return item
   })
+}
+
+function Ring({ items, total, unit }: { items: RingItem[]; total: number; unit: 'day' | 'hour' }) {
   return (
-    <div className="relative shrink-0" style={{ width: 180, height: 180 }}>
+    <div className="relative shrink-0" style={{ width: ringSize, height: ringSize }}>
       <svg
         viewBox="0 0 120 120"
         className="size-full -rotate-90"
         role="img"
-        aria-label={`Atendimentos por atendente: ${slices
-          .map((slice) => `${sliceLabel(slice, repeated)}, ${slice.count}`)
+        aria-label={`Atendimentos por atendente: ${items
+          .map((item) => `${item.label}, ${item.slice.count}`)
           .join('; ')}. Total ${total}.`}
       >
         <circle cx="60" cy="60" r="46" fill="none" stroke="var(--surface-2)" strokeWidth="20" />
-        {drawn.map(({ slice, color, offset, length }, index) => (
+        {items.map((item) => (
           <circle
-            key={`${slice.kind}-${slice.user?.id ?? index}`}
+            key={item.key}
             cx="60"
             cy="60"
             r="46"
             fill="none"
             pathLength={100}
-            stroke={color}
+            stroke={item.color}
             strokeWidth="20"
-            strokeDasharray={`${length} ${100 - length}`}
-            strokeDashoffset={-offset}
+            strokeDasharray={`${item.length} ${100 - item.length}`}
+            strokeDashoffset={-item.offset}
           />
         ))}
       </svg>
@@ -113,23 +126,21 @@ function Ring({
   )
 }
 
-function RingLegend({ slices }: { slices: DashboardRingSlice[] }) {
-  const repeated = repeatedNames(slices)
+function RingLegend({ items }: { items: RingItem[] }) {
   return (
     <ul className="grid w-full min-w-0 gap-x-5 gap-y-2">
-      {slices.map((slice, index) => (
-        <li
-          key={`${slice.kind}-${slice.user?.id ?? index}`}
-          className="flex min-w-0 items-baseline gap-2 body-sm"
-        >
+      {items.map((item) => (
+        <li key={item.key} className="flex min-w-0 items-baseline gap-2 body-sm">
           <span
             className="mt-[3px] size-2.5 shrink-0 rounded-[2px]"
-            style={{ backgroundColor: sliceColor(slice, index) }}
+            style={{ backgroundColor: item.color }}
             aria-hidden
           />
-          <span className="min-w-0 flex-1 truncate">{sliceLabel(slice, repeated)}</span>
-          <span className="mono-num shrink-0 text-right">{slice.count}</span>
-          <span className="mono-num w-9 shrink-0 text-right text-ink-faint">{slice.percent}%</span>
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          <span className="mono-num shrink-0 text-right">{item.slice.count}</span>
+          <span className="mono-num w-9 shrink-0 text-right text-ink-faint">
+            {item.slice.percent}%
+          </span>
         </li>
       ))}
     </ul>
@@ -165,11 +176,12 @@ function RingCardBody({
     )
     .map((row) => row.user.name)
   const others = graphs.ring.slices.some((slice) => slice.kind === 'others')
+  const items = ringItems(graphs.ring.slices, graphs.ring.total)
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col items-center gap-5 sm:flex-row">
-        <Ring slices={graphs.ring.slices} total={graphs.ring.total} unit={graphs.volume.unit} />
-        <RingLegend slices={graphs.ring.slices} />
+        <Ring items={items} total={graphs.ring.total} unit={graphs.volume.unit} />
+        <RingLegend items={items} />
       </div>
       <div className="flex flex-col gap-1">
         <p className="caption text-ink-faint">
@@ -266,11 +278,11 @@ function VolumeChart({
               >
                 <span
                   className="w-full rounded-t-[2px] bg-primary"
-                  style={{ height: `${(point.arrived / top) * 100}%`, maxWidth: 14 }}
+                  style={{ height: `${(point.arrived / top) * 100}%`, maxWidth: barMaxWidth }}
                 />
                 <span
                   className="w-full rounded-t-[2px] bg-ink-faint"
-                  style={{ height: `${(point.left / top) * 100}%`, maxWidth: 14 }}
+                  style={{ height: `${(point.left / top) * 100}%`, maxWidth: barMaxWidth }}
                 />
               </div>
             ))}
