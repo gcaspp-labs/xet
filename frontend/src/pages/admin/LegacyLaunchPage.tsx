@@ -49,7 +49,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { useCurrentUser } from '@/lib/auth'
+import { useSectors } from '@/lib/admin'
+import { type Role, useCurrentUser } from '@/lib/auth'
 import { formatDate, formatTime } from '@/lib/format'
 import {
   type LegacyLaunchError,
@@ -555,6 +556,7 @@ function ErrorsCard({
                     {item.organization && (
                       <p className="caption text-ink-faint">{item.organization}</p>
                     )}
+                    <p className="caption text-ink-faint">Encerrado por {item.closedBy}</p>
                   </div>
                   <p className="caption shrink-0 text-ink-soft">
                     {item.kind === 'mapping_missing'
@@ -590,6 +592,7 @@ function ErrorsCard({
                       {item.organization && (
                         <p className="caption text-ink-faint">{item.organization}</p>
                       )}
+                      <p className="caption text-ink-faint">Encerrado por {item.closedBy}</p>
                     </TableCell>
                     <TableCell className="min-w-64 whitespace-normal align-top">
                       {item.reason}
@@ -672,8 +675,52 @@ function PauseAlert({
   )
 }
 
+function launchScopeTexts({
+  role,
+  sectorName,
+  chosenName,
+}: {
+  role: Role | undefined
+  sectorName: string | undefined
+  chosenName: string | undefined
+}): { scope: string; subtitle: string | undefined } {
+  const isAttendant = role === 'agent'
+  let scope: string
+  if (isAttendant) {
+    scope = 'Contagem dos chamados que você encerrou.'
+  } else if (chosenName !== undefined) {
+    scope = `Contagem dos chamados de ${chosenName}.`
+  } else if (role === 'supervisor') {
+    scope = 'Contagem dos chamados do seu setor.'
+  } else {
+    scope = 'Contagem dos chamados de todos os usuários.'
+  }
+
+  let subtitle: string | undefined
+  if (role === undefined) {
+    subtitle = undefined
+  } else if (isAttendant) {
+    subtitle = 'Você vê só os chamados que você encerrou.'
+  } else if (role === 'supervisor') {
+    if (sectorName === undefined) {
+      subtitle = undefined
+    } else if (chosenName !== undefined) {
+      subtitle = `Você vê os chamados que ${chosenName} encerrou, no setor ${sectorName}.`
+    } else {
+      subtitle = `Você vê os chamados do setor ${sectorName}.`
+    }
+  } else if (chosenName !== undefined) {
+    subtitle = `Você vê os chamados que ${chosenName} encerrou.`
+  } else {
+    subtitle = 'Você vê os chamados de todos os usuários.'
+  }
+
+  return { scope, subtitle }
+}
+
 export default function LegacyLaunchPage() {
   const { data: user } = useCurrentUser()
+  const sectors = useSectors(user?.role === 'supervisor')
   const isAdmin = user?.role === 'admin'
   const isAttendant = user?.role === 'agent'
   const { params, update } = useQueryState()
@@ -716,13 +763,12 @@ export default function LegacyLaunchPage() {
   }, [askedUser, filterUsers.data, update])
 
   const chosenName = filterUsers.data?.find((item) => item.id === chosenUser)?.name
-  const scope = isAttendant
-    ? 'Contagem dos chamados que você encerrou.'
-    : chosenName !== undefined
-      ? `Contagem dos chamados de ${chosenName}.`
-      : user?.role === 'supervisor'
-        ? 'Contagem dos chamados do seu setor.'
-        : 'Contagem dos chamados de todos os usuários.'
+  const sectorName = sectors.data?.find((item) => item.id === user?.sectorId)?.name
+  const { scope, subtitle: scopeSubtitle } = launchScopeTexts({
+    role: user?.role,
+    sectorName,
+    chosenName,
+  })
 
   const chooseUser = (userId: number | undefined) => {
     update({
@@ -782,7 +828,13 @@ export default function LegacyLaunchPage() {
 
   return (
     <>
-      <Topbar breadcrumb="Configurações" title="Sistema legado" />
+      <Topbar
+        breadcrumb="Configurações"
+        title="Sistema legado"
+        subtitle={
+          scopeSubtitle !== undefined && <p className="caption text-ink-soft">{scopeSubtitle}</p>
+        }
+      />
       <PageContent>
         {status.isError && <NetworkAlert onRetry={() => void status.refetch()} />}
         {isAdmin && (

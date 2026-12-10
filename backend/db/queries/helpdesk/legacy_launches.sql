@@ -146,10 +146,12 @@ group by status
 order by status;
 
 -- name: ListFailedLegacyLaunches :many
-select l.*, t.protocol, c.name as contact_name, o.name as organization_name
+select l.*, t.protocol, c.name as contact_name, cb.name as closed_by_name,
+       o.name as organization_name
 from legacy_launches l
 join tickets t on t.id = l.ticket_id
 join contacts c on c.id = t.contact_id
+join users cb on cb.id = t.closed_by_id
 left join organizations o on o.id = t.organization_id
 where l.status = 'failed'
   and (sqlc.narg('closed_by_id')::bigint is null or t.closed_by_id = sqlc.narg('closed_by_id'))

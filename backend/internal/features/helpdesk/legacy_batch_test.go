@@ -241,6 +241,15 @@ func TestLegacyLaunchBatchAndStatus(t *testing.T) {
 		if row["protocol"] == "" || row["contact"] == "" || row["reason"] == "" || row["ticketId"] == nil {
 			t.Fatalf("error item without the screen data: %v", row)
 		}
+		var closedBy string
+		if err := e.Pool.QueryRow(t.Context(), `
+			select u.name from tickets t join users u on u.id = t.closed_by_id where t.id = $1`,
+			int64(row["ticketId"].(float64))).Scan(&closedBy); err != nil {
+			t.Fatal(err)
+		}
+		if row["closedBy"] != closedBy {
+			t.Fatalf("closedBy = %v, want the name of who closed the ticket (%s)", row["closedBy"], closedBy)
+		}
 		if row["organization"] != "Prefeitura de Campinas" {
 			t.Fatalf("organization = %v, want the contact's organization", row["organization"])
 		}
