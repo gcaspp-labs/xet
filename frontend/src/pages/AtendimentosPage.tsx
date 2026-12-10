@@ -381,11 +381,13 @@ function TicketRow({
   ticket,
   isAdmin,
   showsLegacyLaunch,
+  canManageLegacyLaunch,
   term,
 }: {
   ticket: ClosedTicket
   isAdmin: boolean
   showsLegacyLaunch: boolean
+  canManageLegacyLaunch: boolean
   term: string
 }) {
   const organization = ticketOrganization(ticket)
@@ -439,7 +441,10 @@ function TicketRow({
             {ticket.legacyLaunch && (
               <LegacyLaunchStatus
                 ticketId={ticket.id}
+                protocol={ticket.protocol}
+                contact={ticket.contact.name}
                 launch={ticket.legacyLaunch}
+                canManage={canManageLegacyLaunch}
                 onNotice={setNotice}
               />
             )}
@@ -476,11 +481,13 @@ function TicketCard({
   term,
   isAdmin,
   showsLegacyLaunch,
+  canManageLegacyLaunch,
 }: {
   ticket: ClosedTicket
   term: string
   isAdmin: boolean
   showsLegacyLaunch: boolean
+  canManageLegacyLaunch: boolean
 }) {
   const organization = ticketOrganization(ticket)
   const [notice, setNotice] = useState<string | null>(null)
@@ -527,7 +534,10 @@ function TicketCard({
         <div className="mt-1 flex flex-col gap-2 border-t border-line-soft pt-2">
           <LegacyLaunchStatus
             ticketId={ticket.id}
+            protocol={ticket.protocol}
+            contact={ticket.contact.name}
             launch={ticket.legacyLaunch}
+            canManage={canManageLegacyLaunch}
             mobile
             onNotice={setNotice}
           />
@@ -611,11 +621,13 @@ function TicketCards({
   term,
   isAdmin,
   showsLegacyLaunch,
+  canManageLegacyLaunch,
 }: {
   tickets: ClosedTicket[]
   term: string
   isAdmin: boolean
   showsLegacyLaunch: boolean
+  canManageLegacyLaunch: boolean
 }) {
   return (
     <ul aria-label="Atendimentos">
@@ -626,6 +638,7 @@ function TicketCards({
           term={term}
           isAdmin={isAdmin}
           showsLegacyLaunch={showsLegacyLaunch}
+          canManageLegacyLaunch={canManageLegacyLaunch}
         />
       ))}
     </ul>
@@ -648,7 +661,8 @@ export default function AtendimentosPage() {
     }
   }, [served, correctPage])
   const { data: user } = useCurrentUser()
-  const showsLegacyLaunch = user?.role === 'admin' || user?.role === 'supervisor'
+  const showsLegacyLaunch = !!user
+  const canManageLegacyLaunch = user?.role === 'admin' || user?.role === 'supervisor'
   const sector = sectors.find(
     (item) => item.id === (filter.isAdmin ? filter.sectorId : user?.sectorId),
   )
@@ -691,6 +705,7 @@ export default function AtendimentosPage() {
                     term={filter.query}
                     isAdmin={filter.isAdmin}
                     showsLegacyLaunch={showsLegacyLaunch}
+                    canManageLegacyLaunch={canManageLegacyLaunch}
                   />
                 </div>
               </div>
@@ -719,6 +734,7 @@ export default function AtendimentosPage() {
                       ticket={ticket}
                       isAdmin={filter.isAdmin}
                       showsLegacyLaunch={showsLegacyLaunch}
+                      canManageLegacyLaunch={canManageLegacyLaunch}
                       term={filter.query}
                     />
                   ))}
