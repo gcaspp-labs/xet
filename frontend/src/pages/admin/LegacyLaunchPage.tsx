@@ -570,7 +570,7 @@ function ErrorsCard({
                   <TableHead>Protocolo</TableHead>
                   <TableHead>Contato</TableHead>
                   <TableHead>Motivo</TableHead>
-                  <TableHead className="w-24">Attempts</TableHead>
+                  <TableHead className="w-24">Tentativas</TableHead>
                   <TableHead className="w-0">
                     <span className="sr-only">Ações</span>
                   </TableHead>

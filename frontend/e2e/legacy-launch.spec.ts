@@ -505,6 +505,12 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
     (item) => item.ticketId === seed.ticketId,
   )!.protocol
 
+  // A tabela de erros mostra os títulos em português.
+  await expect(page.getByRole('row', { name: new RegExp(protocol) })).toBeVisible({
+    timeout: 15_000,
+  })
+  await expect(page.getByRole('columnheader', { name: 'Tentativas' })).toBeVisible()
+
   // Supervisor: abre a tela, vê o filtro do setor e o Tentar de novo nos erros.
   await clearSession(page)
   await signIn(page, seed.supervisor, userPassword)
