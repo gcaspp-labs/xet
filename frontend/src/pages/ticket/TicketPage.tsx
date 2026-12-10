@@ -1831,25 +1831,58 @@ function CorrectionHistory({ corrections: all }: { corrections: Correction[] }) 
 
 const launchBand: Record<
   LegacyLaunch['status'],
-  { label: string; tone: 'success' | 'danger' | 'neutral'; icon: LucideIcon; band: string }
+  {
+    label: string
+    tone: 'success' | 'danger' | 'neutral'
+    icon: LucideIcon
+    band: string
+    caption: (launch: LegacyLaunch) => ReactNode
+  }
 > = {
   failed: {
     label: 'Erro',
     tone: 'danger',
     icon: CircleAlert,
     band: 'bg-danger-soft text-danger',
+    caption: (launch) => launch.errorReason ?? 'O lançamento falhou. Tente de novo.',
   },
   launched: {
     label: 'Lançado',
     tone: 'success',
     icon: CircleCheck,
     band: 'bg-success-soft text-success',
+    caption: (launch) => (
+      <>
+        nº <span className="mono-num">{launch.legacyNumber}</span> em{' '}
+        <span className="mono-num">
+          {launch.launchedAt ? formatDateTime(launch.launchedAt) : '—'}
+        </span>
+      </>
+    ),
+  },
+  manual: {
+    label: 'Lançado manualmente',
+    tone: 'success',
+    icon: CircleCheck,
+    band: 'bg-success-soft text-success',
+    caption: (launch) => (
+      <>
+        {launch.legacyNumber && (
+          <>
+            nº <span className="mono-num">{launch.legacyNumber}</span> ·{' '}
+          </>
+        )}
+        Marcado por {launch.markedBy?.name ?? '—'} em{' '}
+        <span className="mono-num">{launch.markedAt ? formatDateTime(launch.markedAt) : '—'}</span>
+      </>
+    ),
   },
   pending: {
     label: 'Na fila',
     tone: 'neutral',
     icon: Clock,
     band: 'bg-surface-2 text-foreground',
+    caption: () => 'Aguardando o lançamento.',
   },
 }
 
@@ -1857,7 +1890,6 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
   const retry = useRetryLegacyLaunch()
   const [notice, setNotice] = useState<string | null>(null)
   const failed = launch.status === 'failed'
-  const launched = launch.status === 'launched'
   const band = launchBand[launch.status]
   const Icon = band.icon
 
@@ -1881,20 +1913,7 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
           <p className="body-strong flex flex-wrap items-center gap-2">
             Lançamento no 4R <Badge tone={band.tone}>{band.label}</Badge>
           </p>
-          <p className="caption break-words">
-            {launched ? (
-              <>
-                nº <span className="mono-num">{launch.legacyNumber}</span> em{' '}
-                <span className="mono-num">
-                  {launch.launchedAt ? formatDateTime(launch.launchedAt) : '—'}
-                </span>
-              </>
-            ) : failed ? (
-              (launch.errorReason ?? 'O lançamento falhou. Tente de novo.')
-            ) : (
-              'Aguardando o lançamento.'
-            )}
-          </p>
+          <p className="caption break-words">{band.caption(launch)}</p>
         </div>
       </div>
       {failed && (
