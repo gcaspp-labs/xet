@@ -77,6 +77,10 @@ const pageSize = 10
 const pageParam = 'pagina'
 const filterParam = 'usuario'
 
+// A refusal stays on screen while the ticket is still in the error list, so it can be
+// dropped as soon as the ticket leaves it or another action succeeds.
+type LegacyLaunchRefusal = { ticketId: number; message: string }
+
 function Metric({
   label,
   value,
@@ -689,8 +693,7 @@ export default function LegacyLaunchPage() {
     isAttendant || askedUser === undefined || filterUsers.data !== undefined || filterUsers.isError
   const [since, setSince] = useState('')
   const [confirming, setConfirming] = useState(false)
-  const [retryError, setRetryError] = useState<string>()
-  const [manualError, setManualError] = useState<string>()
+  const [manualRefusal, setManualRefusal] = useState<LegacyLaunchRefusal>()
   const [settingsError, setSettingsError] = useState<string>()
   const [manualTarget, setManualTarget] = useState<LegacyLaunchManualTarget>()
   const status = useLegacyLaunchStatus(chosenUser, filterReady)
@@ -715,6 +718,19 @@ export default function LegacyLaunchPage() {
     }
   }, [askedUser, filterUsers.data, update])
 
+  // A refusal belongs to a ticket: it is shown while the ticket is still in the error list,
+  // and disappears as soon as the ticket leaves it.
+  const errors = status.data?.errors
+  const listed = (refusal: LegacyLaunchRefusal | undefined) =>
+    refusal !== undefined &&
+    (errors === undefined || errors.some((item) => item.ticketId === refusal.ticketId))
+  const retryRefusal: LegacyLaunchRefusal | undefined =
+    retry.isError && retry.variables !== undefined && retry.error !== null
+      ? { ticketId: retry.variables, message: retry.error.message }
+      : undefined
+  const retryError = listed(retryRefusal) ? retryRefusal : undefined
+  const manualError = listed(manualRefusal) ? manualRefusal : undefined
+
   const chosenName = filterUsers.data?.find((item) => item.id === chosenUser)?.name
   const scope = isAttendant
     ? 'Contagem dos chamados que você encerrou.'
@@ -737,22 +753,29 @@ export default function LegacyLaunchPage() {
       {
         onSuccess: ({ created }) => {
           setConfirming(false)
+          clearRefusals()
           toast.success(created === 0 ? 'Nada novo para enviar' : 'Lote enviado')
         },
       },
     )
   }
 
+  const clearRefusals = () => {
+    retry.reset()
+    setManualRefusal(undefined)
+  }
+
   const retryLaunch = (ticketId: number) => {
-    setRetryError(undefined)
     retry.mutate(ticketId, {
-      onSuccess: () => toast.success('Chamado de volta para Na fila'),
-      onError: (error) => setRetryError(error.message),
+      onSuccess: () => {
+        setManualRefusal(undefined)
+        toast.success('Chamado de volta para Na fila')
+      },
     })
   }
 
   const openManual = (item: LegacyLaunchError) => {
-    setManualError(undefined)
+    setManualRefusal(undefined)
     setManualTarget(item)
   }
 
@@ -761,10 +784,12 @@ export default function LegacyLaunchPage() {
     updateSettings.mutate(
       { automaticEnabled: enabled },
       {
-        onSuccess: () =>
+        onSuccess: () => {
+          clearRefusals()
           toast.success(
             enabled ? 'Lançamento automático ligado' : 'Lançamento automático desligado',
-          ),
+          )
+        },
         onError: (error) => setSettingsError(error.message),
       },
     )
@@ -774,7 +799,10 @@ export default function LegacyLaunchPage() {
     updateSettings.mutate(
       { resume: true },
       {
-        onSuccess: () => toast.success('Lançamentos retomados'),
+        onSuccess: () => {
+          clearRefusals()
+          toast.success('Lançamentos retomados')
+        },
         onError: (error) => toast.error(error.message),
       },
     )
@@ -859,13 +887,13 @@ export default function LegacyLaunchPage() {
         {retryError && (
           <Alert variant="warning">
             <TriangleAlert strokeWidth={1.7} aria-hidden />
-            <AlertDescription>{retryError}</AlertDescription>
+            <AlertDescription>{retryError.message}</AlertDescription>
           </Alert>
         )}
         {manualError && (
           <Alert variant="warning">
             <TriangleAlert strokeWidth={1.7} aria-hidden />
-            <AlertDescription>{manualError}</AlertDescription>
+            <AlertDescription>{manualError.message}</AlertDescription>
           </Alert>
         )}
         <ErrorsCard
@@ -919,7 +947,8 @@ export default function LegacyLaunchPage() {
       <MarkLegacyLaunchManualDialog
         target={manualTarget ?? null}
         onOpenChange={(open) => !open && setManualTarget(undefined)}
-        onError={setManualError}
+        onError={(message, refused) => setManualRefusal({ ticketId: refused.ticketId, message })}
+        onSuccess={clearRefusals}
       />
     </>
   )

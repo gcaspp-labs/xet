@@ -19,7 +19,8 @@ export type LegacyLaunchManualTarget = {
 type LegacyLaunchManualDialogProps = {
   target: LegacyLaunchManualTarget | null
   onOpenChange: (open: boolean) => void
-  onError: (message: string) => void
+  onError: (message: string, target: LegacyLaunchManualTarget) => void
+  onSuccess?: (target: LegacyLaunchManualTarget) => void
 }
 
 function errorMessage(error: unknown) {
@@ -30,6 +31,7 @@ export function MarkLegacyLaunchManualDialog({
   target,
   onOpenChange,
   onError,
+  onSuccess,
 }: LegacyLaunchManualDialogProps) {
   const [number, setNumber] = useState('')
   const mark = useMarkLegacyLaunchManual()
@@ -66,11 +68,12 @@ export function MarkLegacyLaunchManualDialog({
               setNumber('')
               onOpenChange(false)
               toast.success('Chamado marcado como Lançado manualmente')
+              onSuccess?.(target)
             },
             onError: (error) => {
               setNumber('')
               onOpenChange(false)
-              onError(errorMessage(error))
+              onError(errorMessage(error), target)
             },
           },
         )
@@ -131,7 +134,7 @@ export function UndoLegacyLaunchManualDialog({
           },
           onError: (error) => {
             onOpenChange(false)
-            onError(errorMessage(error))
+            onError(errorMessage(error), target)
           },
         })
       }}
