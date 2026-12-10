@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   History,
+  ListPlus,
   RefreshCw,
   RotateCcw,
   TriangleAlert,
@@ -10,6 +11,10 @@ import {
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { FormDialog } from '@/components/FormDialog'
+import {
+  type LegacyLaunchManualTarget,
+  MarkLegacyLaunchManualDialog,
+} from '@/components/LegacyLaunchManualDialog'
 import { Pagination } from '@/components/Pagination'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -26,6 +31,13 @@ import {
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -37,19 +49,22 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { useCurrentUser } from '@/lib/auth'
 import { formatDate, formatTime } from '@/lib/format'
-import { useQueryState } from '@/lib/paging'
 import {
   type LegacyLaunchError,
+  type LegacyLaunchFilterUser,
   type LegacyLaunchSettings,
   type LegacyLaunchStatus,
   useEnqueueLegacyLaunchBatch,
   useLegacyLaunchBatchCount,
+  useLegacyLaunchFilterUsers,
   useLegacyLaunchSettings,
   useLegacyLaunchStatus,
   useRetryLegacyLaunch,
   useUpdateLegacyLaunchSettings,
 } from '@/lib/legacy-launch'
+import { positiveId, useQueryState } from '@/lib/paging'
 import { cn } from '@/lib/utils'
 
 const formatDay = (day: string) => day.split('-').reverse().join('/')
@@ -60,15 +75,16 @@ const ordinal = (n: number) => `${n}ª`
 
 const pageSize = 10
 const pageParam = 'pagina'
+const filterParam = 'usuario'
 
-function Metrica({
-  rotulo,
-  valor,
-  cor,
+function Metric({
+  label,
+  value,
+  tone,
 }: {
-  rotulo: string
-  valor: number
-  cor: 'success' | 'danger' | 'neutral'
+  label: string
+  value: number
+  tone: 'success' | 'danger' | 'neutral'
 }) {
   return (
     <div className="min-w-0">
@@ -76,44 +92,92 @@ function Metrica({
         <span
           className={cn(
             'size-1.5 shrink-0 rounded-full',
-            cor === 'success' && 'bg-success',
-            cor === 'danger' && 'bg-danger',
-            cor === 'neutral' && 'bg-ink-faint',
+            tone === 'success' && 'bg-success',
+            tone === 'danger' && 'bg-danger',
+            tone === 'neutral' && 'bg-ink-faint',
           )}
           aria-hidden
         />
-        {rotulo}
+        {label}
       </p>
-      <p className={cn('kpi-value', cor === 'danger' && valor > 0 && 'text-danger')}>{valor}</p>
+      <p className={cn('kpi-value', tone === 'danger' && value > 0 && 'text-danger')}>{value}</p>
     </div>
   )
 }
 
-function BarraAndamento({
-  lancados,
-  comErro,
-  naFila,
+function ProgressBar({
+  launched,
+  withError,
+  queued,
   total,
 }: {
-  lancados: number
-  comErro: number
-  naFila: number
+  launched: number
+  withError: number
+  queued: number
   total: number
 }) {
   const pct = (n: number) => (total > 0 ? `${(n / total) * 100}%` : '0%')
   return (
     <div
       role="img"
-      aria-label={`${lancados} lançados, ${comErro} com erro e ${naFila} na fila, de ${total}`}
+      aria-label={`${launched} lançados, ${withError} com erro e ${queued} na fila, de ${total}`}
       className="flex h-2 w-full overflow-hidden rounded-(--radius-pill) bg-surface-2"
     >
-      <div className="h-full bg-success" style={{ width: pct(lancados) }} />
-      <div className="h-full bg-danger" style={{ width: pct(comErro) }} />
+      <div className="h-full bg-success" style={{ width: pct(launched) }} />
+      <div className="h-full bg-danger" style={{ width: pct(withError) }} />
     </div>
   )
 }
 
-function ContagemDoLote({ since, count }: { since: string; count: number }) {
+function UserFilter({
+  isAttendant,
+  users,
+  chosen,
+  onChange,
+}: {
+  isAttendant: boolean
+  users: LegacyLaunchFilterUser[]
+  chosen: number | undefined
+  onChange: (userId: number | undefined) => void
+}) {
+  if (isAttendant) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="label text-ink-soft">Quem encerrou</span>
+        <Badge tone="neutral">Meus chamados</Badge>
+      </div>
+    )
+  }
+  const items = [{ value: 'all', label: 'Todos os usuários' }].concat(
+    users.map((item) => ({
+      value: String(item.id),
+      label: item.active ? item.name : `${item.name} (inativo)`,
+    })),
+  )
+  return (
+    <Field className="w-full">
+      <FieldLabel htmlFor="legado-quem-encerrou">Quem encerrou</FieldLabel>
+      <Select
+        items={items}
+        value={chosen === undefined ? 'all' : String(chosen)}
+        onValueChange={(next) => next && onChange(next === 'all' ? undefined : Number(next))}
+      >
+        <SelectTrigger id="legado-quem-encerrou">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+}
+
+function BatchCount({ since, count, scope }: { since: string; count: number; scope: string }) {
   if (since === '') {
     return (
       <p className="body text-ink-soft">
@@ -123,28 +187,37 @@ function ContagemDoLote({ since, count }: { since: string; count: number }) {
   }
   if (count === 0) {
     return (
-      <p className="body text-ink-soft">
-        Nenhum chamado encerrado desde {formatDay(since)} está esperando lançamento.
-      </p>
+      <div>
+        <p className="body text-ink-soft">
+          Nenhum chamado encerrado desde {formatDay(since)} está esperando lançamento.
+        </p>
+        <p className="caption mt-1 text-ink-faint">{scope}</p>
+      </div>
     )
   }
   if (count === 1) {
     return (
-      <p className="body">
-        <strong className="mono-num font-semibold">1</strong> chamado encerrado desde{' '}
-        {formatDay(since)} ainda não lançado.
-      </p>
+      <div>
+        <p className="body">
+          <strong className="mono-num font-semibold">1</strong> chamado encerrado desde{' '}
+          {formatDay(since)} ainda não lançado.
+        </p>
+        <p className="caption mt-1 text-ink-faint">{scope}</p>
+      </div>
     )
   }
   return (
-    <p className="body">
-      <strong className="mono-num font-semibold">{count}</strong> chamados encerrados desde{' '}
-      {formatDay(since)} ainda não lançados.
-    </p>
+    <div>
+      <p className="body">
+        <strong className="mono-num font-semibold">{count}</strong> chamados encerrados desde{' '}
+        {formatDay(since)} ainda não lançados.
+      </p>
+      <p className="caption mt-1 text-ink-faint">{scope}</p>
+    </div>
   )
 }
 
-function CartaoAutomatico({
+function AutomaticCard({
   settings,
   loading,
   failed,
@@ -222,12 +295,13 @@ function CartaoAutomatico({
   )
 }
 
-function CartaoLote({
+function BatchPanel({
   since,
   onSinceChange,
   count,
   counting,
   countError,
+  scope,
   onCountRetry,
   onUpload,
 }: {
@@ -236,64 +310,57 @@ function CartaoLote({
   count: number
   counting: boolean
   countError: boolean
+  scope: string
   onCountRetry: () => void
   onUpload: () => void
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Lançar em lote</CardTitle>
-        <CardDescription>
-          Escolha desde quando lançar os chamados que já foram encerrados.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-          <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
-            <FieldLabel htmlFor="legado-data">Encerrados desde</FieldLabel>
-            <Input
-              id="legado-data"
-              type="date"
-              value={since}
-              onChange={(event) => onSinceChange(event.target.value)}
-            />
-          </Field>
-          <div className="min-w-0 flex-1 sm:pb-2">
-            {countError ? (
-              <Alert variant="warning">
-                <TriangleAlert strokeWidth={1.7} aria-hidden />
-                <AlertDescription className="flex flex-wrap items-center gap-2">
-                  Não foi possível contar os chamados.
-                  <Button variant="outline" size="sm" onClick={onCountRetry}>
-                    Tentar de novo
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ) : counting ? (
-              <Skeleton className="h-4 w-64 max-w-full" />
-            ) : (
-              <ContagemDoLote since={since} count={count} />
-            )}
-          </div>
+    <>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
+          <FieldLabel htmlFor="legado-data">Encerrados desde</FieldLabel>
+          <Input
+            id="legado-data"
+            type="date"
+            value={since}
+            onChange={(event) => onSinceChange(event.target.value)}
+          />
+        </Field>
+        <div className="min-w-0 flex-1 sm:pb-2">
+          {countError ? (
+            <Alert variant="warning">
+              <TriangleAlert strokeWidth={1.7} aria-hidden />
+              <AlertDescription className="flex flex-wrap items-center gap-2">
+                Não foi possível contar os chamados.
+                <Button variant="outline" size="sm" onClick={onCountRetry}>
+                  Tentar de novo
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : counting ? (
+            <Skeleton className="h-4 w-64 max-w-full" />
+          ) : (
+            <BatchCount since={since} count={count} scope={scope} />
+          )}
         </div>
-        <p className="caption text-ink-faint">
-          Os chamados já lançados não entram de novo. O lote roda em segundo plano, um lançamento
-          por vez.
-        </p>
-        <Button
-          className="self-start"
-          disabled={since === '' || count === 0 || counting || countError}
-          onClick={onUpload}
-        >
-          <Upload strokeWidth={1.7} aria-hidden />
-          Subir lote
-        </Button>
-      </CardContent>
-    </Card>
+      </div>
+      <p className="caption text-ink-faint">
+        Os chamados já lançados não entram de novo. O lote roda em segundo plano, um lançamento por
+        vez.
+      </p>
+      <Button
+        className="self-start"
+        disabled={since === '' || count === 0 || counting || countError}
+        onClick={onUpload}
+      >
+        <Upload strokeWidth={1.7} aria-hidden />
+        Subir lote
+      </Button>
+    </>
   )
 }
 
-function CartaoAndamento({
+function ProgressPanel({
   status,
   loading,
   outdated,
@@ -303,81 +370,82 @@ function CartaoAndamento({
   outdated: boolean
 }) {
   const launched = status?.launched ?? 0
-  const comErro = (status?.failed ?? 0) + (status?.waitingRetry ?? 0)
-  const naFila = status?.pending ?? 0
-  const total = launched + comErro + naFila
+  const withError = (status?.failed ?? 0) + (status?.waitingRetry ?? 0)
+  const queued = status?.pending ?? 0
+  const total = launched + withError + queued
   const started = total > 0
   const waiting = status?.waitingRetry ?? 0
-  const done = naFila === 0 && waiting === 0
+  const done = queued === 0 && waiting === 0
   const waitAttempts = Math.max(1, status?.waitingRetryAttempt ?? 0)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Andamento</CardTitle>
-        <CardDescription>
-          {outdated
-            ? 'Últimos dados recebidos antes da falha de conexão.'
-            : started
-              ? 'Atualiza sozinho a cada 5 segundos.'
-              : 'O lote aparece aqui depois que você confirmar.'}
-        </CardDescription>
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="title-panel">Andamento</p>
+          <p className="caption text-ink-soft">
+            {outdated
+              ? 'Últimos dados recebidos antes da falha de conexão.'
+              : started
+                ? 'Atualiza sozinho a cada 5 segundos.'
+                : 'O lote aparece aqui depois que você confirmar.'}
+          </p>
+        </div>
         {started && !loading && (
-          <CardAction>
-            <Badge tone={done ? 'success' : 'warning'}>{done ? 'Concluído' : 'Em andamento'}</Badge>
-          </CardAction>
+          <Badge tone={done ? 'success' : 'warning'}>{done ? 'Concluído' : 'Em andamento'}</Badge>
         )}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {loading ? (
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-8 w-40" />
-            <Skeleton className="h-2 w-full" />
-            <Skeleton className="h-3 w-56" />
+      </div>
+      {loading ? (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-2 w-full" />
+          <Skeleton className="h-3 w-56" />
+        </div>
+      ) : !status && outdated ? (
+        <Empty className="py-6">
+          <EmptyMedia>
+            <WifiOff strokeWidth={1.7} aria-hidden />
+          </EmptyMedia>
+          <EmptyDescription>Não foi possível carregar o andamento.</EmptyDescription>
+        </Empty>
+      ) : !started ? (
+        <Empty className="py-6">
+          <EmptyMedia>
+            <History strokeWidth={1.7} aria-hidden />
+          </EmptyMedia>
+          <EmptyDescription>Nada lançado ainda. Escolha a data e suba um lote.</EmptyDescription>
+        </Empty>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            <Metric label="Lançado" value={launched} tone="success" />
+            <Metric label="Erro" value={withError} tone="danger" />
+            <Metric label="Na fila" value={queued} tone="neutral" />
           </div>
-        ) : !status && outdated ? (
-          <Empty className="py-6">
-            <EmptyMedia>
-              <WifiOff strokeWidth={1.7} aria-hidden />
-            </EmptyMedia>
-            <EmptyDescription>Não foi possível carregar o andamento.</EmptyDescription>
-          </Empty>
-        ) : !started ? (
-          <Empty className="py-6">
-            <EmptyMedia>
-              <History strokeWidth={1.7} aria-hidden />
-            </EmptyMedia>
-            <EmptyDescription>Nada lançado ainda. Escolha a data e suba um lote.</EmptyDescription>
-          </Empty>
-        ) : (
-          <>
-            <div className="grid grid-cols-3 gap-3">
-              <Metrica rotulo="Lançado" valor={launched} cor="success" />
-              <Metrica rotulo="Erro" valor={comErro} cor="danger" />
-              <Metrica rotulo="Na fila" valor={naFila} cor="neutral" />
-            </div>
-            <BarraAndamento lancados={launched} comErro={comErro} naFila={naFila} total={total} />
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <p className="caption text-ink-faint">
-                {plural(total, 'chamado no lote', 'chamados no lote')}
+          <ProgressBar launched={launched} withError={withError} queued={queued} total={total} />
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p className="caption text-ink-faint">
+              {plural(total, 'chamado no lote', 'chamados no lote')}
+            </p>
+            {waiting > 0 && (
+              <p className="caption flex items-center gap-1.5 text-warning-ink">
+                <RefreshCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+                {waiting} aguardando nova tentativa automática ({ordinal(waitAttempts)} de{' '}
+                {status?.errors[0]?.maxAttempts ?? 5})
               </p>
-              {waiting > 0 && (
-                <p className="caption flex items-center gap-1.5 text-warning-ink">
-                  <RefreshCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
-                  {waiting} aguardando nova tentativa automática ({ordinal(waitAttempts)} de{' '}
-                  {status?.errors[0]?.maxAttempts ?? 5})
-                </p>
-              )}
-            </div>
-          </>
-        )}
-      </CardContent>
-    </Card>
+            )}
+          </div>
+          <p className="caption text-ink-faint">
+            Lançado inclui os marcados como Lançado manualmente, que saem da esteira do robô.
+          </p>
+        </>
+      )}
+    </>
   )
 }
 
-function Tentativas({ item }: { item: LegacyLaunchError }) {
+function Attempts({ item }: { item: LegacyLaunchError }) {
   if (item.kind === 'mapping_missing') {
     return (
       <>
@@ -389,20 +457,24 @@ function Tentativas({ item }: { item: LegacyLaunchError }) {
   return <>{item.attempts}</>
 }
 
-function CartaoErros({
+function ErrorsCard({
   errors,
   loaded,
   loading,
   outdated,
+  canRetry,
   retryingId,
   onRetry,
+  onMarkManual,
 }: {
   errors: LegacyLaunchError[]
   loaded: boolean
   loading: boolean
   outdated: boolean
+  canRetry: boolean
   retryingId: number | undefined
   onRetry: (ticketId: number) => void
+  onMarkManual: (item: LegacyLaunchError) => void
 }) {
   const isMobile = useIsMobile()
   const { params, update } = useQueryState()
@@ -415,13 +487,42 @@ function CartaoErros({
       update({ [pageParam]: totalPages === 1 ? null : String(totalPages) }, true)
     }
   }, [loaded, loading, asked, totalPages, update])
-  const tentarLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
+  const retryLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
+  const manualLabel = (item: LegacyLaunchError) =>
+    `Lançado manualmente o protocolo ${item.protocol}`
+  const actions = (item: LegacyLaunchError) => (
+    <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap">
+      {canRetry && (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={retryLabel(item)}
+          disabled={retryingId === item.ticketId}
+          onClick={() => onRetry(item.ticketId)}
+        >
+          <RotateCcw strokeWidth={1.7} aria-hidden />
+          Tentar de novo
+        </Button>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={manualLabel(item)}
+        onClick={() => onMarkManual(item)}
+      >
+        <ListPlus strokeWidth={1.7} aria-hidden />
+        Lançado manualmente
+      </Button>
+    </div>
+  )
   return (
     <Card>
       <CardHeader>
         <CardTitle>Lançamentos com erro</CardTitle>
         <CardDescription>
-          Corrija o cadastro e clique em Tentar de novo. O chamado volta para Na fila.
+          {canRetry
+            ? 'Corrija o cadastro e clique em Tentar de novo. O chamado volta para Na fila. Ou marque Lançado manualmente se você já lançou no 4R.'
+            : 'Estes chamados ainda não foram lançados. Se você já lançou no 4R, marque Lançado manualmente. O supervisor resolve os erros de cadastro.'}
         </CardDescription>
       </CardHeader>
       {loading ? (
@@ -462,17 +563,7 @@ function CartaoErros({
                   </p>
                 </div>
                 <p className="body">{item.reason}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="self-start"
-                  aria-label={tentarLabel(item)}
-                  disabled={retryingId === item.ticketId}
-                  onClick={() => onRetry(item.ticketId)}
-                >
-                  <RotateCcw strokeWidth={1.7} aria-hidden />
-                  Tentar de novo
-                </Button>
+                {actions(item)}
               </div>
             ))
           ) : (
@@ -504,20 +595,9 @@ function CartaoErros({
                       {item.reason}
                     </TableCell>
                     <TableCell className="mono-num align-top text-ink-soft">
-                      <Tentativas item={item} />
+                      <Attempts item={item} />
                     </TableCell>
-                    <TableCell className="align-top whitespace-nowrap">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={tentarLabel(item)}
-                        disabled={retryingId === item.ticketId}
-                        onClick={() => onRetry(item.ticketId)}
-                      >
-                        <RotateCcw strokeWidth={1.7} aria-hidden />
-                        Tentar de novo
-                      </Button>
-                    </TableCell>
+                    <TableCell className="align-top whitespace-nowrap">{actions(item)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -536,7 +616,7 @@ function CartaoErros({
   )
 }
 
-function AlertaRede({ onRetry }: { onRetry: () => void }) {
+function NetworkAlert({ onRetry }: { onRetry: () => void }) {
   return (
     <Alert variant="warning" className="px-4 py-3">
       <WifiOff strokeWidth={1.7} aria-hidden />
@@ -555,7 +635,7 @@ function AlertaRede({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-function AlertaPausa({
+function PauseAlert({
   paused,
   resuming,
   onResume,
@@ -593,23 +673,67 @@ function AlertaPausa({
 }
 
 export default function LegacyLaunchPage() {
+  const { data: user } = useCurrentUser()
+  const isAdmin = user?.role === 'admin'
+  const isAttendant = user?.role === 'agent'
+  const { params, update } = useQueryState()
+  const askedUser = isAttendant ? undefined : positiveId(params.get(filterParam))
+  const filterUsers = useLegacyLaunchFilterUsers(user != null && user.role !== 'agent')
+  const chosenUser =
+    askedUser !== undefined && filterUsers.data?.some((item) => item.id === askedUser)
+      ? askedUser
+      : undefined
+  // With a user in the address, wait for the list that proves it belongs to the
+  // scope before querying, so the numbers never flash from everyone to one person.
+  const filterReady =
+    isAttendant || askedUser === undefined || filterUsers.data !== undefined || filterUsers.isError
   const [since, setSince] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [retryError, setRetryError] = useState<string>()
+  const [manualError, setManualError] = useState<string>()
   const [settingsError, setSettingsError] = useState<string>()
-  const status = useLegacyLaunchStatus()
-  const settings = useLegacyLaunchSettings()
+  const [manualTarget, setManualTarget] = useState<LegacyLaunchManualTarget>()
+  const status = useLegacyLaunchStatus(chosenUser, filterReady)
+  const settings = useLegacyLaunchSettings(isAdmin)
   const updateSettings = useUpdateLegacyLaunchSettings()
-  const count = useLegacyLaunchBatchCount(since)
+  const count = useLegacyLaunchBatchCount(since, chosenUser, filterReady)
   const enqueue = useEnqueueLegacyLaunchBatch()
   const retry = useRetryLegacyLaunch()
 
   const countValue = count.data?.count ?? 0
   const canUpload = since !== '' && countValue > 0 && !count.isFetching && !count.isError
 
+  // A user in the address who left the scope is dropped, so the screen and the
+  // address keep telling the same story.
+  useEffect(() => {
+    if (
+      askedUser !== undefined &&
+      filterUsers.data !== undefined &&
+      !filterUsers.data.some((item) => item.id === askedUser)
+    ) {
+      update({ [filterParam]: null, [pageParam]: null }, true)
+    }
+  }, [askedUser, filterUsers.data, update])
+
+  const chosenName = filterUsers.data?.find((item) => item.id === chosenUser)?.name
+  const scope = isAttendant
+    ? 'Contagem dos chamados que você encerrou.'
+    : chosenName !== undefined
+      ? `Contagem dos chamados de ${chosenName}.`
+      : user?.role === 'supervisor'
+        ? 'Contagem dos chamados do seu setor.'
+        : 'Contagem dos chamados de todos os usuários.'
+
+  const chooseUser = (userId: number | undefined) => {
+    update({
+      [filterParam]: userId === undefined ? null : String(userId),
+      [pageParam]: null,
+    })
+  }
+
   const upload = () => {
     enqueue.mutate(
-      { since },
+      { since, userId: chosenUser },
       {
         onSuccess: ({ created }) => {
           setConfirming(false)
@@ -625,6 +749,11 @@ export default function LegacyLaunchPage() {
       onSuccess: () => toast.success('Chamado de volta para Na fila'),
       onError: (error) => setRetryError(error.message),
     })
+  }
+
+  const openManual = (item: LegacyLaunchError) => {
+    setManualError(undefined)
+    setManualTarget(item)
   }
 
   const toggleAutomatic = (enabled: boolean) => {
@@ -655,48 +784,99 @@ export default function LegacyLaunchPage() {
     <>
       <Topbar breadcrumb="Configurações" title="Sistema legado" />
       <PageContent>
-        {status.isError && <AlertaRede onRetry={() => void status.refetch()} />}
-        <AlertaPausa
-          paused={status.data?.paused}
-          resuming={updateSettings.isPending}
-          onResume={resumeLaunch}
-        />
-        <CartaoAutomatico
-          settings={settings.data}
-          loading={settings.isPending}
-          failed={settings.isError}
-          saving={updateSettings.isPending}
-          error={settingsError}
-          onRetry={() => void settings.refetch()}
-          onChange={toggleAutomatic}
-        />
-        <CartaoLote
-          since={since}
-          onSinceChange={setSince}
-          count={countValue}
-          counting={count.isFetching}
-          countError={count.isError}
-          onCountRetry={() => void count.refetch()}
-          onUpload={() => setConfirming(true)}
-        />
-        <CartaoAndamento
-          status={status.data}
-          loading={status.isPending}
-          outdated={status.isError}
-        />
+        {status.isError && <NetworkAlert onRetry={() => void status.refetch()} />}
+        {isAdmin && (
+          <PauseAlert
+            paused={status.data?.paused}
+            resuming={updateSettings.isPending}
+            onResume={resumeLaunch}
+          />
+        )}
+        {isAdmin && (
+          <AutomaticCard
+            settings={settings.data}
+            loading={settings.isPending}
+            failed={settings.isError}
+            saving={updateSettings.isPending}
+            error={settingsError}
+            onRetry={() => void settings.refetch()}
+            onChange={toggleAutomatic}
+          />
+        )}
+        <Card>
+          <CardHeader>
+            <CardTitle>Lançamento no 4R</CardTitle>
+            <CardDescription>
+              {isAttendant
+                ? 'Acompanhe o lote e lance os chamados que você encerrou.'
+                : 'Escolha quem encerrou, a data e acompanhe o lote. O filtro vale para tudo neste painel.'}
+            </CardDescription>
+            <CardAction className="w-[calc(240px*var(--text-scale))] max-w-full">
+              <UserFilter
+                isAttendant={isAttendant}
+                users={filterUsers.data ?? []}
+                chosen={chosenUser}
+                onChange={chooseUser}
+              />
+            </CardAction>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="grid lg:grid-cols-2 lg:divide-x lg:divide-line-soft">
+              <section
+                aria-label="Lançar em lote"
+                className="flex flex-col gap-3 border-b border-line-soft p-5 lg:border-b-0"
+              >
+                <div>
+                  <p className="title-panel">Lançar em lote</p>
+                  <p className="caption text-ink-soft">
+                    Escolha desde quando lançar os chamados já encerrados.
+                  </p>
+                </div>
+                <BatchPanel
+                  since={since}
+                  onSinceChange={(value) => {
+                    setSince(value)
+                    update({ [pageParam]: null }, true)
+                  }}
+                  count={countValue}
+                  counting={count.isFetching}
+                  countError={count.isError}
+                  scope={scope}
+                  onCountRetry={() => void count.refetch()}
+                  onUpload={() => setConfirming(true)}
+                />
+              </section>
+              <section aria-label="Andamento" className="flex flex-col gap-3 p-5">
+                <ProgressPanel
+                  status={status.data}
+                  loading={status.isPending}
+                  outdated={status.isError}
+                />
+              </section>
+            </div>
+          </CardContent>
+        </Card>
         {retryError && (
           <Alert variant="warning">
             <TriangleAlert strokeWidth={1.7} aria-hidden />
             <AlertDescription>{retryError}</AlertDescription>
           </Alert>
         )}
-        <CartaoErros
+        {manualError && (
+          <Alert variant="warning">
+            <TriangleAlert strokeWidth={1.7} aria-hidden />
+            <AlertDescription>{manualError}</AlertDescription>
+          </Alert>
+        )}
+        <ErrorsCard
           errors={status.data?.errors ?? []}
           loaded={status.data !== undefined}
           loading={status.isPending}
           outdated={status.isError}
+          canRetry={!isAttendant}
           retryingId={retry.isPending ? retry.variables : undefined}
           onRetry={retryLaunch}
+          onMarkManual={openManual}
         />
       </PageContent>
 
@@ -735,6 +915,12 @@ export default function LegacyLaunchPage() {
           </div>
         </FormDialog>
       )}
+
+      <MarkLegacyLaunchManualDialog
+        target={manualTarget ?? null}
+        onOpenChange={(open) => !open && setManualTarget(undefined)}
+        onError={setManualError}
+      />
     </>
   )
 }
