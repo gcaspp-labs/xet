@@ -4,7 +4,9 @@ import {
   adminApi,
   defaultMunicipality,
   formatCnpj,
+  login,
   seedDirectory,
+  seedPendingWithNewTicket,
   seedSector,
   signIn,
   unique,
@@ -76,6 +78,19 @@ async function assignNext(baseURL: string, sectorId: number, email: string) {
   const ticket = tickets.find((item) => item.status === 'queued')!
   expect((await api.post(`/api/tickets/${ticket.id}/assign`)).ok()).toBeTruthy()
   return { api, ticketId: ticket.id }
+}
+
+async function addAgent(baseURL: string, sectorId: number) {
+  const { id } = unique()
+  const name = `Colega ${id}`
+  const email = `agent3.${id}@e2e.test`
+  const api = await adminApi(baseURL)
+  const created = await api.post('/api/users', {
+    data: { name, email, role: 'agent', sectorId, password: userPassword },
+  })
+  expect(created.ok()).toBeTruthy()
+  await api.dispose()
+  return { name, email }
 }
 
 async function assignAndClose(
@@ -426,15 +441,107 @@ test('administrador alterna entre todos os setores e um setor; atendente e módu
   await expect(moduleFilter).toBeDisabled()
 })
 
-test('atendente não vê o item e, pelo endereço, volta a Chamados', async ({ page, baseURL }) => {
-  const { agent } = await seedSector(baseURL!)
-  await signIn(page, agent, userPassword)
-  await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0)
+test('atendente entra no Dashboard, com o item no menu e as três listas do setor', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent, contact } = await seedPendingWithNewTicket(baseURL!)
+  await login(page, agent, userPassword)
 
-  await page.goto('/dashboard')
-  await expect(page.getByRole('heading', { name: 'Chamados', exact: true })).toBeVisible()
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible()
+  await expect(page.getByText(sector.name, { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox')).toHaveCount(0)
+  await expect(page.getByText('No período')).toHaveCount(0)
+  await expect(page.getByText('Por atendente')).toHaveCount(0)
+
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(0\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+
+  const fila = page.getByRole('tabpanel')
+  await expect(fila.getByText(contact).filter({ visible: true })).toBeVisible()
+  await fila
+    .getByRole('button', { name: `Assumir chamado de ${contact}` })
+    .filter({ visible: true })
+    .click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+
+  await page.getByRole('link', { name: 'Dashboard' }).click()
+  await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  const atendimento = page.getByRole('tabpanel')
+  await expect(atendimento.getByText(contact).filter({ visible: true })).toBeVisible()
+  await expect(
+    atendimento.getByText('Você', { exact: true }).filter({ visible: true }),
+  ).toBeVisible()
+
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  const pendentes = page.getByRole('tabpanel')
+  await expect(
+    pendentes.getByText('Aguardando a nota fiscal do serviço').filter({ visible: true }),
+  ).toBeVisible()
+  await pendentes.getByRole('link', { name: 'Ver todos os pendentes em Chamados' }).click()
+  await expect(page).toHaveURL(/\/chamados\?aba=pendentes$/)
+
+  await page.getByRole('link', { name: 'Dashboard' }).click()
+  await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
+  await receive(baseURL!, sector.id, `Zeca ${unique().id}`)
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+})
+
+test('atendente abre o chamado em atendimento de um colega só para leitura', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const colleague = await addAgent(baseURL!, sector.id)
+  await receive(baseURL!, sector.id, 'Ana Cliente')
+  const assigned = await assignNext(baseURL!, sector.id, colleague.email)
+  await assigned.api.dispose()
+
+  await login(page, agent, userPassword)
+  await page.getByRole('tab', { name: /^Em atendimento \(1\)/ }).click()
+  const atendimento = page.getByRole('tabpanel')
+  await expect(atendimento.getByText('Ana Cliente').filter({ visible: true })).toBeVisible()
+  await expect(atendimento.getByText(colleague.name).filter({ visible: true })).toBeVisible()
+
+  await atendimento.getByRole('link', { name: 'Ana Cliente' }).filter({ visible: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${assigned.ticketId}$`))
+  await expect(
+    page.getByText(`Chamado com ${colleague.name}. Peça a transferência para responder.`),
+  ).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
+  for (const action of ['Mais ações', 'Encerrar', 'Devolver à fila', 'Transferir']) {
+    await expect(page.getByRole('button', { name: action, exact: true })).toHaveCount(0)
+  }
+})
+
+test('no celular, a tela do atendente cabe na largura com o texto Maior', async ({
+  browser,
+  baseURL,
+}) => {
+  const { agent } = await seedPendingWithNewTicket(baseURL!)
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.addInitScript(() => localStorage.setItem('text-size', 'larger'))
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  try {
+    await login(page, agent, userPassword)
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page.locator('html')).toHaveAttribute('data-text-size', 'larger')
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+
+    for (const tab of [/^Fila/, /^Atendimento/, /^Pendentes/]) {
+      await page.getByRole('tab', { name: tab }).click()
+      expect(await overflow(), `aba ${tab}`).toBeLessThanOrEqual(0)
+    }
+  } finally {
+    await context.close()
+  }
 })
 
 test('chamado novo muda "Na fila" e "Recebidos" sem recarregar', async ({ page, baseURL }) => {

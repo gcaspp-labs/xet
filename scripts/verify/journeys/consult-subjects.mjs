@@ -25,7 +25,7 @@ await journey('consult-subjects', async (t) => {
     await t.phone(seeded.id).receive(t.customer('Outro Cliente'), 'Outra dúvida')
     return seeded
   })
-  const page = await t.signIn(sector.agents[0])
+  const page = await t.openChamados(await t.signIn(sector.agents[0]))
   // Na tela Chamados, as abas Fila e Assuntos ficam no mesmo cartão, à direita da conversa.
   const card = panelOf(page)
   const mine = mineOf(page)

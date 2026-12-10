@@ -800,7 +800,7 @@ test('o atendente não abre a tela Assuntos', async ({ page, baseURL }) => {
   await signIn(page, agent, userPassword)
   await expect(page.getByRole('link', { name: 'Assuntos' })).toHaveCount(0)
   await page.goto('/assuntos')
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
 })
 
 test('a confirmação de exclusão do assunto diz quantas soluções serão apagadas', async ({

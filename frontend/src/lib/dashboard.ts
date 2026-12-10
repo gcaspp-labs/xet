@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { Organization } from '@/lib/directory'
 import { positiveId } from '@/lib/paging'
+import type { TicketSummary } from '@/lib/tickets'
 
 export type DashboardNumber = { applicable: boolean; value: number | null }
 
@@ -63,6 +64,8 @@ export type DashboardPendingTicket = {
   contact: { id: number; name: string }
   reason: string | null
   pendingAt: string | null
+  organizationName: string | null
+  municipalityName: string | null
   sector: Ref
 }
 
@@ -74,6 +77,20 @@ export function useDashboardPending(sectorId: number | undefined) {
     queryKey: [...dashboardKey, 'pending', search],
     queryFn: () => api<DashboardPendingBoard>(`/dashboard/pending${search}`),
     placeholderData: keepPreviousData,
+  })
+}
+
+export type DashboardLiveTicket = TicketSummary & { sector: Ref }
+
+export type DashboardLiveLists = {
+  queued: DashboardLiveTicket[]
+  inProgress: DashboardLiveTicket[]
+}
+
+export function useDashboardTickets(search: string) {
+  return useQuery({
+    queryKey: [...dashboardKey, 'tickets', search],
+    queryFn: () => api<DashboardLiveLists>(`/dashboard/tickets?${search}`),
   })
 }
 

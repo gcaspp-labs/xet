@@ -213,7 +213,7 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
   const legacyNumber = String(100000 + a.id)
   const legacyNumberB = String(100000 + b.id)
 
-  const page = await t.signIn(agent)
+  const page = await t.openChamados(await t.signIn(agent))
 
   // A fila do legado é FIFO pelo id: o mais antigo (A) sai primeiro. Os dois ficam reservados, e o
   // mais antigo continua em envio até a janela de depois de assumir; o último é o destino do ×.

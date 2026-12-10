@@ -1,85 +1,23 @@
-import { useQuery } from '@tanstack/react-query'
-import { CircleAlert, Inbox, MessagesSquare, UserCheck } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { toast } from 'sonner'
+import { CircleAlert, Inbox, MessagesSquare } from 'lucide-react'
+import { type ReactNode } from 'react'
+import {
+  ContactCell,
+  Count,
+  EmptyList,
+  FillerRows,
+  livePageParams,
+  livePageSize,
+  useLivePage,
+  useQueueActions,
+} from '@/components/DashboardLive'
 import { Pagination } from '@/components/Pagination'
-import { CancelQueueButton } from '@/components/QueueCancel'
-import { QueueMergeDialog, type QueueMergeTicket } from '@/components/QueueMergeSheet'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
-import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
-import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
-import { useAssignTicket } from '@/lib/conversation'
-import { organizationLabel } from '@/lib/format'
-import { useQueryState } from '@/lib/paging'
-import type { TicketSummary } from '@/lib/tickets'
-import { canCancelFromQueue } from '@/lib/permissions'
-
-type LiveTicket = TicketSummary & { sector: { id: number; name: string } }
-type Lists = { queued: LiveTicket[]; inProgress: LiveTicket[] }
-
-const pageSize = 5
-
-const pageParams = { queue: 'paginaFila', progress: 'paginaAtendimento' } as const
-
-function pageIn(params: URLSearchParams, name: string) {
-  const page = Math.trunc(Number(params.get(name)))
-  return page >= 1 ? page : 1
-}
-
-function elapsed(iso: string) {
-  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000))
-  if (min < 1) return 'agora'
-  if (min < 60) return `${min} min`
-  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`
-}
-
-function Contact({ ticket }: { ticket: LiveTicket }) {
-  return (
-    <TableCell className="w-full max-w-0 whitespace-normal">
-      <Link
-        to={`/chamados/${ticket.id}`}
-        className="body-strong underline-offset-2 after:absolute after:inset-0 hover:text-accent-strong hover:underline"
-      >
-        {ticket.contact.name}
-      </Link>
-      <p className="caption truncate text-ink-faint">
-        <span className="mono-num">{ticket.protocol}</span>
-        {' · '}
-        {ticket.organizationName
-          ? organizationLabel(ticket.organizationName, ticket.municipalityName)
-          : 'Não cadastrado'}
-      </p>
-    </TableCell>
-  )
-}
-
-function Count({ value }: { value: number }) {
-  return <span className="mono-num font-semibold text-accent-strong">({value})</span>
-}
-
-function FillerRow({ action }: { action: boolean }) {
-  return (
-    <TableRow aria-hidden className="border-b border-transparent hover:bg-transparent">
-      <TableCell className="w-full max-w-0 whitespace-normal">
-        <span className="body-strong">&nbsp;</span>
-        <p className="caption truncate text-ink-faint">
-          <span className="mono-num">&nbsp;</span>
-        </p>
-      </TableCell>
-      <TableCell className="whitespace-nowrap text-right">
-        <p className="mono-num">&nbsp;</p>
-        <p className="caption text-ink-faint">&nbsp;</p>
-      </TableCell>
-      {action && <TableCell className="w-0" />}
-    </TableRow>
-  )
-}
+import { type DashboardLiveTicket as LiveTicket, useDashboardTickets } from '@/lib/dashboard'
+import { formatIdleTime } from '@/lib/format'
 
 function ListCard({
   titleId,
@@ -87,8 +25,7 @@ function ListCard({
   count,
   empty,
   tickets,
-  page,
-  onPage,
+  pageName,
   action,
   row,
 }: {
@@ -97,18 +34,11 @@ function ListCard({
   count: number
   empty: ReactNode
   tickets: LiveTicket[]
-  page: number
-  onPage: (page: number) => void
+  pageName: string
   action: boolean
   row: (ticket: LiveTicket) => ReactNode
 }) {
-  const sorted = useMemo(
-    () => [...tickets].sort((a, b) => b.arrivedAt.localeCompare(a.arrivedAt)),
-    [tickets],
-  )
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
-  const current = Math.min(page, totalPages)
-  const shown = sorted.slice((current - 1) * pageSize, current * pageSize)
+  const { sorted, current, shown, setPage } = useLivePage(tickets, pageName)
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader className="bg-muted">
@@ -121,17 +51,15 @@ function ListCard({
           <Table>
             <TableBody>
               {shown.map((ticket) => row(ticket))}
-              {Array.from({ length: pageSize - shown.length }, (_, index) => (
-                <FillerRow key={`filler-${index}`} action={action} />
-              ))}
+              <FillerRows rows={livePageSize - shown.length} action={action} />
             </TableBody>
           </Table>
           <Pagination
             page={current}
-            pageSize={pageSize}
+            pageSize={livePageSize}
             total={sorted.length}
             noun={['chamado', 'chamados']}
-            onPage={onPage}
+            onPage={setPage}
           />
         </>
       ) : (
@@ -157,37 +85,9 @@ export function DashboardLists({
   if (assigneeId !== undefined) params.set('assigneeId', String(assigneeId))
   if (organizationId !== undefined) params.set('organizationId', String(organizationId))
   const search = params.toString()
-  const { params: url, update } = useQueryState()
-  const queuePage = pageIn(url, pageParams.queue)
-  const progressPage = pageIn(url, pageParams.progress)
-  const setPage = (name: string, page: number) =>
-    update({ [name]: page === 1 ? null : String(page) })
-  const { data, error } = useQuery({
-    queryKey: ['dashboard', 'tickets', search],
-    queryFn: () => api<Lists>(`/dashboard/tickets?${search}`),
-  })
-  useEffect(() => {
-    if (!data) {
-      return
-    }
-    const last = (count: number) => Math.max(1, Math.ceil(count / pageSize))
-    const fix: Record<string, string | null> = {}
-    const queueLast = last(data.queued.length)
-    if (queuePage > queueLast) {
-      fix[pageParams.queue] = queueLast === 1 ? null : String(queueLast)
-    }
-    const progressLast = last(data.inProgress.length)
-    if (progressPage > progressLast) {
-      fix[pageParams.progress] = progressLast === 1 ? null : String(progressLast)
-    }
-    if (Object.keys(fix).length > 0) {
-      update(fix, true)
-    }
-  }, [data, queuePage, progressPage, update])
+  const { data, error } = useDashboardTickets(search)
   const { data: user } = useCurrentUser()
-  const assign = useAssignTicket()
-  const [mergeTicket, setMergeTicket] = useState<QueueMergeTicket | null>(null)
-  const navigate = useNavigate()
+  const { assign, assume, cancel, dialog } = useQueueActions()
   return (
     <div className="flex flex-col gap-3">
       {(error || assign.error) && (
@@ -203,58 +103,20 @@ export function DashboardLists({
             title="Fila"
             count={data.queued.length}
             tickets={data.queued}
-            page={queuePage}
-            onPage={(page) => setPage(pageParams.queue, page)}
+            pageName={livePageParams.queue}
             action
-            empty={
-              <Empty>
-                <EmptyMedia>
-                  <Inbox strokeWidth={1.7} aria-hidden />
-                </EmptyMedia>
-                <EmptyDescription>Nenhum chamado na fila.</EmptyDescription>
-              </Empty>
-            }
+            empty={<EmptyList icon={Inbox} text="Nenhum chamado na fila." />}
             row={(ticket) => (
               <TableRow key={ticket.id} className="relative">
-                <Contact ticket={ticket} />
+                <ContactCell ticket={ticket} />
                 <TableCell className="whitespace-nowrap text-right">
-                  <p className="mono-num">{elapsed(ticket.arrivedAt)}</p>
+                  <p className="mono-num">{formatIdleTime(ticket.arrivedAt)}</p>
                   {showSector && <p className="caption text-ink-faint">{ticket.sector.name}</p>}
                 </TableCell>
                 <TableCell className="w-0">
                   <div className="flex items-center justify-end gap-1">
-                    <Button
-                      size="sm"
-                      className="relative z-10"
-                      disabled={assign.isPending}
-                      aria-label={`Assumir chamado de ${ticket.contact.name}`}
-                      onClick={() =>
-                        assign.mutate(
-                          { ticketId: ticket.id, sectorId: ticket.sector.id },
-                          {
-                            onSuccess: () => {
-                              toast.success('Chamado assumido')
-                              void navigate(`/chamados/${ticket.id}`)
-                            },
-                          },
-                        )
-                      }
-                    >
-                      <UserCheck strokeWidth={1.7} aria-hidden />
-                      Assumir
-                    </Button>
-                    {user && canCancelFromQueue(ticket.sector.id, user) && (
-                      <CancelQueueButton
-                        contactName={ticket.contact.name}
-                        onClick={() =>
-                          setMergeTicket({
-                            id: ticket.id,
-                            contactName: ticket.contact.name,
-                            sectorId: ticket.sector.id,
-                          })
-                        }
-                      />
-                    )}
+                    {assume(ticket)}
+                    {cancel(ticket)}
                   </div>
                 </TableCell>
               </TableRow>
@@ -265,20 +127,12 @@ export function DashboardLists({
             title="Em atendimento"
             count={data.inProgress.length}
             tickets={data.inProgress}
-            page={progressPage}
-            onPage={(page) => setPage(pageParams.progress, page)}
+            pageName={livePageParams.progress}
             action={false}
-            empty={
-              <Empty>
-                <EmptyMedia>
-                  <MessagesSquare strokeWidth={1.7} aria-hidden />
-                </EmptyMedia>
-                <EmptyDescription>Nenhum chamado em atendimento.</EmptyDescription>
-              </Empty>
-            }
+            empty={<EmptyList icon={MessagesSquare} text="Nenhum chamado em atendimento." />}
             row={(ticket) => (
               <TableRow key={ticket.id} className="relative">
-                <Contact ticket={ticket} />
+                <ContactCell ticket={ticket} />
                 <TableCell className="whitespace-nowrap text-right">
                   <p>
                     {ticket.assignee?.id === user?.id ? (
@@ -289,7 +143,7 @@ export function DashboardLists({
                   </p>
                   <p className="caption text-ink-faint">
                     <span className="mono-num">
-                      {ticket.assignedAt && elapsed(ticket.assignedAt)}
+                      {ticket.assignedAt && formatIdleTime(ticket.assignedAt)}
                     </span>
                     {showSector && ` · ${ticket.sector.name}`}
                   </p>
@@ -300,7 +154,7 @@ export function DashboardLists({
         </div>
       )}
       <p className="caption text-ink-faint">Ao vivo. Período e módulo não filtram as listas.</p>
-      <QueueMergeDialog ticket={mergeTicket} onClose={() => setMergeTicket(null)} />
+      {dialog}
     </div>
   )
 }

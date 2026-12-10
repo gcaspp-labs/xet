@@ -14,7 +14,7 @@ await journey('reply', async (t) => {
   const agent = sector.agents[0]
   const phone = t.phone(sector.id)
 
-  const agentPage = await t.signIn(agent)
+  const agentPage = await t.openChamados(await t.signIn(agent))
   const conversation = conversationOf(agentPage)
   const composer = agentPage.getByRole('textbox', { name: 'Mensagem' })
   const sent = (text) =>
