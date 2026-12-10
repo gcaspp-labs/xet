@@ -46,7 +46,6 @@ await journey('final-routes', async (t) => {
   const page = await t.openChamados(await t.signIn(sector.agents[0]))
   const notFound = page.getByRole('heading', { name: 'Não encontrado' })
 
-  // Aberto direto, sem página anterior no app: Voltar leva ao início, que é o Dashboard.
   const expectNotFound = async (address, shot) => {
     await page.goto(address)
     await expect(notFound).toBeVisible()

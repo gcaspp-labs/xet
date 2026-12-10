@@ -236,8 +236,6 @@ class Journey {
     return page
   }
 
-  // Abre Chamados pelo menu depois do login: desde a #793 os três perfis entram no Dashboard,
-  // então a jornada diz explicitamente que está indo para Chamados.
   async openChamados(page) {
     await page.getByRole('link', { name: 'Chamados', exact: true }).click()
     await expect(page).toHaveURL(/\/chamados$/)
