@@ -112,6 +112,7 @@ test('atendente vê só os itens do seu papel, sem Usuários em Configurações'
   await expect
     .poll(() => menuGroups(page))
     .toEqual([
+      [undefined, 'Dashboard'],
       ['Helpdesk', 'Atendimentos', 'Chamados', 'Contatos'],
       ['Cadastro', 'Órgãos'],
     ])
