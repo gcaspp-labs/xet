@@ -3,11 +3,8 @@
 // Fila, Em atendimento e Pendentes do próprio setor, sem filtros, sem "No período", sem números,
 // sem gráficos e sem a tabela por atendente. A tela dos perfis supervisor e administrador não
 // muda (é a #792).
-// Três versões da disposição, trocadas pelo parâmetro ?variante=:
-//   A · Fila e Em atendimento lado a lado, Pendentes na faixa inteira embaixo
-//   B · Em atendimento primeiro, na faixa inteira; Fila e Pendentes lado a lado embaixo
-//   C · uma lista de cada vez, em abas com a contagem
-//   ?prototype=793&variante=A|B|C&estado=normal|vazio&tema=claro|escuro&texto=normal|maior
+// Versão aprovada (C, 10/12/2026): uma lista de cada vez, em abas com a contagem.
+//   ?prototype=793&estado=normal|vazio&tema=claro|escuro&texto=normal|maior
 //   &aba=fila|atendimento|pendentes&captura=1
 // Dados fictícios (o repositório é público).
 import {
@@ -52,7 +49,6 @@ import { cn } from '@/lib/utils'
 
 // --- parâmetros -------------------------------------------------------------
 
-type Variante = 'A' | 'B' | 'C'
 type Estado = 'normal' | 'vazio'
 type Tema = 'claro' | 'escuro'
 type Texto = 'normal' | 'maior'
@@ -60,18 +56,10 @@ type Aba = 'fila' | 'atendimento' | 'pendentes'
 
 const params = new URLSearchParams(window.location.search)
 const captura = params.get('captura') === '1'
-const variante = (params.get('variante') ?? 'A').toUpperCase() as Variante
 const estado = (params.get('estado') ?? 'normal') as Estado
 const tema = (params.get('tema') ?? 'claro') as Tema
 const texto = (params.get('texto') ?? 'normal') as Texto
 const abaInicial = (params.get('aba') ?? 'fila') as Aba
-
-const rotuloDaVariante: Record<Variante, string> = {
-  A: 'Fila e Em atendimento lado a lado, Pendentes embaixo',
-  B: 'Em atendimento primeiro, Fila e Pendentes embaixo',
-  C: 'Uma lista de cada vez, em abas',
-}
-const variantes: Variante[] = ['A', 'B', 'C']
 
 function trocarParam(mudancas: Record<string, string | undefined>) {
   const url = new URL(window.location.href)
@@ -651,31 +639,7 @@ function CartaoPendentes({
   )
 }
 
-// --- as três versões --------------------------------------------------------
-
-function VersaoA() {
-  return (
-    <>
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        <CartaoFila />
-        <CartaoAtendimento />
-      </div>
-      <CartaoPendentes />
-    </>
-  )
-}
-
-function VersaoB() {
-  return (
-    <>
-      <CartaoAtendimento titulo colunas />
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        <CartaoFila />
-        <CartaoPendentes compacto />
-      </div>
-    </>
-  )
-}
+// --- a versão aprovada ------------------------------------------------------
 
 function VersaoC() {
   const [aba, setAba] = useState<Aba>(abaInicial)
@@ -832,46 +796,9 @@ function ControleBarra() {
       'rounded-(--radius-7) px-2 py-1 text-[calc(12px*var(--text-scale))]',
       ativo ? 'bg-accent text-on-accent' : 'text-ink-soft hover:bg-surface-2',
     )
-  const esquerda =
-    variantes[(variantes.indexOf(variante) + variantes.length - 1) % variantes.length]
-  const direita = variantes[(variantes.indexOf(variante) + 1) % variantes.length]
   return (
     <div className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-(--radius-12) border border-line bg-card px-3 py-2 shadow-(--shadow)">
-      <div className="flex items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Versão ${esquerda}`}
-          onClick={() => trocarParam({ variante: esquerda })}
-        >
-          <ChevronLeft strokeWidth={1.7} aria-hidden />
-        </Button>
-        <span className="body-strong whitespace-nowrap">
-          {variante} · {rotuloDaVariante[variante]}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Versão ${direita}`}
-          onClick={() => trocarParam({ variante: direita })}
-        >
-          <ChevronRight strokeWidth={1.7} aria-hidden />
-        </Button>
-      </div>
-      <span className="mx-1 hidden h-5 w-px bg-line md:block" aria-hidden />
-      <div className="hidden items-center gap-1 md:flex">
-        <span className="caption text-ink-faint">Versão</span>
-        {variantes.map((valor) => (
-          <button
-            key={valor}
-            type="button"
-            className={opcao(variante === valor)}
-            onClick={() => trocarParam({ variante: valor })}
-          >
-            {valor}
-          </button>
-        ))}
-      </div>
+      <span className="body-strong whitespace-nowrap">C · Uma lista de cada vez, em abas</span>
       <span className="mx-1 hidden h-5 w-px bg-line md:block" aria-hidden />
       <div className="hidden items-center gap-1 md:flex">
         <span className="caption text-ink-faint">Estado</span>
@@ -944,20 +871,9 @@ export default function Prototype793() {
     if (texto === 'maior') {
       document.documentElement.dataset.textSize = 'larger'
     }
-    const aoTeclar = (evento: KeyboardEvent) => {
-      const alvo = evento.target as HTMLElement
-      if (evento.key.startsWith('Arrow') && !alvo.closest('input, textarea, [contenteditable]')) {
-        evento.preventDefault()
-        const passo = evento.key === 'ArrowRight' ? 1 : -1
-        const indice = (variantes.indexOf(variante) + passo + variantes.length) % variantes.length
-        trocarParam({ variante: variantes[indice] })
-      }
-    }
-    window.addEventListener('keydown', aoTeclar)
     return () => {
       delete document.documentElement.dataset.theme
       delete document.documentElement.dataset.textSize
-      window.removeEventListener('keydown', aoTeclar)
     }
   }, [])
 
@@ -966,9 +882,7 @@ export default function Prototype793() {
       <Topbar title="Dashboard" breadcrumb={setor} />
       <div className={captura ? '' : 'min-h-0 flex-1 overflow-y-auto'}>
         <PageContent>
-          {variante === 'A' && <VersaoA />}
-          {variante === 'B' && <VersaoB />}
-          {variante === 'C' && <VersaoC />}
+          <VersaoC />
           <p className="caption text-ink-faint">
             Ao vivo. As listas se atualizam sozinhas quando um chamado muda.
           </p>
