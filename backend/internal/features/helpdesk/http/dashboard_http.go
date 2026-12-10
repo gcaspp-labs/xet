@@ -58,28 +58,69 @@ type dashboardAssigneeOption struct {
 	Active bool   `json:"active"`
 }
 
+type dashboardVolumePoint struct {
+	At      time.Time `json:"at"`
+	Arrived int64     `json:"arrived"`
+	Left    int64     `json:"left"`
+}
+
+type dashboardVolumeResponse struct {
+	Applicable bool                   `json:"applicable"`
+	Unit       string                 `json:"unit"`
+	Points     []dashboardVolumePoint `json:"points"`
+}
+
+type dashboardRingSlice struct {
+	Kind    string     `json:"kind"`
+	User    *httpx.Ref `json:"user,omitempty"`
+	Sector  *httpx.Ref `json:"sector,omitempty"`
+	Count   int64      `json:"count"`
+	Percent int        `json:"percent"`
+}
+
+type dashboardRingResponse struct {
+	Applicable bool                 `json:"applicable"`
+	Total      int64                `json:"total"`
+	Slices     []dashboardRingSlice `json:"slices"`
+}
+
+type dashboardGraphsResponse struct {
+	Period   dashboardPeriodResponse `json:"period"`
+	SectorID *int64                  `json:"sectorId"`
+	Volume   dashboardVolumeResponse `json:"volume"`
+	Ring     dashboardRingResponse   `json:"ring"`
+}
+
 func toDashboardNumber(n helpdesk.DashboardNumber) dashboardNumber {
 	return dashboardNumber(n)
 }
 
-func dashboardPeriod(r *http.Request) (from, to time.Time, ok bool) {
+func dashboardPeriod(r *http.Request) (from, to time.Time, unit helpdesk.DashboardGraphUnit, ok bool) {
 	query := r.URL.Query()
 	period, rawFrom, rawTo := query.Get("period"), query.Get("from"), query.Get("to")
 	if rawFrom == "" && rawTo == "" {
 		if period == "" {
 			period = string(helpdesk.DashboardToday)
 		}
-		return helpdesk.DashboardDays(helpdesk.DashboardPeriod(period))
+		from, to, ok := helpdesk.DashboardDays(helpdesk.DashboardPeriod(period))
+		if !ok {
+			return time.Time{}, time.Time{}, "", false
+		}
+		unit = helpdesk.DashboardGraphDay
+		if helpdesk.DashboardPeriod(period) == helpdesk.DashboardToday {
+			unit = helpdesk.DashboardGraphHour
+		}
+		return from, to, unit, true
 	}
 	if period != "" || rawFrom == "" || rawTo == "" {
-		return time.Time{}, time.Time{}, false
+		return time.Time{}, time.Time{}, "", false
 	}
 	from, errFrom := helpdesk.ParseDashboardDay(rawFrom)
 	to, errTo := helpdesk.ParseDashboardDay(rawTo)
 	if errFrom != nil || errTo != nil || from.After(to) {
-		return time.Time{}, time.Time{}, false
+		return time.Time{}, time.Time{}, "", false
 	}
-	return from, to, true
+	return from, to, helpdesk.DashboardGraphDay, true
 }
 
 func dashboardFilterID(r *http.Request, name string) (*int64, bool) {
@@ -106,11 +147,10 @@ func dashboardFilterChannel(r *http.Request) (*db.TicketChannel, bool) {
 	return &channel, true
 }
 
-func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
-	from, to, ok := dashboardPeriod(r)
+func dashboardFilterRequest(r *http.Request) (helpdesk.DashboardFilter, helpdesk.DashboardGraphUnit, string, bool) {
+	from, to, unit, ok := dashboardPeriod(r)
 	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Período inválido.")
-		return
+		return helpdesk.DashboardFilter{}, "", "Período inválido.", false
 	}
 	sectorID, okSector := dashboardFilterID(r, "sectorId")
 	assigneeID, okAssignee := dashboardFilterID(r, "assigneeId")
@@ -118,14 +158,22 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	organizationID, okOrganization := dashboardFilterID(r, "organizationId")
 	channel, okChannel := dashboardFilterChannel(r)
 	if !okSector || !okAssignee || !okModule || !okOrganization || !okChannel {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return helpdesk.DashboardFilter{}, "", "Filtro inválido.", false
+	}
+	return helpdesk.DashboardFilter{
+		From: from, To: to, SectorID: sectorID, AssigneeID: assigneeID, ModuleID: moduleID, OrganizationID: organizationID,
+		Channel: channel,
+	}, unit, "", true
+}
+
+func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
+	filter, _, problem, ok := dashboardFilterRequest(r)
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, problem)
 		return
 	}
 
-	result, err := h.service.Dashboard(r.Context(), auth.CurrentUser(r.Context()), helpdesk.DashboardFilter{
-		From: from, To: to, SectorID: sectorID, AssigneeID: assigneeID, ModuleID: moduleID, OrganizationID: organizationID,
-		Channel: channel,
-	})
+	result, err := h.service.Dashboard(r.Context(), auth.CurrentUser(r.Context()), filter)
 	switch {
 	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
@@ -140,7 +188,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 
 	n := result.Numbers
 	out := dashboardResponse{
-		Period:   dashboardPeriodResponse{From: from.Format(time.DateOnly), To: to.Format(time.DateOnly)},
+		Period:   dashboardPeriodResponse{From: filter.From.Format(time.DateOnly), To: filter.To.Format(time.DateOnly)},
 		SectorID: result.Filter.SectorID,
 		Numbers: dashboardNumbersResponse{
 			Queued:                 toDashboardNumber(n.Queued),
@@ -166,6 +214,54 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 			Cancelled:              toDashboardNumber(a.Cancelled),
 			AverageHandlingSeconds: toDashboardNumber(a.AverageHandling),
 		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) dashboardGraphs(w http.ResponseWriter, r *http.Request) {
+	filter, unit, problem, ok := dashboardFilterRequest(r)
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, problem)
+		return
+	}
+
+	result, err := h.service.DashboardGraphs(r.Context(), auth.CurrentUser(r.Context()), filter, unit)
+	switch {
+	case errors.Is(err, helpdesk.ErrForbidden):
+		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
+		return
+	case errors.Is(err, helpdesk.ErrInvalidDashboardFilter):
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	case err != nil:
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+
+	out := dashboardGraphsResponse{
+		Period:   dashboardPeriodResponse{From: result.Filter.From.Format(time.DateOnly), To: result.Filter.To.Format(time.DateOnly)},
+		SectorID: result.Filter.SectorID,
+		Volume: dashboardVolumeResponse{
+			Applicable: result.Volume.Applicable,
+			Unit:       string(result.Volume.Unit),
+			Points:     make([]dashboardVolumePoint, len(result.Volume.Points)),
+		},
+		Ring: dashboardRingResponse{
+			Applicable: result.Ring.Applicable,
+			Total:      result.Ring.Total,
+			Slices:     make([]dashboardRingSlice, len(result.Ring.Slices)),
+		},
+	}
+	for i, p := range result.Volume.Points {
+		out.Volume.Points[i] = dashboardVolumePoint{At: p.At, Arrived: p.Arrived, Left: p.Left}
+	}
+	for i, s := range result.Ring.Slices {
+		slice := dashboardRingSlice{Kind: string(s.Kind), Count: s.Count, Percent: s.Percent}
+		if s.Kind == helpdesk.DashboardRingAssignee {
+			slice.User = &httpx.Ref{ID: s.UserID, Name: s.UserName}
+			slice.Sector = &httpx.Ref{ID: s.SectorID, Name: s.SectorName}
+		}
+		out.Ring.Slices[i] = slice
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

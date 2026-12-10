@@ -104,12 +104,76 @@ type DashboardResult struct {
 	Assignees []DashboardAssigneeRow
 }
 
+type dashboardScope struct {
+	filter DashboardFilter
+	end    time.Time
+}
+
+func dashboardScopeOf(filter DashboardFilter) dashboardScope {
+	return dashboardScope{filter: filter, end: filter.To.AddDate(0, 0, 1)}
+}
+
+func (s dashboardScope) arrivals() db.DashboardArrivalsParams {
+	return db.DashboardArrivalsParams{
+		PeriodStart: s.filter.From, PeriodEnd: s.end,
+		SectorID: s.filter.SectorID, AssigneeID: s.filter.AssigneeID, OrganizationID: s.filter.OrganizationID,
+	}
+}
+
+func (s dashboardScope) wait() db.DashboardWaitParams {
+	return db.DashboardWaitParams{
+		PeriodStart: s.filter.From, PeriodEnd: s.end,
+		SectorID: s.filter.SectorID, OrganizationID: s.filter.OrganizationID,
+	}
+}
+
+func (s dashboardScope) closures() db.DashboardClosuresParams {
+	return db.DashboardClosuresParams{
+		PeriodStart: s.filter.From, PeriodEnd: s.end,
+		SectorID: s.filter.SectorID, AssigneeID: s.filter.AssigneeID,
+		OrganizationID: s.filter.OrganizationID, ModuleID: s.filter.ModuleID,
+		Channel: dashboardChannel(s.filter.Channel),
+	}
+}
+
+func (s dashboardScope) byAssignee() db.DashboardByAssigneeParams {
+	return db.DashboardByAssigneeParams{
+		PeriodStart: s.filter.From, PeriodEnd: s.end,
+		SectorID: s.filter.SectorID, AssigneeID: s.filter.AssigneeID,
+		OrganizationID: s.filter.OrganizationID, ModuleID: s.filter.ModuleID,
+		Channel: dashboardChannel(s.filter.Channel),
+	}
+}
+
+func (s dashboardScope) unfinished() db.DashboardUnfinishedParams {
+	return db.DashboardUnfinishedParams{
+		PeriodStart: s.filter.From, PeriodEnd: s.end,
+		SectorID: s.filter.SectorID, OrganizationID: s.filter.OrganizationID,
+	}
+}
+
+func (s dashboardScope) volumeArrivals(unit DashboardGraphUnit) db.DashboardVolumeArrivalsParams {
+	return db.DashboardVolumeArrivalsParams{
+		Zone: protocolZone.String(), Unit: string(unit),
+		PeriodStart: s.filter.From, PeriodEnd: s.end,
+		SectorID: s.filter.SectorID, OrganizationID: s.filter.OrganizationID,
+	}
+}
+
+func (s dashboardScope) volumeClosures(unit DashboardGraphUnit) db.DashboardVolumeClosuresParams {
+	return db.DashboardVolumeClosuresParams{
+		Zone: protocolZone.String(), Unit: string(unit),
+		PeriodStart: s.filter.From, PeriodEnd: s.end,
+		SectorID: s.filter.SectorID, OrganizationID: s.filter.OrganizationID,
+	}
+}
+
 func (s *Service) Dashboard(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardResult, error) {
 	filter, err := s.CheckDashboardFilter(ctx, actor, filter)
 	if err != nil {
 		return DashboardResult{}, err
 	}
-	start, end := filter.From, filter.To.AddDate(0, 0, 1)
+	scope := dashboardScopeOf(filter)
 
 	current, err := s.q.DashboardCurrent(ctx, db.DashboardCurrentParams{
 		SectorID: filter.SectorID, AssigneeID: filter.AssigneeID, OrganizationID: filter.OrganizationID,
@@ -117,32 +181,19 @@ func (s *Service) Dashboard(ctx context.Context, actor auth.User, filter Dashboa
 	if err != nil {
 		return DashboardResult{}, fmt.Errorf("dashboard current: %w", err)
 	}
-	arrivals, err := s.q.DashboardArrivals(ctx, db.DashboardArrivalsParams{
-		PeriodStart: start, PeriodEnd: end,
-		SectorID: filter.SectorID, AssigneeID: filter.AssigneeID, OrganizationID: filter.OrganizationID,
-	})
+	arrivals, err := s.q.DashboardArrivals(ctx, scope.arrivals())
 	if err != nil {
 		return DashboardResult{}, fmt.Errorf("dashboard arrivals: %w", err)
 	}
-	wait, err := s.q.DashboardWait(ctx, db.DashboardWaitParams{
-		PeriodStart: start, PeriodEnd: end, SectorID: filter.SectorID, OrganizationID: filter.OrganizationID,
-	})
+	wait, err := s.q.DashboardWait(ctx, scope.wait())
 	if err != nil {
 		return DashboardResult{}, fmt.Errorf("dashboard wait: %w", err)
 	}
-	closures, err := s.q.DashboardClosures(ctx, db.DashboardClosuresParams{
-		PeriodStart: start, PeriodEnd: end, SectorID: filter.SectorID, AssigneeID: filter.AssigneeID,
-		OrganizationID: filter.OrganizationID, ModuleID: filter.ModuleID,
-		Channel: dashboardChannel(filter.Channel),
-	})
+	closures, err := s.q.DashboardClosures(ctx, scope.closures())
 	if err != nil {
 		return DashboardResult{}, fmt.Errorf("dashboard closures: %w", err)
 	}
-	rows, err := s.q.DashboardByAssignee(ctx, db.DashboardByAssigneeParams{
-		PeriodStart: start, PeriodEnd: end, SectorID: filter.SectorID, AssigneeID: filter.AssigneeID,
-		OrganizationID: filter.OrganizationID, ModuleID: filter.ModuleID,
-		Channel: dashboardChannel(filter.Channel),
-	})
+	rows, err := s.q.DashboardByAssignee(ctx, scope.byAssignee())
 	if err != nil {
 		return DashboardResult{}, fmt.Errorf("dashboard by assignee: %w", err)
 	}
