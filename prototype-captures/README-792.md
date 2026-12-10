@@ -50,7 +50,8 @@ cartões empilham nessa mesma ordem, o anel primeiro.
   o tema claro e o escuro.
 - **Mais de 8 atendentes**: ficam os 8 que mais encerraram e o resto vira a fatia **Outros**, com
   os nomes na nota abaixo do anel; a lista completa continua na tabela. Na visão de todos os
-  setores, cada pessoa é uma pessoa em um setor, como na tabela.
+  setores, cada pessoa é uma pessoa em um setor, como na tabela: se dois atendentes têm o mesmo
+  nome, a legenda mostra **Nome · Setor** nas duas fatias (estado `?duplo=1`, captura `792-10`).
 - **Sem biblioteca de gráficos**: o anel é um SVG com `stroke-dasharray` e o Volume são barras em
   CSS, tudo sobre os tokens. Atende a preferência da spec ("se o protótipo resolver com SVG
   próprio, melhor"); a decisão final de biblioteca fica com quem implementar.
@@ -60,6 +61,8 @@ cartões empilham nessa mesma ordem, o anel primeiro.
 - **Com dados**: 7 dias, 30 dias e "Hoje" (Volume por hora e o anel com o total do dia);
   administrador (todos os setores, com a fatia Outros) e supervisor (Suporte Sistemas, sem o
   filtro de setor).
+- **Nomes iguais**: `?duplo=1` acrescenta uma segunda "Ana Paula Souza", de Ouvidoria, para
+  mostrar a legenda com o setor nas duas fatias.
 - **Com filtro**: atendente Ana Paula Souza ativo; cada gráfico mostra "—", "Não se aplica ao
   filtro" e a explicação "Os gráficos são uma visão do setor. Atendente, módulo e canal não
   entram neles." O desenho some, o cabeçalho continua.
@@ -88,6 +91,7 @@ Computador, 1440 de largura:
 - `792-05-vazio` — período sem chamado, avisos de vazio.
 - `792-06-supervisor` — supervisor: sem filtro de setor, tabela e anel só do setor.
 - `792-07-escuro` — tema escuro.
+- `792-10-duplo` — dois atendentes com o mesmo nome: a legenda mostra o setor (`?duplo=1`).
 
 Celular, 390 de largura:
 

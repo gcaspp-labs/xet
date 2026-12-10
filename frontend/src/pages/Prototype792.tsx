@@ -5,6 +5,7 @@
 // Atendimentos por atendente à esquerda e o Volume à direita.
 //   ?prototype=792&periodo=hoje|7d|30d&estado=normal|filtro|vazio
 //   &perfil=admin|supervisor&tema=claro|escuro&texto=normal|maior&captura=1
+//   &duplo=1 (dois atendentes com o mesmo nome, só na visão de todos os setores)
 // Dados fictícios (o repositório é público).
 import {
   Bell,
@@ -73,6 +74,8 @@ const estado = (params.get('estado') ?? 'normal') as Estado
 const perfil = (params.get('perfil') ?? 'admin') as Perfil
 const tema = (params.get('tema') ?? 'claro') as Tema
 const texto = (params.get('texto') ?? 'normal') as Texto
+// Estado extra pedido pela spec (#792): dois atendentes com o mesmo nome na visão de todos os setores.
+const duplo = params.get('duplo') === '1'
 
 function trocarParam(mudancas: Record<string, string | undefined>) {
   const url = new URL(window.location.href)
@@ -289,10 +292,23 @@ const naoFinalizadosPorSetor: Record<string, PorPeriodo> = {
 
 const setorDoSupervisor = 'Suporte Sistemas'
 
+// Homônima fictícia: só aparece com ?duplo=1, para mostrar como a legenda separa dois nomes iguais.
+const pessoaDupla: Pessoa = {
+  nome: 'Ana Paula Souza',
+  setor: 'Ouvidoria',
+  emAtendimento: 1,
+  iniciados: 3,
+  encerrados: { hoje: 2, '7d': 6, '30d': 24 },
+  transferidos: 0,
+  cancelados: 0,
+  tempo: '21 min',
+}
+
 function pessoasDoPerfil() {
+  const lista = duplo ? [...pessoas, pessoaDupla] : pessoas
   return perfil === 'admin'
-    ? pessoas
-    : pessoas.filter((pessoa) => pessoa.setor === setorDoSupervisor)
+    ? lista
+    : lista.filter((pessoa) => pessoa.setor === setorDoSupervisor)
 }
 
 function linhasDoPrototipo(): Pessoa[] {
@@ -322,11 +338,16 @@ function fatiasDoAnel(periodo: Periodo): Fatia[] {
   const ordenadas = [...pessoasDoPerfil()]
     .filter((pessoa) => pessoa.encerrados[periodo] > 0)
     .sort((a, b) => b.encerrados[periodo] - a.encerrados[periodo])
+  // Nome repetido na visão de todos os setores: a legenda acrescenta o setor, como a tabela.
+  const nomes = new Map<string, number>()
+  for (const pessoa of ordenadas) nomes.set(pessoa.nome, (nomes.get(pessoa.nome) ?? 0) + 1)
+  const rotulo = (pessoa: Pessoa) =>
+    (nomes.get(pessoa.nome) ?? 0) > 1 ? `${pessoa.nome} · ${pessoa.setor}` : pessoa.nome
   const temOutros = ordenadas.length > 8
   const visiveis = temOutros ? ordenadas.slice(0, 8) : ordenadas
   const resto = temOutros ? ordenadas.slice(8) : []
   const fatias: Fatia[] = visiveis.map((pessoa, i) => ({
-    nome: pessoa.nome,
+    nome: rotulo(pessoa),
     valor: pessoa.encerrados[periodo],
     cor: corDaRampa(i),
   }))
@@ -335,7 +356,7 @@ function fatiasDoAnel(periodo: Periodo): Fatia[] {
       nome: 'Outros',
       valor: resto.reduce((soma, pessoa) => soma + pessoa.encerrados[periodo], 0),
       cor: 'var(--ink-faint)',
-      detalhe: `Outros: ${resto.map((pessoa) => pessoa.nome).join(', ')}.`,
+      detalhe: `Outros: ${resto.map((pessoa) => rotulo(pessoa)).join(', ')}.`,
     })
   }
   fatias.push({
