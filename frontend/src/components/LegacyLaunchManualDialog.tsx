@@ -16,6 +16,12 @@ export type LegacyLaunchManualTarget = {
   contact: string
 }
 
+type LegacyLaunchManualDialogProps = {
+  target: LegacyLaunchManualTarget | null
+  onOpenChange: (open: boolean) => void
+  onError: (message: string) => void
+}
+
 function errorMessage(error: unknown) {
   return error instanceof ApiError ? error.message : 'Erro inesperado. Tente novamente.'
 }
@@ -24,11 +30,7 @@ export function MarkLegacyLaunchManualDialog({
   target,
   onOpenChange,
   onError,
-}: {
-  target: LegacyLaunchManualTarget | null
-  onOpenChange: (open: boolean) => void
-  onError: (message: string) => void
-}) {
+}: LegacyLaunchManualDialogProps) {
   const [number, setNumber] = useState('')
   const mark = useMarkLegacyLaunchManual()
 
@@ -99,11 +101,7 @@ export function UndoLegacyLaunchManualDialog({
   target,
   onOpenChange,
   onError,
-}: {
-  target: LegacyLaunchManualTarget | null
-  onOpenChange: (open: boolean) => void
-  onError: (message: string) => void
-}) {
+}: LegacyLaunchManualDialogProps) {
   const unmark = useUnmarkLegacyLaunchManual()
 
   function close() {
