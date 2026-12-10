@@ -16,7 +16,7 @@ await journey('receive-and-assign', async (t) => {
   const phone = t.phone(sector.id)
   const maria = t.customer('Maria Cliente')
 
-  const agentPage = await t.signIn(agent)
+  const agentPage = await t.openChamados(await t.signIn(agent))
   // A fila é a aba Fila do cartão "Fila, pendentes, assuntos e histórico" da tela Chamados; cada chamado é um item da lista.
   const queue = panelOf(agentPage)
   const mariaRow = queueRowOf(agentPage, maria)
@@ -64,7 +64,7 @@ await journey('receive-and-assign', async (t) => {
   })
 
   // A colega entra agora e fica sem tempo real: a tela dela continua mostrando o chamado na fila.
-  const stalePage = await t.signIn(colleague, { blockRealtime: true })
+  const stalePage = await t.openChamados(await t.signIn(colleague, { blockRealtime: true }))
   const staleQueue = panelOf(stalePage)
   const staleAssign = staleQueue.getByRole('button', { name: `Assumir chamado de ${maria.name}` })
   await expect(staleAssign).toBeVisible()
@@ -135,7 +135,7 @@ await journey('receive-and-assign', async (t) => {
 
   await t.step('Outro setor não vê a fila nem abre o chamado', async () => {
     const other = await t.seedSector({ connected: false })
-    const otherPage = await t.signIn(other.agents[0])
+    const otherPage = await t.openChamados(await t.signIn(other.agents[0]))
     await expect(otherPage.getByRole('heading', { name: 'Chamados' })).toBeVisible()
     await expect(panelOf(otherPage).getByText('Nenhum chamado esperando.')).toBeVisible()
     await expect(otherPage.getByText(maria.name)).toHaveCount(0)

@@ -21,7 +21,7 @@ await journey('transfer', async (t) => {
     await page.getByRole('button', { name: 'Mais ações' }).click()
     await page.getByRole('menuitem', { name, exact: true }).click()
   }
-  const agentPage = await t.signIn(agent)
+  const agentPage = await t.openChamados(await t.signIn(agent))
   const conversation = conversationOf(agentPage)
 
   const ticketId = await t.step('Atendente assume o chamado', async () => {

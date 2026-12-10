@@ -127,7 +127,7 @@ for (const old of ['/conversas', '/conversas/1', '/atendimento']) {
     await expect(page.getByRole('alert')).toContainText('Esta página não existe')
     await expectNoActiveMenuItem(page)
     await page.getByRole('button', { name: 'Voltar' }).click()
-    await expect(page).toHaveURL(/\/chamados$/)
+    await expect(page).toHaveURL(/\/dashboard$/)
   })
 }
 
@@ -154,7 +154,7 @@ test('endereço desconhecido, logado, mostra Não encontrado no layout e Voltar 
   await page.goto('/qualquer-coisa')
   await expect(notFound(page)).toBeVisible()
   await page.getByRole('button', { name: 'Voltar' }).click()
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
 })
 
 test('sem sessão, qualquer endereço desconhecido vai para o login', async ({ page }) => {
@@ -189,7 +189,7 @@ test('chamado inexistente ou com id inválido mostra Não encontrado com o item 
   }
   expect(calls).toHaveLength(2)
   await page.getByRole('button', { name: 'Voltar' }).click()
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
 })
 
 test('/atendimentos/:id de chamado ativo mostra Não encontrado com Voltar', async ({
@@ -203,7 +203,7 @@ test('/atendimentos/:id de chamado ativo mostra Não encontrado com Voltar', asy
   await expect(notFound(page)).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ticketId}$`))
   await page.getByRole('button', { name: 'Voltar' }).click()
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
 })
 
 test('/atendimentos/:id de chamado encerrado abre a ficha só leitura, com o histórico por situação', async ({

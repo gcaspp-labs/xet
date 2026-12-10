@@ -125,7 +125,7 @@ await journey('connection', async (t) => {
   await t.step(
     'Atendente não vê a conexão nem o aviso no sino, e a rota o devolve à tela Chamados',
     async () => {
-      const agentPage = await t.signIn(sector.agents[0])
+      const agentPage = await t.openChamados(await t.signIn(sector.agents[0]))
       await expect(agentPage.getByRole('heading', { name: 'Chamados' })).toBeVisible()
       await expect(agentPage.getByRole('link', { name: 'Conexão' })).toBeHidden()
       await expect(agentPage.getByRole('button', { name: /^Notificações/ })).toHaveAccessibleName(

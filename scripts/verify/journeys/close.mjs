@@ -28,7 +28,7 @@ await journey('close', async (t) => {
   await expect(supervisorPage.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
   await expect(supervisorPage.getByText('Nenhum chamado encontrado.')).toBeVisible()
 
-  const agentPage = await t.signIn(agent)
+  const agentPage = await t.openChamados(await t.signIn(agent))
 
   const ticketId = await t.step('Atendente assume o chamado', async () => {
     await panelOf(agentPage)

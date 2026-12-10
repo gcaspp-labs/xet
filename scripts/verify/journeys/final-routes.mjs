@@ -43,10 +43,10 @@ await journey('final-routes', async (t) => {
     },
   )
 
-  const page = await t.signIn(sector.agents[0])
+  const page = await t.openChamados(await t.signIn(sector.agents[0]))
   const notFound = page.getByRole('heading', { name: 'Não encontrado' })
 
-  // Aberto direto, sem página anterior no app: Voltar leva ao início, que é a tela Chamados.
+  // Aberto direto, sem página anterior no app: Voltar leva ao início, que é o Dashboard.
   const expectNotFound = async (address, shot) => {
     await page.goto(address)
     await expect(notFound).toBeVisible()
@@ -54,7 +54,7 @@ await journey('final-routes', async (t) => {
     await expect(page.getByRole('alert')).toContainText('Esta página não existe')
     if (shot) await t.shot(page, shot)
     await page.getByRole('button', { name: 'Voltar' }).click()
-    await expect(page).toHaveURL(/\/chamados$/)
+    await expect(page).toHaveURL(/\/dashboard$/)
   }
 
   await t.step('Os três endereços antigos mostram Não encontrado, com Voltar', async () => {

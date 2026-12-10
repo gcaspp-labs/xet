@@ -13,9 +13,9 @@ Os endereços antigos do atendimento deixaram de existir; só valem `/chamados`,
 
 ## How to get to it
 
-1. Entre como atendente.
+1. Entre como atendente (o sistema abre no Dashboard) e abra Chamados pelo menu.
 2. Digite um dos endereços antigos, ou qualquer outro que não exista, na barra do navegador.
-3. A tela "Não encontrado" tem o texto "Esta página não existe..." e o botão Voltar. Aberto direto, Voltar leva ao início do atendente, a tela Chamados.
+3. A tela "Não encontrado" tem o texto "Esta página não existe..." e o botão Voltar. Aberto direto, Voltar leva ao início, que é o Dashboard.
 
 ## Driving it
 

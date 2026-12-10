@@ -147,7 +147,7 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
   )
   const agent = sector.agents[0]
 
-  const page = await t.signIn(agent)
+  const page = await t.openChamados(await t.signIn(agent))
   const panel = panelOf(page)
   const historyTab = panel.getByRole('tab', { name: 'Histórico' })
   const search = panel.getByRole('searchbox', { name: 'Buscar no histórico do contato' })

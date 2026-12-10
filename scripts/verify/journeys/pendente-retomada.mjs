@@ -23,7 +23,7 @@ await journey('pendente-retomada', async (t) => {
   )
   const agent = sector.agents[0]
 
-  const agentPage = await t.signIn(agent)
+  const agentPage = await t.openChamados(await t.signIn(agent))
 
   // O responsável assume o chamado da fila pelo próprio botão, como o atendente faz.
   const pending = await t.step(
