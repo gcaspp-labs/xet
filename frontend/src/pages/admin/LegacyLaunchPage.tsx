@@ -676,16 +676,15 @@ function PauseAlert({
 }
 
 function launchScopeTexts({
-  isAttendant,
   role,
   sectorName,
   chosenName,
 }: {
-  isAttendant: boolean
   role: Role | undefined
   sectorName: string | undefined
   chosenName: string | undefined
 }): { scope: string; subtitle: string | undefined } {
+  const isAttendant = role === 'agent'
   let scope: string
   if (isAttendant) {
     scope = 'Contagem dos chamados que você encerrou.'
@@ -766,7 +765,6 @@ export default function LegacyLaunchPage() {
   const chosenName = filterUsers.data?.find((item) => item.id === chosenUser)?.name
   const sectorName = sectors.data?.find((item) => item.id === user?.sectorId)?.name
   const { scope, subtitle: scopeSubtitle } = launchScopeTexts({
-    isAttendant,
     role: user?.role,
     sectorName,
     chosenName,
