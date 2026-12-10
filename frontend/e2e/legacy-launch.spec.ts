@@ -43,6 +43,7 @@ type FakeLaunchError = {
   protocol: string
   contact: string
   organization: string
+  closedBy: string
   reason: string
   kind: string
   attempts: number
@@ -54,6 +55,7 @@ const fakeLaunchError = (n: number): FakeLaunchError => ({
   protocol: `2026120300${String(n).padStart(3, '0')}`,
   contact: `Contato ${n}`,
   organization: 'Prefeitura de Campinas',
+  closedBy: 'Ana Paula Souza',
   reason: 'Legado fora do ar.',
   kind: 'unavailable',
   attempts: 2,
@@ -554,6 +556,7 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
 
   await page.goto('/admin/legado')
   await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
+  await expect(page.getByText('Você vê os chamados de todos os usuários.')).toBeVisible()
   await expect(page.getByText('Lançamento automático')).toBeVisible()
   const filter = page.getByLabel('Quem encerrou')
   await expect(filter).toBeVisible()
@@ -564,6 +567,9 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
   ).toBeVisible()
   await page.getByRole('option', { name: agentDisplayName(seed.agent), exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`[?&]usuario=${agentUser!.id}(&|$)`))
+  await expect(
+    page.getByText(`Você vê os chamados que ${agentDisplayName(seed.agent)} encerrou.`),
+  ).toBeVisible()
 
   await page.getByLabel('Encerrados desde').fill(today())
   await expect(page.getByText(/1 chamado encerrado desde .* ainda não lançado\./)).toBeVisible()
@@ -588,9 +594,9 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
   )!.protocol
 
   // A tabela de erros mostra os títulos em português.
-  await expect(page.getByRole('row', { name: new RegExp(protocol) })).toBeVisible({
-    timeout: 15_000,
-  })
+  const adminRow = page.getByRole('row', { name: new RegExp(protocol) })
+  await expect(adminRow).toBeVisible({ timeout: 15_000 })
+  await expect(adminRow.getByText(`Encerrado por ${agentDisplayName(seed.agent)}`)).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Tentativas' })).toBeVisible()
 
   // Supervisor: abre a tela, vê o filtro do setor e o Tentar de novo nos erros.
@@ -599,13 +605,16 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
   await page.goto('/admin/legado')
   await expect(page).toHaveURL(/\/admin\/legado$/)
   await expect(page.getByRole('heading', { name: 'Sistema legado' })).toBeVisible()
+  await expect(page.getByText(`Você vê os chamados do setor ${seed.sector.name}.`)).toBeVisible()
   await expect(page.getByText('Lançamento automático')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Retomar lançamentos' })).toHaveCount(0)
   await page.getByLabel('Quem encerrou').click()
+  await page.getByRole('option', { name: agentDisplayName(seed.agent), exact: true }).click()
   await expect(
-    page.getByRole('option', { name: agentDisplayName(seed.agent), exact: true }),
+    page.getByText(
+      `Você vê os chamados que ${agentDisplayName(seed.agent)} encerrou, no setor ${seed.sector.name}.`,
+    ),
   ).toBeVisible()
-  await page.keyboard.press('Escape')
   expect((await page.request.get('/api/legacy-launch/status')).status()).toBe(200)
   expect((await page.request.get('/api/legacy-launch/users')).status()).toBe(200)
   expect((await page.request.get('/api/legacy-launch-settings')).status()).toBe(403)
@@ -625,6 +634,7 @@ test('a tela do sistema legado abre nos três perfis, com o filtro e o Lançado 
   await page.goto('/admin/legado')
   await expect(page).toHaveURL(/\/admin\/legado$/)
   await expect(page.getByText('Meus chamados')).toBeVisible()
+  await expect(page.getByText('Você vê só os chamados que você encerrou.')).toBeVisible()
   await expect(page.getByLabel('Quem encerrou')).toHaveCount(0)
   await expect(page.getByText('Lançamento automático')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Retomar lançamentos' })).toHaveCount(0)

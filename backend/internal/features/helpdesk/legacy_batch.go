@@ -33,6 +33,7 @@ type LegacyLaunchError struct {
 	Protocol     string
 	Contact      string
 	Organization string
+	ClosedBy     string
 	Reason       string
 	Kind         string
 	Attempts     int32
@@ -117,6 +118,7 @@ func (s *Service) LegacyLaunchOverview(ctx context.Context, actor auth.User, use
 			TicketID:    row.TicketID,
 			Protocol:    row.Protocol,
 			Contact:     row.ContactName,
+			ClosedBy:    row.ClosedByName,
 			Reason:      optional(row.ErrorReason),
 			Attempts:    row.Attempts,
 			MaxAttempts: legacyLaunchMaxAttempts,

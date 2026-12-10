@@ -14,6 +14,7 @@ export type LegacyLaunchError = {
   protocol: string
   contact: string
   organization: string
+  closedBy: string
   reason: string
   kind: string
   attempts: number

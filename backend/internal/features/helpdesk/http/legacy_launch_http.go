@@ -130,6 +130,7 @@ type legacyLaunchErrorResponse struct {
 	Protocol     string `json:"protocol"`
 	Contact      string `json:"contact"`
 	Organization string `json:"organization"`
+	ClosedBy     string `json:"closedBy"`
 	Reason       string `json:"reason"`
 	Kind         string `json:"kind"`
 	Attempts     int32  `json:"attempts"`
@@ -194,6 +195,7 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 			Protocol:     item.Protocol,
 			Contact:      item.Contact,
 			Organization: item.Organization,
+			ClosedBy:     item.ClosedBy,
 			Reason:       item.Reason,
 			Kind:         item.Kind,
 			Attempts:     item.Attempts,

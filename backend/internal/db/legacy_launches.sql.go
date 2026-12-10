@@ -417,10 +417,12 @@ func (q *Queries) InsertLegacyLaunchManual(ctx context.Context, arg InsertLegacy
 }
 
 const listFailedLegacyLaunches = `-- name: ListFailedLegacyLaunches :many
-select l.ticket_id, l.status, l.legacy_number, l.launched_at, l.error_kind, l.error_reason, l.attempts, l.claimed_at, l.claim_id, l.next_attempt_at, l.created_at, l.marked_by_id, l.marked_at, t.protocol, c.name as contact_name, o.name as organization_name
+select l.ticket_id, l.status, l.legacy_number, l.launched_at, l.error_kind, l.error_reason, l.attempts, l.claimed_at, l.claim_id, l.next_attempt_at, l.created_at, l.marked_by_id, l.marked_at, t.protocol, c.name as contact_name, cb.name as closed_by_name,
+       o.name as organization_name
 from legacy_launches l
 join tickets t on t.id = l.ticket_id
 join contacts c on c.id = t.contact_id
+join users cb on cb.id = t.closed_by_id
 left join organizations o on o.id = t.organization_id
 where l.status = 'failed'
   and ($1::bigint is null or t.closed_by_id = $1)
@@ -449,6 +451,7 @@ type ListFailedLegacyLaunchesRow struct {
 	MarkedAt         *time.Time
 	Protocol         string
 	ContactName      string
+	ClosedByName     string
 	OrganizationName *string
 }
 
@@ -477,6 +480,7 @@ func (q *Queries) ListFailedLegacyLaunches(ctx context.Context, arg ListFailedLe
 			&i.MarkedAt,
 			&i.Protocol,
 			&i.ContactName,
+			&i.ClosedByName,
 			&i.OrganizationName,
 		); err != nil {
 			return nil, err
