@@ -206,7 +206,7 @@ where (sqlc.narg('closed_by_id')::bigint is null or t.closed_by_id = sqlc.narg('
   and (sqlc.narg('sector_id')::bigint is null or t.sector_id = sqlc.narg('sector_id'));
 
 -- name: ListLegacyLaunchFilterUsers :many
-select u.id, u.name
+select u.id, u.name, u.active
 from users u
 where (sqlc.narg('sector_id')::bigint is null or u.sector_id = sqlc.narg('sector_id'))
 order by lower(immutable_unaccent(u.name)), u.id;

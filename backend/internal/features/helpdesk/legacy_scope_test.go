@@ -273,24 +273,45 @@ func TestLegacyLaunchFilterUsersRoute(t *testing.T) {
 	c := newLegacyLaunchScope(t)
 	e := c.e
 
-	names := func(token string) map[string]int64 {
+	if _, err := e.Pool.Exec(t.Context(), `update users set active = false where email = 'bia@exemplo.com'`); err != nil {
+		t.Fatal(err)
+	}
+
+	type filterUser struct {
+		id     int64
+		active bool
+	}
+	users := func(token string) map[string]filterUser {
 		t.Helper()
-		out := map[string]int64{}
+		out := map[string]filterUser{}
 		for _, row := range e.DoList(http.MethodGet, "/api/legacy-launch/users", token) {
-			out[row["name"].(string)] = int64(row["id"].(float64))
+			active, ok := row["active"].(bool)
+			if !ok {
+				t.Fatalf("user %v without active flag: %v", row["name"], row)
+			}
+			out[row["name"].(string)] = filterUser{id: int64(row["id"].(float64)), active: active}
 		}
 		return out
 	}
 
-	admin := names(c.adminToken)
+	admin := users(c.adminToken)
 	for _, email := range []string{"ana@exemplo.com", "bia@exemplo.com", "sup@exemplo.com", "admin@exemplo.com", "rh@exemplo.com"} {
 		if _, ok := admin[email]; !ok {
 			t.Errorf("administrator list without %s: %v", email, admin)
 		}
 	}
-	supervisor := names(c.supToken)
-	if len(supervisor) != 3 || supervisor["ana@exemplo.com"] == 0 || supervisor["bia@exemplo.com"] == 0 || supervisor["sup@exemplo.com"] == 0 {
+	if admin["bia@exemplo.com"].active {
+		t.Errorf("inactive user came as active: %v", admin["bia@exemplo.com"])
+	}
+	if !admin["ana@exemplo.com"].active {
+		t.Errorf("active user came as inactive: %v", admin["ana@exemplo.com"])
+	}
+	supervisor := users(c.supToken)
+	if len(supervisor) != 3 || supervisor["ana@exemplo.com"].id == 0 || supervisor["bia@exemplo.com"].id == 0 || supervisor["sup@exemplo.com"].id == 0 {
 		t.Errorf("supervisor list = %v, want the users of his sector", supervisor)
+	}
+	if !supervisor["ana@exemplo.com"].active || supervisor["bia@exemplo.com"].active || !supervisor["sup@exemplo.com"].active {
+		t.Errorf("supervisor list active flags = %v", supervisor)
 	}
 	if _, ok := supervisor["rh@exemplo.com"]; ok {
 		t.Errorf("supervisor list has a user of another sector: %v", supervisor)

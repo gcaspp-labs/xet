@@ -152,8 +152,9 @@ type legacyLaunchStatusResponse struct {
 }
 
 type legacyLaunchFilterUserResponse struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
 }
 
 func (h *Handler) legacyLaunchFilterUsers(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +165,7 @@ func (h *Handler) legacyLaunchFilterUsers(w http.ResponseWriter, r *http.Request
 	}
 	out := make([]legacyLaunchFilterUserResponse, len(users))
 	for i, u := range users {
-		out[i] = legacyLaunchFilterUserResponse{ID: u.ID, Name: u.Name}
+		out[i] = legacyLaunchFilterUserResponse{ID: u.ID, Name: u.Name, Active: u.Active}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

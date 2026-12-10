@@ -527,15 +527,16 @@ func (q *Queries) ListLaunchableTicketsSince(ctx context.Context, since *time.Ti
 }
 
 const listLegacyLaunchFilterUsers = `-- name: ListLegacyLaunchFilterUsers :many
-select u.id, u.name
+select u.id, u.name, u.active
 from users u
 where ($1::bigint is null or u.sector_id = $1)
 order by lower(immutable_unaccent(u.name)), u.id
 `
 
 type ListLegacyLaunchFilterUsersRow struct {
-	ID   int64
-	Name string
+	ID     int64
+	Name   string
+	Active bool
 }
 
 func (q *Queries) ListLegacyLaunchFilterUsers(ctx context.Context, sectorID *int64) ([]ListLegacyLaunchFilterUsersRow, error) {
@@ -547,7 +548,7 @@ func (q *Queries) ListLegacyLaunchFilterUsers(ctx context.Context, sectorID *int
 	var items []ListLegacyLaunchFilterUsersRow
 	for rows.Next() {
 		var i ListLegacyLaunchFilterUsersRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.Active); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
