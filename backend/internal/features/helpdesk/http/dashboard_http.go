@@ -95,24 +95,32 @@ func toDashboardNumber(n helpdesk.DashboardNumber) dashboardNumber {
 	return dashboardNumber(n)
 }
 
-func dashboardPeriod(r *http.Request) (from, to time.Time, ok bool) {
+func dashboardPeriod(r *http.Request) (from, to time.Time, unit helpdesk.DashboardGraphUnit, ok bool) {
 	query := r.URL.Query()
 	period, rawFrom, rawTo := query.Get("period"), query.Get("from"), query.Get("to")
 	if rawFrom == "" && rawTo == "" {
 		if period == "" {
 			period = string(helpdesk.DashboardToday)
 		}
-		return helpdesk.DashboardDays(helpdesk.DashboardPeriod(period))
+		from, to, ok := helpdesk.DashboardDays(helpdesk.DashboardPeriod(period))
+		if !ok {
+			return time.Time{}, time.Time{}, "", false
+		}
+		unit = helpdesk.DashboardGraphDay
+		if helpdesk.DashboardPeriod(period) == helpdesk.DashboardToday {
+			unit = helpdesk.DashboardGraphHour
+		}
+		return from, to, unit, true
 	}
 	if period != "" || rawFrom == "" || rawTo == "" {
-		return time.Time{}, time.Time{}, false
+		return time.Time{}, time.Time{}, "", false
 	}
 	from, errFrom := helpdesk.ParseDashboardDay(rawFrom)
 	to, errTo := helpdesk.ParseDashboardDay(rawTo)
 	if errFrom != nil || errTo != nil || from.After(to) {
-		return time.Time{}, time.Time{}, false
+		return time.Time{}, time.Time{}, "", false
 	}
-	return from, to, true
+	return from, to, helpdesk.DashboardGraphDay, true
 }
 
 func dashboardFilterID(r *http.Request, name string) (*int64, bool) {
@@ -139,10 +147,10 @@ func dashboardFilterChannel(r *http.Request) (*db.TicketChannel, bool) {
 	return &channel, true
 }
 
-func dashboardFilterRequest(r *http.Request) (helpdesk.DashboardFilter, string, bool) {
-	from, to, ok := dashboardPeriod(r)
+func dashboardFilterRequest(r *http.Request) (helpdesk.DashboardFilter, helpdesk.DashboardGraphUnit, string, bool) {
+	from, to, unit, ok := dashboardPeriod(r)
 	if !ok {
-		return helpdesk.DashboardFilter{}, "Período inválido.", false
+		return helpdesk.DashboardFilter{}, "", "Período inválido.", false
 	}
 	sectorID, okSector := dashboardFilterID(r, "sectorId")
 	assigneeID, okAssignee := dashboardFilterID(r, "assigneeId")
@@ -150,16 +158,16 @@ func dashboardFilterRequest(r *http.Request) (helpdesk.DashboardFilter, string, 
 	organizationID, okOrganization := dashboardFilterID(r, "organizationId")
 	channel, okChannel := dashboardFilterChannel(r)
 	if !okSector || !okAssignee || !okModule || !okOrganization || !okChannel {
-		return helpdesk.DashboardFilter{}, "Filtro inválido.", false
+		return helpdesk.DashboardFilter{}, "", "Filtro inválido.", false
 	}
 	return helpdesk.DashboardFilter{
 		From: from, To: to, SectorID: sectorID, AssigneeID: assigneeID, ModuleID: moduleID, OrganizationID: organizationID,
 		Channel: channel,
-	}, "", true
+	}, unit, "", true
 }
 
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
-	filter, problem, ok := dashboardFilterRequest(r)
+	filter, _, problem, ok := dashboardFilterRequest(r)
 	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, problem)
 		return
@@ -211,13 +219,13 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) dashboardGraphs(w http.ResponseWriter, r *http.Request) {
-	filter, problem, ok := dashboardFilterRequest(r)
+	filter, unit, problem, ok := dashboardFilterRequest(r)
 	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, problem)
 		return
 	}
 
-	result, err := h.service.DashboardGraphs(r.Context(), auth.CurrentUser(r.Context()), filter, dashboardGraphUnit(r))
+	result, err := h.service.DashboardGraphs(r.Context(), auth.CurrentUser(r.Context()), filter, unit)
 	switch {
 	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
@@ -256,17 +264,6 @@ func (h *Handler) dashboardGraphs(w http.ResponseWriter, r *http.Request) {
 		out.Ring.Slices[i] = slice
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
-}
-
-func dashboardGraphUnit(r *http.Request) helpdesk.DashboardGraphUnit {
-	query := r.URL.Query()
-	if query.Get("from") != "" || query.Get("to") != "" {
-		return helpdesk.DashboardGraphDay
-	}
-	if period := query.Get("period"); period == "" || period == string(helpdesk.DashboardToday) {
-		return helpdesk.DashboardGraphHour
-	}
-	return helpdesk.DashboardGraphDay
 }
 
 func (h *Handler) listDashboardAssignees(w http.ResponseWriter, r *http.Request) {
