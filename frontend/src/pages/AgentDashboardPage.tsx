@@ -174,9 +174,12 @@ function EmAtendimento({ tickets, user }: { tickets: LiveTicket[]; user: User })
                 <ContactLine
                   ticket={ticket}
                   lead={
-                    <span className="mono-num">
-                      há {ticket.assignedAt ? formatIdleTime(ticket.assignedAt) : '—'}
-                    </span>
+                    <>
+                      há{' '}
+                      <span className="mono-num">
+                        {ticket.assignedAt ? formatIdleTime(ticket.assignedAt) : '—'}
+                      </span>
+                    </>
                   }
                 />
               </li>

@@ -91,7 +91,7 @@ export type DashboardContactTicket = {
   municipalityName: string | null
 }
 
-export function ticketOrganization(ticket: DashboardContactTicket) {
+function ticketOrganization(ticket: DashboardContactTicket) {
   return ticket.organizationName
     ? organizationLabel(ticket.organizationName, ticket.municipalityName)
     : 'Não cadastrado'
