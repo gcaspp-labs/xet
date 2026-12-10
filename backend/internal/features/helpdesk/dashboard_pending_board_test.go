@@ -75,6 +75,9 @@ func TestDashboardPendingBoard(t *testing.T) {
 		if row["sector"] == nil {
 			t.Errorf("row %d: sector missing in the item: %v", i, row)
 		}
+		if row["organizationName"] != "Prefeitura A" || row["municipalityName"] != "Itu" {
+			t.Errorf("row %d: organization = %v, municipality = %v; want Prefeitura A, Itu", i, row["organizationName"], row["municipalityName"])
+		}
 	}
 	if count, tickets := board("/api/dashboard/pending", d.anaToken); count != 12 || len(tickets) != 10 {
 		t.Errorf("agent: count %d, %d tickets", count, len(tickets))
