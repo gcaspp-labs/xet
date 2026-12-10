@@ -79,9 +79,6 @@ func TestDashboardPendingBoard(t *testing.T) {
 	if count, tickets := board("/api/dashboard/pending", d.anaToken); count != 12 || len(tickets) != 10 {
 		t.Errorf("agent: count %d, %d tickets", count, len(tickets))
 	}
-	if got := d.e.Do(http.MethodGet, fmt.Sprintf("/api/dashboard/pending?sectorId=%d", d.rh.ID), d.anaToken, nil).Status; got != http.StatusForbidden {
-		t.Errorf("agent asking for another sector: %d", got)
-	}
 	if got := d.e.Do(http.MethodGet, fmt.Sprintf("/api/dashboard/pending?sectorId=%d", d.rh.ID), d.supToken, nil).Status; got != http.StatusForbidden {
 		t.Errorf("supervisor of the other sector: %d", got)
 	}

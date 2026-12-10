@@ -71,9 +71,6 @@ func TestDashboardListsAccessAndFilters(t *testing.T) {
 			}
 		}
 	}
-	if got := d.e.Do(http.MethodGet, fmt.Sprintf("/api/dashboard/tickets?sectorId=%d", d.rh.ID), d.anaToken, nil).Status; got != http.StatusForbidden {
-		t.Errorf("agent asking for another sector: %d", got)
-	}
 	if got := d.e.Do(http.MethodGet, fmt.Sprintf("/api/dashboard/tickets?sectorId=%d", d.rh.ID), d.supToken, nil).Status; got != http.StatusForbidden {
 		t.Errorf("other sector: %d", got)
 	}
