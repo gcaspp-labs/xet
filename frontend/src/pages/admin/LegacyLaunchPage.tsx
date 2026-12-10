@@ -50,7 +50,7 @@ import {
 } from '@/components/ui/table'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSectors } from '@/lib/admin'
-import { useCurrentUser } from '@/lib/auth'
+import { type Role, useCurrentUser } from '@/lib/auth'
 import { formatDate, formatTime } from '@/lib/format'
 import {
   type LegacyLaunchError,
@@ -675,6 +675,50 @@ function PauseAlert({
   )
 }
 
+function launchScopeTexts({
+  isAttendant,
+  role,
+  sectorName,
+  chosenName,
+}: {
+  isAttendant: boolean
+  role: Role | undefined
+  sectorName: string | undefined
+  chosenName: string | undefined
+}): { scope: string; subtitle: string | undefined } {
+  let scope: string
+  if (isAttendant) {
+    scope = 'Contagem dos chamados que você encerrou.'
+  } else if (chosenName !== undefined) {
+    scope = `Contagem dos chamados de ${chosenName}.`
+  } else if (role === 'supervisor') {
+    scope = 'Contagem dos chamados do seu setor.'
+  } else {
+    scope = 'Contagem dos chamados de todos os usuários.'
+  }
+
+  let subtitle: string | undefined
+  if (role === undefined) {
+    subtitle = undefined
+  } else if (isAttendant) {
+    subtitle = 'Você vê só os chamados que você encerrou.'
+  } else if (role === 'supervisor') {
+    if (sectorName === undefined) {
+      subtitle = undefined
+    } else if (chosenName !== undefined) {
+      subtitle = `Você vê os chamados que ${chosenName} encerrou, no setor ${sectorName}.`
+    } else {
+      subtitle = `Você vê os chamados do setor ${sectorName}.`
+    }
+  } else if (chosenName !== undefined) {
+    subtitle = `Você vê os chamados que ${chosenName} encerrou.`
+  } else {
+    subtitle = 'Você vê os chamados de todos os usuários.'
+  }
+
+  return { scope, subtitle }
+}
+
 export default function LegacyLaunchPage() {
   const { data: user } = useCurrentUser()
   const sectors = useSectors(user?.role === 'supervisor')
@@ -721,27 +765,12 @@ export default function LegacyLaunchPage() {
 
   const chosenName = filterUsers.data?.find((item) => item.id === chosenUser)?.name
   const sectorName = sectors.data?.find((item) => item.id === user?.sectorId)?.name
-  const scopeSubtitle =
-    user == null
-      ? undefined
-      : isAttendant
-        ? 'Você vê só os chamados que você encerrou.'
-        : user.role === 'supervisor'
-          ? sectorName === undefined
-            ? undefined
-            : chosenName !== undefined
-              ? `Você vê os chamados que ${chosenName} encerrou, no setor ${sectorName}.`
-              : `Você vê os chamados do setor ${sectorName}.`
-          : chosenName !== undefined
-            ? `Você vê os chamados que ${chosenName} encerrou.`
-            : 'Você vê os chamados de todos os usuários.'
-  const scope = isAttendant
-    ? 'Contagem dos chamados que você encerrou.'
-    : chosenName !== undefined
-      ? `Contagem dos chamados de ${chosenName}.`
-      : user?.role === 'supervisor'
-        ? 'Contagem dos chamados do seu setor.'
-        : 'Contagem dos chamados de todos os usuários.'
+  const { scope, subtitle: scopeSubtitle } = launchScopeTexts({
+    isAttendant,
+    role: user?.role,
+    sectorName,
+    chosenName,
+  })
 
   const chooseUser = (userId: number | undefined) => {
     update({
