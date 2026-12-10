@@ -3,6 +3,8 @@ package helpdeskhttp
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -47,6 +49,12 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 		return helpdesk.ClosedTicketsFilter{}, false
 	}
 	filter := helpdesk.ClosedTicketsFilter{Search: query.Get("q"), Module: query.Get("module"), Subject: query.Get("subject")}
+	var okStatus bool
+	filter.LegacyStatus, okStatus = closedTicketsLegacyStatus(query["legacyStatus"])
+	if !okStatus {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return helpdesk.ClosedTicketsFilter{}, false
+	}
 
 	period, rawFrom, rawTo := query.Get("period"), query.Get("from"), query.Get("to")
 	switch {
@@ -94,6 +102,37 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 		return filter, false
 	}
 	return filter, true
+}
+
+var legacyStatusParams = map[string]helpdesk.LegacyLaunchState{
+	"notSent":       helpdesk.LegacyLaunchStateNotSent,
+	"queued":        helpdesk.LegacyLaunchStateQueued,
+	"sending":       helpdesk.LegacyLaunchStateSending,
+	"launched":      helpdesk.LegacyLaunchStateLaunched,
+	"manual":        helpdesk.LegacyLaunchStateManual,
+	"failed":        helpdesk.LegacyLaunchStateFailed,
+	"notApplicable": helpdesk.LegacyLaunchStateNotApplicable,
+}
+
+// closedTicketsLegacyStatus reads the legacy status filter, given either
+// repeated (legacyStatus=failed&legacyStatus=notSent) or comma separated.
+func closedTicketsLegacyStatus(values []string) ([]helpdesk.LegacyLaunchState, bool) {
+	out := make([]helpdesk.LegacyLaunchState, 0, len(values))
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			if part = strings.TrimSpace(part); part == "" {
+				continue
+			}
+			state, ok := legacyStatusParams[part]
+			if !ok {
+				return nil, false
+			}
+			if !slices.Contains(out, state) {
+				out = append(out, state)
+			}
+		}
+	}
+	return out, true
 }
 
 func (h *Handler) writeClosedTicketsError(w http.ResponseWriter, r *http.Request, err error) {

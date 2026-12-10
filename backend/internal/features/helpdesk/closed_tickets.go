@@ -23,6 +23,7 @@ type ClosedTicketsFilter struct {
 	Channel                 *db.TicketChannel
 	Module                  string
 	Subject                 string
+	LegacyStatus            []LegacyLaunchState
 }
 
 var phoneSearch = regexp.MustCompile(`^[\d\s()+.-]+$`)
@@ -58,31 +59,17 @@ type ClosedTicketLegacyLaunch struct {
 }
 
 func closedTicketLegacyLaunch(row db.ListClosedTicketsPageRow) *ClosedTicketLegacyLaunch {
-	if !row.LegacyStatus.Valid {
-		if row.ClosureType.Valid && row.ClosureType.ClosureType == db.ClosureTypeResolved {
-			return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateNotSent}
-		}
-		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateNotApplicable}
+	launch := &ClosedTicketLegacyLaunch{State: LegacyLaunchState(row.LegacyState)}
+	switch launch.State {
+	case LegacyLaunchStateLaunched:
+		launch.LegacyNumber, launch.LaunchedAt = row.LegacyNumber, row.LegacyLaunchedAt
+	case LegacyLaunchStateManual:
+		launch.LegacyNumber, launch.MarkedByID = row.LegacyNumber, row.LegacyMarkedByID
+		launch.MarkedByName, launch.MarkedAt = row.LegacyMarkedByName, row.LegacyMarkedAt
+	case LegacyLaunchStateFailed:
+		launch.ErrorReason = row.LegacyErrorReason
 	}
-	switch row.LegacyStatus.LegacyLaunchStatus {
-	case db.LegacyLaunchStatusLaunched:
-		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateLaunched, LegacyNumber: row.LegacyNumber, LaunchedAt: row.LegacyLaunchedAt}
-	case db.LegacyLaunchStatusManual:
-		return &ClosedTicketLegacyLaunch{
-			State:        LegacyLaunchStateManual,
-			LegacyNumber: row.LegacyNumber,
-			MarkedByID:   row.LegacyMarkedByID,
-			MarkedByName: row.LegacyMarkedByName,
-			MarkedAt:     row.LegacyMarkedAt,
-		}
-	case db.LegacyLaunchStatusFailed:
-		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateFailed, ErrorReason: row.LegacyErrorReason}
-	default:
-		if row.LegacyClaimedAt != nil {
-			return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateSending}
-		}
-		return &ClosedTicketLegacyLaunch{State: LegacyLaunchStateQueued}
-	}
+	return launch
 }
 
 func closedTicketsContent(search *string) *string {
@@ -124,6 +111,7 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	}
 	search := nonEmpty(filter.Search)
 	content := closedTicketsContent(search)
+	seesAll, legacySectorID := legacyLaunchVisibility(actor)
 	var digits *string
 	if search != nil {
 		digits = searchDigits(*search)
@@ -132,6 +120,8 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		SectorID: scope.SectorID, AssigneeID: scope.AssigneeID, Channel: dashboardChannel(filter.Channel), Module: module,
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
 		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits, ContentPattern: content,
+		LegacyStatus: legacyStatusValues(filter.LegacyStatus), LegacySeesAll: seesAll, LegacySectorID: legacySectorID,
+		LegacyActorID: actor.ID,
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count closed tickets: %w", err)
@@ -141,7 +131,9 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		SectorID: scope.SectorID, AssigneeID: scope.AssigneeID, Channel: dashboardChannel(filter.Channel), Module: module,
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
 		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits, ContentPattern: content,
-		Sort: page.Sort, Direction: historyDirection(page), PageOffset: page.Offset(),
+		LegacyStatus: legacyStatusValues(filter.LegacyStatus), LegacySeesAll: seesAll, LegacySectorID: legacySectorID,
+		LegacyActorID: actor.ID,
+		Sort:          page.Sort, Direction: historyDirection(page), PageOffset: page.Offset(),
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("list closed tickets: %w", err)
@@ -157,6 +149,31 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		}
 	}
 	return out, total, page, nil
+}
+
+// legacyLaunchVisibility describes, for the query, the tickets whose legacy
+// status the actor may see: the administrator sees every ticket, the
+// supervisor the tickets of his sector, and the attendant only the ones he
+// closed (handled by the actor id in the query).
+func legacyLaunchVisibility(actor auth.User) (seesAll bool, sectorID *int64) {
+	if actor.HasRole(db.UserRoleAdmin) {
+		return true, nil
+	}
+	if actor.HasRole(db.UserRoleSupervisor) {
+		return false, actor.SectorID
+	}
+	return false, nil
+}
+
+func legacyStatusValues(states []LegacyLaunchState) []string {
+	if len(states) == 0 {
+		return nil
+	}
+	out := make([]string, len(states))
+	for i, state := range states {
+		out[i] = string(state)
+	}
+	return out
 }
 
 // seesLegacyLaunch is the server-side permission of the legacy launch column:
