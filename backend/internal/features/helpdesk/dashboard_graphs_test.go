@@ -178,6 +178,45 @@ func TestDashboardGraphsGroupByHourTodayAndByDayOtherwise(t *testing.T) {
 	}
 }
 
+func TestDashboardGraphsLeaveTheMergedOutAndCountTheAvulso(t *testing.T) {
+	t.Parallel()
+	d := newDashboard(t)
+	start := dashboardNoon
+	ended := dashboardNoon.Add(time.Hour)
+	phone := d.phoneRegistration(d.contab.ID, d.orgA, d.anaToken, start, ended, d.modA)
+	d.setTimes(phone.ID, ticketTimes{closed: &dashboardNoon})
+
+	contact, phoneNumber := d.contact(d.orgA)
+	target := d.e.queuedTicket(d.contab.ID, fmt.Sprintf("IN-%d", d.next()), phoneNumber)
+	if resp := d.e.assign(target.ID, d.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign target: status %d, body %v", resp.Status, resp.Body)
+	}
+	d.close(target.ID, d.anaToken, d.form(d.orgA, d.modA))
+	d.timed(target.ID, 60, 600)
+	d.e.sendOutside(d.contab.ID, text(fmt.Sprintf("OUT-%d", d.next()), phoneNumber+"@s.whatsapp.net", phoneNumber, "Voltei"))
+	merged := d.openTicket(d.contab.ID, contact)
+	d.setTimes(merged.ID, ticketTimes{arrived: &dashboardNoon})
+	if resp := d.e.mergeIntoClosed(merged.ID, d.biaToken, "queue", target.ID); resp.Status != http.StatusOK {
+		t.Fatalf("merge: status %d, body %v", resp.Status, resp.Body)
+	}
+	d.setTimes(merged.ID, ticketTimes{closed: &dashboardNoon})
+
+	query := filtered("sectorId", d.contab.ID)
+	_, points := volume(t, d.graphs(d.supToken, query))
+	arrived, left := volumeSums(points)
+	if arrived != 2 || left != 2 {
+		t.Fatalf("arrived %d, left %d; want 2 and 2", arrived, left)
+	}
+	if want := ticketNumbers(d, d.supToken, query); arrived != want[0] || left != want[1] {
+		t.Fatalf("arrived %d, left %d; want %v", arrived, left, want)
+	}
+
+	_, slices := ring(t, d.graphs(d.supToken, query))
+	if len(slices) != 1 || slices[0].user != d.ana.Name || slices[0].count != 2 {
+		t.Fatalf("slices = %v", slices)
+	}
+}
+
 func TestDashboardGraphsCountTheTransferInBothSectors(t *testing.T) {
 	t.Parallel()
 	d := newDashboard(t)
