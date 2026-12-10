@@ -74,14 +74,14 @@ const pageSize = 10
 const pageParam = 'pagina'
 const filterParam = 'usuario'
 
-function Metrica({
-  rotulo,
-  valor,
-  cor,
+function Metric({
+  label,
+  value,
+  tone,
 }: {
-  rotulo: string
-  valor: number
-  cor: 'success' | 'danger' | 'neutral'
+  label: string
+  value: number
+  tone: 'success' | 'danger' | 'neutral'
 }) {
   return (
     <div className="min-w-0">
@@ -89,44 +89,44 @@ function Metrica({
         <span
           className={cn(
             'size-1.5 shrink-0 rounded-full',
-            cor === 'success' && 'bg-success',
-            cor === 'danger' && 'bg-danger',
-            cor === 'neutral' && 'bg-ink-faint',
+            tone === 'success' && 'bg-success',
+            tone === 'danger' && 'bg-danger',
+            tone === 'neutral' && 'bg-ink-faint',
           )}
           aria-hidden
         />
-        {rotulo}
+        {label}
       </p>
-      <p className={cn('kpi-value', cor === 'danger' && valor > 0 && 'text-danger')}>{valor}</p>
+      <p className={cn('kpi-value', tone === 'danger' && value > 0 && 'text-danger')}>{value}</p>
     </div>
   )
 }
 
-function BarraAndamento({
-  lancados,
-  comErro,
-  naFila,
+function ProgressBar({
+  launched,
+  withError,
+  queued,
   total,
 }: {
-  lancados: number
-  comErro: number
-  naFila: number
+  launched: number
+  withError: number
+  queued: number
   total: number
 }) {
   const pct = (n: number) => (total > 0 ? `${(n / total) * 100}%` : '0%')
   return (
     <div
       role="img"
-      aria-label={`${lancados} lançados, ${comErro} com erro e ${naFila} na fila, de ${total}`}
+      aria-label={`${launched} lançados, ${withError} com erro e ${queued} na fila, de ${total}`}
       className="flex h-2 w-full overflow-hidden rounded-(--radius-pill) bg-surface-2"
     >
-      <div className="h-full bg-success" style={{ width: pct(lancados) }} />
-      <div className="h-full bg-danger" style={{ width: pct(comErro) }} />
+      <div className="h-full bg-success" style={{ width: pct(launched) }} />
+      <div className="h-full bg-danger" style={{ width: pct(withError) }} />
     </div>
   )
 }
 
-function FiltroUsuario({
+function UserFilter({
   isAttendant,
   users,
   chosen,
@@ -174,7 +174,7 @@ function FiltroUsuario({
   )
 }
 
-function ContagemDoLote({ since, count, scope }: { since: string; count: number; scope: string }) {
+function BatchCount({ since, count, scope }: { since: string; count: number; scope: string }) {
   if (since === '') {
     return (
       <p className="body text-ink-soft">
@@ -214,7 +214,7 @@ function ContagemDoLote({ since, count, scope }: { since: string; count: number;
   )
 }
 
-function CartaoAutomatico({
+function AutomaticCard({
   settings,
   loading,
   failed,
@@ -292,7 +292,7 @@ function CartaoAutomatico({
   )
 }
 
-function LoteConteudo({
+function BatchPanel({
   since,
   onSinceChange,
   count,
@@ -337,7 +337,7 @@ function LoteConteudo({
           ) : counting ? (
             <Skeleton className="h-4 w-64 max-w-full" />
           ) : (
-            <ContagemDoLote since={since} count={count} scope={scope} />
+            <BatchCount since={since} count={count} scope={scope} />
           )}
         </div>
       </div>
@@ -357,7 +357,7 @@ function LoteConteudo({
   )
 }
 
-function AndamentoConteudo({
+function ProgressPanel({
   status,
   loading,
   outdated,
@@ -367,12 +367,12 @@ function AndamentoConteudo({
   outdated: boolean
 }) {
   const launched = status?.launched ?? 0
-  const comErro = (status?.failed ?? 0) + (status?.waitingRetry ?? 0)
-  const naFila = status?.pending ?? 0
-  const total = launched + comErro + naFila
+  const withError = (status?.failed ?? 0) + (status?.waitingRetry ?? 0)
+  const queued = status?.pending ?? 0
+  const total = launched + withError + queued
   const started = total > 0
   const waiting = status?.waitingRetry ?? 0
-  const done = naFila === 0 && waiting === 0
+  const done = queued === 0 && waiting === 0
   const waitAttempts = Math.max(1, status?.waitingRetryAttempt ?? 0)
 
   return (
@@ -416,11 +416,11 @@ function AndamentoConteudo({
       ) : (
         <>
           <div className="grid grid-cols-3 gap-3">
-            <Metrica rotulo="Lançado" valor={launched} cor="success" />
-            <Metrica rotulo="Erro" valor={comErro} cor="danger" />
-            <Metrica rotulo="Na fila" valor={naFila} cor="neutral" />
+            <Metric label="Lançado" value={launched} tone="success" />
+            <Metric label="Erro" value={withError} tone="danger" />
+            <Metric label="Na fila" value={queued} tone="neutral" />
           </div>
-          <BarraAndamento lancados={launched} comErro={comErro} naFila={naFila} total={total} />
+          <ProgressBar launched={launched} withError={withError} queued={queued} total={total} />
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p className="caption text-ink-faint">
               {plural(total, 'chamado no lote', 'chamados no lote')}
@@ -442,7 +442,7 @@ function AndamentoConteudo({
   )
 }
 
-function Tentativas({ item }: { item: LegacyLaunchError }) {
+function Attempts({ item }: { item: LegacyLaunchError }) {
   if (item.kind === 'mapping_missing') {
     return (
       <>
@@ -454,7 +454,7 @@ function Tentativas({ item }: { item: LegacyLaunchError }) {
   return <>{item.attempts}</>
 }
 
-function CartaoErros({
+function ErrorsCard({
   errors,
   loaded,
   loading,
@@ -484,16 +484,16 @@ function CartaoErros({
       update({ [pageParam]: totalPages === 1 ? null : String(totalPages) }, true)
     }
   }, [loaded, loading, asked, totalPages, update])
-  const tentarLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
+  const retryLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
   const manualLabel = (item: LegacyLaunchError) =>
     `Lançado manualmente o protocolo ${item.protocol}`
-  const acoes = (item: LegacyLaunchError) => (
+  const actions = (item: LegacyLaunchError) => (
     <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap">
       {canRetry && (
         <Button
           variant="ghost"
           size="sm"
-          aria-label={tentarLabel(item)}
+          aria-label={retryLabel(item)}
           disabled={retryingId === item.ticketId}
           onClick={() => onRetry(item.ticketId)}
         >
@@ -560,7 +560,7 @@ function CartaoErros({
                   </p>
                 </div>
                 <p className="body">{item.reason}</p>
-                {acoes(item)}
+                {actions(item)}
               </div>
             ))
           ) : (
@@ -570,7 +570,7 @@ function CartaoErros({
                   <TableHead>Protocolo</TableHead>
                   <TableHead>Contato</TableHead>
                   <TableHead>Motivo</TableHead>
-                  <TableHead className="w-24">Tentativas</TableHead>
+                  <TableHead className="w-24">Attempts</TableHead>
                   <TableHead className="w-0">
                     <span className="sr-only">Ações</span>
                   </TableHead>
@@ -592,9 +592,9 @@ function CartaoErros({
                       {item.reason}
                     </TableCell>
                     <TableCell className="mono-num align-top text-ink-soft">
-                      <Tentativas item={item} />
+                      <Attempts item={item} />
                     </TableCell>
-                    <TableCell className="align-top whitespace-nowrap">{acoes(item)}</TableCell>
+                    <TableCell className="align-top whitespace-nowrap">{actions(item)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -613,7 +613,7 @@ function CartaoErros({
   )
 }
 
-function AlertaRede({ onRetry }: { onRetry: () => void }) {
+function NetworkAlert({ onRetry }: { onRetry: () => void }) {
   return (
     <Alert variant="warning" className="px-4 py-3">
       <WifiOff strokeWidth={1.7} aria-hidden />
@@ -632,7 +632,7 @@ function AlertaRede({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-function AlertaPausa({
+function PauseAlert({
   paused,
   resuming,
   onResume,
@@ -809,16 +809,16 @@ export default function LegacyLaunchPage() {
     <>
       <Topbar breadcrumb="Configurações" title="Sistema legado" />
       <PageContent>
-        {status.isError && <AlertaRede onRetry={() => void status.refetch()} />}
+        {status.isError && <NetworkAlert onRetry={() => void status.refetch()} />}
         {isAdmin && (
-          <AlertaPausa
+          <PauseAlert
             paused={status.data?.paused}
             resuming={updateSettings.isPending}
             onResume={resumeLaunch}
           />
         )}
         {isAdmin && (
-          <CartaoAutomatico
+          <AutomaticCard
             settings={settings.data}
             loading={settings.isPending}
             failed={settings.isError}
@@ -837,7 +837,7 @@ export default function LegacyLaunchPage() {
                 : 'Escolha quem encerrou, a data e acompanhe o lote. O filtro vale para tudo neste painel.'}
             </CardDescription>
             <CardAction className="w-[calc(240px*var(--text-scale))] max-w-full">
-              <FiltroUsuario
+              <UserFilter
                 isAttendant={isAttendant}
                 users={filterUsers.data ?? []}
                 chosen={chosenUser}
@@ -857,7 +857,7 @@ export default function LegacyLaunchPage() {
                     Escolha desde quando lançar os chamados já encerrados.
                   </p>
                 </div>
-                <LoteConteudo
+                <BatchPanel
                   since={since}
                   onSinceChange={(value) => {
                     setSince(value)
@@ -872,7 +872,7 @@ export default function LegacyLaunchPage() {
                 />
               </section>
               <section aria-label="Andamento" className="flex flex-col gap-3 p-5">
-                <AndamentoConteudo
+                <ProgressPanel
                   status={status.data}
                   loading={status.isPending}
                   outdated={status.isError}
@@ -887,7 +887,7 @@ export default function LegacyLaunchPage() {
             <AlertDescription>{retryError}</AlertDescription>
           </Alert>
         )}
-        <CartaoErros
+        <ErrorsCard
           errors={status.data?.errors ?? []}
           loaded={status.data !== undefined}
           loading={status.isPending}
