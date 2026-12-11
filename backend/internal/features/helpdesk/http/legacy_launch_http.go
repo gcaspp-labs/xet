@@ -289,6 +289,19 @@ func (h *Handler) unmarkLegacyLaunchManual(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+type legacyLaunchFailedCountResponse struct {
+	Failed int64 `json:"failed"`
+}
+
+func (h *Handler) failedLegacyLaunchCount(w http.ResponseWriter, r *http.Request) {
+	failed, err := h.service.CountFailedLegacyLaunchesForCloser(r.Context(), auth.CurrentUser(r.Context()))
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, legacyLaunchFailedCountResponse{Failed: failed})
+}
+
 func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 	ticketID, ok := urlTicketID(w, r)
 	if !ok {

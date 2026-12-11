@@ -243,7 +243,7 @@ export function LegacyLaunchStatus({
           </Button>
         )}
 
-        {failed && canManage && (
+        {failed && launch.canRetry && (
           <Button
             size="sm"
             variant="outline"

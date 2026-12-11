@@ -61,6 +61,7 @@ function ticketRow(row: Row, sectorId: number, sectorName: string) {
             markedBy:
               row.state === 'manual' ? { id: 9, name: row.markedBy ?? 'Ana Paula Souza' } : null,
             markedAt: row.state === 'manual' ? '2026-12-08T14:32:00-03:00' : null,
+            canRetry: row.state === 'failed',
           },
   }
 }
@@ -402,15 +403,13 @@ test('a recusa da API aparece na linha, com o motivo em português', async ({ pa
   await expect(page).toHaveURL(/\/atendimentos$/)
 })
 
-test('atendente vê a coluna só nos chamados que ele encerrou, e só Lançado manualmente', async ({
+test('atendente vê a coluna só nos chamados que ele encerrou, com Tentar de novo em Erro', async ({
   page,
   baseURL,
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
   const rows = legacyRows().map((row) => ({ ...row, hasLaunch: row.id <= 2 }))
-  rows[0].state = 'manual'
-  rows[0].legacyNumber = '4754'
-  rows[0].markedBy = 'Ana Paula Souza'
+  rows[0].state = 'notSent'
   rows[1].state = 'failed'
   await mockLegacyList(page, rows, sector)
   await signIn(page, agent, userPassword)
@@ -419,25 +418,26 @@ test('atendente vê a coluna só nos chamados que ele encerrou, e só Lançado m
   await expect(page.getByRole('columnheader', { name: 'Status no legado' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
   const [manual, failed] = rows
+  await expect(rowOf(page, manual)).toContainText('Não enviado')
+  await rowOf(page, manual).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
   await expect(rowOf(page, manual)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, manual)).toContainText('nº 4754')
   await expect(rowOf(page, manual)).toContainText('Ana Paula Souza')
+  await expect(rowOf(page, manual).getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
   await expect(rowOf(page, manual).getByRole('button')).toHaveCount(0)
   await expect(rowOf(page, failed)).toContainText('Erro')
   await expect(
     rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }),
   ).toBeVisible()
-  await expect(rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+  await expect(rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
   await expect(rowOf(page, failed).getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
 
   const other = rows[3]
   await expect(rowOf(page, other).getByRole('cell').last()).toBeEmpty()
   await expect(rowOf(page, other).getByRole('button')).toHaveCount(0)
 
-  await rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
-  await expect(rowOf(page, failed)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, failed).getByRole('button')).toHaveCount(0)
+  await rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect(rowOf(page, failed)).toContainText('Na fila')
 
   await page.setViewportSize({ width: 390, height: 844 })
   const cards = page.getByRole('list', { name: 'Atendimentos' })

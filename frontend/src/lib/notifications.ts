@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { type Sector, useSectors } from '@/lib/admin'
 import { type Unread, alertNewMessage, alertQueueEntry, readStamp } from '@/lib/alerts'
 import type { User } from '@/lib/auth'
-import { legacyLaunchSettingsQuery } from '@/lib/legacy-launch'
+import { legacyLaunchSettingsQuery, useLegacyFailedCount } from '@/lib/legacy-launch'
 import { type TicketSummary, ticketsQuery } from '@/lib/tickets'
 
 export type QueuedTicket = TicketSummary & { sectorId: number }
@@ -93,6 +93,9 @@ export function useNotifications(user: User) {
   })
   const paused = isAdmin && legacySettings.data?.paused === true
   const pausedReason = paused ? (legacySettings.data?.pausedReason ?? null) : null
+
+  const legacyFailures = useLegacyFailedCount(user.role === 'agent')
+  const legacyFailed = legacyFailures.data?.failed ?? 0
 
   const unread = useMemo(
     () =>
@@ -208,7 +211,8 @@ export function useNotifications(user: User) {
     down,
     paused,
     pausedReason,
-    count: queue.length + down.length + (paused ? 1 : 0),
+    legacyFailed,
+    count: queue.length + down.length + (paused ? 1 : 0) + (legacyFailed > 0 ? 1 : 0),
     unread,
   }
 }

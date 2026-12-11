@@ -77,6 +77,28 @@ func (q *Queries) ClaimLegacyLaunch(ctx context.Context, staleAfter time.Duratio
 	return i, err
 }
 
+const countFailedLegacyLaunchesForCloser = `-- name: CountFailedLegacyLaunchesForCloser :one
+select count(*)::bigint
+from legacy_launches l
+join tickets t on t.id = l.ticket_id
+where l.status = 'failed'
+  and t.closed_by_id = $1
+  and not (l.error_kind in ('unavailable', 'unknown_result')
+           and l.attempts < $2::int)
+`
+
+type CountFailedLegacyLaunchesForCloserParams struct {
+	ClosedByID  *int64
+	MaxAttempts int32
+}
+
+func (q *Queries) CountFailedLegacyLaunchesForCloser(ctx context.Context, arg CountFailedLegacyLaunchesForCloserParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countFailedLegacyLaunchesForCloser, arg.ClosedByID, arg.MaxAttempts)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countLaunchableTicketsSince = `-- name: CountLaunchableTicketsSince :one
 select count(*)::bigint
 from tickets t

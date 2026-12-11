@@ -113,6 +113,12 @@ func TestClosedTicketsLegacyLaunchStateOnEachRow(t *testing.T) {
 	if failedBlock["errorReason"] != "O legado ficou fora do ar" || failedBlock["legacyNumber"] != nil || failedBlock["launchedAt"] != nil {
 		t.Errorf("failed = %v", failedBlock)
 	}
+	if failedBlock["canRetry"] != true {
+		t.Errorf("admin failed: canRetry = %v, want true", failedBlock["canRetry"])
+	}
+	if launched["canRetry"] != false {
+		t.Errorf("launched: canRetry = %v, want false", launched["canRetry"])
+	}
 	for _, protocol := range []string{"9001-000001", "9001-000002", "9001-000011", "9001-000003", "9001-000004", "9001-000012"} {
 		if block := legacyLaunchBlock(t, admin, protocol); block["legacyNumber"] != nil || block["launchedAt"] != nil || block["errorReason"] != nil {
 			t.Errorf("%s: fields = %v, want all null", protocol, block)
@@ -137,6 +143,9 @@ func TestClosedTicketsLegacyLaunchStateOnEachRow(t *testing.T) {
 		if block := legacyLaunchBlock(t, e.DoPageItems("/api/closed-tickets", c.anaToken), protocol); block["state"] != state {
 			t.Errorf("%s: attendant legacyLaunch = %v, want %s", protocol, block, state)
 		}
+	}
+	if block := legacyLaunchBlock(t, e.DoPageItems("/api/closed-tickets", c.anaToken), "9001-000010"); block["canRetry"] != true {
+		t.Errorf("attendant who closed: canRetry = %v, want true", block["canRetry"])
 	}
 	for _, protocol := range []string{"9001-000002", "9001-000003"} {
 		for _, item := range e.DoPageItems("/api/closed-tickets", c.anaToken) {
