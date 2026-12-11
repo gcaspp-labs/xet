@@ -4,7 +4,8 @@ Administrador e supervisor do setor acompanham, na lista de Atendimentos, a situ
 de cada atendimento no lançamento do 4R e agem sem abrir a ficha: colocam na fila o
 que ainda não foi enviado, tentam de novo o que deu erro, marcam o que já foi lançado
 à mão, desfazem essa marcação e leem o motivo do erro. O atendente vê a coluna só nos
-atendimentos que ele encerrou, e ali só pode marcar **Lançado manualmente**.
+atendimentos que ele encerrou, e ali pode marcar **Lançado manualmente** e, em **Erro**,
+**Tentar de novo**.
 
 ## Sub-features
 
@@ -17,7 +18,7 @@ atendimentos que ele encerrou, e ali só pode marcar **Lançado manualmente**.
 - [jornada] O motivo do erro abre pelo mouse, pelo foco de teclado e pelo clique, fecha ao sair, ao clicar fora e com Esc, e é lido pelo leitor de tela.
 - [jornada] No celular os cartões mostram o estado e as ações, e o clique no **Erro** abre o motivo dentro do próprio cartão.
 - [jornada] Clicar no status, no botão ou no cartão não abre a ficha; o resto da linha continua abrindo.
-- [jornada] O administrador vê a coluna no setor do chamado; o atendente vê a coluna só nos chamados que ele encerrou, só com a ação **Lançado manualmente**, sem **Colocar na fila**, **Tentar de novo** nem **Desfazer**.
+- [jornada] O administrador vê a coluna no setor do chamado; o atendente vê a coluna só nos chamados que ele encerrou, com a ação **Lançado manualmente** e, em **Erro**, **Tentar de novo**, sem **Colocar na fila** nem **Desfazer**; o Tentar de novo dele com a fila pausada mostra o mesmo aviso do `409`.
 - [não coberto] A recusa de permissão na API para atendente e supervisor de outro setor está em testes de integração do backend, não nesta jornada.
 - [não coberto] A atualização da linha depois do trabalho do robô usa o mesmo mecanismo da lista; a jornada recarrega a tela para ver o novo estado, porque não há consulta periódica nova.
 
