@@ -765,7 +765,10 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 	e.User("sup-financeiro@exemplo.com", db.UserRoleSupervisor, &other.ID)
 	otherSupToken := e.Login("sup-financeiro@exemplo.com", testPassword)
 
-	for name, token := range map[string]string{"attendant": c.anaToken, "supervisor of another sector": otherSupToken} {
+	for name, token := range map[string]string{
+		"attendant who did not close":  c.biaToken,
+		"supervisor of another sector": otherSupToken,
+	} {
 		if resp := e.retryLegacyLaunch(c.ticket.ID, token); resp.Status != http.StatusForbidden {
 			t.Fatalf("%s retry: status %d, body %v", name, resp.Status, resp.Body)
 		}
@@ -773,6 +776,21 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 	if launch, ok := e.legacyLaunch(c.ticket.ID); !ok || launch.Status != db.LegacyLaunchStatusFailed {
 		t.Fatalf("launch after the refused retries = %+v, want still failed", launch)
 	}
+
+	if resp := e.retryLegacyLaunch(c.ticket.ID, c.anaToken); resp.Status != http.StatusNoContent {
+		t.Fatalf("attendant who closed retry: status %d, body %v", resp.Status, resp.Body)
+	}
+	if launch, ok := e.legacyLaunch(c.ticket.ID); !ok || launch.Status != db.LegacyLaunchStatusPending {
+		t.Fatalf("launch after the attendant retry = %+v, want pending", launch)
+	}
+
+	fail()
+	e.pauseAutomaticLaunch(t, "O legado ficou fora do ar", 3)
+	if resp := e.retryLegacyLaunch(c.ticket.ID, c.anaToken); resp.Status != http.StatusConflict ||
+		resp.Body["error"] != "O lançamento está pausado por falhas seguidas. Retome em Configurações › Sistema legado." {
+		t.Fatalf("attendant retry while paused: status %d, body %v", resp.Status, resp.Body)
+	}
+	e.resumeLegacyLaunchQueue()
 
 	if resp := e.retryLegacyLaunch(c.ticket.ID, c.supToken); resp.Status != http.StatusNoContent {
 		t.Fatalf("supervisor retry: status %d, body %v", resp.Status, resp.Body)
@@ -797,5 +815,102 @@ func TestLegacyLaunchRetryPermissions(t *testing.T) {
 	}
 	if resp := e.legacyLaunchSettings(c.supToken); resp.Status != http.StatusForbidden {
 		t.Fatalf("settings as the supervisor: status %d, want 403", resp.Status)
+	}
+}
+
+func TestLegacyLaunchRetryAttendantNotTheCloser(t *testing.T) {
+	t.Parallel()
+	c := newSectorTransfer(t)
+	e := c.e
+	e.connectSector(c.rh)
+	if resp := e.sectorTransfer(c.ticket.ID, c.anaToken, map[string]any{"sectorId": c.rh}); resp.Status != http.StatusOK {
+		t.Fatalf("transfer: status %d, body %v", resp.Status, resp.Body)
+	}
+	reason := "Campo recusado."
+	if _, err := e.Pool.Exec(t.Context(), `
+		insert into legacy_launches (ticket_id, status, error_kind, error_reason)
+		values ($1, 'failed', 'field_refused', $2)`, c.ticket.ID, reason); err != nil {
+		t.Fatal(err)
+	}
+
+	if resp := e.retryLegacyLaunch(c.ticket.ID, c.rhToken); resp.Status != http.StatusForbidden {
+		t.Fatalf("attendant of the destination sector retry: status %d, body %v", resp.Status, resp.Body)
+	}
+	if launch, ok := e.legacyLaunch(c.ticket.ID); !ok || launch.Status != db.LegacyLaunchStatusFailed {
+		t.Fatalf("launch after the refused retry = %+v, want still failed", launch)
+	}
+}
+
+func (e *testEnv) legacyLaunchFailedCount(token string) response {
+	e.T.Helper()
+	return e.Do(http.MethodGet, "/api/legacy-launch/failed-count", token, nil)
+}
+
+func TestLegacyLaunchFailedCountForCloser(t *testing.T) {
+	t.Parallel()
+	c := newLegacyLaunchSetup(t)
+	e := c.e
+	c.configureLegacyMappings()
+
+	count := func(name, token string) int64 {
+		t.Helper()
+		resp := e.legacyLaunchFailedCount(token)
+		if resp.Status != http.StatusOK {
+			t.Fatalf("%s failed count: status %d, body %v", name, resp.Status, resp.Body)
+		}
+		return countOf(t, resp.Body, "failed")
+	}
+
+	if got := count("closer before the launch", c.anaToken); got != 0 {
+		t.Fatalf("failed count before the launch = %d, want 0", got)
+	}
+	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+	claim := e.claimLegacyLaunch()
+	reason := "Campo recusado."
+	if _, err := e.Q.RecordLegacyLaunchFailed(t.Context(), db.RecordLegacyLaunchFailedParams{
+		ErrorKind:   db.NullLegacyLaunchError{LegacyLaunchError: db.LegacyLaunchErrorFieldRefused, Valid: true},
+		ErrorReason: &reason, TicketID: c.ticket.ID, ClaimID: claim.ClaimID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := count("closer", c.anaToken); got != 1 {
+		t.Fatalf("failed count of the closer = %d, want 1", got)
+	}
+	if got := count("other attendant", c.biaToken); got != 0 {
+		t.Fatalf("failed count of another attendant = %d, want 0", got)
+	}
+	if got := count("supervisor", c.supToken); got != 0 {
+		t.Fatalf("failed count of the supervisor = %d, want 0", got)
+	}
+
+	if _, err := e.Pool.Exec(t.Context(), `
+		update legacy_launches
+		set status = 'failed', error_kind = 'unavailable', error_reason = $2,
+		    attempts = 1, claimed_at = null, claim_id = null,
+		    next_attempt_at = now() + interval '1 minute'
+		where ticket_id = $1`, c.ticket.ID, reason); err != nil {
+		t.Fatal(err)
+	}
+	if got := count("passing error", c.anaToken); got != 0 {
+		t.Fatalf("failed count with a passing error = %d, want 0", got)
+	}
+
+	if _, err := e.Pool.Exec(t.Context(),
+		`update legacy_launches set attempts = 5, next_attempt_at = null where ticket_id = $1`,
+		c.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := count("exhausted passing error", c.anaToken); got != 1 {
+		t.Fatalf("failed count after the fifth attempt = %d, want 1", got)
+	}
+
+	if resp := e.markLegacyLaunchManual(c.ticket.ID, c.anaToken, nil); resp.Status != http.StatusNoContent {
+		t.Fatalf("manual mark: status %d, body %v", resp.Status, resp.Body)
+	}
+	if got := count("after the manual mark", c.anaToken); got != 0 {
+		t.Fatalf("failed count after the manual mark = %d, want 0", got)
 	}
 }

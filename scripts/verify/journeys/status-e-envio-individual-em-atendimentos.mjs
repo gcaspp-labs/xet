@@ -397,7 +397,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
   const agentPage = await t.signIn(sector.agents[0], { viewport: { width: 1620, height: 1000 } })
 
   await t.step(
-    'Atendente vê a coluna só nos chamados que ele encerrou, com a ação Lançado manualmente',
+    'Atendente vê a coluna só nos chamados que ele encerrou, com Lançado manualmente e Tentar de novo em Erro',
     async () => {
       await agentPage.goto('/atendimentos')
       await expect(agentPage.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
@@ -405,17 +405,20 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
         agentPage.getByRole('table').getByRole('columnheader', { name: 'Status no legado' }),
       ).toBeVisible()
       await expect(agentPage.getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
-      await expect(agentPage.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+      const failedRow = rows(agentPage).filter({ hasText: tickets.failed.protocol })
+      await expect(failedRow.getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
+      await expect(agentPage.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(1)
       const manualRow = rows(agentPage).filter({ hasText: tickets.extraNotSent.protocol })
       await expect(manualRow).toContainText('Lançado manualmente')
       await expect(manualRow).toContainText('nº 4788')
       await expect(manualRow.getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
-      await expect(
-        rows(agentPage)
-          .filter({ hasText: tickets.failed.protocol })
-          .getByRole('button', { name: 'Lançado manualmente' }),
-      ).toBeVisible()
+      await expect(failedRow.getByRole('button', { name: 'Lançado manualmente' })).toBeVisible()
       await t.shot(agentPage, 'atendente')
+
+      await failedRow.getByRole('button', { name: 'Tentar de novo' }).click()
+      await expect(agentPage.getByText(pausa)).toBeVisible()
+      await expect(failedRow).toContainText('Erro')
+      await t.shot(agentPage, 'atendente-tentar-de-novo-pausado')
 
       await agentPage.setViewportSize({ width: 390, height: 844 })
       await expect(agentPage.getByRole('list', { name: 'Atendimentos' })).toContainText(
