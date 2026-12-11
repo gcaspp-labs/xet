@@ -171,7 +171,7 @@ async function seedContactHistoryPages(baseURL: string) {
   }
   await api.dispose()
   await agentApi.dispose()
-  return { agent, name, lastProtocol: protocols.at(-1)! }
+  return { agent, name, organization, lastProtocol: protocols.at(-1)! }
 }
 
 test('janela de Histórico devolve a mesma página e a mesma ordem ao voltar de um chamado', async ({
@@ -198,4 +198,62 @@ test('janela de Histórico devolve a mesma página e a mesma ordem ao voltar de 
   await expect(page).toHaveURL(/historicoOrdem=protocolo/)
   await expect(history.getByText('Página 2 de 2 · 21 chamados')).toBeVisible()
   await expect(history.getByRole('link', { name: lastProtocol })).toBeVisible()
+})
+
+test('página além da última do histórico mostra a última válida e corrige ao navegar', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, name, organization } = await seedContactHistoryPages(baseURL!)
+  const api = await request.newContext({ baseURL: baseURL! })
+  expect(
+    (await api.post('/api/auth/login', { data: { email: agent, password: userPassword } })).ok(),
+  ).toBeTruthy()
+  const secondPage = (await (
+    await api.get(
+      `/api/organizations/${organization.id}/tickets?page=2&sort=arrived&direction=desc`,
+    )
+  ).json()) as { items: { protocol: string }[] }
+  await api.dispose()
+  expect(secondPage.items).toHaveLength(1)
+  const oldestProtocol = secondPage.items[0].protocol
+
+  await signIn(page, agent, userPassword)
+  const history = page.getByRole('dialog', { name: 'Histórico' })
+
+  await page.goto(`/contatos?busca=${encodeURIComponent(name)}`)
+  await page.getByRole('button', { name: `Histórico de ${name}` }).click()
+  await expect(history.getByText('Página 1 de 2 · 21 chamados')).toBeVisible()
+  const beyondContact = new URL(page.url())
+  beyondContact.searchParams.set('historicoPagina', '9')
+  await page.goto(beyondContact.toString())
+  await expect(history.getByText('Página 2 de 2 · 21 chamados')).toBeVisible()
+  await expect(history.getByRole('link', { name: oldestProtocol })).toBeVisible()
+  await expect(page).toHaveURL(/historicoPagina=9/)
+  await expect(page).toHaveURL(/historico=contact/)
+  expect(new URL(page.url()).searchParams.get('busca')).toBe(name)
+
+  await history.getByRole('button', { name: 'Anterior' }).click()
+  await expect(history.getByText('Página 1 de 2 · 21 chamados')).toBeVisible()
+  await expect(page).not.toHaveURL(/historicoPagina=/)
+  await expect(page).toHaveURL(/historico=contact/)
+  expect(new URL(page.url()).searchParams.get('busca')).toBe(name)
+
+  await page.keyboard.press('Escape')
+  await expect(history).toBeHidden()
+  await page.goto(`/orgaos?busca=${encodeURIComponent(organization.name)}`)
+  await page.getByRole('button', { name: `Histórico de ${organization.name}` }).click()
+  await expect(history.getByText('Página 1 de 2 · 21 chamados')).toBeVisible()
+  const beyondOrganization = new URL(page.url())
+  beyondOrganization.searchParams.set('historicoPagina', '9')
+  await page.goto(beyondOrganization.toString())
+  await expect(history.getByText('Página 2 de 2 · 21 chamados')).toBeVisible()
+  await expect(history.getByRole('link', { name: oldestProtocol })).toBeVisible()
+  await expect(page).toHaveURL(/historicoPagina=9/)
+  await expect(page).toHaveURL(/historico=organization/)
+
+  await history.getByRole('button', { name: 'Anterior' }).click()
+  await expect(history.getByText('Página 1 de 2 · 21 chamados')).toBeVisible()
+  await expect(page).not.toHaveURL(/historicoPagina=/)
+  await expect(page).toHaveURL(/historico=organization/)
 })
