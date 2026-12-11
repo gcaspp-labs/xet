@@ -6,6 +6,7 @@ import {
   json,
   login,
   ok,
+  seedClosedTicket,
   seedDirectory,
   seedMergedTicket,
   seedSector,
@@ -325,6 +326,33 @@ test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta 
   await page.goto(`${baseURL}/atendimentos?canal=constructor`)
   await expect(bodyRows(page)).toHaveCount(2)
   expect(channelQueries).toEqual([])
+})
+
+test('o filtro Status no legado recorta a lista e fica no endereço', async ({ page, baseURL }) => {
+  const h = await seedClosedTicket(baseURL!)
+  await openList(page, h.agent, userPassword)
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  const filter = page.getByRole('button', { name: 'Status no legado: Todos' })
+  await filter.click()
+  await page.getByRole('checkbox', { name: 'Erro' }).click()
+  await expect(page).toHaveURL(/status-legado=failed/)
+  await expect(bodyRows(page)).toHaveCount(0)
+
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
+  await expect(page.getByRole('button', { name: 'Status no legado: 2 status' })).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await page.reload()
+  await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Status no legado: 2 status' }).click()
+  await page.getByRole('checkbox', { name: 'Erro' }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await expect(page).not.toHaveURL(/status-legado/)
+  await expect(bodyRows(page)).toHaveCount(1)
 })
 
 test('a ficha do atendimento avulso não tem conversa, e a correção salva com motivo', async ({
@@ -839,6 +867,13 @@ test('20 por página, e página e filtro sobrevivem ao recarregar', async ({ pag
   await expect(page).toHaveURL(/pagina=2$/)
   await expect(bodyRows(page)).toHaveCount(1)
   await page.getByRole('table').getByRole('button', { name: 'Contato' }).click()
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(bodyRows(page)).toHaveCount(20)
+
+  await page.goto('/atendimentos?pagina=2')
+  await expect(page).toHaveURL(/pagina=2$/)
+  await page.getByRole('button', { name: 'Status no legado: Todos' }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(bodyRows(page)).toHaveCount(20)
 })
