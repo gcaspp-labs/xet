@@ -55,10 +55,9 @@ export function NotificationBell({ user }: { user: User }) {
     return () => {
       window.removeEventListener('pagehide', clearBadge)
       window.removeEventListener('pageshow', onPageShow)
+      clearBadge()
     }
   }, [titleCount])
-
-  useEffect(() => clearBadge, [])
 
   return (
     <Popover
