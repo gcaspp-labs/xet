@@ -205,11 +205,20 @@ async function clickOutsideLink(page: Page, target: Locator) {
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
 }
 
-function yesterday() {
+function dayIso(offsetDays = 0) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
   const day = new Date(`${today}T12:00:00Z`)
-  day.setUTCDate(day.getUTCDate() - 1)
+  day.setUTCDate(day.getUTCDate() + offsetDays)
   return day.toISOString().slice(0, 10)
+}
+
+function dayLabel(offsetDays: number) {
+  const iso = dayIso(offsetDays)
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+}
+
+function yesterday() {
+  return dayIso(-1)
 }
 
 test('listas ao vivo permitem abrir e assumir chamados', async ({ page, baseURL }) => {
@@ -1476,14 +1485,18 @@ test('os gráficos Volume e Atendimentos por atendente mostram os números do pe
   )
   await expect(volumeGraph(page).getByRole('img')).toBeVisible()
 
-  await page.goto('/dashboard?from=2026-11-11&to=2026-12-10')
+  const periodDays = 30
+  await page.goto(`/dashboard?from=${dayIso(1 - periodDays)}&to=${dayIso(0)}`)
   await expect(volumeGraph(page).getByRole('img')).toHaveAttribute('aria-label', /Volume por dia/)
-  const shownDays = ['11/11', '16/11', '21/11', '26/11', '01/12', '06/12', '10/12']
+  const labelIndexes = [0, 5, 10, 15, 20, 25, periodDays - 1]
+  const shownDays = labelIndexes.map((index) => dayLabel(index - (periodDays - 1)))
   for (const day of shownDays) {
     await expect(volumeGraph(page).getByText(day, { exact: true })).toBeVisible()
   }
-  for (const day of ['12/11', '15/11', '17/11', '30/11', '09/12']) {
-    await expect(volumeGraph(page).getByText(day, { exact: true })).not.toBeVisible()
+  for (const index of [1, 4, 6, 19, 28]) {
+    await expect(
+      volumeGraph(page).getByText(dayLabel(index - (periodDays - 1)), { exact: true }),
+    ).not.toBeVisible()
   }
 
   // Esconder o rótulo não pode tirar a coluna dele do eixo: cada data visível fica em
