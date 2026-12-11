@@ -6,8 +6,21 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { closedTicketsKey } from '@/lib/closed-tickets'
+import { closedTicketsKey, type LegacyLaunchRowState } from '@/lib/closed-tickets'
 import { ticketKey } from '@/lib/conversation'
+
+export const legacyLaunchStateMeta: Record<
+  LegacyLaunchRowState,
+  { label: string; tone: 'neutral' | 'warning' | 'success' | 'danger' }
+> = {
+  notSent: { label: 'Não enviado', tone: 'neutral' },
+  queued: { label: 'Na fila', tone: 'neutral' },
+  sending: { label: 'Enviando', tone: 'warning' },
+  launched: { label: 'Lançado', tone: 'success' },
+  manual: { label: 'Lançado manualmente', tone: 'success' },
+  failed: { label: 'Erro', tone: 'danger' },
+  notApplicable: { label: 'Não se aplica', tone: 'neutral' },
+}
 
 export type LegacyLaunchError = {
   ticketId: number
