@@ -448,7 +448,7 @@ export default function ConversasPage() {
   }, [isAdmin, sectors.length, ticket, ticketId, filter, update])
   const chooseSector = (value: string | null) => {
     const next = value === null || value === 'all' ? null : Number(value)
-    update({ setor: next === null ? null : String(next) })
+    update({ setor: next === null ? null : String(next) }, true)
   }
   const [query, setQuery] = useConversasSearch(ticketId ?? 0)
   const [action, setAction] = useState('')
