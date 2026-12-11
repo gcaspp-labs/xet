@@ -1,7 +1,6 @@
 import {
   expect,
   request as apiRequest,
-  test,
   type APIRequestContext,
   type JSHandle,
   type Locator,
@@ -13,6 +12,7 @@ import {
   seedClosedTicket,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
   openQueued,

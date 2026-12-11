@@ -286,7 +286,7 @@ test('lista só atendimentos próprios, ordena pela atividade e permite alternar
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await expect(page.getByText('Selecione um atendimento')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Assuntos' })).toHaveCount(0)
-  await page.context().clearCookies()
+  await clearSession(page)
   await signIn(page, supervisor, userPassword)
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await expect(page.getByText('Você não tem atendimentos ativos.')).toBeVisible()

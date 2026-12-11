@@ -1,4 +1,4 @@
-import { expect, request, test } from '@playwright/test'
+import { expect, request } from '@playwright/test'
 import {
   admin,
   json,
@@ -6,6 +6,7 @@ import {
   seedDirectory,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'

@@ -1,4 +1,4 @@
-import { expect, request as apiRequest, test } from '@playwright/test'
+import { expect, request as apiRequest } from '@playwright/test'
 import { format } from 'date-fns'
 import {
   admin,
@@ -6,6 +6,7 @@ import {
   municipalityId,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
   chooseAction,

@@ -1,5 +1,15 @@
-import { expect, request as apiRequest, test, type Page } from '@playwright/test'
-import { admin, adminApi, json, login, seedSector, signIn, unique, userPassword } from './fixtures'
+import { expect, request as apiRequest, type Page } from '@playwright/test'
+import {
+  admin,
+  adminApi,
+  json,
+  login,
+  seedSector,
+  signIn,
+  test,
+  unique,
+  userPassword,
+} from './fixtures'
 
 async function chooseOption(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click()
@@ -83,12 +93,13 @@ test('cadastro de setor exige o nome e recusa nome repetido', async ({ page, bas
   await expect(drawer.getByRole('alert')).toHaveText('Já existe um setor com este nome.')
 })
 
-test('administrador cadastra, troca e limpa o e-mail do setor', async ({ page }) => {
+test('administrador cadastra, troca e limpa o e-mail do setor', async ({ page, baseURL }) => {
   const { id } = unique()
   const name = `Financeiro ${id}`
   const email = `financeiro.${id}@e2e.test`
   const otherEmail = `contas.${id}@e2e.test`
 
+  await seedSector(baseURL!)
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/setores')
   await expect(page.getByRole('columnheader', { name: 'E-mail' })).toBeVisible()

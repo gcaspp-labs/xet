@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, request as apiRequest, test } from '@playwright/test'
+import { expect, type Locator, type Page, request as apiRequest } from '@playwright/test'
 import {
   admin,
   defaultMunicipality,
@@ -11,6 +11,7 @@ import {
   unique,
   uniqueCnpj,
   userPassword,
+  test,
 } from './fixtures'
 
 async function expectOrganizationFieldOrder(page: Page, dialog: Locator) {

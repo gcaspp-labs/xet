@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { admin, login, seedSector, unique, userPassword } from './fixtures'
+import { admin, login, seedSector, test, unique, userPassword } from './fixtures'
 
 test('sem sessão, a página inicial leva ao login', async ({ page }) => {
   await page.goto('/')

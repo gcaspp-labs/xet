@@ -1,4 +1,4 @@
-import { expect, request as apiRequest, test, type APIRequestContext } from '@playwright/test'
+import { expect, request as apiRequest, type APIRequestContext } from '@playwright/test'
 import {
   admin,
   defaultMunicipality,
@@ -7,6 +7,7 @@ import {
   signIn,
   unique,
   userPassword,
+  test,
 } from './fixtures'
 
 async function connectSector(baseURL: string, request: APIRequestContext, sectorId: number) {

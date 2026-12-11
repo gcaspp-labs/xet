@@ -1,16 +1,11 @@
-import {
-  expect,
-  request as apiRequest,
-  test,
-  type APIRequestContext,
-  type Page,
-} from '@playwright/test'
+import { expect, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test'
 import {
   admin,
   openQueued,
   seedClosedTicket,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'
