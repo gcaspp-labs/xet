@@ -180,8 +180,20 @@ export async function unrouteRoutes(...pages: Page[]) {
 }
 
 export const test = base.extend<{
+  sectorScope: void
   onlySectors: (...ids: number[]) => Promise<void>
 }>({
+  // Cada teste começa sem os setores do anterior no mesmo processo do worker. É uma fixture auto
+  // (roda em todo teste de todo arquivo) e não depende de `page`, então não cria página em teste
+  // que só usa a API. Um hook no topo do módulo valeria só para o primeiro arquivo do worker,
+  // porque o módulo é avaliado uma vez por worker.
+  sectorScope: [
+    async ({}, provide) => {
+      testSectorIds.clear()
+      await provide()
+    },
+    { auto: true },
+  ],
   onlySectors: async ({ page }, provide) => {
     let routed = false
     await provide(async (...ids) => {
@@ -197,12 +209,6 @@ export const test = base.extend<{
       await unrouteRoutes(page)
     }
   },
-})
-
-// Cada teste começa sem os setores do anterior no mesmo processo do worker. Como todo spec importa
-// este `test`, vale para a suíte inteira; um hook não cria página em teste que só usa a API.
-test.beforeEach(() => {
-  testSectorIds.clear()
 })
 
 declare global {

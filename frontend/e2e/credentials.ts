@@ -1,6 +1,6 @@
 // Credenciais fixas do ambiente de teste: o administrador é criado pelo global-setup e usado pelos
-// specs. Ficam fora de fixtures.ts porque a configuração do Playwright importa este módulo pelo
-// global-setup, e um módulo importado pela configuração não pode registrar hooks.
+// specs. Ficam fora de fixtures.ts para o global-setup importar só os dados, sem carregar o test
+// estendido (e as fixtures) fora de um arquivo de spec.
 export const admin = {
   name: 'Administrador E2E',
   email: 'admin@e2e.test',
