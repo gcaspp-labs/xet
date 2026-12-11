@@ -714,6 +714,14 @@ test('teclado e foco: menu, edição e janela de exclusão funcionam sem o mouse
   await page.keyboard.press('Enter')
   const field = page.getByRole('textbox', { name: 'Editar mensagem' })
   await expect(field).toBeFocused()
+  expect(
+    await field.evaluate((element) => {
+      const input = element as HTMLTextAreaElement
+      return (
+        input.selectionStart === input.value.length && input.selectionEnd === input.value.length
+      )
+    }),
+  ).toBe(true)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('textbox', { name: 'Mensagem', exact: true })).toBeFocused()
 

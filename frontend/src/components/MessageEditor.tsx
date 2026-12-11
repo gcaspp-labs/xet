@@ -1,5 +1,5 @@
 import { CircleAlert, SendHorizontal } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useRef, useState } from 'react'
 import { EmojiPicker } from '@/components/EmojiPicker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -35,13 +35,13 @@ export function MessageEditor({
   const [text, setText] = useState(original)
   const requestId = useRef<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const cursorPlaced = useRef(false)
 
-  useEffect(() => {
-    const field = input.current
-    if (!field) return
-    field.focus()
+  const placeCursorAtEnd = (field: HTMLTextAreaElement) => {
+    if (cursorPlaced.current) return
+    cursorPlaced.current = true
     field.setSelectionRange(field.value.length, field.value.length)
-  }, [])
+  }
 
   const changeText = (value: string) => {
     requestId.current = null
@@ -110,12 +110,14 @@ export function MessageEditor({
         <EmojiPicker onSelect={insertEmoji} returnFocus={input} />
         <Textarea
           ref={input}
+          autoFocus
           aria-label="Editar mensagem"
           rows={1}
           className="max-h-40 min-h-9"
           value={text}
           readOnly={edit.isPending}
           onChange={(event) => changeText(event.target.value)}
+          onFocus={(event) => placeCursorAtEnd(event.currentTarget)}
           onKeyDown={onKeyDown}
         />
         <Button size="icon" aria-label="Salvar edição" disabled={!canSave} onClick={submit}>
