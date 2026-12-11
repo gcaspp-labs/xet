@@ -28,6 +28,7 @@ returning id, protocol, sector_id, contact_id, organization_id, assignee_id, sta
 -- name: ListOpenTickets :many
 select
     t.id, t.protocol, t.status, t.arrived_at, t.assigned_at,
+    t.sector_id, s.name as sector_name,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
     c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
@@ -38,10 +39,12 @@ select
        and m.created_at > t.assignee_read_at) as unread_count
 from tickets t
 join contacts c on c.id = t.contact_id
+join sectors s on s.id = t.sector_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
-where t.sector_id = @sector_id and t.status in ('queued', 'in_progress')
+where (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and t.status in ('queued', 'in_progress')
 order by t.arrived_at, t.id;
 
 -- name: ListDashboardTickets :many
@@ -288,7 +291,8 @@ left join municipalities m on m.id = o.municipality_id
 left join organizations co on co.id = c.organization_id
 left join municipalities cm on cm.id = co.municipality_id
 left join users pu on pu.id = t.pending_by_id
-where t.sector_id = @sector_id and t.status = 'pending'
+where (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and t.status = 'pending'
 order by t.pending_at, t.id;
 
 -- name: GetOpenTicketOfContactInSector :one

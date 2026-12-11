@@ -35,25 +35,43 @@ func (h *Handler) listPendingTickets(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]pendingTicketResponse, len(rows))
 	for i, t := range rows {
-		organization, municipality := t.OrganizationName, t.MunicipalityName
-		if organization == nil {
-			organization, municipality = t.ContactOrganizationName, t.ContactMunicipalityName
-		}
-		out[i] = pendingTicketResponse{
-			ID:               t.ID,
-			Protocol:         t.Protocol,
-			Contact:          ticketContactResponse{ID: t.ContactID, Name: t.ContactName, Phone: t.ContactPhone, Registered: t.ContactRegistered, PhotoVersion: t.ContactPhotoExternalID},
-			OrganizationName: organization,
-			MunicipalityName: municipality,
-			Reason:           t.PendingReason,
-			PendingAt:        t.PendingAt,
-			Sector:           httpx.Ref{ID: t.SectorID, Name: t.SectorName},
-		}
-		if t.PendingByID != nil && t.PendingByName != nil {
-			out[i].PendingBy = &httpx.Ref{ID: *t.PendingByID, Name: *t.PendingByName}
-		}
+		out[i] = toPendingTicketResponse(t)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) listPendingTicketsAllSectors(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.service.ListPendingVisible(r.Context(), auth.CurrentUser(r.Context()))
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	out := make([]pendingTicketResponse, len(rows))
+	for i, t := range rows {
+		out[i] = toPendingTicketResponse(t)
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func toPendingTicketResponse(t db.ListPendingTicketsRow) pendingTicketResponse {
+	organization, municipality := t.OrganizationName, t.MunicipalityName
+	if organization == nil {
+		organization, municipality = t.ContactOrganizationName, t.ContactMunicipalityName
+	}
+	out := pendingTicketResponse{
+		ID:               t.ID,
+		Protocol:         t.Protocol,
+		Contact:          ticketContactResponse{ID: t.ContactID, Name: t.ContactName, Phone: t.ContactPhone, Registered: t.ContactRegistered, PhotoVersion: t.ContactPhotoExternalID},
+		OrganizationName: organization,
+		MunicipalityName: municipality,
+		Reason:           t.PendingReason,
+		PendingAt:        t.PendingAt,
+		Sector:           httpx.Ref{ID: t.SectorID, Name: t.SectorName},
+	}
+	if t.PendingByID != nil && t.PendingByName != nil {
+		out.PendingBy = &httpx.Ref{ID: *t.PendingByID, Name: *t.PendingByName}
+	}
+	return out
 }
 
 func (h *Handler) resumeTicket(w http.ResponseWriter, r *http.Request) {

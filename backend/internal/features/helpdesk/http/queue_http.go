@@ -98,6 +98,27 @@ func (h *Handler) listTickets(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
+type queueTicketResponse struct {
+	ticketSummaryResponse
+	Sector httpx.Ref `json:"sector"`
+}
+
+func (h *Handler) listQueueTickets(w http.ResponseWriter, r *http.Request) {
+	tickets, err := h.service.ListOpenVisible(r.Context(), auth.CurrentUser(r.Context()))
+	if err != nil {
+		httpx.InternalError(h.logger, w, r, err)
+		return
+	}
+	out := make([]queueTicketResponse, len(tickets))
+	for i, t := range tickets {
+		out[i] = queueTicketResponse{
+			ticketSummaryResponse: toTicketSummaryResponse(t),
+			Sector:                httpx.Ref{ID: t.SectorID, Name: t.SectorName},
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
 func (h *Handler) workload(w http.ResponseWriter, r *http.Request) {
 	sectorID, ok := httpx.URLID(w, r, "sectorID", "Setor não encontrado.")
 	if !ok {
