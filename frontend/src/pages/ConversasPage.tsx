@@ -403,14 +403,13 @@ export default function ConversasPage() {
     setPanel(ticketId ? 'conversation' : 'mine')
   }
   const [starting, setStarting] = useState(false)
-  const { update } = useQueryState()
+  const { params, update } = useQueryState()
   const isAdmin = user?.role === 'admin'
-  const [filterChoice, setFilterChoice] = useState<number | null>(
-    () => positiveId(new URLSearchParams(location.search).get('setor')) ?? null,
-  )
+  const requestedSector = isAdmin ? (positiveId(params.get('setor')) ?? null) : null
   const filter =
-    isAdmin && filterChoice !== null && sectors.some((item) => item.id === filterChoice)
-      ? filterChoice
+    requestedSector !== null &&
+    (sectorsPending || sectors.some((item) => item.id === requestedSector))
+      ? requestedSector
       : null
   const filterSectorId = filter ?? undefined
   const returnTo =
@@ -422,43 +421,30 @@ export default function ConversasPage() {
     ? startSectorOf(sectors, filterSectorId)
     : (user?.sectorId ?? undefined)
   const showNew = isAdmin || startSectorId !== undefined
-  const waitingSectors = isAdmin && filterChoice !== null && sectorsPending
+  const waitingSectors = isAdmin && requestedSector !== null && sectorsPending
   const sectorItems = [
     { value: 'all', label: 'Todos os setores' },
     ...sectors.map((item) => ({ value: item.id.toString(), label: item.name })),
   ]
-  const [filteredTicket, setFilteredTicket] = useState<number | null>(null)
-  if (
-    isAdmin &&
-    sectors.length > 0 &&
-    ticket &&
-    ticket.id === ticketId &&
-    filteredTicket !== ticket.id
-  ) {
-    setFilteredTicket(ticket.id)
-    if (filter !== null && ticket.sector.id !== filter) {
-      setFilterChoice(ticket.sector.id)
-    }
-  }
+  const alignedTicket = useRef<number | null>(null)
   useEffect(() => {
-    const onPopState = () => {
-      setFilterChoice(positiveId(new URLSearchParams(window.location.search).get('setor')) ?? null)
-    }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [])
-  useEffect(() => {
-    if (!isAdmin || sectors.length === 0) {
+    if (ticketId === undefined) {
+      alignedTicket.current = null
       return
     }
-    const want = filter === null ? null : String(filter)
-    if (new URLSearchParams(location.search).get('setor') !== want) {
-      update({ setor: want }, true)
+    if (!isAdmin || sectors.length === 0 || !ticket || ticket.id !== ticketId) {
+      return
     }
-  }, [isAdmin, sectors, filter, location.search, update])
+    if (alignedTicket.current === ticket.id) {
+      return
+    }
+    alignedTicket.current = ticket.id
+    if (filter !== null && ticket.sector.id !== filter) {
+      update({ setor: String(ticket.sector.id) }, true)
+    }
+  }, [isAdmin, sectors.length, ticket, ticketId, filter, update])
   const chooseSector = (value: string | null) => {
     const next = value === null || value === 'all' ? null : Number(value)
-    setFilterChoice(next)
     update({ setor: next === null ? null : String(next) })
   }
   const [query, setQuery] = useConversasSearch(ticketId ?? 0)
