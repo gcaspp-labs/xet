@@ -326,6 +326,7 @@ test('administrador vê a coluna e as ações', async ({ page, baseURL }) => {
   await expect(
     page.getByRole('table').getByRole('columnheader', { name: 'Status no legado' }),
   ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Colocar na fila' }).first()).toBeVisible()
 })
 
@@ -416,6 +417,7 @@ test('atendente vê a coluna só nos chamados que ele encerrou, e só Lançado m
   await page.goto('/atendimentos')
 
   await expect(page.getByRole('columnheader', { name: 'Status no legado' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
   const [manual, failed] = rows
   await expect(rowOf(page, manual)).toContainText('Lançado manualmente')
   await expect(rowOf(page, manual)).toContainText('nº 4754')
