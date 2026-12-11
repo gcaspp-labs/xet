@@ -412,9 +412,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
       await expect(manualRow).toContainText('Lançado manualmente')
       await expect(manualRow).toContainText('nº 4788')
       await expect(manualRow.getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
-      await expect(
-        failedRow.getByRole('button', { name: 'Lançado manualmente' }),
-      ).toBeVisible()
+      await expect(failedRow.getByRole('button', { name: 'Lançado manualmente' })).toBeVisible()
       await t.shot(agentPage, 'atendente')
 
       await failedRow.getByRole('button', { name: 'Tentar de novo' }).click()

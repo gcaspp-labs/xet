@@ -64,8 +64,6 @@ const statusKey = [...legacyLaunchKey, 'status']
 
 const failedCountKey = [...legacyLaunchKey, 'failed-count']
 
-// useLegacyFailedCount is the bell item of the attendant: the launches with an
-// error waiting for someone in the tickets he closed.
 export function useLegacyFailedCount(enabled: boolean) {
   return useQuery({
     queryKey: failedCountKey,

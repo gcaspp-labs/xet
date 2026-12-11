@@ -409,9 +409,7 @@ test('atendente vê a coluna só nos chamados que ele encerrou, com Tentar de no
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
   const rows = legacyRows().map((row) => ({ ...row, hasLaunch: row.id <= 2 }))
-  rows[0].state = 'manual'
-  rows[0].legacyNumber = '4754'
-  rows[0].markedBy = 'Ana Paula Souza'
+  rows[0].state = 'notSent'
   rows[1].state = 'failed'
   await mockLegacyList(page, rows, sector)
   await signIn(page, agent, userPassword)
@@ -420,9 +418,12 @@ test('atendente vê a coluna só nos chamados que ele encerrou, com Tentar de no
   await expect(page.getByRole('columnheader', { name: 'Status no legado' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
   const [manual, failed] = rows
+  await expect(rowOf(page, manual)).toContainText('Não enviado')
+  await rowOf(page, manual).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
   await expect(rowOf(page, manual)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, manual)).toContainText('nº 4754')
   await expect(rowOf(page, manual)).toContainText('Ana Paula Souza')
+  await expect(rowOf(page, manual).getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
   await expect(rowOf(page, manual).getByRole('button')).toHaveCount(0)
   await expect(rowOf(page, failed)).toContainText('Erro')
   await expect(
