@@ -1577,7 +1577,7 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where ($1::bigint is null or t.sector_id = $1)
   and t.status in ('queued', 'in_progress')
-order by t.arrived_at, t.id
+order by lower(s.name), t.arrived_at, t.id
 `
 
 type ListOpenTicketsRow struct {

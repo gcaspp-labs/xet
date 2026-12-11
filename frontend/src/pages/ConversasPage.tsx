@@ -79,7 +79,7 @@ import {
   lastMessagePreview,
   parseTicketId,
   pendingTicketsAllQuery,
-  queueTicketsQuery,
+  queueTicketsAllQuery,
   useMarkTicketRead,
   type PendingTicket,
   type TicketSummary,
@@ -379,7 +379,7 @@ export default function ConversasPage() {
   const { data: sectors = [], isPending: sectorsPending } = useSectors()
   const visible = sectors.filter((sector) => user?.role === 'admin' || sector.id === user?.sectorId)
   const visibleSectorIds = new Set(visible.map((sector) => sector.id))
-  const { data: queueTickets = [] } = useQuery(queueTicketsQuery)
+  const { data: queueTickets = [] } = useQuery(queueTicketsAllQuery)
   const { data: allPendingTickets = [] } = useQuery(pendingTicketsAllQuery)
   const { data: ticket, error: ticketError } = useTicket(ticketId ?? 0, !!ticketId)
   const queryClient = useQueryClient()

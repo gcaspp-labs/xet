@@ -81,14 +81,14 @@ export function unique() {
 
 type SectorData = { id: number; name: string; phone: string | null }
 
-export async function seedSector(baseURL: string) {
+export async function seedSector(baseURL: string, name?: string) {
   const api = await request.newContext({ baseURL })
   const login = await api.post('/api/auth/login', {
     data: { email: admin.email, password: admin.password },
   })
   expect(login.ok()).toBeTruthy()
   const { id } = unique()
-  const sector = await api.post('/api/sectors', { data: { name: `Setor ${id}` } })
+  const sector = await api.post('/api/sectors', { data: { name: name ?? `Setor ${id}` } })
   expect(sector.ok()).toBeTruthy()
   const data = (await sector.json()) as SectorData
   testSectorIds.add(data.id)

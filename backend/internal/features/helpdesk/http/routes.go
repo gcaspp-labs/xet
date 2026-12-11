@@ -62,7 +62,7 @@ func (h *Handler) Routes(r chi.Router) {
 
 	r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/tickets", h.listTickets)
 	r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/pending-tickets", h.listPendingTickets)
-	r.Get("/tickets/queue", h.listQueueTickets)
+	r.Get("/tickets/queue", h.listQueueTicketsAllSectors)
 	r.Get("/tickets/pending", h.listPendingTicketsAllSectors)
 	r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/workload", h.workload)
 	r.Get("/closed-tickets", h.listClosedTickets)

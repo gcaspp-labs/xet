@@ -54,11 +54,22 @@ type User struct {
 	SectorID *int64
 }
 
-func (u User) CanAccessSector(sectorID int64) bool {
+// SectorScope é o filtro de setor de quem lista chamados: nil para o
+// administrador (todos os setores), senão o setor do próprio usuário; ok é
+// falso para quem não tem setor e não vê nenhum.
+func (u User) SectorScope() (*int64, bool) {
 	if u.Role == db.UserRoleAdmin {
-		return true
+		return nil, true
 	}
-	return u.SectorID != nil && *u.SectorID == sectorID
+	if u.SectorID == nil {
+		return nil, false
+	}
+	return u.SectorID, true
+}
+
+func (u User) CanAccessSector(sectorID int64) bool {
+	scope, ok := u.SectorScope()
+	return ok && (scope == nil || *scope == sectorID)
 }
 
 func (u User) HasRole(roles ...db.UserRole) bool {

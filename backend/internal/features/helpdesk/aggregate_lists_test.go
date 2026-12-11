@@ -3,6 +3,7 @@ package helpdesk_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -51,6 +52,11 @@ func TestAggregatedListsCoverEveryVisibleSector(t *testing.T) {
 		if !containsID(adminIDs, want) {
 			t.Errorf("administrator queue misses ticket %d: %v", want, adminIDs)
 		}
+	}
+	// Setor pelo nome (Contabilidade, Inativo, RH) e, dentro dele, por chegada.
+	wantOrder := []int64{queuedA.ID, inProgressA.ID, queuedInactive.ID, inProgressB.ID}
+	if !slices.Equal(adminIDs, wantOrder) {
+		t.Errorf("administrator queue order = %v, want %v", adminIDs, wantOrder)
 	}
 	adminPending := d.e.DoList(http.MethodGet, "/api/tickets/pending", d.adminToken)
 	if ids := listIDs(adminPending); len(ids) != 1 || !containsID(ids, pendingB.ID) {

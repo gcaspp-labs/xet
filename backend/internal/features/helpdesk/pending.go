@@ -78,7 +78,7 @@ func (s *Service) ListPending(ctx context.Context, sectorID int64) ([]db.ListPen
 }
 
 func (s *Service) ListPendingVisible(ctx context.Context, actor auth.User) ([]db.ListPendingTicketsRow, error) {
-	sectorID, ok := visibleSector(actor)
+	sectorID, ok := actor.SectorScope()
 	if !ok {
 		return []db.ListPendingTicketsRow{}, nil
 	}

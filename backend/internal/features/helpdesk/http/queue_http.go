@@ -103,7 +103,7 @@ type queueTicketResponse struct {
 	Sector httpx.Ref `json:"sector"`
 }
 
-func (h *Handler) listQueueTickets(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listQueueTicketsAllSectors(w http.ResponseWriter, r *http.Request) {
 	tickets, err := h.service.ListOpenVisible(r.Context(), auth.CurrentUser(r.Context()))
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)

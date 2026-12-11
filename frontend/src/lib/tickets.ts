@@ -96,13 +96,13 @@ export const ticketsKey = (sectorId: number) => ['sectors', sectorId, 'tickets']
 export const pendingTicketsKey = (sectorId: number) => ['sectors', sectorId, 'pending-tickets']
 export const workloadKey = (sectorId: number) => ['sectors', sectorId, 'workload']
 
-export const queueTicketsKey = ['sectors', 'all', 'tickets']
+export const queueTicketsAllKey = ['sectors', 'all', 'tickets']
 export const pendingTicketsAllKey = ['sectors', 'all', 'pending-tickets']
 
 export type SectorTicketSummary = TicketSummary & { sector: { id: number; name: string } }
 
-export const queueTicketsQuery = {
-  queryKey: queueTicketsKey,
+export const queueTicketsAllQuery = {
+  queryKey: queueTicketsAllKey,
   queryFn: () => api<SectorTicketSummary[]>('/tickets/queue'),
 }
 
@@ -113,7 +113,7 @@ export const pendingTicketsAllQuery = {
 
 export function invalidateQueueLists(queryClient: QueryClient) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: queueTicketsKey }),
+    queryClient.invalidateQueries({ queryKey: queueTicketsAllKey }),
     queryClient.invalidateQueries({ queryKey: pendingTicketsAllKey }),
   ])
 }

@@ -22,21 +22,11 @@ func (s *Service) ListOpen(ctx context.Context, sectorID int64) ([]Summary, erro
 }
 
 func (s *Service) ListOpenVisible(ctx context.Context, actor auth.User) ([]Summary, error) {
-	sectorID, ok := visibleSector(actor)
+	sectorID, ok := actor.SectorScope()
 	if !ok {
 		return []Summary{}, nil
 	}
 	return s.listOpen(ctx, sectorID)
-}
-
-func visibleSector(actor auth.User) (*int64, bool) {
-	if actor.Role == db.UserRoleAdmin {
-		return nil, true
-	}
-	if actor.SectorID == nil {
-		return nil, false
-	}
-	return actor.SectorID, true
 }
 
 func (s *Service) listOpen(ctx context.Context, sectorID *int64) ([]Summary, error) {

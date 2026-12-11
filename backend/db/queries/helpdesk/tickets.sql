@@ -45,7 +45,7 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
   and t.status in ('queued', 'in_progress')
-order by t.arrived_at, t.id;
+order by lower(s.name), t.arrived_at, t.id;
 
 -- name: ListDashboardTickets :many
 select t.id, t.protocol, t.status, t.arrived_at,

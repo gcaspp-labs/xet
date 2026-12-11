@@ -10,7 +10,7 @@ import {
   ticketsKey,
   workloadKey,
   pendingTicketsKey,
-  queueTicketsKey,
+  queueTicketsAllKey,
   pendingTicketsAllKey,
 } from '@/lib/tickets'
 
@@ -27,7 +27,7 @@ function handle(queryClient: QueryClient, event: RealtimeEvent) {
     case 'ticket':
       void queryClient.invalidateQueries({ queryKey: ticketsKey(event.sectorId) })
       void queryClient.invalidateQueries({ queryKey: pendingTicketsKey(event.sectorId) })
-      void queryClient.invalidateQueries({ queryKey: queueTicketsKey })
+      void queryClient.invalidateQueries({ queryKey: queueTicketsAllKey })
       void queryClient.invalidateQueries({ queryKey: pendingTicketsAllKey })
       void queryClient.invalidateQueries({ queryKey: workloadKey(event.sectorId) })
       void queryClient.invalidateQueries({ queryKey: closedTicketsKey })
