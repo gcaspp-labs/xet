@@ -61,6 +61,7 @@ function ticketRow(row: Row, sectorId: number, sectorName: string) {
             markedBy:
               row.state === 'manual' ? { id: 9, name: row.markedBy ?? 'Ana Paula Souza' } : null,
             markedAt: row.state === 'manual' ? '2026-12-08T14:32:00-03:00' : null,
+            canRetry: row.state === 'failed',
           },
   }
 }
@@ -402,7 +403,7 @@ test('a recusa da API aparece na linha, com o motivo em português', async ({ pa
   await expect(page).toHaveURL(/\/atendimentos$/)
 })
 
-test('atendente vê a coluna só nos chamados que ele encerrou, e só Lançado manualmente', async ({
+test('atendente vê a coluna só nos chamados que ele encerrou, com Tentar de novo em Erro', async ({
   page,
   baseURL,
 }) => {
@@ -427,17 +428,15 @@ test('atendente vê a coluna só nos chamados que ele encerrou, e só Lançado m
   await expect(
     rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }),
   ).toBeVisible()
-  await expect(rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+  await expect(rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
   await expect(rowOf(page, failed).getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
 
   const other = rows[3]
   await expect(rowOf(page, other).getByRole('cell').last()).toBeEmpty()
   await expect(rowOf(page, other).getByRole('button')).toHaveCount(0)
 
-  await rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
-  await expect(rowOf(page, failed)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, failed).getByRole('button')).toHaveCount(0)
+  await rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect(rowOf(page, failed)).toContainText('Na fila')
 
   await page.setViewportSize({ width: 390, height: 844 })
   const cards = page.getByRole('list', { name: 'Atendimentos' })

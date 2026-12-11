@@ -40,6 +40,7 @@ type legacyLaunchRowResponse struct {
 	ErrorReason  *string                    `json:"errorReason"`
 	MarkedBy     *httpx.Ref                 `json:"markedBy"`
 	MarkedAt     *time.Time                 `json:"markedAt"`
+	CanRetry     bool                       `json:"canRetry"`
 }
 
 func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.ClosedTicketsFilter, bool) {
@@ -192,6 +193,7 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 				LaunchedAt:   t.LegacyLaunch.LaunchedAt,
 				ErrorReason:  t.LegacyLaunch.ErrorReason,
 				MarkedAt:     t.LegacyLaunch.MarkedAt,
+				CanRetry:     t.LegacyLaunch.CanRetry,
 			}
 			item.LegacyLaunch.MarkedBy = legacyLaunchMarkedBy(t.LegacyLaunch.MarkedByID, t.LegacyLaunch.MarkedByName)
 		}

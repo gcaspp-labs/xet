@@ -62,6 +62,20 @@ const legacyLaunchKey = ['legacy-launch']
 
 const statusKey = [...legacyLaunchKey, 'status']
 
+const failedCountKey = [...legacyLaunchKey, 'failed-count']
+
+// useLegacyFailedCount is the bell item of the attendant: the launches with an
+// error waiting for someone in the tickets he closed.
+export function useLegacyFailedCount(enabled: boolean) {
+  return useQuery({
+    queryKey: failedCountKey,
+    queryFn: () => api<{ failed: number }>('/legacy-launch/failed-count'),
+    enabled,
+    retry: false,
+    refetchInterval: 30_000,
+  })
+}
+
 // withUser appends the optional filter by who closed the ticket, the one the
 // server applies on top of the profile scope.
 const withUser = (path: string, userId: number | undefined) => {

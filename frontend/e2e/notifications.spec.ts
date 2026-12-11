@@ -3,6 +3,7 @@ import {
   request as apiRequest,
   type APIRequestContext,
   type Page,
+  type Route,
   type WebSocketRoute,
 } from '@playwright/test'
 import {
@@ -527,4 +528,107 @@ test('o sino cabe na largura do celular', async ({ page, request, baseURL }) => 
   const box = (await popover.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(375)
+})
+
+function failedLegacyRow(sector: { id: number; name: string }, queued: boolean) {
+  return {
+    id: 5,
+    protocol: '2026-000005',
+    closureType: 'resolved',
+    channel: 'whatsapp',
+    closedAt: '2026-12-08T12:00:00-03:00',
+    subject: 'Assunto Regina',
+    contact: {
+      id: 5,
+      name: 'Regina Erro',
+      phone: '55119999900005',
+      registered: true,
+      photoVersion: null,
+    },
+    organizationName: 'Prefeitura de Itu',
+    municipalityName: 'Itu',
+    sector,
+    assignee: null,
+    transferredTo: null,
+    mergedInto: null,
+    modules: ['Folha'],
+    match: null,
+    legacyLaunch: {
+      state: queued ? 'queued' : 'failed',
+      legacyNumber: null,
+      launchedAt: null,
+      errorReason: queued ? null : 'Módulo não configurado: Social sem Sistema no legado',
+      markedBy: null,
+      markedAt: null,
+      canRetry: !queued,
+    },
+  }
+}
+
+test('atendente vê os lançamentos com erro no legado no sino e resolve sem recarregar', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const state = { failed: 2, queued: false }
+
+  await page.route(/\/api\/legacy-launch\/failed-count$/, (route) =>
+    route.fulfill({ json: { failed: state.failed } }),
+  )
+  await page.route(/\/api\/closed-tickets(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: { items: [failedLegacyRow(sector, state.queued)], total: 1, page: 1, pageSize: 20 },
+    }),
+  )
+  await page.route(/\/api\/legacy-launch\/\d+\/retry$/, (route) => {
+    state.failed = 0
+    state.queued = true
+    return route.fulfill({ status: 204, body: '' })
+  })
+
+  await signIn(page, agent, userPassword)
+  const bell = bellOf(page)
+  const count = page.getByTestId('notification-count')
+  await expect(bell).toHaveAccessibleName('Notificações, 1 pendente')
+  await expect(count).toHaveText('1')
+  await expect(count).toHaveAttribute('data-alert', 'true')
+  await expect(page).toHaveTitle('(1) Central de Atendimento')
+
+  await bell.click()
+  const item = page
+    .getByRole('dialog')
+    .getByRole('link', { name: /2 lançamentos com erro no legado/ })
+  await expect(item).toBeVisible()
+  await item.click()
+
+  await expect(page).toHaveURL(/\/atendimentos\?status-legado=failed$/)
+  await expect(page.getByRole('button', { name: 'Status no legado: Erro' })).toBeVisible()
+  const row = page.getByRole('table').locator('tbody').getByRole('row')
+  await expect(row).toContainText('Regina Erro')
+  await row.getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect(row).toContainText('Na fila')
+  await expect(bellOf(page)).toHaveAccessibleName('Notificações')
+  await expect(page.getByTestId('notification-count')).toBeHidden()
+  await expect(page).toHaveTitle('Central de Atendimento')
+})
+
+test('supervisor e administrador não veem o item de erro no legado', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const { supervisor } = await seedSector(baseURL!)
+  const countRoute = (route: Route) => route.fulfill({ json: { failed: 2 } })
+
+  await page.route(/\/api\/legacy-launch\/failed-count$/, countRoute)
+  await signIn(page, supervisor, userPassword)
+  await bellOf(page).click()
+  await expect(page.getByRole('dialog')).not.toContainText('lançamentos com erro no legado')
+  await page.keyboard.press('Escape')
+
+  const adminPage = await browser.newPage()
+  await adminPage.route(/\/api\/legacy-launch\/failed-count$/, countRoute)
+  await signIn(adminPage, admin.email, admin.password)
+  await bellOf(adminPage).click()
+  await expect(adminPage.getByRole('dialog')).not.toContainText('lançamentos com erro no legado')
 })

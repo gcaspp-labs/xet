@@ -26,7 +26,7 @@ function clearBadge() {
 
 export function NotificationBell({ user }: { user: User }) {
   const [open, setOpen] = useState(false)
-  const { queue, down, paused, pausedReason, count, unread } = useNotifications(user)
+  const { queue, down, paused, pausedReason, legacyFailed, count, unread } = useNotifications(user)
   const assign = useAssignTicket()
   const { reset } = assign
   const label =
@@ -75,11 +75,11 @@ export function NotificationBell({ user }: { user: User }) {
         {count > 0 && (
           <span
             data-testid="notification-count"
-            data-alert={down.length > 0 || paused}
+            data-alert={down.length > 0 || paused || legacyFailed > 0}
             aria-hidden
             className={cn(
               'mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium',
-              down.length > 0 || paused
+              down.length > 0 || paused || legacyFailed > 0
                 ? 'bg-warning-soft text-warning-ink ring-1 ring-warning'
                 : 'bg-primary text-primary-foreground',
             )}
@@ -127,6 +127,31 @@ export function NotificationBell({ user }: { user: User }) {
                       {pausedReason ?? 'O robô parou de lançar. Abra para ver o motivo e retomar.'}
                     </span>
                     <span className="caption">Retome em Configurações › Sistema legado.</span>
+                  </span>
+                </Link>
+              </li>
+            )}
+            {legacyFailed > 0 && (
+              <li key="legacy-failed">
+                <Link
+                  to="/atendimentos?status-legado=failed"
+                  onClick={() => setOpen(false)}
+                  className="flex items-start gap-2.5 bg-danger-soft px-4 py-2.5 text-danger transition-colors hover:opacity-90"
+                >
+                  <CircleAlert
+                    strokeWidth={1.7}
+                    className="mt-0.5 size-[15px] shrink-0"
+                    aria-hidden
+                  />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="body-strong">
+                      {legacyFailed === 1
+                        ? '1 lançamento com erro no legado'
+                        : `${legacyFailed} lançamentos com erro no legado`}
+                    </span>
+                    <span className="caption">
+                      Abra Atendimentos para revisar e tentar de novo.
+                    </span>
                   </span>
                 </Link>
               </li>

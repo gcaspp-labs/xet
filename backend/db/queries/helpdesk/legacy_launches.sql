@@ -207,6 +207,15 @@ join tickets t on t.id = l.ticket_id
 where (sqlc.narg('closed_by_id')::bigint is null or t.closed_by_id = sqlc.narg('closed_by_id'))
   and (sqlc.narg('sector_id')::bigint is null or t.sector_id = sqlc.narg('sector_id'));
 
+-- name: CountFailedLegacyLaunchesForCloser :one
+select count(*)::bigint
+from legacy_launches l
+join tickets t on t.id = l.ticket_id
+where l.status = 'failed'
+  and t.closed_by_id = @closed_by_id
+  and not (l.error_kind in ('unavailable', 'unknown_result')
+           and l.attempts < sqlc.arg('max_attempts')::int);
+
 -- name: ListLegacyLaunchFilterUsers :many
 select u.id, u.name, u.active
 from users u

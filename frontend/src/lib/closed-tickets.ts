@@ -33,6 +33,7 @@ export type ClosedTicketLegacyLaunch = {
   errorReason: string | null
   markedBy: { id: number; name: string } | null
   markedAt: string | null
+  canRetry: boolean
 }
 
 export type ClosedTicket = {

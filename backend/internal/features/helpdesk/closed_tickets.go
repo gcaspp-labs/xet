@@ -56,10 +56,12 @@ type ClosedTicketLegacyLaunch struct {
 	MarkedByID   *int64
 	MarkedByName *string
 	MarkedAt     *time.Time
+	CanRetry     bool
 }
 
-func closedTicketLegacyLaunch(row db.ListClosedTicketsPageRow) *ClosedTicketLegacyLaunch {
+func closedTicketLegacyLaunch(row db.ListClosedTicketsPageRow, actor auth.User) *ClosedTicketLegacyLaunch {
 	launch := &ClosedTicketLegacyLaunch{State: LegacyLaunchState(row.LegacyState)}
+	launch.CanRetry = launch.State == LegacyLaunchStateFailed && legacyLaunchRetryAllowed(actor, row.ClosedByID)
 	switch launch.State {
 	case LegacyLaunchStateLaunched:
 		launch.LegacyNumber, launch.LaunchedAt = row.LegacyNumber, row.LegacyLaunchedAt
@@ -70,6 +72,13 @@ func closedTicketLegacyLaunch(row db.ListClosedTicketsPageRow) *ClosedTicketLega
 		launch.ErrorReason = row.LegacyErrorReason
 	}
 	return launch
+}
+
+func legacyLaunchRetryAllowed(actor auth.User, closedByID *int64) bool {
+	if actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
+		return true
+	}
+	return closedByID != nil && *closedByID == actor.ID
 }
 
 func closedTicketsContent(search *string) *string {
@@ -145,7 +154,7 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 			out[i].Match = &HistoryMatch{Field: r.MatchField, Excerpt: historyExcerpt(r.MatchText, *search)}
 		}
 		if r.LegacyVisible {
-			out[i].LegacyLaunch = closedTicketLegacyLaunch(r)
+			out[i].LegacyLaunch = closedTicketLegacyLaunch(r, actor)
 		}
 	}
 	return out, total, page, nil

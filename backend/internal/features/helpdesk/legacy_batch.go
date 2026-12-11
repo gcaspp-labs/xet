@@ -143,10 +143,7 @@ func (s *Service) LegacyLaunchOverview(ctx context.Context, actor auth.User, use
 }
 
 func (s *Service) RetryLegacyLaunch(ctx context.Context, actor auth.User, ticketID int64) error {
-	if !actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
-		return ErrForbidden
-	}
-	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
+	if err := s.checkLegacyLaunchRetry(ctx, actor, ticketID); err != nil {
 		return err
 	}
 	if _, err := s.q.GetLegacyLaunch(ctx, ticketID); err != nil {
@@ -171,4 +168,37 @@ func (s *Service) RetryLegacyLaunch(ctx context.Context, actor auth.User, ticket
 	}
 	_ = s.WakeLegacyRobot(ctx)
 	return nil
+}
+
+// checkLegacyLaunchRetry is the permission of the Tentar de novo: the supervisor
+// of the ticket's sector, the administrator, and the attendant who closed it.
+func (s *Service) checkLegacyLaunchRetry(ctx context.Context, actor auth.User, ticketID int64) error {
+	if actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
+		_, err := s.accessible(ctx, actor, ticketID)
+		return err
+	}
+	ticket, err := db.AsTicket(s.q.GetTicket(ctx, ticketID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("get ticket: %w", err)
+	}
+	if ticket.ClosedByID == nil || *ticket.ClosedByID != actor.ID {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// CountFailedLegacyLaunchesForCloser is the bell count of the attendant's own
+// launches waiting for someone: the failed group, without the passing error
+// that the robot still retries on its own.
+func (s *Service) CountFailedLegacyLaunchesForCloser(ctx context.Context, actor auth.User) (int64, error) {
+	failed, err := s.q.CountFailedLegacyLaunchesForCloser(ctx, db.CountFailedLegacyLaunchesForCloserParams{
+		ClosedByID: &actor.ID, MaxAttempts: legacyLaunchMaxAttempts,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count failed legacy launches for the closer: %w", err)
+	}
+	return failed, nil
 }
