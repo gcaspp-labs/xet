@@ -1560,6 +1560,7 @@ func (q *Queries) ListMergeTargets(ctx context.Context, arg ListMergeTargetsPara
 const listOpenTickets = `-- name: ListOpenTickets :many
 select
     t.id, t.protocol, t.status, t.arrived_at, t.assigned_at,
+    t.sector_id, s.name as sector_name,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
     c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
@@ -1570,11 +1571,13 @@ select
        and m.created_at > t.assignee_read_at) as unread_count
 from tickets t
 join contacts c on c.id = t.contact_id
+join sectors s on s.id = t.sector_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
-where t.sector_id = $1 and t.status in ('queued', 'in_progress')
-order by t.arrived_at, t.id
+where ($1::bigint is null or t.sector_id = $1)
+  and t.status in ('queued', 'in_progress')
+order by lower(s.name), t.arrived_at, t.id
 `
 
 type ListOpenTicketsRow struct {
@@ -1583,6 +1586,8 @@ type ListOpenTicketsRow struct {
 	Status                 TicketStatus
 	ArrivedAt              time.Time
 	AssignedAt             *time.Time
+	SectorID               int64
+	SectorName             string
 	ContactID              int64
 	ContactName            string
 	ContactPhone           *string
@@ -1596,7 +1601,7 @@ type ListOpenTicketsRow struct {
 	UnreadCount            int32
 }
 
-func (q *Queries) ListOpenTickets(ctx context.Context, sectorID int64) ([]ListOpenTicketsRow, error) {
+func (q *Queries) ListOpenTickets(ctx context.Context, sectorID *int64) ([]ListOpenTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenTickets, sectorID)
 	if err != nil {
 		return nil, err
@@ -1611,6 +1616,8 @@ func (q *Queries) ListOpenTickets(ctx context.Context, sectorID int64) ([]ListOp
 			&i.Status,
 			&i.ArrivedAt,
 			&i.AssignedAt,
+			&i.SectorID,
+			&i.SectorName,
 			&i.ContactID,
 			&i.ContactName,
 			&i.ContactPhone,
@@ -1749,7 +1756,8 @@ left join municipalities m on m.id = o.municipality_id
 left join organizations co on co.id = c.organization_id
 left join municipalities cm on cm.id = co.municipality_id
 left join users pu on pu.id = t.pending_by_id
-where t.sector_id = $1 and t.status = 'pending'
+where ($1::bigint is null or t.sector_id = $1)
+  and t.status = 'pending'
 order by t.pending_at, t.id
 `
 
@@ -1773,7 +1781,7 @@ type ListPendingTicketsRow struct {
 	SectorName              string
 }
 
-func (q *Queries) ListPendingTickets(ctx context.Context, sectorID int64) ([]ListPendingTicketsRow, error) {
+func (q *Queries) ListPendingTickets(ctx context.Context, sectorID *int64) ([]ListPendingTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listPendingTickets, sectorID)
 	if err != nil {
 		return nil, err
