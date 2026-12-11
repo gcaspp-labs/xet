@@ -114,8 +114,6 @@ var legacyStatusParams = map[string]helpdesk.LegacyLaunchState{
 	"notApplicable": helpdesk.LegacyLaunchStateNotApplicable,
 }
 
-// closedTicketsLegacyStatus reads the legacy status filter, given either
-// repeated (legacyStatus=failed&legacyStatus=notSent) or comma separated.
 func closedTicketsLegacyStatus(values []string) ([]helpdesk.LegacyLaunchState, bool) {
 	out := make([]helpdesk.LegacyLaunchState, 0, len(values))
 	for _, value := range values {

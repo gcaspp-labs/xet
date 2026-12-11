@@ -151,10 +151,6 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	return out, total, page, nil
 }
 
-// legacyLaunchVisibility describes, for the query, the tickets whose legacy
-// status the actor may see: the administrator sees every ticket, the
-// supervisor the tickets of his sector, and the attendant only the ones he
-// closed (handled by the actor id in the query).
 func legacyLaunchVisibility(actor auth.User) (seesAll bool, sectorID *int64) {
 	if actor.HasRole(db.UserRoleAdmin) {
 		return true, nil
