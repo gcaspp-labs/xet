@@ -24,17 +24,20 @@ import { openTicketOf, useStartConversation } from '@/lib/tickets'
 const existingNotice = 'O contato já tem um chamado aberto no setor.'
 const noPhoneNotice =
   'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.'
+const defaultTicketPath = (ticketId: number) => `/chamados/${ticketId}`
 
 export function NewConversationSheet({
   sectorId: fixedSectorId,
   initialContact,
   open,
   onOpenChange,
+  ticketPath = defaultTicketPath,
 }: {
   sectorId?: number
   initialContact?: Contact | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  ticketPath?: (ticketId: number) => string
 }) {
   const navigate = useNavigate()
   const { data: sectors = [] } = useSectors()
@@ -55,9 +58,9 @@ export function NewConversationSheet({
   const goTo = useCallback(
     (ticketId: number) => {
       onOpenChange(false)
-      void navigate(`/chamados/${ticketId}`)
+      void navigate(ticketPath(ticketId))
     },
-    [navigate, onOpenChange],
+    [navigate, onOpenChange, ticketPath],
   )
 
   useEffect(() => {

@@ -15,7 +15,7 @@ import {
   UserCheck,
   UserRoundCog,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
@@ -414,8 +414,11 @@ export default function ConversasPage() {
   const filterSectorId = filter ?? undefined
   const returnTo =
     isAdmin && filterSectorId !== undefined ? `/chamados?setor=${filterSectorId}` : '/chamados'
-  const ticketLink = (id: number) =>
-    `/chamados/${id}${isAdmin && filterSectorId !== undefined ? `?setor=${filterSectorId}` : ''}`
+  const ticketLink = useCallback(
+    (id: number) =>
+      `/chamados/${id}${isAdmin && filterSectorId !== undefined ? `?setor=${filterSectorId}` : ''}`,
+    [isAdmin, filterSectorId],
+  )
   const activeSectorIds = new Set(sectors.filter((item) => item.active).map((item) => item.id))
   const startSectorId = isAdmin
     ? startSectorOf(sectors, filterSectorId)
@@ -613,6 +616,7 @@ export default function ConversasPage() {
           sectorId={startSectorId}
           open={starting}
           onOpenChange={setStarting}
+          ticketPath={ticketLink}
         />
       )}
       {ticket && (
