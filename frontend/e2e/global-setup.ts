@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { admin } from './fixtures'
+import { admin } from './credentials'
 
 export default function globalSetup() {
   const result = spawnSync(

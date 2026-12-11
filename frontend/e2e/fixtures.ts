@@ -7,19 +7,17 @@ import {
   type Page,
 } from '@playwright/test'
 
-export const admin = {
-  name: 'Administrador E2E',
-  email: 'admin@e2e.test',
-  password: 'Senha@E2E1',
-}
+import { admin, userPassword } from './credentials'
 
-export const userPassword = 'Senha@Teste1'
+export { admin, userPassword }
 
 // O banco é compartilhado e acumula um setor por teste que usa seedSector. Em Chamados, o
 // administrador busca a fila e os pendentes de todos os setores; com centenas de setores no fim
 // da suíte, cada abertura da tela dispara milhares de requisições, satura o backend e derruba por
 // tempo de espera testes de outras telas. Cada página autenticada passa a ver só os setores da
 // própria jornada, criados por seedSector ou pela tela; a fila e o tempo real seguem do backend.
+// Setor criado por chamada direta à API, fora de seedSector e do POST da própria página, não entra
+// neste conjunto e fica invisível para a interface: crie-o por seedSector ou pela tela.
 const testSectorIds = new Set<number>()
 const scopedPages = new WeakSet<Page>()
 // Uma página que já limita os setores por onlySectors mantém a lista exata que o teste escolheu.
@@ -183,16 +181,7 @@ export async function unrouteRoutes(...pages: Page[]) {
 
 export const test = base.extend<{
   onlySectors: (...ids: number[]) => Promise<void>
-  sectorScope: void
 }>({
-  // Cada teste começa sem os setores do anterior no mesmo processo do worker.
-  sectorScope: [
-    async ({ page: _page }, provide) => {
-      testSectorIds.clear()
-      await provide()
-    },
-    { auto: true },
-  ],
   onlySectors: async ({ page }, provide) => {
     let routed = false
     await provide(async (...ids) => {
@@ -208,6 +197,12 @@ export const test = base.extend<{
       await unrouteRoutes(page)
     }
   },
+})
+
+// Cada teste começa sem os setores do anterior no mesmo processo do worker. Como todo spec importa
+// este `test`, vale para a suíte inteira; um hook não cria página em teste que só usa a API.
+test.beforeEach(() => {
+  testSectorIds.clear()
 })
 
 declare global {
