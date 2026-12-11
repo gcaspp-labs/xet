@@ -453,10 +453,14 @@ export default function ConversasPage() {
   const [query, setQuery] = useConversasSearch(ticketId ?? 0)
   const [action, setAction] = useState('')
   const [closingKey, setClosingKey] = useState(0)
+  const { reset: resetAssign } = assign
+  const { reset: resetResume } = resume
   useEffect(() => {
+    resetAssign()
+    resetResume()
     setOpenTicket(ticketId ?? null)
     return () => setOpenTicket(null)
-  }, [ticketId])
+  }, [ticketId, resetAssign, resetResume])
   const tickets: SectorTicket[] = queueTickets
     .filter((item) => visibleSectorIds.has(item.sector.id))
     .map((item) => ({ ...item, sectorId: item.sector.id }))
@@ -543,8 +547,6 @@ export default function ConversasPage() {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [ticketId, navigate, returnTo])
-  const { reset: resetResume } = resume
-  useEffect(() => resetResume(), [location.pathname, resetResume])
   if (invalidId || isNotFound(ticketError)) return <NotFoundPage />
   if (!user || (closed && action === '')) return null
 

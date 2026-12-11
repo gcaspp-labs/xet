@@ -333,6 +333,58 @@ test('retomar com outro chamado do contato aberto mostra o aviso e nada muda', a
   }
 })
 
+test('depois do erro ao retomar, navegar e retomar de novo funciona', async ({ page, baseURL }) => {
+  const { sector, agent } = await connectedSector(baseURL!)
+  const contact = `Helena ${unique().id}`
+  const phone = await receive(baseURL!, sector.id, contact)
+
+  await signIn(page, agent, userPassword)
+  const pendingId = await queuedTicketId(page, phone)
+  await markPending(page, contact, phone, 'Aguardando o protocolo antigo')
+
+  await receive(baseURL!, sector.id, contact, 'Voltei, consegue ver agora?', phone)
+  const queuedId = await queuedTicketId(page, phone)
+
+  await pendingTab(page)
+    .getByRole('tab', { name: /^Pendentes/ })
+    .click()
+  const row = pendingRow(page, contact)
+  await row.getByRole('button', { name: `Retomar chamado de ${contact}` }).click()
+  await expect(row).toBeVisible()
+  await expect(page).toHaveURL(/\/chamados$/)
+  const warning = page.locator('[data-sonner-toast]', { hasText: 'Este contato tem o chamado' })
+  await expect(warning).toHaveCount(1)
+
+  await page.getByRole('button', { name: contact, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(/\/chamados$/)
+  await page.goForward()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
+
+  await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
+  await expect(page).toHaveURL(/\/atendimentos$/)
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Este contato tem o chamado' }),
+  ).toHaveCount(0)
+
+  expect(
+    (await page.request.post(`/api/tickets/${queuedId}/cancel`, { data: { reason: '' } })).ok(),
+  ).toBeTruthy()
+
+  await pendingTab(page)
+    .getByRole('tab', { name: /^Pendentes/ })
+    .click()
+  await pendingRow(page, contact)
+    .getByRole('button', { name: `Retomar chamado de ${contact}` })
+    .click()
+  await expect(page.getByText('Chamado retomado')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
+  await expect(page.getByRole('button', { name: 'Encerrar', exact: true })).toBeVisible()
+})
+
 test('o erro ao retomar o pendente aberto aparece uma vez só', async ({
   page,
   browser,
