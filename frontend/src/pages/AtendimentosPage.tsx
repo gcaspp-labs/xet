@@ -31,6 +31,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  selectTriggerClass,
 } from '@/components/ui/select'
 import {
   Table,
@@ -245,9 +246,6 @@ function SubjectField({ filter }: { filter: ClosedTicketsFilter }) {
   )
 }
 
-const legacyStatusTrigger =
-  'flex w-full items-center justify-between gap-1.5 rounded-(--radius-7) border border-input bg-card px-[11px] py-2 text-[calc(13px*var(--text-scale))] text-foreground whitespace-nowrap transition-colors outline-none select-none focus:border-primary'
-
 function LegacyStatusFilter({ filter }: { filter: ClosedTicketsFilter }) {
   const selected = filter.legacyStatus
   const summary =
@@ -267,7 +265,7 @@ function LegacyStatusFilter({ filter }: { filter: ClosedTicketsFilter }) {
         <PopoverTrigger
           id="atendimentos-status-legado"
           type="button"
-          className={legacyStatusTrigger}
+          className={selectTriggerClass}
           aria-label={`Status no legado: ${summary}`}
         >
           <span className="line-clamp-1 text-left">{summary}</span>
