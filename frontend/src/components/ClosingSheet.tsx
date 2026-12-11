@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { FormProvider, useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -15,7 +15,13 @@ import { Button } from '@/components/ui/button'
 import { FieldDescription } from '@/components/ui/field'
 import { useClosingQuestions } from '@/hooks/use-closing-questions'
 import { checkPeriod, closingShape, localInput } from '@/lib/closing'
-import { type TicketDetail, ticketKey, useCloseTicket, useClosingForm } from '@/lib/conversation'
+import {
+  type ClosingForm,
+  type TicketDetail,
+  ticketKey,
+  useCloseTicket,
+  useClosingForm,
+} from '@/lib/conversation'
 import { formatPhone } from '@/lib/format'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
@@ -35,9 +41,38 @@ export function ClosingSheet({
   onOpenChange: (open: boolean) => void
   successTo?: string
 }) {
+  const { data: form } = useClosingForm(ticket.id, open)
+  if (!form) {
+    return null
+  }
+  return (
+    <ClosingFormSheet
+      key={ticket.id}
+      ticket={ticket}
+      form={form}
+      open={open}
+      onOpenChange={onOpenChange}
+      successTo={successTo}
+    />
+  )
+}
+
+function ClosingFormSheet({
+  ticket,
+  form,
+  open,
+  onOpenChange,
+  successTo,
+}: {
+  ticket: TicketDetail
+  form: ClosingForm
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  successTo: string
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { data: form, refetch: refetchForm } = useClosingForm(ticket.id, open)
+  const { refetch: refetchForm } = useClosingForm(ticket.id, open)
   const close = useCloseTicket(ticket.id, ticket.sector.id)
   const [registering, setRegistering] = useState(false)
   const [suggested] = useState(() => ({
@@ -50,29 +85,12 @@ export function ClosingSheet({
     defaultValues: {
       subject: '',
       resolution: '',
-      moduleIds: [],
-      organization: null,
+      moduleIds: form.contactModuleIds,
+      organization: form.organization ? { ...form.organization, cnpj: null } : null,
       ...suggested,
     },
   })
-  const { handleSubmit, getValues, setValue, setError } = methods
-
-  useEffect(() => {
-    if (form?.organization && getValues('organization') === null) {
-      setValue('organization', { ...form.organization, cnpj: null })
-    }
-  }, [form?.organization, getValues, setValue])
-
-  const contactModules = useRef('')
-  useEffect(() => {
-    const ids = form?.contactModuleIds ?? []
-    if (ids.join() !== contactModules.current) {
-      contactModules.current = ids.join()
-      if (getValues('moduleIds').length === 0) {
-        setValue('moduleIds', ids)
-      }
-    }
-  }, [form?.contactModuleIds, getValues, setValue])
+  const { handleSubmit, setValue, setError } = methods
 
   const saveForm = (
     values: Values,
@@ -135,8 +153,8 @@ export function ClosingSheet({
   }
 
   const questions = useClosingQuestions<Values>({
-    subjects: form?.subjects ?? [],
-    modules: form?.modules ?? [],
+    subjects: form.subjects,
+    modules: form.modules,
     save: saveForm,
   })
 
@@ -201,10 +219,10 @@ export function ClosingSheet({
         <FormProvider {...methods}>
           <ClosingFields
             idPrefix="closing"
-            modules={form?.modules ?? []}
-            subjects={form?.subjects ?? []}
+            modules={form.modules}
+            subjects={form.subjects}
             emptyModules={
-              form
+              form.modules.length === 0
                 ? 'O setor não tem módulos ativos. Peça a um supervisor para cadastrá-los.'
                 : undefined
             }
