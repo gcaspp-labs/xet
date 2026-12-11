@@ -625,9 +625,14 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   await page.goto(
     `/admin/usuarios?busca=${encodeURIComponent(`lista ${id}`)}&ordem=situacao&direcao=desc&pagina=9`,
   )
-  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page).toHaveURL(/pagina=9/)
   await expect(rows).toHaveCount(3)
   await expect(page.getByText('Página 2 de 2 · 23 usuários')).toBeVisible()
+
+  await pagination.getByRole('button', { name: 'Anterior' }).click()
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 1 de 2 · 23 usuários')).toBeVisible()
+  await expect(rows).toHaveCount(20)
 
   await search.fill(`lista2.${id}@e2e`)
   await expect(page).not.toHaveURL(/pagina=/)

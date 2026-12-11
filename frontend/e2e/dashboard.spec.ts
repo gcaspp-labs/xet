@@ -1005,7 +1005,7 @@ test('Fila e Em atendimento paginam de 5 em 5, os mais recentes primeiro e com a
     const assigned = await assignNext(baseURL!, sector.id, agent)
     await assigned.api.dispose()
   }
-  await expect(page).not.toHaveURL(/paginaFila/)
+  await expect(page).toHaveURL(/[?&]paginaFila=2(&|$)/)
   await expect(queue.getByRole('row')).toHaveCount(1)
   const progress = listRegion(page, 'Em atendimento')
   await expect(progress).toHaveAccessibleName(/^Em atendimento \(6\)$/)
@@ -1016,15 +1016,15 @@ test('Fila e Em atendimento paginam de 5 em 5, os mais recentes primeiro e com a
   expect((await progress.boundingBox())!.height).toBe(progressHeight)
 
   await expect(page).toHaveURL(/[?&]paginaAtendimento=2(&|$)/)
-  await expect(page).not.toHaveURL(/paginaFila/)
+  await expect(page).toHaveURL(/[?&]paginaFila=2(&|$)/)
   await page.reload()
   await expect(progress.getByRole('row')).toHaveCount(1)
 
   await page.goto('/dashboard?paginaFila=9&paginaAtendimento=9')
   await expect(queue.getByRole('row')).toHaveCount(1)
   await expect(progress.getByRole('row')).toHaveCount(1)
-  await expect(page).not.toHaveURL(/paginaFila/)
-  await expect(page).toHaveURL(/[?&]paginaAtendimento=2(&|$)/)
+  await expect(page).toHaveURL(/[?&]paginaFila=9(&|$)/)
+  await expect(page).toHaveURL(/[?&]paginaAtendimento=9(&|$)/)
 
   await choose(page, 'Atendente', nameOf(agent))
   await expect(page).not.toHaveURL(/paginaFila|paginaAtendimento/)

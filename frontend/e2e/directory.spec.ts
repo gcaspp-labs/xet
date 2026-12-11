@@ -764,7 +764,7 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
   )
 
   await page.goto('/contatos?ordem=orgao&pagina=9')
-  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page).toHaveURL(/pagina=9/)
   await expect(rows).toHaveCount(3)
   await expect(page.getByText('Página 2 de 2 · 23 contatos')).toBeVisible()
 
@@ -777,7 +777,7 @@ test('contatos em páginas de 20, ordenados pela coluna, com página e ordem no 
   await expect(page).toHaveURL(/\/orgaos/)
   await page.goBack()
   await expect(page).toHaveURL(/ordem=orgao/)
-  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page).toHaveURL(/pagina=9/)
   await expect(rows).toHaveCount(3)
   await expect(rows.first()).toContainText(names[19])
 
@@ -985,7 +985,7 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
   )
 
   await page.goto(`/orgaos?busca=${id}&ordem=municipio&pagina=9`)
-  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page).toHaveURL(/pagina=9/)
   await expect(rows).toHaveCount(3)
   await expect(page.getByText('Página 2 de 2 · 23 órgãos')).toBeVisible()
 
@@ -993,7 +993,7 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
   await expect(page).toHaveURL(/\/contatos/)
   await page.goBack()
   await expect(page).toHaveURL(/ordem=municipio/)
-  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page).toHaveURL(/pagina=9/)
   await expect(page.getByLabel('Buscar órgãos')).toHaveValue(id)
   await expect(rows).toHaveCount(3)
 

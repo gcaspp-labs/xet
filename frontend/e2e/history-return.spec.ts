@@ -111,3 +111,91 @@ test('voltar ao histórico, com um histórico aberto dentro de outro, chega à o
   await expect(page).toHaveURL(origin)
   await expect(history).toContainText(rita)
 })
+
+type ContactHistoryTicket = {
+  id: number
+  protocol: string
+  status: string
+  contact: { name: string }
+}
+
+async function seedContactHistoryPages(baseURL: string) {
+  const { sector, agent } = await seedSector(baseURL)
+  const { id, phone } = unique()
+  const name = `Histórico ${id}`
+  const [organization] = await seedDirectory(
+    baseURL,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+
+  const api = await request.newContext({ baseURL })
+  ok(await api.post('/api/auth/login', { data: { email: admin.email, password: admin.password } }))
+  ok(await api.post(`/api/sectors/${sector.id}/connection`))
+  ok(await api.post(`/api/test/messaging/sectors/${sector.id}/pair`))
+  const module = await json<{ id: number }>(
+    await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+
+  const agentApi = await request.newContext({ baseURL })
+  ok(await agentApi.post('/api/auth/login', { data: { email: agent, password: userPassword } }))
+
+  const protocols: string[] = []
+  for (let index = 0; index < 21; index++) {
+    ok(
+      await api.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: {
+          externalMessageId: `E2E-${id}-${index}`,
+          phone,
+          contactName: name,
+          body: `Mensagem ${index}`,
+        },
+      }),
+    )
+    const tickets = await json<ContactHistoryTicket[]>(
+      await agentApi.get(`/api/sectors/${sector.id}/tickets`),
+    )
+    const ticket = tickets.find((item) => item.status === 'queued' && item.contact.name === name)!
+    ok(await agentApi.post(`/api/tickets/${ticket.id}/assign`))
+    ok(
+      await agentApi.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: `Assunto ${index}`,
+          resolution: 'Resolvido.',
+          moduleIds: [module.id],
+          organizationId: organization.id,
+        },
+      }),
+    )
+    protocols.push(ticket.protocol)
+  }
+  await api.dispose()
+  await agentApi.dispose()
+  return { agent, name, lastProtocol: protocols.at(-1)! }
+}
+
+test('janela de Histórico devolve a mesma página e a mesma ordem ao voltar de um chamado', async ({
+  page,
+  baseURL,
+}) => {
+  const { agent, name, lastProtocol } = await seedContactHistoryPages(baseURL!)
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${encodeURIComponent(name)}`)
+  await page.getByRole('button', { name: `Histórico de ${name}` }).click()
+  const history = page.getByRole('dialog', { name: 'Histórico' })
+  await expect(history.getByText('Página 1 de 2 · 21 chamados')).toBeVisible()
+
+  await history.getByRole('button', { name: 'Protocolo' }).click()
+  await expect(page).toHaveURL(/historicoOrdem=protocolo/)
+  await history.getByRole('button', { name: 'Página 2' }).click()
+  await expect(page).toHaveURL(/historicoPagina=2/)
+  await expect(history.getByText('Página 2 de 2 · 21 chamados')).toBeVisible()
+
+  await history.getByRole('link', { name: lastProtocol }).click()
+  await expect(page).toHaveURL(/\/atendimentos\/\d+/)
+  await page.getByRole('link', { name: 'Voltar ao histórico' }).click()
+  await expect(page).toHaveURL(/historicoPagina=2/)
+  await expect(page).toHaveURL(/historicoOrdem=protocolo/)
+  await expect(history.getByText('Página 2 de 2 · 21 chamados')).toBeVisible()
+  await expect(history.getByRole('link', { name: lastProtocol })).toBeVisible()
+})
