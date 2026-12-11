@@ -481,8 +481,6 @@ test('exclusão para todos esconde o conteúdo também na prévia do sino', asyn
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   await page.getByRole('link', { name: 'Abrir chamado', exact: true }).click()
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
-  // O clique no aviso fecha a lista do sino, que sai com uma animação e devolve o foco: se o
-  // compositor for preenchido durante esse fechamento, o fill perde o foco e o texto não entra.
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
