@@ -21,19 +21,8 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
-left join legacy_launches l on l.ticket_id = t.id
-cross join lateral (
-    select case
-        when l.ticket_id is null then case when t.closure_type = 'resolved' then 'notSent' else 'notApplicable' end
-        when l.status = 'launched' then 'launched'
-        when l.status = 'manual' then 'manual'
-        when l.status = 'failed' then 'failed'
-        when l.claimed_at is not null then 'sending'
-        else 'queued'
-    end::text as state,
-    ($2::boolean
-        or ($3::bigint is not null and t.sector_id = $3::bigint)
-        or t.closed_by_id = $4::bigint) as visible
+cross join lateral ticket_legacy_state(
+    t.id, $2::boolean, $3::bigint, $4::bigint
 ) ls
 where t.status = 'closed'
   and ($5::bigint is null or t.sector_id = $5)
@@ -177,7 +166,7 @@ select
 from (
     select
         t.id,
-        ls.state as legacy_state,
+        coalesce(ls.state, '') as legacy_state,
         coalesce(ls.visible, false) as legacy_visible,
         row_number() over (
             order by
@@ -206,19 +195,8 @@ from (
     join contacts c on c.id = t.contact_id
     left join organizations o on o.id = t.organization_id
     left join users u on u.id = t.assignee_id
-    left join legacy_launches l on l.ticket_id = t.id
-    cross join lateral (
-        select case
-            when l.ticket_id is null then case when t.closure_type = 'resolved' then 'notSent' else 'notApplicable' end
-            when l.status = 'launched' then 'launched'
-            when l.status = 'manual' then 'manual'
-            when l.status = 'failed' then 'failed'
-            when l.claimed_at is not null then 'sending'
-            else 'queued'
-        end::text as state,
-        ($4::boolean
-            or ($5::bigint is not null and t.sector_id = $5::bigint)
-            or t.closed_by_id = $6::bigint) as visible
+    cross join lateral ticket_legacy_state(
+        t.id, $4::boolean, $5::bigint, $6::bigint
     ) ls
     where t.status = 'closed'
       and ($7::bigint is null or t.sector_id = $7)
