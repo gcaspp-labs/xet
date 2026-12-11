@@ -1,11 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  request as apiRequest,
-  test,
-} from '@playwright/test'
+import { type APIRequestContext, expect, type Page, request as apiRequest } from '@playwright/test'
 import {
   admin,
   adminApi,
@@ -16,6 +10,7 @@ import {
   seedMergedTicket,
   seedSector,
   seedTransferredTicket,
+  test,
   unique,
   userPassword,
 } from './fixtures'

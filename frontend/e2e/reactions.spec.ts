@@ -1,7 +1,6 @@
 import {
   expect,
   request as apiRequest,
-  test,
   type APIRequestContext,
   type Locator,
   type Page,
@@ -16,6 +15,7 @@ import {
   seedContact,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'

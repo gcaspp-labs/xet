@@ -1,5 +1,5 @@
-import { expect, request as apiRequest, test, type APIRequestContext } from '@playwright/test'
-import { seedSector, signIn, userPassword } from './fixtures'
+import { expect, request as apiRequest, type APIRequestContext } from '@playwright/test'
+import { seedSector, signIn, test, userPassword } from './fixtures'
 
 async function phone(
   request: APIRequestContext,

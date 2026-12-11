@@ -1,7 +1,6 @@
 import {
   expect,
   request as apiRequest,
-  test,
   type APIRequestContext,
   type APIResponse,
 } from '@playwright/test'
@@ -12,6 +11,7 @@ import {
   seedDirectory,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'

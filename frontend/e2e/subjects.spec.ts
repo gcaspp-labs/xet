@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { expect, type Locator, request as apiRequest, test } from '@playwright/test'
+import { expect, type Locator, request as apiRequest } from '@playwright/test'
 import {
   addSolutions,
   admin,
@@ -12,6 +12,7 @@ import {
   seedSector,
   seedSubjects,
   signIn,
+  test,
   unique,
   userPassword,
   chooseAction,

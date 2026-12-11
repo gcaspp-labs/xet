@@ -4,7 +4,6 @@ import {
   type Locator,
   type Page,
   request as apiRequest,
-  test,
 } from '@playwright/test'
 import { format } from 'date-fns'
 import {
@@ -14,6 +13,7 @@ import {
   openQueued,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'
