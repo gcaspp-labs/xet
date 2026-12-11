@@ -4,7 +4,7 @@ Mostra a situação e o desempenho do atendimento. Para supervisor e administrad
 
 ## Regras
 
-1. O administrador vê todos os setores, o supervisor vê só o próprio e o atendente vê só as listas ao vivo do próprio setor, sem filtros e sem a seção "No período" (regra 30). O Dashboard é um item próprio do menu, fora do grupo Helpdesk, e é a tela inicial dos três perfis (ver [interface.md](interface.md)). As rotas dos números e dos gráficos continuam recusadas para o atendente na API.
+1. O administrador vê todos os setores, o supervisor vê só o próprio e o atendente vê só as listas ao vivo do próprio setor, sem filtros e sem a seção "No período" (regra 30). O Dashboard é um item próprio do menu, fora do grupo Helpdesk, e é a tela inicial dos três perfis. As rotas dos números e dos gráficos continuam recusadas para o atendente na API.
 2. Os filtros são período (hoje, 7 dias, 30 dias ou datas à escolha), setor (só para o administrador), atendente, módulo, órgão e canal (Todos os canais, WhatsApp ou Avulso). Abre em "Hoje" e, para o administrador, em todos os setores.
 3. "7 dias" e "30 dias" contam o dia de hoje. Os dias seguem o horário de Brasília.
 4. Atendente e módulo pertencem a um setor: para o administrador, ficam desabilitados até ele escolher um setor, e trocar de setor limpa os dois.
@@ -31,9 +31,9 @@ Mostra a situação e o desempenho do atendimento. Para supervisor e administrad
 25. Acima da tabela por atendente, na seção "No período", o supervisor e o administrador veem dois gráficos: **Volume** e **Atendimentos por atendente**. Os gráficos são uma visão do setor, não da pessoa: quem é a pessoa continua na tabela por atendente.
 26. O gráfico **Volume** compara, ponto a ponto, **Entraram** (Recebidos + Iniciados, contados na chegada) com **Saíram** (Encerrados + Transferidos + Cancelados, contados no momento real do encerramento), com as mesmas regras de contagem dos números: os mesclados ficam fora de Saíram, o atendimento avulso entra em Saíram e fica fora de Entraram e, na visão de todos os setores, a transferência conta como saída na origem e entrada no destino. Agrupa por dia no horário de Brasília; no período "Hoje", agrupa por hora.
 27. O gráfico **Atendimentos por atendente** é um anel com o total no meio e uma fatia por atendente com os Encerrados dele no período, com a mesma regra e a mesma atribuição da coluna Encerrados da tabela (regra 17). A fatia **Não finalizados**, quando há, reúne os chamados que chegaram no período e continuam na fila, em atendimento ou pendentes, com o órgão atual (regra 14). Cada fatia mostra nome, quantidade e %, e o total do anel é a soma das fatias.
-28. Com mais de 8 atendentes com encerrados no período, o anel mostra os 8 que mais encerraram, com o empate desempatado pelo nome, e junta o resto numa fatia **Outros**, com a lista de quem ficou nela; a tabela por atendente continua listando todos. Atendente sem encerrado no período não vira fatia, como não vira linha na tabela (regra 15). Na visão de todos os setores, quando dois atendentes têm o mesmo nome, a legenda mostra o nome com o setor.
+28. Com mais de 8 atendentes com encerrados no período, o anel mostra os 8 que mais encerraram, com o empate desempatado pelo nome, e junta o resto numa fatia **Outros**, com a lista de quem ficou nela; a tabela por atendente continua listando todos. Atendente sem encerrado no período não vira fatia. Na visão de todos os setores, quando dois atendentes têm o mesmo nome, a legenda mostra o nome com o setor.
 29. Os gráficos seguem o período, o setor (para o administrador) e o órgão. Com filtro de atendente, módulo ou canal ativo, cada gráfico mostra "—" com "Não se aplica ao filtro", no lugar do desenho, como a regra 13. Período sem chamado mostra, no lugar do desenho, o aviso de que não houve movimento. Os gráficos se atualizam sozinhos quando um chamado muda, como os números (regra 18).
-30. O atendente vê o Dashboard no recorte dele: a Fila, os chamados Em atendimento e o quadro Pendentes do setor (regras 19 a 22 e 24), em abas com a contagem de cada lista, uma lista por vez, com a aba escolhida no endereço (`?aba=`). Não há filtros, nem as seções "Agora" e "No período", nem números de desempenho, nem gráficos, nem a tabela por atendente. Em atendimento mostra o setor inteiro, com o responsável ou "Você"; clicar na linha de um chamado de outro responsável abre a conversa só para leitura, e nenhuma ação sobre ele (responder, assumir, transferir, encerrar, devolver à fila) fica disponível. Na Fila, o Assumir e o × de cancelar seguem as regras de [queue.md](queue.md); em Pendentes, "Ver todos os pendentes em Chamados" abre Chamados na aba Pendentes.
+30. O atendente vê o Dashboard no recorte dele: a Fila, os chamados Em atendimento e o quadro Pendentes do setor (regras 19 a 22 e 24), em abas com a contagem de cada lista, uma lista por vez, com a aba escolhida no endereço (`?aba=`). Não há filtros, nem as seções "Agora" e "No período", nem números de desempenho, nem gráficos, nem a tabela por atendente. Em atendimento mostra o setor inteiro, com o responsável ou "Você"; clicar na linha de um chamado de outro responsável abre a conversa só para leitura, e nenhuma ação sobre ele (responder, assumir, transferir, encerrar, devolver à fila) fica disponível. Na Fila, o Assumir e o × de cancelar seguem as regras da Fila da tela Chamados; em Pendentes, "Ver todos os pendentes em Chamados" abre Chamados na aba Pendentes.
 
 ## Números
 
@@ -75,7 +75,7 @@ Nos gráficos, um filtro que não se aplica substitui o desenho inteiro pela ind
 
 ## Relacionado
 
-- Dados: `tickets`, `ticket_modules`, `messages` (calculado na hora, sem tabela própria). ADRs: 0003.
+- Interface: `interface.md` (item de menu e tela inicial). Dados: `tickets`, `ticket_modules`, `messages` (calculado na hora, sem tabela própria). ADRs: 0003.
 
 ## Histórico
 
