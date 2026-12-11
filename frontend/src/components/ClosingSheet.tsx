@@ -90,7 +90,7 @@ function ClosingFormSheet({
       ...suggested,
     },
   })
-  const { handleSubmit, setValue, setError } = methods
+  const { handleSubmit, getValues, setValue, setError } = methods
 
   const saveForm = (
     values: Values,
@@ -236,7 +236,20 @@ function ClosingFormSheet({
         <RegisterContactSheet
           contactId={ticket.contact.id}
           onOpenChange={setRegistering}
-          onSaved={() => queryClient.invalidateQueries({ queryKey: ticketKey(ticket.id) })}
+          onSaved={() => {
+            void queryClient.invalidateQueries({ queryKey: ticketKey(ticket.id) })
+            void refetchForm().then(({ data: refreshed }) => {
+              if (!refreshed) {
+                return
+              }
+              if (getValues('organization') == null && refreshed.organization) {
+                setValue('organization', { ...refreshed.organization, cnpj: null })
+              }
+              if (getValues('moduleIds').length === 0 && refreshed.contactModuleIds.length > 0) {
+                setValue('moduleIds', refreshed.contactModuleIds)
+              }
+            })
+          }}
         />
       )}
     </>

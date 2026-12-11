@@ -411,6 +411,54 @@ test('o encerramento espera a consulta, preserva a digitação na recarga e abre
   await expect(sheet.getByLabel('Assunto')).toHaveValue('')
 })
 
+test('o cadastro do contato no encerramento preenche órgão e módulos sem perder a digitação', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { organization } = await prepare(baseURL!, sector.id)
+  const { id, phone } = unique()
+  const name = `Roberta ${id}`
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: {
+          externalMessageId: `E2E-${unique().id}`,
+          phone,
+          contactName: name,
+          body: 'Bom dia',
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, name, phone)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
+  await expect(sheet).toContainText('Contato não cadastrado')
+
+  await sheet.getByLabel('Assunto').fill('Segunda via')
+  await sheet.getByLabel('Resolução').fill('Enviada.')
+
+  await sheet.getByRole('button', { name: 'Cadastrar contato' }).click()
+  const contactSheet = page.getByRole('dialog', { name: 'Editar contato' })
+  await contactSheet.getByLabel('Órgão').fill(organization)
+  await page.getByRole('option', { name: organization }).click()
+  await contactSheet.getByLabel(`Módulo em ${sector.name}`).click()
+  await page.getByRole('option', { name: 'Folha', exact: true }).click()
+  await contactSheet.getByRole('button', { name: 'Salvar' }).click()
+  await expect(page.getByText('Contato salvo')).toBeVisible()
+
+  await expect(sheet.getByLabel('Órgão')).toHaveValue(new RegExp(organization))
+  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await expect(sheet.getByLabel('Assunto')).toHaveValue('Segunda via')
+  await expect(sheet.getByLabel('Resolução')).toHaveValue('Enviada.')
+})
+
 test('cadastra o contato durante o atendimento, só com o nome ou por inteiro', async ({
   page,
   browser,
