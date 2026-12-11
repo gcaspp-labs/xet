@@ -1,5 +1,4 @@
 import { History } from 'lucide-react'
-import { useEffect } from 'react'
 import { Pagination } from '@/components/Pagination'
 import { MatchLine } from '@/components/SearchMatch'
 import { SortableTableHead } from '@/components/SortableTableHead'
@@ -158,12 +157,6 @@ export function HistorySheet({
     request,
   )
   const data = target?.kind === 'contact' ? contact.data : organization.data
-  const served = data?.page
-  useEffect(() => {
-    if (served !== undefined && served !== page) {
-      update({ historicoPagina: served === 1 ? null : String(served) }, true)
-    }
-  }, [served, page, update])
   const list = {
     column,
     direction,

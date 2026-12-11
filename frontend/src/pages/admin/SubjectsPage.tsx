@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Tags } from 'lucide-react'
-import { type FormEvent, Fragment, useDeferredValue, useEffect, useState } from 'react'
+import { type FormEvent, Fragment, useDeferredValue, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -353,7 +353,7 @@ export default function SubjectsPage() {
   const moduleFilter = params.get('modulo') ?? 'all'
   const deferredQuery = useDeferredValue(query)
   const list = usePagedList(subjectColumns, defaultSubjectColumn)
-  const { data, isPending, isPlaceholderData } = useSubjects(
+  const { data, isPending } = useSubjects(
     sectorId,
     { query: deferredQuery, module: moduleFilter },
     list.request,
@@ -361,13 +361,6 @@ export default function SubjectsPage() {
   const { data: modules = [] } = useModules(sectorId)
   const subjects = data?.items ?? []
   const filtered = deferredQuery.trim() !== '' || moduleFilter !== 'all'
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
   const moduleName = (id: number | null) => {
     if (id === null) {
       return 'Sem módulo'
