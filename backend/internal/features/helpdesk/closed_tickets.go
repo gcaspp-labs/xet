@@ -144,7 +144,7 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		if r.MatchField != "" {
 			out[i].Match = &HistoryMatch{Field: r.MatchField, Excerpt: historyExcerpt(r.MatchText, *search)}
 		}
-		if seesLegacyLaunch(actor, r) {
+		if r.LegacyVisible {
 			out[i].LegacyLaunch = closedTicketLegacyLaunch(r)
 		}
 	}
@@ -170,16 +170,6 @@ func legacyStatusValues(states []LegacyLaunchState) []string {
 		out[i] = string(state)
 	}
 	return out
-}
-
-// seesLegacyLaunch is the server-side permission of the legacy launch column:
-// the supervisor of the ticket's sector and the administrator see every ticket
-// they reach, and the attendant only the tickets he closed.
-func seesLegacyLaunch(actor auth.User, row db.ListClosedTicketsPageRow) bool {
-	if actor.HasRole(db.UserRoleSupervisor, db.UserRoleAdmin) {
-		return actor.CanAccessSector(row.SectorID)
-	}
-	return row.ClosedByID != nil && *row.ClosedByID == actor.ID
 }
 
 type ClosedTicketOptions struct {
