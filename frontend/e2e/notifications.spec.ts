@@ -481,10 +481,12 @@ test('exclusão para todos esconde o conteúdo também na prévia do sino', asyn
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   await page.getByRole('link', { name: 'Abrir chamado', exact: true }).click()
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const composer = page.getByRole('textbox', { name: 'Mensagem' })
   await composer.fill('Segue o boleto de outubro')
+  await expect(composer).toHaveValue('Segue o boleto de outubro')
   await composer.press('Enter')
   const bubble = conversation.getByRole('listitem', { name: 'Mensagem enviada' }).last()
   await expect(bubble).toContainText('Segue o boleto de outubro')
