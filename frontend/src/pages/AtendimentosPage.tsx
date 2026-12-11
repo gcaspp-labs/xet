@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Inbox, Plus } from 'lucide-react'
-import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
+import { type ReactNode, useDeferredValue, useState } from 'react'
 import { Link } from 'react-router'
 import { LegacyLaunchNotice, LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
@@ -703,15 +703,8 @@ export default function AtendimentosPage() {
   const isMobile = useIsMobile()
   const [registering, setRegistering] = useState(false)
   const { data: sectors = [] } = useSectors()
-  const { data, error, isPlaceholderData } = useClosedTickets(filter, list.request)
+  const { data, error } = useClosedTickets(filter, list.request)
   const tickets = data?.items
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
   const { data: user } = useCurrentUser()
   const showsLegacyLaunch = !!user
   const canManageLegacyLaunch = user?.role === 'admin' || user?.role === 'supervisor'

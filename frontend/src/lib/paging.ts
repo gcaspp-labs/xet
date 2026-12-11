@@ -77,11 +77,6 @@ export function usePagedList<Sort extends string>(
     page,
     request: { page, sort: columns[column], direction } as PageRequest<Sort>,
     setPage: (next: number) => update({ pagina: next === 1 ? null : String(next) }),
-    correctPage: (served: number) => {
-      if (served !== page) {
-        update({ pagina: served === 1 ? null : String(served) }, true)
-      }
-    },
     toggleSort: (next: string) => {
       const nextDirection: SortDirection =
         column === next ? (direction === 'asc' ? 'desc' : 'asc') : 'asc'

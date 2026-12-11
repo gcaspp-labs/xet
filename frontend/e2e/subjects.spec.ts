@@ -302,6 +302,41 @@ test('supervisor escolhe módulo ao cadastrar assunto', async ({ page, baseURL }
   await expect(page.getByRole('table')).toContainText('Folha')
 })
 
+test('página além da última mostra a última válida e grava a página na navegação', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await prepare(baseURL!, [], 0)
+  const api = await adminApi(baseURL!)
+  const modules = await json<{ id: number; name: string }[]>(
+    await api.get(`/api/sectors/${sector.id}/modules`),
+  )
+  const module = modules.find((item) => item.name === 'Folha')!
+  for (let index = 1; index <= 21; index++) {
+    expect(
+      (
+        await api.post(`/api/sectors/${sector.id}/subjects`, {
+          data: { name: `Assunto ${index}`, moduleId: module.id },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/assuntos?busca=Assunto&pagina=9')
+  await expect(page.getByText('Página 2 de 2 · 21 assuntos')).toBeVisible()
+  await expect(page).toHaveURL(/busca=Assunto/)
+  await expect(page).toHaveURL(/pagina=9/)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  await expect(page.getByText('Página 1 de 2 · 21 assuntos')).toBeVisible()
+  await expect(page).toHaveURL(/busca=Assunto/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(20)
+})
+
 test('assunto novo exige outro módulo quando o escolhido é desativado', async ({
   page,
   baseURL,

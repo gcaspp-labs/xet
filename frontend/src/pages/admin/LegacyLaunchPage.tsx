@@ -462,7 +462,6 @@ function Attempts({ item }: { item: LegacyLaunchError }) {
 
 function ErrorsCard({
   errors,
-  loaded,
   loading,
   outdated,
   canRetry,
@@ -471,7 +470,6 @@ function ErrorsCard({
   onMarkManual,
 }: {
   errors: LegacyLaunchError[]
-  loaded: boolean
   loading: boolean
   outdated: boolean
   canRetry: boolean
@@ -485,11 +483,6 @@ function ErrorsCard({
   const totalPages = Math.max(1, Math.ceil(errors.length / pageSize))
   const current = Math.min(asked, totalPages)
   const shown = errors.slice((current - 1) * pageSize, current * pageSize)
-  useEffect(() => {
-    if (loaded && !loading && asked > totalPages) {
-      update({ [pageParam]: totalPages === 1 ? null : String(totalPages) }, true)
-    }
-  }, [loaded, loading, asked, totalPages, update])
   const retryLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
   const manualLabel = (item: LegacyLaunchError) =>
     `Lançado manualmente o protocolo ${item.protocol}`
@@ -946,7 +939,6 @@ export default function LegacyLaunchPage() {
         )}
         <ErrorsCard
           errors={status.data?.errors ?? []}
-          loaded={status.data !== undefined}
           loading={status.isPending}
           outdated={status.isError}
           canRetry={!isAttendant}

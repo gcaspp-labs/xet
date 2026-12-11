@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Users } from 'lucide-react'
-import { type ChangeEvent, useDeferredValue, useEffect, useState } from 'react'
+import { type ChangeEvent, useDeferredValue, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -366,16 +366,9 @@ export default function UsersPage() {
   const query = params.get('busca') ?? ''
   const deferredQuery = useDeferredValue(query)
   const list = usePagedList(userColumns, defaultUserColumn)
-  const { data, isPending, isPlaceholderData } = useUsers(deferredQuery, list.request)
+  const { data, isPending } = useUsers(deferredQuery, list.request)
   const { data: sectors = [] } = useSectors()
   const users = data?.items ?? []
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
   const [editing, setEditing] = useState<AdminUser | null>(null)
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { CircleAlert, Landmark, Plus } from 'lucide-react'
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -213,19 +213,8 @@ export default function OrganizationsPage() {
     update({ busca: value === '' ? null : value, pagina: null }, true)
   const deferredQuery = useDeferredValue(query)
   const list = usePagedList(organizationColumns, defaultOrganizationColumn)
-  const { data, isPending, isPlaceholderData } = useOrganizations(
-    deferredQuery,
-    undefined,
-    list.request,
-  )
+  const { data, isPending } = useOrganizations(deferredQuery, undefined, list.request)
   const organizations = data?.items
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
   const [editing, setEditing] = useState<Organization | null>(null)
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)

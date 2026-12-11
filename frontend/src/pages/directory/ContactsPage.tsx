@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, BookUser, Download, Plus } from 'lucide-react'
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import { ContactAvatar } from '@/components/ContactAvatar'
 import { ContactFilters } from '@/components/ContactFilters'
 import { ContactSheet } from '@/components/ContactSheet'
@@ -238,19 +238,8 @@ export default function ContactsPage() {
   const { query, setQuery, ...contactFilter } = useContactFilterInAddress()
   const deferredQuery = useDeferredValue(query)
   const list = usePagedList(contactColumns, defaultContactColumn)
-  const { data, isPending, isPlaceholderData } = useContacts(
-    deferredQuery,
-    contactFilter.filter,
-    list.request,
-  )
+  const { data, isPending } = useContacts(deferredQuery, contactFilter.filter, list.request)
   const contacts = data?.items
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
   const wide = useMinWidth(TABLE_BREAKPOINT)
   const { data: user, isPending: userPending } = useCurrentUser()
   const [editing, setEditing] = useState<Contact | null>(null)

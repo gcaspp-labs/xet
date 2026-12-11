@@ -288,6 +288,9 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
   await expect(page.getByText('Contato 11', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Contato 10', { exact: true })).toBeVisible()
   await expect(page.getByText(/Página \d+ de \d+/)).toHaveCount(0)
+  await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
+
+  await page.getByLabel('Encerrados desde').fill('2026-12-01')
   await expect(page).not.toHaveURL(/[?&]pagina=/)
 })
 

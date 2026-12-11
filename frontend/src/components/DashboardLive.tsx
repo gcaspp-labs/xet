@@ -1,5 +1,5 @@
 import { UserCheck, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { CancelQueueButton } from '@/components/QueueCancel'
@@ -33,11 +33,6 @@ export function useLivePage(tickets: LiveTicket[], name: string) {
   const totalPages = Math.max(1, Math.ceil(sorted.length / livePageSize))
   const asked = pageIn(params, name)
   const current = Math.min(asked, totalPages)
-  useEffect(() => {
-    if (asked > totalPages) {
-      update({ [name]: totalPages === 1 ? null : String(totalPages) }, true)
-    }
-  }, [asked, name, totalPages, update])
   return {
     sorted,
     current,
