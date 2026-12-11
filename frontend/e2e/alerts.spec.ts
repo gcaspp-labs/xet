@@ -63,10 +63,16 @@ async function connectedSector(baseURL: string, request: APIRequestContext) {
   return seed
 }
 
-async function signInWhenLive(page: Page, email: string, password: string, sectorId: number) {
+async function signInWhenLive(
+  page: Page,
+  email: string,
+  password: string,
+  sectorId: number,
+  listPath?: string,
+) {
   await trackSocket(page)
   await signIn(page, email, password)
-  await openWhenLive(page, sectorId)
+  await openWhenLive(page, sectorId, undefined, listPath)
 }
 
 async function spyOnAlerts(page: Page) {
@@ -654,7 +660,7 @@ test('administrador não recebe notificação nem som, mesmo com a escolha salva
     localStorage.setItem('alerts.sound', 'on')
   })
   await onlySectors(sector.id)
-  await signInWhenLive(page, admin.email, admin.password, sector.id)
+  await signInWhenLive(page, admin.email, admin.password, sector.id, '/api/tickets/queue')
   await setHidden(page, true)
 
   const otherContext = await browser.newContext()

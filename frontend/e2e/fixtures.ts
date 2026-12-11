@@ -81,14 +81,14 @@ export function unique() {
 
 type SectorData = { id: number; name: string; phone: string | null }
 
-export async function seedSector(baseURL: string) {
+export async function seedSector(baseURL: string, name?: string) {
   const api = await request.newContext({ baseURL })
   const login = await api.post('/api/auth/login', {
     data: { email: admin.email, password: admin.password },
   })
   expect(login.ok()).toBeTruthy()
   const { id } = unique()
-  const sector = await api.post('/api/sectors', { data: { name: `Setor ${id}` } })
+  const sector = await api.post('/api/sectors', { data: { name: name ?? `Setor ${id}` } })
   expect(sector.ok()).toBeTruthy()
   const data = (await sector.json()) as SectorData
   testSectorIds.add(data.id)
@@ -234,7 +234,12 @@ export async function trackSocket(page: Page) {
   })
 }
 
-export async function openWhenLive(page: Page, sectorId: number, url?: string) {
+export async function openWhenLive(
+  page: Page,
+  sectorId: number,
+  url?: string,
+  listPath = `/api/sectors/${sectorId}/tickets`,
+) {
   if (url) {
     await page.goto(url, { waitUntil: 'commit' })
   } else {
@@ -242,8 +247,7 @@ export async function openWhenLive(page: Page, sectorId: number, url?: string) {
   }
   const queue = page.waitForResponse(
     (response) =>
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === `/api/sectors/${sectorId}/tickets`,
+      response.request().method() === 'GET' && new URL(response.url()).pathname === listPath,
   )
   await (await queue).finished()
   await page.waitForFunction(() => window.__socketOpen)

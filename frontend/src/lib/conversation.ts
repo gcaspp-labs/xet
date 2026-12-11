@@ -14,6 +14,7 @@ import type { User } from '@/lib/auth'
 import { closedTicketsKey, type TicketChannel } from '@/lib/closed-tickets'
 import { dashboardKey } from '@/lib/dashboard'
 import {
+  invalidateQueueLists,
   type MergedInto,
   type MessageType,
   pendingTicketsKey,
@@ -618,6 +619,7 @@ export function useAssignFromTicket(ticketId: number, sectorId: number | undefin
         sectorId !== undefined && queryClient.invalidateQueries({ queryKey: ticketsKey(sectorId) }),
         sectorId !== undefined &&
           queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
+        invalidateQueueLists(queryClient),
       ]),
   })
 }
@@ -633,6 +635,7 @@ export function useAssignTicket() {
         queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
         queryClient.invalidateQueries({ queryKey: ticketKey(ticketId), exact: true }),
         queryClient.invalidateQueries({ queryKey: assignmentsKey(ticketId) }),
+        invalidateQueueLists(queryClient),
       ]),
   })
 }
@@ -648,6 +651,7 @@ export function useTransferTicket(ticketId: number, sectorId: number) {
         queryClient.invalidateQueries({ queryKey: assignmentsKey(ticketId) }),
         queryClient.invalidateQueries({ queryKey: ticketsKey(sectorId) }),
         queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
+        invalidateQueueLists(queryClient),
       ]),
   })
 }
@@ -662,6 +666,7 @@ export function useReturnTicket(ticketId: number, sectorId: number) {
         queryClient.invalidateQueries({ queryKey: assignmentsKey(ticketId) }),
         queryClient.invalidateQueries({ queryKey: ticketsKey(sectorId) }),
         queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
+        invalidateQueueLists(queryClient),
       ]),
   })
 }
@@ -673,6 +678,7 @@ function invalidateTicketChange(queryClient: QueryClient, ticketId: number, sect
     queryClient.invalidateQueries({ queryKey: ticketsKey(sectorId) }),
     queryClient.invalidateQueries({ queryKey: pendingTicketsKey(sectorId) }),
     queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
+    invalidateQueueLists(queryClient),
   ])
 }
 
@@ -806,6 +812,7 @@ export function useCloseTicket(ticketId: number, sectorId: number) {
         queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
         queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
         queryClient.invalidateQueries({ queryKey: historyKey }),
+        invalidateQueueLists(queryClient),
       ]),
   })
 }
@@ -825,6 +832,7 @@ export function useCancelTicket() {
         queryClient.invalidateQueries({ queryKey: dashboardKey }),
         queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
         queryClient.invalidateQueries({ queryKey: historyKey }),
+        invalidateQueueLists(queryClient),
       ]),
   })
 }
@@ -902,6 +910,7 @@ export function useSectorTransfer(ticketId: number, sectorId: number) {
         queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
         queryClient.invalidateQueries({ queryKey: closedTicketsKey }),
         queryClient.invalidateQueries({ queryKey: historyKey }),
+        invalidateQueueLists(queryClient),
       ]),
   })
 }

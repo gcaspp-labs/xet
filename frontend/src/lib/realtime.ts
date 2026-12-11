@@ -6,7 +6,13 @@ import { historyKey, mergeTargetsPrefix, ticketKey } from '@/lib/conversation'
 import { dashboardAssigneesKey, dashboardKey } from '@/lib/dashboard'
 import { contactsKey } from '@/lib/directory'
 import { resetAlertBaselines } from '@/lib/notifications'
-import { ticketsKey, workloadKey, pendingTicketsKey } from '@/lib/tickets'
+import {
+  ticketsKey,
+  workloadKey,
+  pendingTicketsKey,
+  queueTicketsAllKey,
+  pendingTicketsAllKey,
+} from '@/lib/tickets'
 
 type RealtimeEvent =
   { type: 'ticket'; sectorId: number; ticketId: number } | { type: 'connection'; sectorId: number }
@@ -21,6 +27,8 @@ function handle(queryClient: QueryClient, event: RealtimeEvent) {
     case 'ticket':
       void queryClient.invalidateQueries({ queryKey: ticketsKey(event.sectorId) })
       void queryClient.invalidateQueries({ queryKey: pendingTicketsKey(event.sectorId) })
+      void queryClient.invalidateQueries({ queryKey: queueTicketsAllKey })
+      void queryClient.invalidateQueries({ queryKey: pendingTicketsAllKey })
       void queryClient.invalidateQueries({ queryKey: workloadKey(event.sectorId) })
       void queryClient.invalidateQueries({ queryKey: closedTicketsKey })
       void queryClient.invalidateQueries({ queryKey: dashboardKey })
