@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises'
 import {
   expect,
   request as apiRequest,
-  test,
   type APIRequestContext,
   type Locator,
 } from '@playwright/test'
@@ -11,6 +10,7 @@ import {
   agentDisplayName,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
   openQueued,

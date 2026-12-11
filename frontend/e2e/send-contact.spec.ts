@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import {
   adminApi,
   json,
@@ -7,6 +7,7 @@ import {
   openQueued,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'

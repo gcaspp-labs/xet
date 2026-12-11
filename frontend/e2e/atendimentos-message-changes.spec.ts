@@ -5,7 +5,6 @@ import {
   type Browser,
   type Page,
   request as apiRequest,
-  test,
 } from '@playwright/test'
 import {
   admin,
@@ -14,6 +13,7 @@ import {
   seedDirectory,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'

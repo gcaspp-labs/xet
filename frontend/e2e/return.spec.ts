@@ -1,4 +1,4 @@
-import { expect, request as apiRequest, test } from '@playwright/test'
+import { expect, request as apiRequest } from '@playwright/test'
 import {
   admin,
   closeMenuWithEsc,
@@ -6,6 +6,7 @@ import {
   recordToasts,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
   chooseAction,

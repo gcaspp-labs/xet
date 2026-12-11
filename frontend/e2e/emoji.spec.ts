@@ -1,11 +1,5 @@
-import {
-  expect,
-  request as apiRequest,
-  test,
-  type APIRequestContext,
-  type Page,
-} from '@playwright/test'
-import { admin, openQueued, seedSector, signIn, unique, userPassword } from './fixtures'
+import { expect, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test'
+import { admin, openQueued, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
 async function openEmojiChat(
   page: Page,

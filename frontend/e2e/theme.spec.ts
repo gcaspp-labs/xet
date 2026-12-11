@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { admin, seedSector, signIn, unique } from './fixtures'
+import { expect, type Page } from '@playwright/test'
+import { admin, seedSector, signIn, test, unique } from './fixtures'
 
 const lightPaper = 'rgb(228, 228, 231)'
 const darkPaper = 'rgb(9, 9, 11)'

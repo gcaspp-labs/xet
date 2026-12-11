@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { admin, login, seedClosedTicket, seedSector, signIn, userPassword } from './fixtures'
+import { expect, type Page } from '@playwright/test'
+import { admin, login, seedClosedTicket, seedSector, signIn, test, userPassword } from './fixtures'
 
 const sidebar = '[data-slot=sidebar-inner]'
 

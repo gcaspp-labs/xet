@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { expect, request as apiRequest, test } from '@playwright/test'
+import { expect, request as apiRequest } from '@playwright/test'
 import {
   admin,
   clearSession,
@@ -10,6 +10,7 @@ import {
   seedClosedTicket,
   seedTransferredTicket,
   signIn,
+  test,
   userPassword,
 } from './fixtures'
 
