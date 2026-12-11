@@ -1,5 +1,5 @@
-import { expect, request as apiRequest, test, type APIRequestContext } from '@playwright/test'
-import { admin, openQueued, seedSector, signIn, unique, userPassword } from './fixtures'
+import { expect, request as apiRequest, type APIRequestContext } from '@playwright/test'
+import { admin, openQueued, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
 const webp = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA='
 

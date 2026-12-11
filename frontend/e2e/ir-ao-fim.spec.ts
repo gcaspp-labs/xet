@@ -2,7 +2,6 @@ import {
   type ElementHandle,
   expect,
   request as apiRequest,
-  test,
   type APIRequestContext,
   type Locator,
   type Page,
@@ -15,6 +14,7 @@ import {
   seedDirectory,
   seedSector,
   signIn,
+  test,
   unique,
   userPassword,
 } from './fixtures'

@@ -1,15 +1,18 @@
-import { expect, request as apiRequest, test, type Locator, type Page } from '@playwright/test'
+import { expect, request as apiRequest, type Locator, type Page } from '@playwright/test'
 import {
   admin,
   adminApi,
   defaultMunicipality,
   formatCnpj,
+  login,
   seedDirectory,
+  seedPendingWithNewTicket,
   seedSector,
   signIn,
   unique,
   uniqueCnpj,
   userPassword,
+  test,
 } from './fixtures'
 
 type Sector = { id: number; name: string }
@@ -32,7 +35,7 @@ async function expectSectorNumber(page: Page, label: string, value: string) {
 }
 
 async function expectTotal(page: Page, label: string, value: string) {
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
   await expect(table.getByRole('columnheader', { name: label })).toBeVisible()
   const headers = await table.getByRole('columnheader').allTextContents()
   const column = headers.indexOf(label)
@@ -76,6 +79,19 @@ async function assignNext(baseURL: string, sectorId: number, email: string) {
   const ticket = tickets.find((item) => item.status === 'queued')!
   expect((await api.post(`/api/tickets/${ticket.id}/assign`)).ok()).toBeTruthy()
   return { api, ticketId: ticket.id }
+}
+
+async function addAgent(baseURL: string, sectorId: number) {
+  const { id } = unique()
+  const name = `Colega ${id}`
+  const email = `agent3.${id}@e2e.test`
+  const api = await adminApi(baseURL)
+  const created = await api.post('/api/users', {
+    data: { name, email, role: 'agent', sectorId, password: userPassword },
+  })
+  expect(created.ok()).toBeTruthy()
+  await api.dispose()
+  return { name, email }
 }
 
 async function assignAndClose(
@@ -189,11 +205,20 @@ async function clickOutsideLink(page: Page, target: Locator) {
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
 }
 
-function yesterday() {
+function dayIso(offsetDays = 0) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
   const day = new Date(`${today}T12:00:00Z`)
-  day.setUTCDate(day.getUTCDate() - 1)
+  day.setUTCDate(day.getUTCDate() + offsetDays)
   return day.toISOString().slice(0, 10)
+}
+
+function dayLabel(offsetDays: number) {
+  const iso = dayIso(offsetDays)
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+}
+
+function yesterday() {
+  return dayIso(-1)
 }
 
 test('listas ao vivo permitem abrir e assumir chamados', async ({ page, baseURL }) => {
@@ -276,7 +301,7 @@ test('outra sessão assume chamados: responsável na linha e carga do atendente 
   await page.goto('/dashboard')
   const queue = page.getByRole('region', { name: /^Fila/ })
   const progress = page.getByRole('region', { name: /^Em atendimento/ })
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
   const agentName = nameOf(agent)
   const agentRow = table.getByRole('row', { name: new RegExp(`^${agentName}`) })
   const load = agentRow.getByRole('cell').nth(1)
@@ -398,7 +423,7 @@ test('administrador alterna entre todos os setores e um setor; atendente e módu
   await expect(sectorFilter).toHaveText(/Todos os setores/)
   await expect(assigneeFilter).toBeDisabled()
   await expect(moduleFilter).toBeDisabled()
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
   await expect(table.getByRole('columnheader', { name: 'Setor' })).toBeVisible()
   await expect(table.getByRole('row', { name: new RegExp(first.sector.name) })).toBeVisible()
 
@@ -426,15 +451,107 @@ test('administrador alterna entre todos os setores e um setor; atendente e módu
   await expect(moduleFilter).toBeDisabled()
 })
 
-test('atendente não vê o item e, pelo endereço, volta a Chamados', async ({ page, baseURL }) => {
-  const { agent } = await seedSector(baseURL!)
-  await signIn(page, agent, userPassword)
-  await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0)
+test('atendente entra no Dashboard, com o item no menu e as três listas do setor', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent, contact } = await seedPendingWithNewTicket(baseURL!)
+  await login(page, agent, userPassword)
 
-  await page.goto('/dashboard')
-  await expect(page.getByRole('heading', { name: 'Chamados', exact: true })).toBeVisible()
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible()
+  await expect(page.getByText(sector.name, { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox')).toHaveCount(0)
+  await expect(page.getByText('No período')).toHaveCount(0)
+  await expect(page.getByText('Por atendente')).toHaveCount(0)
+
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(0\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+
+  const fila = page.getByRole('tabpanel')
+  await expect(fila.getByText(contact).filter({ visible: true })).toBeVisible()
+  await fila
+    .getByRole('button', { name: `Assumir chamado de ${contact}` })
+    .filter({ visible: true })
+    .click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+
+  await page.getByRole('link', { name: 'Dashboard' }).click()
+  await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  const atendimento = page.getByRole('tabpanel')
+  await expect(atendimento.getByText(contact).filter({ visible: true })).toBeVisible()
+  await expect(
+    atendimento.getByText('Você', { exact: true }).filter({ visible: true }),
+  ).toBeVisible()
+
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  const pendentes = page.getByRole('tabpanel')
+  await expect(
+    pendentes.getByText('Aguardando a nota fiscal do serviço').filter({ visible: true }),
+  ).toBeVisible()
+  await pendentes.getByRole('link', { name: 'Ver todos os pendentes em Chamados' }).click()
+  await expect(page).toHaveURL(/\/chamados\?aba=pendentes$/)
+
+  await page.getByRole('link', { name: 'Dashboard' }).click()
+  await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
+  await receive(baseURL!, sector.id, `Zeca ${unique().id}`)
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+})
+
+test('atendente abre o chamado em atendimento de um colega só para leitura', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const colleague = await addAgent(baseURL!, sector.id)
+  await receive(baseURL!, sector.id, 'Ana Cliente')
+  const assigned = await assignNext(baseURL!, sector.id, colleague.email)
+  await assigned.api.dispose()
+
+  await login(page, agent, userPassword)
+  await page.getByRole('tab', { name: /^Em atendimento \(1\)/ }).click()
+  const atendimento = page.getByRole('tabpanel')
+  await expect(atendimento.getByText('Ana Cliente').filter({ visible: true })).toBeVisible()
+  await expect(atendimento.getByText(colleague.name).filter({ visible: true })).toBeVisible()
+
+  await atendimento.getByRole('link', { name: 'Ana Cliente' }).filter({ visible: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${assigned.ticketId}$`))
+  await expect(
+    page.getByText(`Chamado com ${colleague.name}. Peça a transferência para responder.`),
+  ).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
+  for (const action of ['Mais ações', 'Encerrar', 'Devolver à fila', 'Transferir']) {
+    await expect(page.getByRole('button', { name: action, exact: true })).toHaveCount(0)
+  }
+})
+
+test('no celular, a tela do atendente cabe na largura com o texto Maior', async ({
+  browser,
+  baseURL,
+}) => {
+  const { agent } = await seedPendingWithNewTicket(baseURL!)
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.addInitScript(() => localStorage.setItem('text-size', 'larger'))
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  try {
+    await login(page, agent, userPassword)
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page.locator('html')).toHaveAttribute('data-text-size', 'larger')
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+
+    for (const tab of [/^Fila/, /^Atendimento/, /^Pendentes/]) {
+      await page.getByRole('tab', { name: tab }).click()
+      expect(await overflow(), `aba ${tab}`).toBeLessThanOrEqual(0)
+    }
+  } finally {
+    await context.close()
+  }
 })
 
 test('chamado novo muda "Na fila" e "Recebidos" sem recarregar', async ({ page, baseURL }) => {
@@ -531,7 +648,7 @@ test('filtros mudam os números, indicam o que não se aplica e sobrevivem ao re
 
   await signIn(page, supervisor, userPassword)
   await page.getByRole('link', { name: 'Dashboard' }).click()
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
   await expectTotal(page, 'Encerrados', '2')
   await expectSectorNumber(page, 'Recebidos', '3')
   await expectListCount(page, 'Fila', '1')
@@ -652,7 +769,7 @@ test('o filtro Canal separa WhatsApp de Avulso e não se aplica aos números da 
 
   await signIn(page, supervisor, userPassword)
   await page.getByRole('link', { name: 'Dashboard' }).click()
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
   const queue = listRegion(page, 'Fila')
   await expect(page.getByRole('combobox', { name: 'Canal' })).toHaveText(/Todos os canais/)
   await expectTotal(page, 'Encerrados', '2')
@@ -753,7 +870,7 @@ test('cada seção recolhe e abre, por clique e por teclado, sem afetar a outra'
 
   const now = page.getByRole('region', { name: 'Agora', exact: true })
   const period = page.getByRole('region', { name: 'No período', exact: true })
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
 
   await expect(now.getByRole('button', { name: 'Recolher Agora' })).toHaveAttribute(
     'aria-expanded',
@@ -1001,7 +1118,7 @@ test('a linha TOTAL soma as linhas e a média de atendimento é a geral; "Do set
 
   await signIn(page, supervisor, userPassword)
   await page.getByRole('link', { name: 'Dashboard' }).click()
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
   const first = table.getByRole('row', { name: new RegExp(`^${nameOf(agent)}`) })
   const second = table.getByRole('row', { name: new RegExp(`^Segundo ${id}`) })
   await expect(first.getByRole('cell').nth(1)).toHaveText('1')
@@ -1053,7 +1170,7 @@ test('iniciados pelo celular do setor ficam em "Sem atendente" até alguém assu
 
   await signIn(page, supervisor, userPassword)
   await page.getByRole('link', { name: 'Dashboard' }).click()
-  const table = page.getByRole('region', { name: 'Por atendente' })
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
   await expect(
     table
       .getByRole('row', { name: new RegExp(`^${nameOf(agent)}`) })
@@ -1101,7 +1218,7 @@ for (const viewport of [
     const page = await context.newPage()
     await signIn(page, supervisor, userPassword)
     await page.goto('/dashboard?from=2026-01-01&to=2026-01-31')
-    const table = page.getByRole('region', { name: 'Por atendente' })
+    const table = page.getByRole('region', { name: 'Por atendente', exact: true })
     await expect(table.getByRole('row')).toHaveCount(4)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -1262,4 +1379,282 @@ test('o quadro Pendentes se atualiza sozinho quando outro usuário marca e retom
   expect((await api.post(`/api/tickets/${ticket.id}/resume`)).ok()).toBeTruthy()
   await expect(pendingBoard(page)).toContainText('Nenhum chamado pendente')
   await api.dispose()
+})
+
+const ringGraph = (page: Page) =>
+  page.getByRole('region', { name: 'Atendimentos por atendente', exact: true })
+const volumeGraph = (page: Page) => page.getByRole('region', { name: 'Volume', exact: true })
+
+const ringSlice = (page: Page, name: string | RegExp) =>
+  ringGraph(page).getByRole('listitem').filter({ hasText: name })
+
+async function closeContact(
+  baseURL: string,
+  sectorId: number,
+  email: string,
+  contact: string,
+  closing: { moduleId: number; organizationId: number },
+) {
+  const id = await assignContact(baseURL, sectorId, email, contact)
+  const api = await sessionOf(baseURL, email)
+  const closed = await api.post(`/api/tickets/${id}/close`, {
+    data: {
+      subject: 'Contracheque',
+      resolution: 'Enviada a segunda via.',
+      moduleIds: [closing.moduleId],
+      organizationId: closing.organizationId,
+    },
+  })
+  expect(closed.ok(), await closed.text()).toBeTruthy()
+  await api.dispose()
+}
+
+async function closingDirectory(baseURL: string, sector: Sector, clients: string[]) {
+  const phones = clients.map(() => unique().phone)
+  const [organization] = await seedDirectory(
+    baseURL,
+    [{ name: `Prefeitura ${unique().id}` }],
+    clients.map((name, index) => ({
+      name,
+      phone: phones[index],
+      organization: 0,
+      sector: sector.id,
+    })),
+  )
+  const module = await createModule(baseURL, sector, 'Folha')
+  return {
+    moduleId: module.id,
+    organizationId: organization.id,
+    clients: clients.map((name, index) => ({ name, phone: phones[index] })),
+  }
+}
+
+test('os gráficos Volume e Atendimentos por atendente mostram os números do período', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor, agent } = await seedSector(baseURL!)
+  const closing = await closingDirectory(baseURL!, sector, ['Ana Cliente', 'Bia Cliente'])
+  await receive(baseURL!, sector.id, closing.clients[0].name, closing.clients[0].phone)
+  await assignAndClose(baseURL!, sector.id, agent, closing)
+  await receive(baseURL!, sector.id, closing.clients[1].name, closing.clients[1].phone)
+
+  await signIn(page, supervisor, userPassword)
+  await page.getByRole('link', { name: 'Dashboard' }).click()
+
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
+  await expect(table).toBeVisible()
+  await expect(table.getByRole('row', { name: new RegExp(`^${nameOf(agent)}`) })).toContainText('1')
+
+  await expect(ringGraph(page)).toBeVisible()
+  await expect(volumeGraph(page)).toBeVisible()
+  const [ringBox, volumeBox, tableBox] = await Promise.all([
+    ringGraph(page).boundingBox(),
+    volumeGraph(page).boundingBox(),
+    table.boundingBox(),
+  ])
+  expect(ringBox!.x).toBeLessThan(volumeBox!.x)
+  expect(volumeBox!.y + volumeBox!.height).toBeLessThanOrEqual(tableBox!.y)
+
+  await expect(ringGraph(page).getByText('chamados hoje')).toBeVisible()
+  await expect(ringGraph(page).getByRole('img')).toHaveAttribute('aria-label', /Total 2\./)
+  await expect(ringSlice(page, nameOf(agent))).toContainText('1')
+  await expect(ringSlice(page, nameOf(agent))).toContainText('50%')
+  await expect(ringSlice(page, 'Não finalizados')).toContainText('1')
+  await expect(ringSlice(page, 'Não finalizados')).toContainText('50%')
+
+  await expect(volumeGraph(page).getByText('Entraram', { exact: true })).toBeVisible()
+  await expect(volumeGraph(page).getByText('Saíram', { exact: true })).toBeVisible()
+  await expect(volumeGraph(page).getByRole('img')).toHaveAttribute(
+    'aria-label',
+    'Volume por hora: Entraram 2 e Saíram 1.',
+  )
+
+  await receive(baseURL!, sector.id, 'Caio Cliente')
+  await expect(ringSlice(page, 'Não finalizados')).toContainText('2')
+  await expect(volumeGraph(page).getByRole('img')).toHaveAttribute(
+    'aria-label',
+    'Volume por hora: Entraram 3 e Saíram 1.',
+  )
+
+  await page.getByRole('button', { name: '7 dias' }).click()
+  await expect(page).toHaveURL(/period=7d/)
+  await expect(volumeGraph(page).getByRole('img')).toHaveAttribute(
+    'aria-label',
+    'Volume por dia: Entraram 3 e Saíram 1.',
+  )
+  await expect(volumeGraph(page).getByRole('img')).toBeVisible()
+
+  const periodDays = 30
+  await page.goto(`/dashboard?from=${dayIso(1 - periodDays)}&to=${dayIso(0)}`)
+  await expect(volumeGraph(page).getByRole('img')).toHaveAttribute('aria-label', /Volume por dia/)
+  const labelIndexes = [0, 5, 10, 15, 20, 25, periodDays - 1]
+  const shownDays = labelIndexes.map((index) => dayLabel(index - (periodDays - 1)))
+  for (const day of shownDays) {
+    await expect(volumeGraph(page).getByText(day, { exact: true })).toBeVisible()
+  }
+  for (const index of [1, 4, 6, 19, 28]) {
+    await expect(
+      volumeGraph(page).getByText(dayLabel(index - (periodDays - 1)), { exact: true }),
+    ).not.toBeVisible()
+  }
+
+  // Esconder o rótulo não pode tirar a coluna dele do eixo: cada data visível fica em
+  // cima da barra do seu dia, e a última (hoje) em cima da última barra.
+  async function expectLabelsOverColumns() {
+    for (const day of shownDays) {
+      const [labelBox, columnBox] = await Promise.all([
+        volumeGraph(page).getByText(day, { exact: true }).boundingBox(),
+        volumeGraph(page).locator(`[title^="${day}:"]`).boundingBox(),
+      ])
+      const drift = Math.abs(
+        labelBox!.x + labelBox!.width / 2 - (columnBox!.x + columnBox!.width / 2),
+      )
+
+      expect(drift, `rótulo ${day} centralizado sobre a barra dele`).toBeLessThanOrEqual(3)
+    }
+  }
+
+  await expectLabelsOverColumns()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const day of shownDays) {
+    await expect(volumeGraph(page).getByText(day, { exact: true })).toBeVisible()
+  }
+  await expectLabelsOverColumns()
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0)
+})
+
+test('com filtro de atendente, módulo ou canal, os gráficos dizem "Não se aplica ao filtro"', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const closing = await closingDirectory(baseURL!, sector, ['Ana Cliente'])
+  await receive(baseURL!, sector.id, closing.clients[0].name, closing.clients[0].phone)
+  await assignAndClose(baseURL!, sector.id, supervisor, closing)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/dashboard')
+  await expect(ringGraph(page).getByRole('img')).toBeVisible()
+
+  for (const option of [
+    { label: 'Atendente', name: /^supervisor /, clear: 'Todos os atendentes' },
+    { label: 'Módulo', name: 'Folha', clear: 'Todos os módulos' },
+    { label: 'Canal', name: 'Avulso', clear: 'Todos os canais' },
+  ]) {
+    await choose(page, option.label, option.name)
+    await expect(ringGraph(page).getByText(notApplicable)).toBeVisible()
+    await expect(volumeGraph(page).getByText(notApplicable)).toBeVisible()
+    await expect(ringGraph(page).getByRole('img')).toHaveCount(0)
+    await expect(volumeGraph(page).getByRole('img')).toHaveCount(0)
+    await choose(page, option.label, option.clear)
+    await expect(ringGraph(page).getByRole('img')).toBeVisible()
+  }
+})
+
+test('período sem chamado mostra o aviso de vazio no lugar dos gráficos', async ({
+  page,
+  baseURL,
+}) => {
+  const { supervisor } = await seedSector(baseURL!)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/dashboard?from=2026-01-01&to=2026-01-31')
+  await expect(
+    ringGraph(page).getByText(
+      'Nenhum atendimento encerrado ou não finalizado no período. O anel aparece quando houver movimento.',
+    ),
+  ).toBeVisible()
+  await expect(
+    volumeGraph(page).getByText(
+      'Nenhum chamado no período. O gráfico aparece quando houver movimento.',
+    ),
+  ).toBeVisible()
+  await expect(ringGraph(page).getByRole('img')).toHaveCount(0)
+  await expect(volumeGraph(page).getByRole('img')).toHaveCount(0)
+})
+
+test('com mais de 8 atendentes, o anel mostra os 8 e "Outros", e a tabela lista todos', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.slow()
+  const { sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const clientNames = Array.from({ length: 9 }, (_, index) => `Cliente ${index} ${id}`)
+  const closing = await closingDirectory(baseURL!, sector, clientNames)
+  const names: string[] = []
+  for (let index = 0; index < 9; index++) {
+    const agent = await addAgent(baseURL!, sector.id)
+    const client = closing.clients[index]
+    await receive(baseURL!, sector.id, client.name, client.phone)
+    await closeContact(baseURL!, sector.id, agent.email, client.name, closing)
+    names.push(agent.name)
+  }
+  const sorted = [...names].sort((left, right) =>
+    left.toLowerCase() < right.toLowerCase() ? -1 : 1,
+  )
+  const others = sorted[8]
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/dashboard')
+  await choose(page, 'Setor', sector.name)
+  await expect(page).toHaveURL(new RegExp(`sectorId=${sector.id}`))
+  const table = page.getByRole('region', { name: 'Por atendente', exact: true })
+  await expect(table.getByRole('row')).toHaveCount(12)
+  await expect(ringGraph(page).getByRole('listitem')).toHaveCount(9)
+  await expect(ringSlice(page, 'Outros')).toContainText('1')
+  await expect(ringGraph(page)).toContainText(
+    `Outros: os atendentes fora dos 8 que mais encerraram (${others}).`,
+  )
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await context.addInitScript(() => localStorage.setItem('text-size', 'larger'))
+  const phone = await context.newPage()
+  await signIn(phone, admin.email, admin.password)
+  await phone.goto(`/dashboard?sectorId=${sector.id}`)
+  await expect(ringGraph(phone).getByRole('listitem')).toHaveCount(9)
+  await expect(ringSlice(phone, 'Outros')).toBeVisible()
+  const overflow = await phone.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+  await context.close()
+})
+
+test('dois atendentes com o mesmo nome aparecem com o setor na legenda do anel', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor, agent } = await seedSector(baseURL!)
+  const closing = await closingDirectory(baseURL!, sector, ['Ana Cliente', 'Bia Cliente'])
+  const name = nameOf(agent)
+  const duplicate = `duplicado.${unique().id}@e2e.test`
+  const api = await adminApi(baseURL!)
+  const created = await api.post('/api/users', {
+    data: {
+      name,
+      nickname: `apelido${unique().id}`,
+      email: duplicate,
+      role: 'agent',
+      sectorId: sector.id,
+      password: userPassword,
+    },
+  })
+  expect(created.ok(), await created.text()).toBeTruthy()
+  await api.dispose()
+
+  await receive(baseURL!, sector.id, closing.clients[0].name, closing.clients[0].phone)
+  await closeContact(baseURL!, sector.id, agent, closing.clients[0].name, closing)
+  await receive(baseURL!, sector.id, closing.clients[1].name, closing.clients[1].phone)
+  await closeContact(baseURL!, sector.id, duplicate, closing.clients[1].name, closing)
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/dashboard')
+  const label = `${name} · ${sector.name}`
+  await expect(ringGraph(page).getByRole('listitem').filter({ hasText: label })).toHaveCount(2)
 })

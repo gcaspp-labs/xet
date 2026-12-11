@@ -803,7 +803,7 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   page,
   baseURL,
 }) => {
-  const { ticketId, agent, supervisor } = await seedClosedTicket(baseURL!)
+  const { ticketId, agent, otherAgent, supervisor } = await seedClosedTicket(baseURL!)
 
   await signIn(page, admin.email, admin.password)
   const batch = await page.request.post('/api/legacy-launch/batch', { data: { since: today() } })
@@ -836,6 +836,13 @@ test('a ficha mostra a situação do lançamento e o Tentar de novo do superviso
   await expect(ficha).toBeVisible()
   await expect(ficha.getByRole('status', { name: 'Lançamento no 4R' })).toHaveCount(0)
 
+  const closerRetry = await page.request.post(`/api/legacy-launch/${ticketId}/retry`)
+  expect(closerRetry.status()).toBe(409)
+  expect(await closerRetry.json()).toEqual({
+    error: 'O lançamento não está com erro ou já está sendo tentado.',
+  })
+  await clearSession(page)
+  await signIn(page, otherAgent, userPassword)
   expect((await page.request.post(`/api/legacy-launch/${ticketId}/retry`)).status()).toBe(403)
   const other = await seedSector(baseURL!)
   await clearSession(page)

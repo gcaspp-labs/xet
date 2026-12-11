@@ -1,5 +1,5 @@
-import { expect, request as apiRequest, test, type APIRequestContext } from '@playwright/test'
-import { seedSector, signIn, userPassword } from './fixtures'
+import { expect, request as apiRequest, type APIRequestContext } from '@playwright/test'
+import { seedSector, signIn, test, userPassword } from './fixtures'
 
 async function phone(
   request: APIRequestContext,
@@ -187,5 +187,5 @@ test('atendente não vê a conexão nem o aviso de desconexão', async ({ page, 
   await expect(page.getByRole('link', { name: 'Conexão' })).toBeHidden()
   await expect(page.getByText(/desconectado\./)).toBeHidden()
   await page.goto('/conexao')
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
 })

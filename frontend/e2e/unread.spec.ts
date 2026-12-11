@@ -20,8 +20,16 @@ function mineItem(page: Page, contactName: string) {
 }
 
 async function assume(page: Page, contactName: string) {
+  // O app marca o chamado como lido ao abri-lo. Esperar a requisição terminar evita que ela
+  // chegue depois de uma mensagem nova e engula o contador que o teste confere em seguida.
+  const read = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      /\/api\/tickets\/\d+\/read$/.test(new URL(response.url()).pathname),
+  )
   await page.getByRole('button', { name: `Assumir chamado de ${contactName}` }).click()
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await read
   return Number(new URL(page.url()).pathname.split('/').pop())
 }
 

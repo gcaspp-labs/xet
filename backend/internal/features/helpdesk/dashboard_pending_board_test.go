@@ -75,9 +75,12 @@ func TestDashboardPendingBoard(t *testing.T) {
 		if row["sector"] == nil {
 			t.Errorf("row %d: sector missing in the item: %v", i, row)
 		}
+		if row["organizationName"] != "Prefeitura A" || row["municipalityName"] != "Itu" {
+			t.Errorf("row %d: organization = %v, municipality = %v; want Prefeitura A, Itu", i, row["organizationName"], row["municipalityName"])
+		}
 	}
-	if got := d.e.Do(http.MethodGet, "/api/dashboard/pending", d.anaToken, nil).Status; got != http.StatusForbidden {
-		t.Errorf("agent: %d", got)
+	if count, tickets := board("/api/dashboard/pending", d.anaToken); count != 12 || len(tickets) != 10 {
+		t.Errorf("agent: count %d, %d tickets", count, len(tickets))
 	}
 	if got := d.e.Do(http.MethodGet, fmt.Sprintf("/api/dashboard/pending?sectorId=%d", d.rh.ID), d.supToken, nil).Status; got != http.StatusForbidden {
 		t.Errorf("supervisor of the other sector: %d", got)

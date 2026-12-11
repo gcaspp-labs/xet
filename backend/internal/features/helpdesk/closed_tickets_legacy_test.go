@@ -2,7 +2,9 @@ package helpdesk_test
 
 import (
 	"context"
+	"net/http"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,16 +23,19 @@ type legacyLaunchFixture struct {
 	launchedAt   *time.Time
 	errorKind    *string
 	errorReason  *string
+	markedBy     *int64
+	markedAt     *time.Time
 }
 
 func (e *testEnv) insertLegacyLaunch(ticketID int64, f legacyLaunchFixture) {
 	e.T.Helper()
 	if _, err := e.Pool.Exec(e.T.Context(), `
-		insert into legacy_launches (ticket_id, status, claimed_at, claim_id, legacy_number, launched_at, error_kind, error_reason)
+		insert into legacy_launches (ticket_id, status, claimed_at, claim_id, legacy_number, launched_at, error_kind, error_reason,
+		    marked_by_id, marked_at)
 		values ($1, $2::legacy_launch_status, $3::timestamptz,
 		    case when $3::timestamptz is null then null else gen_random_uuid() end,
-		    $4, $5, $6::legacy_launch_error, $7)`,
-		ticketID, f.status, f.claimedAt, f.legacyNumber, f.launchedAt, f.errorKind, f.errorReason); err != nil {
+		    $4, $5, $6::legacy_launch_error, $7, $8, $9)`,
+		ticketID, f.status, f.claimedAt, f.legacyNumber, f.launchedAt, f.errorKind, f.errorReason, f.markedBy, f.markedAt); err != nil {
 		e.T.Fatal(err)
 	}
 }
@@ -108,6 +113,12 @@ func TestClosedTicketsLegacyLaunchStateOnEachRow(t *testing.T) {
 	if failedBlock["errorReason"] != "O legado ficou fora do ar" || failedBlock["legacyNumber"] != nil || failedBlock["launchedAt"] != nil {
 		t.Errorf("failed = %v", failedBlock)
 	}
+	if failedBlock["canRetry"] != true {
+		t.Errorf("admin failed: canRetry = %v, want true", failedBlock["canRetry"])
+	}
+	if launched["canRetry"] != false {
+		t.Errorf("launched: canRetry = %v, want false", launched["canRetry"])
+	}
 	for _, protocol := range []string{"9001-000001", "9001-000002", "9001-000011", "9001-000003", "9001-000004", "9001-000012"} {
 		if block := legacyLaunchBlock(t, admin, protocol); block["legacyNumber"] != nil || block["launchedAt"] != nil || block["errorReason"] != nil {
 			t.Errorf("%s: fields = %v, want all null", protocol, block)
@@ -132,6 +143,9 @@ func TestClosedTicketsLegacyLaunchStateOnEachRow(t *testing.T) {
 		if block := legacyLaunchBlock(t, e.DoPageItems("/api/closed-tickets", c.anaToken), protocol); block["state"] != state {
 			t.Errorf("%s: attendant legacyLaunch = %v, want %s", protocol, block, state)
 		}
+	}
+	if block := legacyLaunchBlock(t, e.DoPageItems("/api/closed-tickets", c.anaToken), "9001-000010"); block["canRetry"] != true {
+		t.Errorf("attendant who closed: canRetry = %v, want true", block["canRetry"])
 	}
 	for _, protocol := range []string{"9001-000002", "9001-000003"} {
 		for _, item := range e.DoPageItems("/api/closed-tickets", c.anaToken) {
@@ -282,5 +296,105 @@ func TestClosedTicketsLegacyLaunchPageHasNoQueryPerRow(t *testing.T) {
 	}
 	if fullQueries < 2 || fullQueries > 4 {
 		t.Fatalf("a page of 20 runs %d queries, want the session and the page only", fullQueries)
+	}
+}
+
+func sortedStrings(values []string) []string {
+	out := slices.Clone(values)
+	slices.Sort(out)
+	return out
+}
+
+func TestClosedTicketsLegacyStatusFilter(t *testing.T) {
+	t.Parallel()
+	c := newClosedList(t)
+	e := c.e
+	at := time.Now().UTC().Truncate(time.Second)
+
+	e.insertLegacyLaunch(c.closedToday, legacyLaunchFixture{status: "pending"})
+	e.insertLegacyLaunch(c.closedYesterday, legacyLaunchFixture{status: "pending", claimedAt: &at})
+	e.insertLegacyLaunch(c.rhDone, legacyLaunchFixture{status: "launched", legacyNumber: ptr("4701"), launchedAt: &at})
+	e.insertClosed(closedTicket{
+		protocol: "9001-000010", closureType: "resolved", sector: c.sector.ID, contact: c.maria, organization: &c.org,
+		assignee: c.ana.ID, subject: "Licença", modules: c.modules[:1], closedAt: dayStart(t, 0).Add(4 * time.Hour),
+	})
+	e.insertClosed(closedTicket{
+		protocol: "9001-000011", closureType: "resolved", sector: c.sector.ID, contact: c.joao, organization: &c.org,
+		assignee: c.bia, subject: "Férias", modules: c.modules[:1], closedAt: dayStart(t, 0).Add(5 * time.Hour),
+	})
+	failed := e.insertClosed(closedTicket{
+		protocol: "9001-000012", closureType: "resolved", sector: c.sector.ID, contact: c.maria, organization: &c.org,
+		assignee: c.ana.ID, subject: "Ponto", modules: c.modules[:1], closedAt: dayStart(t, 0).Add(6 * time.Hour),
+	})
+	if _, err := e.Pool.Exec(t.Context(), `
+		insert into tickets (protocol, sector_id, contact_id, organization_id, assignee_id, status,
+		    arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, merged_into_ticket_id, channel)
+		values ('9001-000013', $1, $2, $3, $4, 'closed', now() - interval '2 days', now() - interval '2 days',
+		    now() - interval '2 days', $5, $5, $4, 'merged', $6, 'whatsapp')`,
+		c.sector.ID, c.maria, c.org, c.ana.ID, dayStart(t, 0).Add(7*time.Hour), c.rhNext); err != nil {
+		t.Fatal(err)
+	}
+	manual := e.insertClosed(closedTicket{
+		protocol: "9001-000014", closureType: "resolved", sector: c.sector.ID, contact: c.joao, organization: &c.org,
+		assignee: c.bia, subject: "Adicional", modules: c.modules[:1], closedAt: dayStart(t, 0).Add(8 * time.Hour),
+	})
+	e.insertLegacyLaunch(manual, legacyLaunchFixture{
+		status: "manual", legacyNumber: ptr("4754"), markedBy: &c.bia, markedAt: &at,
+	})
+	e.insertLegacyLaunch(failed, legacyLaunchFixture{
+		status: "failed", errorKind: ptr("unavailable"), errorReason: ptr("O legado ficou fora do ar"),
+	})
+
+	expectSet := func(token, query string, want ...string) {
+		t.Helper()
+		if got := sortedStrings(c.protocols(token, query)); !slices.Equal(got, sortedStrings(want)) {
+			t.Errorf("%s: protocols %v, want %v", query, got, want)
+		}
+	}
+
+	for state, want := range map[string][]string{
+		"queued":        {"9001-000001"},
+		"sending":       {"9001-000002"},
+		"launched":      {"9001-000005"},
+		"manual":        {"9001-000014"},
+		"failed":        {"9001-000012"},
+		"notSent":       {"9001-000010", "9001-000011"},
+		"notApplicable": {"9001-000003", "9001-000004", "9001-000013"},
+	} {
+		expectSet(c.adminToken, qs("legacyStatus", state), want...)
+		for _, item := range e.DoPageItems("/api/closed-tickets"+qs("legacyStatus", state), c.adminToken) {
+			block, _ := item["legacyLaunch"].(map[string]any)
+			if block == nil || block["state"] != state {
+				t.Errorf("%s: %v has legacyLaunch %v", state, item["protocol"], item["legacyLaunch"])
+			}
+		}
+	}
+
+	_, resp := e.DoPage("/api/closed-tickets"+qs("legacyStatus", "failed,notSent"), c.adminToken)
+	if resp.Body["total"] != float64(3) {
+		t.Errorf("total = %v, want 3", resp.Body["total"])
+	}
+	expectSet(c.adminToken, "?legacyStatus=failed&legacyStatus=notSent", "9001-000012", "9001-000010", "9001-000011")
+	expectSet(c.adminToken, qs("legacyStatus", "failed,notSent,launched"), "9001-000012", "9001-000010", "9001-000011", "9001-000005")
+	expectSet(c.adminToken, "", "9001-000014", "9001-000013", "9001-000012", "9001-000011", "9001-000010",
+		"9001-000005", "9001-000004", "9001-000003", "9001-000002", "9001-000001")
+	expectSet(c.adminToken, qs("legacyStatus", ""), "9001-000014", "9001-000013", "9001-000012", "9001-000011",
+		"9001-000010", "9001-000005", "9001-000004", "9001-000003", "9001-000002", "9001-000001")
+
+	expectSet(c.supToken, qs("legacyStatus", "failed,notSent"), "9001-000012", "9001-000010", "9001-000011")
+	expectSet(c.supToken, qs("legacyStatus", "launched"))
+	expectSet(c.supToken, qs("legacyStatus", "notApplicable", "subject", "licen"))
+
+	expectSet(c.anaToken, qs("legacyStatus", "failed"), "9001-000012")
+	expectSet(c.anaToken, qs("legacyStatus", "sending"))
+	expectSet(c.anaToken, qs("legacyStatus", "manual"))
+	expectSet(c.anaToken, qs("legacyStatus", "notApplicable"), "9001-000004", "9001-000013")
+	expectSet(c.biaToken, qs("legacyStatus", "manual"), "9001-000014")
+	expectSet(c.biaToken, qs("legacyStatus", "notSent"), "9001-000011")
+	expectSet(c.biaToken, qs("legacyStatus", "failed"))
+
+	for _, token := range []string{c.adminToken, c.supToken, c.anaToken} {
+		c.refuse(token, qs("legacyStatus", "erro"), http.StatusBadRequest)
+		c.refuse(token, qs("legacyStatus", "failed,erro"), http.StatusBadRequest)
 	}
 }

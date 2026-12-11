@@ -33,17 +33,7 @@ from (
     select
         t.created_by_id,
         coalesce(t.created_by_id, ticket_first_assignment(t.id)) as started_by,
-        t.previous_ticket_id is not null or (t.created_by_id is null
-            and coalesce(
-                (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
-                (select m.origin
-                 from audit_logs a
-                 cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
-                 join messages m on m.id = mid.id::bigint
-                 where a.ticket_id = t.id and a.action = 'ticket_merged'
-                 order by m.id
-                 limit 1)
-            ) is distinct from 'phone') as came_in
+        ticket_came_in(t.id) as came_in
     from tickets t
     where t.arrived_at >= $2::timestamptz and t.arrived_at < $3::timestamptz
       and t.channel <> 'phone'
@@ -325,6 +315,159 @@ func (q *Queries) DashboardModuleInSector(ctx context.Context, arg DashboardModu
 	return exists, err
 }
 
+const dashboardUnfinished = `-- name: DashboardUnfinished :one
+select count(*)::bigint as unfinished
+from tickets t
+where t.arrived_at >= $1::timestamptz and t.arrived_at < $2::timestamptz
+  and t.status in ('queued', 'in_progress', 'pending')
+  and ($3::bigint is null or t.sector_id = $3)
+  and ($4::bigint is null or t.organization_id = $4)
+`
+
+type DashboardUnfinishedParams struct {
+	PeriodStart    time.Time
+	PeriodEnd      time.Time
+	SectorID       *int64
+	OrganizationID *int64
+}
+
+func (q *Queries) DashboardUnfinished(ctx context.Context, arg DashboardUnfinishedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, dashboardUnfinished,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.SectorID,
+		arg.OrganizationID,
+	)
+	var unfinished int64
+	err := row.Scan(&unfinished)
+	return unfinished, err
+}
+
+const dashboardVolumeArrivals = `-- name: DashboardVolumeArrivals :many
+select
+    (date_trunc($2::text, a.arrived_at at time zone $1::text)
+        at time zone $1::text)::timestamptz as bucket,
+    count(*) filter (where a.came_in)::bigint as arrived,
+    count(*) filter (where not a.came_in)::bigint as started
+from (
+    select
+        t.arrived_at,
+        ticket_came_in(t.id) as came_in
+    from tickets t
+    where t.arrived_at >= $3::timestamptz and t.arrived_at < $4::timestamptz
+      and t.channel <> 'phone'
+      and ($5::bigint is null or t.sector_id = $5)
+      and ($6::bigint is null or t.organization_id = $6)
+) a
+group by bucket
+order by bucket
+`
+
+type DashboardVolumeArrivalsParams struct {
+	Zone           string
+	Unit           string
+	PeriodStart    time.Time
+	PeriodEnd      time.Time
+	SectorID       *int64
+	OrganizationID *int64
+}
+
+type DashboardVolumeArrivalsRow struct {
+	Bucket  time.Time
+	Arrived int64
+	Started int64
+}
+
+func (q *Queries) DashboardVolumeArrivals(ctx context.Context, arg DashboardVolumeArrivalsParams) ([]DashboardVolumeArrivalsRow, error) {
+	rows, err := q.db.Query(ctx, dashboardVolumeArrivals,
+		arg.Zone,
+		arg.Unit,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.SectorID,
+		arg.OrganizationID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DashboardVolumeArrivalsRow
+	for rows.Next() {
+		var i DashboardVolumeArrivalsRow
+		if err := rows.Scan(&i.Bucket, &i.Arrived, &i.Started); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dashboardVolumeClosures = `-- name: DashboardVolumeClosures :many
+select
+    (date_trunc($2::text, t.closed_at at time zone $1::text)
+        at time zone $1::text)::timestamptz as bucket,
+    count(*) filter (where t.closure_type = 'resolved')::bigint as resolved,
+    count(*) filter (where t.closure_type = 'transferred')::bigint as transferred,
+    count(*) filter (where t.closure_type = 'cancelled')::bigint as cancelled
+from tickets t
+where t.status = 'closed' and t.closed_at >= $3::timestamptz and t.closed_at < $4::timestamptz
+  and ($5::bigint is null or t.sector_id = $5)
+  and ($6::bigint is null or t.organization_id = $6)
+group by bucket
+order by bucket
+`
+
+type DashboardVolumeClosuresParams struct {
+	Zone           string
+	Unit           string
+	PeriodStart    time.Time
+	PeriodEnd      time.Time
+	SectorID       *int64
+	OrganizationID *int64
+}
+
+type DashboardVolumeClosuresRow struct {
+	Bucket      time.Time
+	Resolved    int64
+	Transferred int64
+	Cancelled   int64
+}
+
+func (q *Queries) DashboardVolumeClosures(ctx context.Context, arg DashboardVolumeClosuresParams) ([]DashboardVolumeClosuresRow, error) {
+	rows, err := q.db.Query(ctx, dashboardVolumeClosures,
+		arg.Zone,
+		arg.Unit,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.SectorID,
+		arg.OrganizationID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DashboardVolumeClosuresRow
+	for rows.Next() {
+		var i DashboardVolumeClosuresRow
+		if err := rows.Scan(
+			&i.Bucket,
+			&i.Resolved,
+			&i.Transferred,
+			&i.Cancelled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dashboardWait = `-- name: DashboardWait :one
 select
     count(*) as waited,
@@ -332,17 +475,7 @@ select
 from tickets t
 where t.assigned_at >= $1::timestamptz and t.assigned_at < $2::timestamptz
   and t.channel <> 'phone'
-  and (t.previous_ticket_id is not null or (t.created_by_id is null
-      and coalesce(
-          (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
-          (select m.origin
-           from audit_logs a
-           cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
-           join messages m on m.id = mid.id::bigint
-           where a.ticket_id = t.id and a.action = 'ticket_merged'
-           order by m.id
-           limit 1)
-      ) is distinct from 'phone'))
+  and ticket_came_in(t.id)
   and ($3::bigint is null or t.sector_id = $3)
   and ($4::bigint is null or t.organization_id = $4)
 `
@@ -415,10 +548,13 @@ const listDashboardPendingTickets = `-- name: ListDashboardPendingTickets :many
 select
     t.id, t.protocol, t.pending_reason, t.pending_at,
     t.contact_id, c.name as contact_name,
+    o.name as organization_name, m.name as municipality_name,
     t.sector_id, s.name as sector_name
 from tickets t
 join contacts c on c.id = t.contact_id
 join sectors s on s.id = t.sector_id
+left join organizations o on o.id = t.organization_id
+left join municipalities m on m.id = o.municipality_id
 where t.status = 'pending'
   and ($1::bigint is null or t.sector_id = $1)
 order by t.pending_at, t.id
@@ -426,14 +562,16 @@ limit 10
 `
 
 type ListDashboardPendingTicketsRow struct {
-	ID            int64
-	Protocol      string
-	PendingReason *string
-	PendingAt     *time.Time
-	ContactID     int64
-	ContactName   string
-	SectorID      int64
-	SectorName    string
+	ID               int64
+	Protocol         string
+	PendingReason    *string
+	PendingAt        *time.Time
+	ContactID        int64
+	ContactName      string
+	OrganizationName *string
+	MunicipalityName *string
+	SectorID         int64
+	SectorName       string
 }
 
 func (q *Queries) ListDashboardPendingTickets(ctx context.Context, sectorID *int64) ([]ListDashboardPendingTicketsRow, error) {
@@ -452,6 +590,8 @@ func (q *Queries) ListDashboardPendingTickets(ctx context.Context, sectorID *int
 			&i.PendingAt,
 			&i.ContactID,
 			&i.ContactName,
+			&i.OrganizationName,
+			&i.MunicipalityName,
 			&i.SectorID,
 			&i.SectorName,
 		); err != nil {

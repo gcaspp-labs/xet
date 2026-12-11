@@ -21,23 +21,28 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
+cross join lateral ticket_legacy_state(
+    t.id, $2::boolean, $3::bigint, $4::bigint
+) ls
 where t.status = 'closed'
-  and ($2::bigint is null or t.sector_id = $2)
-  and ($3::bigint is null or t.assignee_id = $3)
-  and ($4::ticket_channel is null or t.channel = $4)
-  and ($5::text is null
+  and ($5::bigint is null or t.sector_id = $5)
+  and ($6::bigint is null or t.assignee_id = $6)
+  and ($7::ticket_channel is null or t.channel = $7)
+  and ($8::text is null
       or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
           where tm.ticket_id = t.id
-            and strpos(lower(unaccent(md.name)), lower(unaccent($5::text))) > 0))
-  and ($6::timestamptz is null or t.closed_at >= $6::timestamptz)
-  and ($7::timestamptz is null or t.closed_at < $7::timestamptz)
-  and ($8::text is null
-      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($8::text))) > 0)
-  and ($9::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($9::text))) > 0
-      or strpos(lower(unaccent(c.name)), lower(unaccent($9::text))) > 0
-      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($9::text))) > 0
-      or ($10::text is not null and strpos(coalesce(c.phone, ''), $10::text) > 0)
+            and strpos(lower(unaccent(md.name)), lower(unaccent($8::text))) > 0))
+  and ($9::timestamptz is null or t.closed_at >= $9::timestamptz)
+  and ($10::timestamptz is null or t.closed_at < $10::timestamptz)
+  and ($11::text is null
+      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($11::text))) > 0)
+  and ($12::text[] is null
+      or (ls.visible and ls.state = any($12::text[])))
+  and ($13::text is null
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent($13::text))) > 0
+      or strpos(lower(unaccent(c.name)), lower(unaccent($13::text))) > 0
+      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($13::text))) > 0
+      or ($14::text is not null and strpos(coalesce(c.phone, ''), $14::text) > 0)
       or (q.term is not null
           and (immutable_unaccent(t.subject) ilike q.term
             or immutable_unaccent(t.resolution) ilike q.term
@@ -52,6 +57,9 @@ where t.status = 'closed'
 
 type CountClosedTicketsPageParams struct {
 	ContentPattern *string
+	LegacySeesAll  bool
+	LegacySectorID *int64
+	LegacyActorID  int64
 	SectorID       *int64
 	AssigneeID     *int64
 	Channel        NullTicketChannel
@@ -59,6 +67,7 @@ type CountClosedTicketsPageParams struct {
 	ClosedFrom     *time.Time
 	ClosedUntil    *time.Time
 	Subject        *string
+	LegacyStatus   []string
 	Search         *string
 	SearchDigits   *string
 }
@@ -66,6 +75,9 @@ type CountClosedTicketsPageParams struct {
 func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTicketsPageParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countClosedTicketsPage,
 		arg.ContentPattern,
+		arg.LegacySeesAll,
+		arg.LegacySectorID,
+		arg.LegacyActorID,
 		arg.SectorID,
 		arg.AssigneeID,
 		arg.Channel,
@@ -73,6 +85,7 @@ func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTic
 		arg.ClosedFrom,
 		arg.ClosedUntil,
 		arg.Subject,
+		arg.LegacyStatus,
 		arg.Search,
 		arg.SearchDigits,
 	)
@@ -130,6 +143,8 @@ select
     l.status as legacy_status, l.claimed_at as legacy_claimed_at,
     l.legacy_number as legacy_number, l.launched_at as legacy_launched_at, l.error_reason as legacy_error_reason,
     l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name,
+    listed.legacy_state,
+    listed.legacy_visible,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names,
     case
@@ -151,6 +166,8 @@ select
 from (
     select
         t.id,
+        coalesce(ls.state, '') as legacy_state,
+        coalesce(ls.visible, false) as legacy_visible,
         row_number() over (
             order by
                 case when $1::text = 'protocol' and $2::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
@@ -178,23 +195,28 @@ from (
     join contacts c on c.id = t.contact_id
     left join organizations o on o.id = t.organization_id
     left join users u on u.id = t.assignee_id
+    cross join lateral ticket_legacy_state(
+        t.id, $4::boolean, $5::bigint, $6::bigint
+    ) ls
     where t.status = 'closed'
-      and ($4::bigint is null or t.sector_id = $4)
-      and ($5::bigint is null or t.assignee_id = $5)
-      and ($6::ticket_channel is null or t.channel = $6)
-      and ($7::text is null
+      and ($7::bigint is null or t.sector_id = $7)
+      and ($8::bigint is null or t.assignee_id = $8)
+      and ($9::ticket_channel is null or t.channel = $9)
+      and ($10::text is null
           or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
               where tm.ticket_id = t.id
-                and strpos(lower(unaccent(md.name)), lower(unaccent($7::text))) > 0))
-      and ($8::timestamptz is null or t.closed_at >= $8::timestamptz)
-      and ($9::timestamptz is null or t.closed_at < $9::timestamptz)
-      and ($10::text is null
-          or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($10::text))) > 0)
-      and ($11::text is null
-          or strpos(lower(unaccent(t.protocol)), lower(unaccent($11::text))) > 0
-          or strpos(lower(unaccent(c.name)), lower(unaccent($11::text))) > 0
-          or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($11::text))) > 0
-          or ($12::text is not null and strpos(coalesce(c.phone, ''), $12::text) > 0)
+                and strpos(lower(unaccent(md.name)), lower(unaccent($10::text))) > 0))
+      and ($11::timestamptz is null or t.closed_at >= $11::timestamptz)
+      and ($12::timestamptz is null or t.closed_at < $12::timestamptz)
+      and ($13::text is null
+          or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent($13::text))) > 0)
+      and ($14::text[] is null
+          or (ls.visible and ls.state = any($14::text[])))
+      and ($15::text is null
+          or strpos(lower(unaccent(t.protocol)), lower(unaccent($15::text))) > 0
+          or strpos(lower(unaccent(c.name)), lower(unaccent($15::text))) > 0
+          or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($15::text))) > 0
+          or ($16::text is not null and strpos(coalesce(c.phone, ''), $16::text) > 0)
           or (q.term is not null
               and (immutable_unaccent(t.subject) ilike q.term
                 or immutable_unaccent(t.resolution) ilike q.term
@@ -206,7 +228,7 @@ from (
                     where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
                       and immutable_unaccent(mt.text) ilike q.term))))
     order by page_order
-    limit 20 offset $13
+    limit 20 offset $17
 ) listed
 join tickets t on t.id = listed.id
 cross join lateral (select immutable_unaccent($3::text) as term) q
@@ -246,6 +268,9 @@ type ListClosedTicketsPageParams struct {
 	Sort           string
 	Direction      string
 	ContentPattern *string
+	LegacySeesAll  bool
+	LegacySectorID *int64
+	LegacyActorID  int64
 	SectorID       *int64
 	AssigneeID     *int64
 	Channel        NullTicketChannel
@@ -253,6 +278,7 @@ type ListClosedTicketsPageParams struct {
 	ClosedFrom     *time.Time
 	ClosedUntil    *time.Time
 	Subject        *string
+	LegacyStatus   []string
 	Search         *string
 	SearchDigits   *string
 	PageOffset     int32
@@ -290,6 +316,8 @@ type ListClosedTicketsPageRow struct {
 	LegacyMarkedByID       *int64
 	LegacyMarkedAt         *time.Time
 	LegacyMarkedByName     *string
+	LegacyState            string
+	LegacyVisible          bool
 	ModuleNames            []string
 	MatchField             string
 	MatchText              string
@@ -300,6 +328,9 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 		arg.Sort,
 		arg.Direction,
 		arg.ContentPattern,
+		arg.LegacySeesAll,
+		arg.LegacySectorID,
+		arg.LegacyActorID,
 		arg.SectorID,
 		arg.AssigneeID,
 		arg.Channel,
@@ -307,6 +338,7 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 		arg.ClosedFrom,
 		arg.ClosedUntil,
 		arg.Subject,
+		arg.LegacyStatus,
 		arg.Search,
 		arg.SearchDigits,
 		arg.PageOffset,
@@ -350,6 +382,8 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 			&i.LegacyMarkedByID,
 			&i.LegacyMarkedAt,
 			&i.LegacyMarkedByName,
+			&i.LegacyState,
+			&i.LegacyVisible,
 			&i.ModuleNames,
 			&i.MatchField,
 			&i.MatchText,

@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { admin, login, seedClosedTicket, seedSector, signIn, userPassword } from './fixtures'
+import { expect, type Page } from '@playwright/test'
+import { admin, login, seedClosedTicket, seedSector, signIn, test, userPassword } from './fixtures'
 
 const sidebar = '[data-slot=sidebar-inner]'
 
@@ -112,6 +112,7 @@ test('atendente vê só os itens do seu papel, sem Usuários em Configurações'
   await expect
     .poll(() => menuGroups(page))
     .toEqual([
+      [undefined, 'Dashboard'],
       ['Helpdesk', 'Atendimentos', 'Chamados', 'Contatos'],
       ['Cadastro', 'Órgãos'],
     ])

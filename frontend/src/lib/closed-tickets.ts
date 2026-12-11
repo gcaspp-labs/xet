@@ -16,6 +16,16 @@ type Ref = { id: number; name: string }
 export type LegacyLaunchRowState =
   'notSent' | 'queued' | 'sending' | 'launched' | 'manual' | 'failed' | 'notApplicable'
 
+export const legacyLaunchRowStates: LegacyLaunchRowState[] = [
+  'notSent',
+  'queued',
+  'sending',
+  'launched',
+  'manual',
+  'failed',
+  'notApplicable',
+]
+
 export type ClosedTicketLegacyLaunch = {
   state: LegacyLaunchRowState
   legacyNumber: string | null
@@ -23,6 +33,7 @@ export type ClosedTicketLegacyLaunch = {
   errorReason: string | null
   markedBy: { id: number; name: string } | null
   markedAt: string | null
+  canRetry: boolean
 }
 
 export type ClosedTicket = {
@@ -100,6 +111,16 @@ export function useClosedTicketsFilter() {
   const module = hasSector ? (params.get('modulo') ?? '') : ''
   const query = params.get('busca') ?? ''
   const subject = params.get('assunto') ?? ''
+  const legacyStatusParam = params.get('status-legado') ?? ''
+  const legacyStatus = useMemo(
+    () =>
+      legacyStatusParam
+        .split(',')
+        .filter((state): state is LegacyLaunchRowState =>
+          legacyLaunchRowStates.includes(state as LegacyLaunchRowState),
+        ),
+    [legacyStatusParam],
+  )
 
   const canalParam = params.get('canal') ?? ''
   const channel =
@@ -144,8 +165,11 @@ export function useClosedTicketsFilter() {
     if (subject.trim()) {
       next.set('subject', subject.trim())
     }
+    if (legacyStatus.length > 0) {
+      next.set('legacyStatus', legacyStatus.join(','))
+    }
     return next
-  }, [query, period, from, to, sectorId, channel, assigneeId, module, subject])
+  }, [query, period, from, to, sectorId, channel, assigneeId, module, subject, legacyStatus])
 
   return {
     isAdmin,
@@ -155,6 +179,7 @@ export function useClosedTicketsFilter() {
     module,
     query,
     subject,
+    legacyStatus,
     channel,
     period,
     from,
@@ -164,6 +189,14 @@ export function useClosedTicketsFilter() {
     setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
     setSubject: (value: string) =>
       update({ assunto: value === '' ? null : value, pagina: null }, true),
+    setLegacyStatus: (states: LegacyLaunchRowState[]) =>
+      update({
+        'status-legado':
+          states.length === 0
+            ? null
+            : legacyLaunchRowStates.filter((state) => states.includes(state)).join(','),
+        pagina: null,
+      }),
     setSector: (value: number | undefined) =>
       update({
         setor: value === undefined ? null : String(value),

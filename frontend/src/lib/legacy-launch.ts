@@ -6,8 +6,21 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { closedTicketsKey } from '@/lib/closed-tickets'
+import { closedTicketsKey, type LegacyLaunchRowState } from '@/lib/closed-tickets'
 import { ticketKey } from '@/lib/conversation'
+
+export const legacyLaunchStateMeta: Record<
+  LegacyLaunchRowState,
+  { label: string; tone: 'neutral' | 'warning' | 'success' | 'danger' }
+> = {
+  notSent: { label: 'Não enviado', tone: 'neutral' },
+  queued: { label: 'Na fila', tone: 'neutral' },
+  sending: { label: 'Enviando', tone: 'warning' },
+  launched: { label: 'Lançado', tone: 'success' },
+  manual: { label: 'Lançado manualmente', tone: 'success' },
+  failed: { label: 'Erro', tone: 'danger' },
+  notApplicable: { label: 'Não se aplica', tone: 'neutral' },
+}
 
 export type LegacyLaunchError = {
   ticketId: number
@@ -48,6 +61,18 @@ export type LegacyLaunchFilterUser = { id: number; name: string; active: boolean
 const legacyLaunchKey = ['legacy-launch']
 
 const statusKey = [...legacyLaunchKey, 'status']
+
+const failedCountKey = [...legacyLaunchKey, 'failed-count']
+
+export function useLegacyFailedCount(enabled: boolean) {
+  return useQuery({
+    queryKey: failedCountKey,
+    queryFn: () => api<{ failed: number }>('/legacy-launch/failed-count'),
+    enabled,
+    retry: false,
+    refetchInterval: 30_000,
+  })
+}
 
 // withUser appends the optional filter by who closed the ticket, the one the
 // server applies on top of the profile scope.

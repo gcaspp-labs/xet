@@ -9,6 +9,9 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
+cross join lateral ticket_legacy_state(
+    t.id, sqlc.arg(legacy_sees_all)::boolean, sqlc.narg(legacy_sector_id)::bigint, sqlc.arg(legacy_actor_id)::bigint
+) ls
 where t.status = 'closed'
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
   and (sqlc.narg(assignee_id)::bigint is null or t.assignee_id = sqlc.narg(assignee_id))
@@ -21,6 +24,8 @@ where t.status = 'closed'
   and (sqlc.narg(closed_until)::timestamptz is null or t.closed_at < sqlc.narg(closed_until)::timestamptz)
   and (sqlc.narg(subject)::text is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(subject)::text))) > 0)
+  and (sqlc.narg(legacy_status)::text[] is null
+      or (ls.visible and ls.state = any(sqlc.narg(legacy_status)::text[])))
   and (sqlc.narg(search)::text is null
       or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(search)::text))) > 0
       or strpos(lower(unaccent(c.name)), lower(unaccent(sqlc.narg(search)::text))) > 0
@@ -50,6 +55,8 @@ select
     l.status as legacy_status, l.claimed_at as legacy_claimed_at,
     l.legacy_number as legacy_number, l.launched_at as legacy_launched_at, l.error_reason as legacy_error_reason,
     l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name,
+    listed.legacy_state,
+    listed.legacy_visible,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id where tm.ticket_id = t.id), '{}')::text[] as module_names,
     case
@@ -71,6 +78,8 @@ select
 from (
     select
         t.id,
+        coalesce(ls.state, '') as legacy_state,
+        coalesce(ls.visible, false) as legacy_visible,
         row_number() over (
             order by
                 case when @sort::text = 'protocol' and @direction::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
@@ -98,6 +107,9 @@ from (
     join contacts c on c.id = t.contact_id
     left join organizations o on o.id = t.organization_id
     left join users u on u.id = t.assignee_id
+    cross join lateral ticket_legacy_state(
+        t.id, sqlc.arg(legacy_sees_all)::boolean, sqlc.narg(legacy_sector_id)::bigint, sqlc.arg(legacy_actor_id)::bigint
+    ) ls
     where t.status = 'closed'
       and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
       and (sqlc.narg(assignee_id)::bigint is null or t.assignee_id = sqlc.narg(assignee_id))
@@ -110,6 +122,8 @@ from (
       and (sqlc.narg(closed_until)::timestamptz is null or t.closed_at < sqlc.narg(closed_until)::timestamptz)
       and (sqlc.narg(subject)::text is null
           or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(subject)::text))) > 0)
+      and (sqlc.narg(legacy_status)::text[] is null
+          or (ls.visible and ls.state = any(sqlc.narg(legacy_status)::text[])))
       and (sqlc.narg(search)::text is null
           or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(search)::text))) > 0
           or strpos(lower(unaccent(c.name)), lower(unaccent(sqlc.narg(search)::text))) > 0

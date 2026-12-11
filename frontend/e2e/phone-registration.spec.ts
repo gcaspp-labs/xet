@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { format } from 'date-fns'
 import {
   admin,
@@ -11,6 +11,7 @@ import {
   signIn,
   unique,
   userPassword,
+  test,
 } from './fixtures'
 
 type Organization = { id: number; name: string; municipality: { name: string } }

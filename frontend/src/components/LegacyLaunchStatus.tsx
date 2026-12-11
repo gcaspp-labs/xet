@@ -10,22 +10,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
-import type { ClosedTicketLegacyLaunch, LegacyLaunchRowState } from '@/lib/closed-tickets'
-import { useEnqueueLegacyLaunch, useRetryLegacyLaunch } from '@/lib/legacy-launch'
+import type { ClosedTicketLegacyLaunch } from '@/lib/closed-tickets'
+import {
+  legacyLaunchStateMeta,
+  useEnqueueLegacyLaunch,
+  useRetryLegacyLaunch,
+} from '@/lib/legacy-launch'
 import { cn } from '@/lib/utils'
-
-const stateMeta: Record<
-  LegacyLaunchRowState,
-  { label: string; tone: 'neutral' | 'warning' | 'success' | 'danger' }
-> = {
-  notSent: { label: 'Não enviado', tone: 'neutral' },
-  queued: { label: 'Na fila', tone: 'neutral' },
-  sending: { label: 'Enviando', tone: 'warning' },
-  launched: { label: 'Lançado', tone: 'success' },
-  manual: { label: 'Lançado manualmente', tone: 'success' },
-  failed: { label: 'Erro', tone: 'danger' },
-  notApplicable: { label: 'Não se aplica', tone: 'neutral' },
-}
 
 const dateFormat = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
@@ -119,7 +110,7 @@ export function LegacyLaunchStatus({
   const [dialog, setDialog] = useState<'mark' | 'undo' | null>(null)
   const cell = useRef<HTMLDivElement>(null)
   const reasonId = useId()
-  const meta = stateMeta[launch.state]
+  const meta = legacyLaunchStateMeta[launch.state]
   const failed = launch.state === 'failed'
   const manual = launch.state === 'manual'
   const reason = launch.errorReason ?? 'O lançamento falhou. Tente de novo.'
@@ -252,7 +243,7 @@ export function LegacyLaunchStatus({
           </Button>
         )}
 
-        {failed && canManage && (
+        {failed && launch.canRetry && (
           <Button
             size="sm"
             variant="outline"

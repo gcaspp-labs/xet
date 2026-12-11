@@ -12,8 +12,8 @@ await journey('edit-delete-messages-chamados', async (t) => {
     phone.receive(maria, 'Preciso do boleto de setembro'),
   )
 
-  const page = await t.signIn(agent)
-  const second = await t.signIn(agent)
+  const page = await t.openChamados(await t.signIn(agent))
+  const second = await t.openChamados(await t.signIn(agent))
   const conversation = conversationOf(page)
   const composer = page.getByRole('textbox', { name: 'Mensagem', exact: true })
   const sent = conversation.getByRole('listitem', { name: 'Mensagem enviada' })

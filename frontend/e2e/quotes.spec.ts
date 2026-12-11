@@ -1,11 +1,14 @@
+import { expect, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test'
 import {
-  expect,
-  request as apiRequest,
+  admin,
+  json,
+  queuedTicketId,
+  seedSector,
+  signIn,
   test,
-  type APIRequestContext,
-  type Page,
-} from '@playwright/test'
-import { admin, json, queuedTicketId, seedSector, signIn, unique, userPassword } from './fixtures'
+  unique,
+  userPassword,
+} from './fixtures'
 
 type Quote = { messageId: number | null; type: string | null; text: string | null }
 type ApiMessage = { id: number; body: string | null; quote: Quote | null }

@@ -1,5 +1,15 @@
-import { expect, request as apiRequest, test, type Page } from '@playwright/test'
-import { admin, adminApi, json, login, seedSector, signIn, unique, userPassword } from './fixtures'
+import { expect, request as apiRequest, type Page } from '@playwright/test'
+import {
+  admin,
+  adminApi,
+  json,
+  login,
+  seedSector,
+  signIn,
+  test,
+  unique,
+  userPassword,
+} from './fixtures'
 
 async function chooseOption(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click()
@@ -39,7 +49,7 @@ test('administrador cadastra a Contabilidade e seus usuários', async ({ page, b
       name: `Atendente ${id}`,
       email: `agente.${id}@e2e.test`,
       role: 'Atendente',
-      home: 'Chamados',
+      home: 'Dashboard',
     },
   ]
   for (const person of people) {
@@ -83,12 +93,13 @@ test('cadastro de setor exige o nome e recusa nome repetido', async ({ page, bas
   await expect(drawer.getByRole('alert')).toHaveText('Já existe um setor com este nome.')
 })
 
-test('administrador cadastra, troca e limpa o e-mail do setor', async ({ page }) => {
+test('administrador cadastra, troca e limpa o e-mail do setor', async ({ page, baseURL }) => {
   const { id } = unique()
   const name = `Financeiro ${id}`
   const email = `financeiro.${id}@e2e.test`
   const otherEmail = `contas.${id}@e2e.test`
 
+  await seedSector(baseURL!)
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/setores')
   await expect(page.getByRole('columnheader', { name: 'E-mail' })).toBeVisible()
@@ -319,7 +330,7 @@ test('administrador redefine a senha de um usuário', async ({ page, browser, ba
   const context = await browser.newContext()
   const agentPage = await context.newPage()
   await login(agentPage, agent, 'Nova#Senha9')
-  await expect(agentPage).toHaveURL(/\/chamados$/)
+  await expect(agentPage).toHaveURL(/\/dashboard$/)
   await context.close()
 })
 
@@ -432,7 +443,7 @@ test('atendente não acessa a administração', async ({ page, baseURL }) => {
   }
   for (const path of ['/modulos', '/admin/setores', '/admin/usuarios']) {
     await page.goto(path)
-    await expect(page).toHaveURL(/\/chamados$/)
+    await expect(page).toHaveURL(/\/dashboard$/)
   }
   // O Sistema legado passa a ser dos três perfis (spec #765).
   await page.goto('/admin/legado')

@@ -1,5 +1,8 @@
 import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
+import { useCurrentUser } from '@/lib/auth'
+import AgentDashboardPage from '@/pages/AgentDashboardPage'
+import { DashboardGraphs } from '@/components/DashboardGraphs'
 import { DashboardLists } from '@/components/DashboardLists'
 import { DashboardPending } from '@/components/DashboardPending'
 import { OrganizationPicker } from '@/components/ContactSheet'
@@ -467,7 +470,7 @@ function PeriodTable({
   )
 }
 
-export default function DashboardPage() {
+function StaffDashboard() {
   const filter = useDashboardFilter()
   const { data, error } = useDashboard(filter.search, filter.datesValid)
   const { data: sectors = [] } = useSectors()
@@ -508,17 +511,32 @@ export default function DashboardPage() {
           </div>
         </Section>
         <Section section="period" title="No período" detail={periodDetail(data?.period)}>
-          {data ? (
-            <PeriodTable
-              assignees={data.assignees}
-              numbers={data.numbers}
-              allSectors={data.sectorId === null}
+          <div className="flex flex-col gap-3">
+            <DashboardGraphs
+              search={filter.search}
+              enabled={filter.datesValid}
+              assignees={data?.assignees ?? []}
             />
-          ) : (
-            <Skeleton className="h-40 w-full" />
-          )}
+            {data ? (
+              <PeriodTable
+                assignees={data.assignees}
+                numbers={data.numbers}
+                allSectors={data.sectorId === null}
+              />
+            ) : (
+              <Skeleton className="h-40 w-full" />
+            )}
+          </div>
         </Section>
       </PageContent>
     </>
   )
+}
+
+export default function DashboardPage() {
+  const { data: user } = useCurrentUser()
+  if (user?.role === 'agent') {
+    return <AgentDashboardPage />
+  }
+  return <StaffDashboard />
 }

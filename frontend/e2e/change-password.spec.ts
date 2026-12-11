@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import {
   admin,
   clearSession,
@@ -6,6 +6,7 @@ import {
   recordToasts,
   seedSector,
   signIn,
+  test,
   userPassword,
 } from './fixtures'
 

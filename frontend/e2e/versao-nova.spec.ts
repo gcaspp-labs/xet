@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './fixtures'
 import { VERSION_CHECK_INTERVAL_MS } from '../src/lib/app-version'
 
 test.use({ serviceWorkers: 'block' })

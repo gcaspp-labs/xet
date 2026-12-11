@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { admin, login, seedSector, unique, userPassword } from './fixtures'
+import { admin, login, seedSector, test, unique, userPassword } from './fixtures'
 
 test('sem sessão, a página inicial leva ao login', async ({ page }) => {
   await page.goto('/')
@@ -155,20 +155,22 @@ for (const role of ['admin', 'supervisor', 'agent'] as const) {
     const sector = await seedSector(baseURL!)
     const email = role === 'admin' ? admin.email : sector[role]
     await login(page, email, role === 'admin' ? admin.password : userPassword)
-    const home = role === 'agent' ? '/chamados' : '/dashboard'
-    await expect(page).toHaveURL(new RegExp(`${home}$`))
+    await expect(page).toHaveURL(/\/dashboard$/)
     await page.goto('/')
-    await expect(page).toHaveURL(new RegExp(`${home}$`))
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
     await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
     await expect(page).toHaveURL(/\/atendimentos$/)
     await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
     await page.goto('/contatos')
     await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
     if (role === 'agent') {
-      await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible()
       await page.goto('/dashboard')
-      await expect(page).toHaveURL(/\/chamados$/)
+      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
       expect((await page.request.get('/api/dashboard')).status()).toBe(403)
+      expect((await page.request.get('/api/dashboard/tickets')).status()).toBe(200)
+      expect((await page.request.get('/api/dashboard/tickets?sectorId=9999')).status()).toBe(403)
     }
   })
 }

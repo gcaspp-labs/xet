@@ -17,17 +17,7 @@ from (
     select
         t.created_by_id,
         coalesce(t.created_by_id, ticket_first_assignment(t.id)) as started_by,
-        t.previous_ticket_id is not null or (t.created_by_id is null
-            and coalesce(
-                (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
-                (select m.origin
-                 from audit_logs a
-                 cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
-                 join messages m on m.id = mid.id::bigint
-                 where a.ticket_id = t.id and a.action = 'ticket_merged'
-                 order by m.id
-                 limit 1)
-            ) is distinct from 'phone') as came_in
+        ticket_came_in(t.id) as came_in
     from tickets t
     where t.arrived_at >= @period_start::timestamptz and t.arrived_at < @period_end::timestamptz
       and t.channel <> 'phone'
@@ -42,17 +32,7 @@ select
 from tickets t
 where t.assigned_at >= @period_start::timestamptz and t.assigned_at < @period_end::timestamptz
   and t.channel <> 'phone'
-  and (t.previous_ticket_id is not null or (t.created_by_id is null
-      and coalesce(
-          (select m.origin from messages m where m.ticket_id = t.id order by m.id limit 1),
-          (select m.origin
-           from audit_logs a
-           cross join lateral jsonb_array_elements_text(a.changes -> 'message_ids' -> 'to') as mid(id)
-           join messages m on m.id = mid.id::bigint
-           where a.ticket_id = t.id and a.action = 'ticket_merged'
-           order by m.id
-           limit 1)
-      ) is distinct from 'phone'))
+  and ticket_came_in(t.id)
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
   and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id));
 
@@ -179,11 +159,55 @@ where t.status = 'pending'
 select
     t.id, t.protocol, t.pending_reason, t.pending_at,
     t.contact_id, c.name as contact_name,
+    o.name as organization_name, m.name as municipality_name,
     t.sector_id, s.name as sector_name
 from tickets t
 join contacts c on c.id = t.contact_id
 join sectors s on s.id = t.sector_id
+left join organizations o on o.id = t.organization_id
+left join municipalities m on m.id = o.municipality_id
 where t.status = 'pending'
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
 order by t.pending_at, t.id
 limit 10;
+
+-- name: DashboardVolumeArrivals :many
+select
+    (date_trunc(sqlc.arg(unit)::text, a.arrived_at at time zone sqlc.arg(zone)::text)
+        at time zone sqlc.arg(zone)::text)::timestamptz as bucket,
+    count(*) filter (where a.came_in)::bigint as arrived,
+    count(*) filter (where not a.came_in)::bigint as started
+from (
+    select
+        t.arrived_at,
+        ticket_came_in(t.id) as came_in
+    from tickets t
+    where t.arrived_at >= @period_start::timestamptz and t.arrived_at < @period_end::timestamptz
+      and t.channel <> 'phone'
+      and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+      and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id))
+) a
+group by bucket
+order by bucket;
+
+-- name: DashboardVolumeClosures :many
+select
+    (date_trunc(sqlc.arg(unit)::text, t.closed_at at time zone sqlc.arg(zone)::text)
+        at time zone sqlc.arg(zone)::text)::timestamptz as bucket,
+    count(*) filter (where t.closure_type = 'resolved')::bigint as resolved,
+    count(*) filter (where t.closure_type = 'transferred')::bigint as transferred,
+    count(*) filter (where t.closure_type = 'cancelled')::bigint as cancelled
+from tickets t
+where t.status = 'closed' and t.closed_at >= @period_start::timestamptz and t.closed_at < @period_end::timestamptz
+  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id))
+group by bucket
+order by bucket;
+
+-- name: DashboardUnfinished :one
+select count(*)::bigint as unfinished
+from tickets t
+where t.arrived_at >= @period_start::timestamptz and t.arrived_at < @period_end::timestamptz
+  and t.status in ('queued', 'in_progress', 'pending')
+  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id));

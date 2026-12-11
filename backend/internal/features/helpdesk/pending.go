@@ -74,6 +74,18 @@ func (s *Service) MarkPending(ctx context.Context, actor auth.User, ticketID int
 }
 
 func (s *Service) ListPending(ctx context.Context, sectorID int64) ([]db.ListPendingTicketsRow, error) {
+	return s.listPending(ctx, &sectorID)
+}
+
+func (s *Service) ListPendingVisible(ctx context.Context, actor auth.User) ([]db.ListPendingTicketsRow, error) {
+	sectorID, ok := actor.SectorScope()
+	if !ok {
+		return []db.ListPendingTicketsRow{}, nil
+	}
+	return s.listPending(ctx, sectorID)
+}
+
+func (s *Service) listPending(ctx context.Context, sectorID *int64) ([]db.ListPendingTicketsRow, error) {
 	rows, err := s.q.ListPendingTickets(ctx, sectorID)
 	if err != nil {
 		return nil, fmt.Errorf("list pending tickets: %w", err)

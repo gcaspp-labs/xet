@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { Organization } from '@/lib/directory'
 import { positiveId } from '@/lib/paging'
+import type { TicketSummary } from '@/lib/tickets'
 
 export type DashboardNumber = { applicable: boolean; value: number | null }
 
@@ -41,6 +42,31 @@ export type Dashboard = {
 
 export type DashboardAssigneeOption = { id: number; name: string; active: boolean }
 
+export type DashboardVolumePoint = { at: string; arrived: number; left: number }
+
+export type DashboardVolume = {
+  applicable: boolean
+  unit: 'day' | 'hour'
+  points: DashboardVolumePoint[]
+}
+
+export type DashboardRingSlice = {
+  kind: 'assignee' | 'unfinished' | 'others'
+  user?: Ref
+  sector?: Ref
+  count: number
+  percent: number
+}
+
+export type DashboardRing = { applicable: boolean; total: number; slices: DashboardRingSlice[] }
+
+export type DashboardGraphs = {
+  period: { from: string; to: string }
+  sectorId: number | null
+  volume: DashboardVolume
+  ring: DashboardRing
+}
+
 export const dashboardKey = ['dashboard']
 export const dashboardAssigneesKey = (sectorId: number) => [
   'sectors',
@@ -57,12 +83,23 @@ export function useDashboard(search: string, enabled: boolean) {
   })
 }
 
+export function useDashboardGraphs(search: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...dashboardKey, 'graphs', search],
+    queryFn: () => api<DashboardGraphs>(`/dashboard/graphs?${search}`),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+}
+
 export type DashboardPendingTicket = {
   id: number
   protocol: string
   contact: { id: number; name: string }
   reason: string | null
   pendingAt: string | null
+  organizationName: string | null
+  municipalityName: string | null
   sector: Ref
 }
 
@@ -74,6 +111,20 @@ export function useDashboardPending(sectorId: number | undefined) {
     queryKey: [...dashboardKey, 'pending', search],
     queryFn: () => api<DashboardPendingBoard>(`/dashboard/pending${search}`),
     placeholderData: keepPreviousData,
+  })
+}
+
+export type DashboardLiveTicket = TicketSummary & { sector: Ref }
+
+export type DashboardLiveLists = {
+  queued: DashboardLiveTicket[]
+  inProgress: DashboardLiveTicket[]
+}
+
+export function useDashboardTickets(search: string) {
+  return useQuery({
+    queryKey: [...dashboardKey, 'tickets', search],
+    queryFn: () => api<DashboardLiveLists>(`/dashboard/tickets?${search}`),
   })
 }
 

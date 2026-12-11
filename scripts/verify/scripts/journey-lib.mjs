@@ -236,6 +236,12 @@ class Journey {
     return page
   }
 
+  async openChamados(page) {
+    await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+    await expect(page).toHaveURL(/\/chamados$/)
+    return page
+  }
+
   async closeSession(page) {
     const index = this.sessions.findIndex((session) => session.page === page)
     if (index >= 0) {
