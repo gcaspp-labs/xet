@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Role } from '@/lib/auth'
 
@@ -96,6 +96,28 @@ export const ticketsKey = (sectorId: number) => ['sectors', sectorId, 'tickets']
 export const pendingTicketsKey = (sectorId: number) => ['sectors', sectorId, 'pending-tickets']
 export const workloadKey = (sectorId: number) => ['sectors', sectorId, 'workload']
 
+export const queueTicketsKey = ['sectors', 'all', 'tickets']
+export const pendingTicketsAllKey = ['sectors', 'all', 'pending-tickets']
+
+export type SectorTicketSummary = TicketSummary & { sector: { id: number; name: string } }
+
+export const queueTicketsQuery = {
+  queryKey: queueTicketsKey,
+  queryFn: () => api<SectorTicketSummary[]>('/tickets/queue'),
+}
+
+export const pendingTicketsAllQuery = {
+  queryKey: pendingTicketsAllKey,
+  queryFn: () => api<PendingTicket[]>('/tickets/pending'),
+}
+
+export function invalidateQueueLists(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queueTicketsKey }),
+    queryClient.invalidateQueries({ queryKey: pendingTicketsAllKey }),
+  ])
+}
+
 export const ticketsQuery = (sectorId: number) => ({
   queryKey: ticketsKey(sectorId),
   queryFn: () => api<TicketSummary[]>(`/sectors/${sectorId}/tickets`),
@@ -190,6 +212,7 @@ export function useStartConversation(sectorId: number | undefined) {
         : Promise.all([
             queryClient.invalidateQueries({ queryKey: ticketsKey(sectorId) }),
             queryClient.invalidateQueries({ queryKey: workloadKey(sectorId) }),
+            invalidateQueueLists(queryClient),
           ]),
   })
 }
