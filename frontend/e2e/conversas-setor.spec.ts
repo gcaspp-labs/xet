@@ -147,11 +147,36 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${second.sector.id}$`))
   await expect(pickerOf(page)).toContainText(second.sector.name)
 
+  const historyBeforeAll = await page.evaluate(() => history.length)
   await pickerOf(page).click()
   await page.getByRole('option', { name: 'Todos os setores', exact: true }).click()
   await expect(page).toHaveURL(/\/chamados$/)
+  expect(await page.evaluate(() => history.length)).toBe(historyBeforeAll)
   await expect(page.getByText('Meus chamados (2)')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Fila, 2 a assumir' })).toBeVisible()
+
+  await page.goto(`/chamados?setor=${first.sector.id}`)
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+  const historyBeforePick = await page.evaluate(() => history.length)
+  await pickerOf(page).click()
+  await page.getByRole('option', { name: second.sector.name, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${second.sector.id}$`))
+  await expect(myTicketsOf(page)).toContainText(inSecond.mine)
+  expect(await page.evaluate(() => history.length)).toBe(historyBeforePick)
+
+  await page.goto(`/chamados?setor=${first.sector.id}`)
+  await page.goto(`/chamados?setor=${second.sector.id}`)
+  await expect(pickerOf(page)).toContainText(second.sector.name)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${first.sector.id}$`))
+  await expect(pickerOf(page)).toContainText(first.sector.name)
+  await expect(myTicketsOf(page)).toContainText(inFirst.mine)
+  await expect(myTicketsOf(page)).not.toContainText(inSecond.mine)
+  await page.goForward()
+  await expect(page).toHaveURL(new RegExp(`/chamados\\?setor=${second.sector.id}$`))
+  await expect(pickerOf(page)).toContainText(second.sector.name)
+  await expect(myTicketsOf(page)).toContainText(inSecond.mine)
+  await expect(myTicketsOf(page)).not.toContainText(inFirst.mine)
 
   await page.goto(`/chamados/${inFirst.mineTicketId}`)
   await expect(page.getByRole('heading', { name: inFirst.mine })).toBeVisible()
@@ -199,7 +224,7 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
 
   await page.goto('/chamados?setor=999999999')
   await expect(pickerOf(page)).toContainText('Todos os setores')
-  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page).toHaveURL(/\/chamados\?setor=999999999$/)
   await expect(page.getByText('Meus chamados (2)')).toBeVisible()
 
   await page.goto(`/chamados?setor=${second.sector.id}`)
@@ -210,6 +235,22 @@ test('seletor de setor do administrador filtra a tela Chamados inteira', async (
   await expect(page).toHaveURL(
     new RegExp(`/chamados/${inSecond.mineTicketId}\\?setor=${second.sector.id}$`),
   )
+  await pickerOf(page).click()
+  await page.getByRole('option', { name: first.sector.name, exact: true }).click()
+  await expect(page).toHaveURL(
+    new RegExp(`/chamados/${inSecond.mineTicketId}\\?setor=${first.sector.id}$`),
+  )
+  await expect(page.getByRole('heading', { name: inSecond.mine })).toBeVisible()
+  await expect(myTicketsOf(page)).toContainText(inFirst.mine)
+  await expect(myTicketsOf(page)).not.toContainText(inSecond.mine)
+  await expect(page.getByRole('tab', { name: 'Fila, 1 a assumir' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Pendentes, 1 para retomar' })).toBeVisible()
+  await pickerOf(page).click()
+  await page.getByRole('option', { name: second.sector.name, exact: true }).click()
+  await expect(page).toHaveURL(
+    new RegExp(`/chamados/${inSecond.mineTicketId}\\?setor=${second.sector.id}$`),
+  )
+  await expect(page.getByRole('heading', { name: inSecond.mine })).toBeVisible()
   await page.getByRole('button', { name: 'Mais ações' }).click()
   await page.getByRole('menuitem', { name: 'Devolver à fila' }).click()
   const returnSheet = page.getByRole('dialog', { name: 'Devolver à fila' })
