@@ -124,6 +124,79 @@ test('o atendente registra um atendimento avulso e vê o protocolo e a marca na 
   )
 })
 
+test('o atendimento avulso troca os dados do contato e preserva a digitação na recarga', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  const api = await adminApi(baseURL!)
+  const otherOrganization = await json<Organization>(
+    await api.post('/api/organizations', {
+      data: { name: `Prefeitura ${unique().id}`, municipalityId: await municipalityId(api) },
+    }),
+  )
+  const otherModule = await json<{ id: number }>(
+    await api.post(`/api/sectors/${seed.sector.id}/modules`, { data: { name: 'Saúde' } }),
+  )
+  const { id, phone } = unique()
+  const otherContactName = `Joana ${id}`
+  ok(
+    await api.post('/api/contacts', {
+      data: {
+        name: otherContactName,
+        phone,
+        organizationId: otherOrganization.id,
+        sectorIds: [seed.sector.id],
+        moduleIds: [otherModule.id],
+      },
+    }),
+  )
+  await api.dispose()
+
+  await page.route('**/api/sectors/*/phone-tickets/form*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    await route.continue()
+  })
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+  const dialog = await openWindow(page)
+
+  await dialog.getByLabel('Buscar contato').fill(seed.contactName)
+  await dialog.getByRole('button', { name: new RegExp(seed.contactName) }).click()
+  await expect(dialog.getByLabel('Órgão')).toHaveValue(
+    `${seed.organization.name} — ${seed.organization.municipality.name}`,
+  )
+  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: 'Saúde' })).not.toBeChecked()
+
+  await dialog.getByLabel('Assunto').fill('Certidão negativa')
+  await dialog.getByLabel('Resolução').fill('Emitida.')
+  const refetch = page.waitForResponse((response) => response.url().includes('/phone-tickets/form'))
+  await page.context().setOffline(true)
+  await page.context().setOffline(false)
+  await (await refetch).finished()
+
+  await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
+  await expect(dialog.getByLabel('Resolução')).toHaveValue('Emitida.')
+  await expect(dialog.getByLabel('Órgão')).toHaveValue(
+    `${seed.organization.name} — ${seed.organization.municipality.name}`,
+  )
+  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+
+  await dialog.getByRole('button', { name: 'Trocar' }).click()
+  await dialog.getByLabel('Buscar contato').fill(otherContactName)
+  await dialog.getByRole('button', { name: new RegExp(otherContactName) }).click()
+  await expect(dialog.getByLabel('Órgão')).toHaveValue(
+    `${otherOrganization.name} — ${otherOrganization.municipality.name}`,
+  )
+  await expect(dialog.getByRole('checkbox', { name: 'Saúde' })).toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).not.toBeChecked()
+  await expect(dialog.getByLabel('Assunto')).toHaveValue('')
+  await expect(dialog.getByLabel('Resolução')).toHaveValue('')
+})
+
 test('cadastrar o contato pela janela deixa o contato escolhido', async ({ page, baseURL }) => {
   const seed = await seedPhoneSector(baseURL!)
   await signIn(page, seed.agent, userPassword)

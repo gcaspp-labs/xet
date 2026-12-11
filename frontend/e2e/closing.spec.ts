@@ -319,6 +319,98 @@ test('os módulos do contato vêm marcados no encerramento e podem ser alterados
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
 })
 
+test('o encerramento espera a consulta, preserva a digitação na recarga e abre o chamado novo', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await apiRequest.newContext({ baseURL })
+  await api.post('/api/auth/login', { data: { email: admin.email, password: admin.password } })
+  await api.post(`/api/sectors/${sector.id}/connection`)
+  await api.post(`/api/test/messaging/sectors/${sector.id}/pair`)
+  const municipality = await municipalityId(api)
+  const createOrganization = async (suffix: string) => {
+    const response = await api.post('/api/organizations', {
+      data: { name: `Prefeitura ${id}${suffix}`, municipalityId: municipality },
+    })
+    expect(response.ok()).toBeTruthy()
+    return (await response.json()) as {
+      id: number
+      name: string
+      municipality: { name: string }
+    }
+  }
+  const organizationA = await createOrganization('a')
+  const organizationB = await createOrganization('b')
+  const createModule = async (name: string) => {
+    const response = await api.post(`/api/sectors/${sector.id}/modules`, { data: { name } })
+    expect(response.ok()).toBeTruthy()
+    return ((await response.json()) as { id: number }).id
+  }
+  const folha = await createModule('Folha')
+  const patrimonio = await createModule('Patrimônio')
+  const createContact = async (name: string, organizationId: number, moduleId: number) => {
+    const phone = unique().phone
+    const response = await api.post('/api/contacts', {
+      data: { name, phone, organizationId, sectorIds: [sector.id], moduleIds: [moduleId] },
+    })
+    expect(response.ok()).toBeTruthy()
+    const received = await api.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+      data: { externalMessageId: `E2E-${unique().id}`, phone, contactName: name, body: 'Bom dia' },
+    })
+    expect(received.ok()).toBeTruthy()
+    return { name, phone }
+  }
+  const contactA = await createContact(`Ana ${id}`, organizationA.id, folha)
+  const contactB = await createContact(`Bia ${id}`, organizationB.id, patrimonio)
+  await api.dispose()
+
+  await page.route('**/api/tickets/*/closing-form', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    await route.continue()
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, contactA.name, contactA.phone)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
+  await expect(sheet.getByLabel('Órgão')).toHaveValue(
+    `${organizationA.name} — ${organizationA.municipality.name}`,
+  )
+  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await expect(sheet.getByRole('checkbox', { name: 'Patrimônio' })).not.toBeChecked()
+
+  await sheet.getByLabel('Assunto').fill('Segunda via')
+  await sheet.getByLabel('Resolução').fill('Enviada.')
+  const refetch = page.waitForResponse((response) => response.url().includes('/closing-form'))
+  await page.context().setOffline(true)
+  await page.context().setOffline(false)
+  await (await refetch).finished()
+
+  await expect(sheet.getByLabel('Assunto')).toHaveValue('Segunda via')
+  await expect(sheet.getByLabel('Resolução')).toHaveValue('Enviada.')
+  await expect(sheet.getByLabel('Órgão')).toHaveValue(
+    `${organizationA.name} — ${organizationA.municipality.name}`,
+  )
+  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await sheet.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  await expect(sheet).toBeHidden()
+
+  await openQueued(page, contactB.name, contactB.phone)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
+  await expect(sheet.getByLabel('Órgão')).toHaveValue(
+    `${organizationB.name} — ${organizationB.municipality.name}`,
+  )
+  await expect(sheet.getByRole('checkbox', { name: 'Patrimônio' })).toBeChecked()
+  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).not.toBeChecked()
+  await expect(sheet.getByLabel('Assunto')).toHaveValue('')
+})
+
 test('cadastra o contato durante o atendimento, só com o nome ou por inteiro', async ({
   page,
   browser,
