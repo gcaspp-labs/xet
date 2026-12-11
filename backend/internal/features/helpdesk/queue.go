@@ -18,6 +18,18 @@ type Summary struct {
 }
 
 func (s *Service) ListOpen(ctx context.Context, sectorID int64) ([]Summary, error) {
+	return s.listOpen(ctx, &sectorID)
+}
+
+func (s *Service) ListOpenVisible(ctx context.Context, actor auth.User) ([]Summary, error) {
+	sectorID, ok := actor.SectorScope()
+	if !ok {
+		return []Summary{}, nil
+	}
+	return s.listOpen(ctx, sectorID)
+}
+
+func (s *Service) listOpen(ctx context.Context, sectorID *int64) ([]Summary, error) {
 	rows, err := s.q.ListOpenTickets(ctx, sectorID)
 	if err != nil {
 		return nil, fmt.Errorf("list open tickets: %w", err)

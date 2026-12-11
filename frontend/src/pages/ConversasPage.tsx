@@ -1,4 +1,4 @@
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowRightLeft,
   Ban,
@@ -78,8 +78,8 @@ import { setOpenTicket } from '@/lib/notifications'
 import {
   lastMessagePreview,
   parseTicketId,
-  pendingTicketsQuery,
-  ticketsQuery,
+  pendingTicketsAllQuery,
+  queueTicketsAllQuery,
   useMarkTicketRead,
   type PendingTicket,
   type TicketSummary,
@@ -378,10 +378,9 @@ export default function ConversasPage() {
   const { data: user } = useCurrentUser()
   const { data: sectors = [], isPending: sectorsPending } = useSectors()
   const visible = sectors.filter((sector) => user?.role === 'admin' || sector.id === user?.sectorId)
-  const results = useQueries({ queries: visible.map((sector) => ticketsQuery(sector.id)) })
-  const pendingResults = useQueries({
-    queries: visible.map((sector) => pendingTicketsQuery(sector.id)),
-  })
+  const visibleSectorIds = new Set(visible.map((sector) => sector.id))
+  const { data: queueTickets = [] } = useQuery(queueTicketsAllQuery)
+  const { data: allPendingTickets = [] } = useQuery(pendingTicketsAllQuery)
   const { data: ticket, error: ticketError } = useTicket(ticketId ?? 0, !!ticketId)
   const queryClient = useQueryClient()
   const assign = useAssignTicket()
@@ -469,9 +468,9 @@ export default function ConversasPage() {
     setOpenTicket(ticketId ?? null)
     return () => setOpenTicket(null)
   }, [ticketId])
-  const tickets: SectorTicket[] = visible.flatMap((sector, i) =>
-    (results[i]?.data ?? []).map((item) => ({ ...item, sectorId: sector.id })),
-  )
+  const tickets: SectorTicket[] = queueTickets
+    .filter((item) => visibleSectorIds.has(item.sector.id))
+    .map((item) => ({ ...item, sectorId: item.sector.id }))
   const scopedTickets =
     filterSectorId === undefined
       ? tickets
@@ -500,10 +499,9 @@ export default function ConversasPage() {
         filterSectorId !== undefined ||
         activeSectorIds.has(item.sectorId)),
   )
-  const pendings: (PendingTicket & { sectorId: number })[] = visible
-    .flatMap((sector, i) =>
-      (pendingResults[i]?.data ?? []).map((item) => ({ ...item, sectorId: sector.id })),
-    )
+  const pendings: (PendingTicket & { sectorId: number })[] = allPendingTickets
+    .filter((item) => visibleSectorIds.has(item.sector.id))
+    .map((item) => ({ ...item, sectorId: item.sector.id }))
     .filter((item) => filterSectorId === undefined || item.sectorId === filterSectorId)
     .filter(
       (item) =>
