@@ -118,6 +118,51 @@ async function protocolOf(page: Page, ticketId: number) {
   return ticket.protocol
 }
 
+declare global {
+  interface Window {
+    __resumeToastSeenAt: number
+    __resumeToastGoneAt: number
+  }
+}
+
+// O aviso de falha ao retomar é um toast que, sozinho, dura 2,5 s. Medir quanto tempo ele fica
+// na tela prova que quem o removeu foi a navegação, e não o tempo padrão do toast.
+async function watchResumeToast(page: Page) {
+  await page.addInitScript(() => {
+    const present = () =>
+      [...document.querySelectorAll('[data-sonner-toast]')].some((node) => {
+        const box = node.getBoundingClientRect()
+        return (
+          box.width > 0 &&
+          box.height > 0 &&
+          node.checkVisibility({ visibilityProperty: true }) &&
+          (node.textContent ?? '').includes('Este contato tem o chamado')
+        )
+      })
+    const check = () => {
+      const visible = present()
+      if (visible && window.__resumeToastSeenAt === 0) window.__resumeToastSeenAt = Date.now()
+      if (!visible && window.__resumeToastSeenAt !== 0 && window.__resumeToastGoneAt === 0) {
+        window.__resumeToastGoneAt = Date.now()
+      }
+    }
+    new MutationObserver(check).observe(document, { childList: true, subtree: true })
+    setInterval(check, 25)
+  })
+  return {
+    reset: () =>
+      page.evaluate(() => {
+        window.__resumeToastSeenAt = 0
+        window.__resumeToastGoneAt = 0
+      }),
+    read: () =>
+      page.evaluate(() => ({
+        seenAt: window.__resumeToastSeenAt,
+        goneAt: window.__resumeToastGoneAt,
+      })),
+  }
+}
+
 test('o responsável marca como pendente e o chamado sai de Meus chamados para a aba Pendentes', async ({
   page,
   baseURL,
@@ -333,11 +378,16 @@ test('retomar com outro chamado do contato aberto mostra o aviso e nada muda', a
   }
 })
 
-test('depois do erro ao retomar, navegar e retomar de novo funciona', async ({ page, baseURL }) => {
+test('o aviso de falha ao retomar some em cada caminho de navegação e retomar de novo funciona', async ({
+  page,
+  baseURL,
+}) => {
+  test.slow()
   const { sector, agent } = await connectedSector(baseURL!)
   const contact = `Helena ${unique().id}`
   const phone = await receive(baseURL!, sector.id, contact)
 
+  const lifetime = await watchResumeToast(page)
   await signIn(page, agent, userPassword)
   const pendingId = await queuedTicketId(page, phone)
   await markPending(page, contact, phone, 'Aguardando o protocolo antigo')
@@ -345,41 +395,88 @@ test('depois do erro ao retomar, navegar e retomar de novo funciona', async ({ p
   await receive(baseURL!, sector.id, contact, 'Voltei, consegue ver agora?', phone)
   const queuedId = await queuedTicketId(page, phone)
 
-  await pendingTab(page)
-    .getByRole('tab', { name: /^Pendentes/ })
-    .click()
-  const row = pendingRow(page, contact)
-  await row.getByRole('button', { name: `Retomar chamado de ${contact}` }).click()
-  await expect(row).toBeVisible()
-  await expect(page).toHaveURL(/\/chamados$/)
   const warning = page.locator('[data-sonner-toast]', { hasText: 'Este contato tem o chamado' })
-  await expect(warning).toHaveCount(1)
+  const pendings = () => pendingTab(page).getByRole('tab', { name: /^Pendentes/ })
+  const openPendingFromList = () => page.getByRole('button', { name: contact, exact: true })
+  const resumeFromList = () =>
+    pendingRow(page, contact)
+      .getByRole('button', { name: `Retomar chamado de ${contact}` })
+      .click()
+  const failFromList = async () => {
+    await pendings().click()
+    await lifetime.reset()
+    await resumeFromList()
+    await expect(warning).toHaveCount(1)
+  }
+  const failFromOpenTicket = async () => {
+    await lifetime.reset()
+    await page.getByRole('button', { name: 'Retomar', exact: true }).click()
+    await expect(warning).toHaveCount(1)
+  }
+  const expectGoneByNavigation = async () => {
+    await expect(warning).toHaveCount(0)
+    const { seenAt, goneAt } = await lifetime.read()
+    expect(
+      seenAt,
+      'o aviso de falha ao retomar deveria aparecer no contexto da falha',
+    ).toBeGreaterThan(0)
+    expect(goneAt, 'o aviso deveria sair da tela').toBeGreaterThan(0)
+    expect(
+      goneAt - seenAt,
+      'o aviso deveria sumir ao navegar, e não pelo tempo padrão do toast',
+    ).toBeLessThan(2000)
+  }
 
-  await page.getByRole('button', { name: contact, exact: true }).click()
+  // abrir outro chamado
+  await failFromList()
+  await openPendingFromList().click()
   await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
+  await expectGoneByNavigation()
+
+  // Esc
+  await failFromOpenTicket()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/chamados$/)
+  await expectGoneByNavigation()
+
+  // voltar do navegador
+  await pendings().click()
+  await openPendingFromList().click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
+  await failFromOpenTicket()
   await page.goBack()
   await expect(page).toHaveURL(/\/chamados$/)
+  await expectGoneByNavigation()
+
+  // avançar do navegador, abrindo outro chamado de novo
+  await failFromList()
   await page.goForward()
   await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
+  await expectGoneByNavigation()
 
+  // sair para Atendimentos
+  await failFromOpenTicket()
   await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
   await expect(page).toHaveURL(/\/atendimentos$/)
+  await expectGoneByNavigation()
+
+  // sair para o Dashboard
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await expect(page).toHaveURL(/\/chamados$/)
-  await expect(
-    page.getByRole('alert').filter({ hasText: 'Este contato tem o chamado' }),
-  ).toHaveCount(0)
+  await failFromList()
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expectGoneByNavigation()
 
+  // depois de tudo, retomar de novo funciona
   expect(
     (await page.request.post(`/api/tickets/${queuedId}/cancel`, { data: { reason: '' } })).ok(),
   ).toBeTruthy()
-
-  await pendingTab(page)
-    .getByRole('tab', { name: /^Pendentes/ })
-    .click()
-  await pendingRow(page, contact)
-    .getByRole('button', { name: `Retomar chamado de ${contact}` })
-    .click()
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await expect(page).toHaveURL(/\/chamados$/)
+  await pendings().click()
+  await lifetime.reset()
+  await resumeFromList()
   await expect(page.getByText('Chamado retomado')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
   await expect(page.getByRole('button', { name: 'Encerrar', exact: true })).toBeVisible()
