@@ -37,12 +37,12 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
-  type MutableRefObject,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
   type TouchEvent,
   type WheelEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -868,15 +868,102 @@ function MessageBubble({
   )
 }
 
+type Attachments = ReturnType<typeof useAttachments>
+
+function useAttachments(ticketId: number, enabled: boolean) {
+  const recorder = useVoiceRecorder()
+  const { recording, cancel, setError, stop } = recorder
+  const [file, setFile] = useState<File | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [voice, setVoice] = useState<Recording | null>(null)
+  const voiceRef = useRef<Recording | null>(null)
+  const shownTicketId = useRef(ticketId)
+  useLayoutEffect(() => {
+    shownTicketId.current = ticketId
+  }, [ticketId])
+
+  const changeVoice = useCallback((recording: Recording | null) => {
+    if (voiceRef.current) {
+      URL.revokeObjectURL(voiceRef.current.url)
+    }
+    voiceRef.current = recording
+    setVoice(recording)
+  }, [])
+
+  const reset = useCallback(() => {
+    setFile(null)
+    setFileError(null)
+    setError(null)
+    changeVoice(null)
+  }, [changeVoice, setError])
+
+  const attachedTicketId = useRef(ticketId)
+  useLayoutEffect(() => {
+    if (attachedTicketId.current === ticketId) return
+    attachedTicketId.current = ticketId
+    reset()
+    if (recording) cancel()
+  }, [ticketId, recording, cancel, reset])
+
+  const lastEnabled = useRef(enabled)
+  useLayoutEffect(() => {
+    if (lastEnabled.current === enabled) return
+    lastEnabled.current = enabled
+    if (enabled) return
+    reset()
+    cancel()
+  }, [enabled, cancel, reset])
+
+  const attach = useCallback((chosen: File) => {
+    if (chosen.size > maxFileSize) {
+      setFileError('O arquivo passa de 16 MB. Escolha um arquivo menor.')
+      return
+    }
+    setFileError(null)
+    setFile(chosen)
+  }, [])
+
+  const clearFile = useCallback(() => setFile(null), [])
+
+  const clearError = useCallback(() => setFileError(null), [])
+
+  const finishRecording = useCallback(async () => {
+    const at = ticketId
+    const stopped = await stop()
+    if (shownTicketId.current !== at) {
+      if (stopped) URL.revokeObjectURL(stopped.url)
+      return
+    }
+    if (stopped && stopped.blob.size > maxFileSize) {
+      URL.revokeObjectURL(stopped.url)
+      setError('O áudio passa de 16 MB. Grave um áudio mais curto.')
+      return
+    }
+    changeVoice(stopped)
+  }, [ticketId, stop, setError, changeVoice])
+
+  return {
+    file,
+    fileError,
+    voice,
+    recorder,
+    recording,
+    attach,
+    clearFile,
+    clearError,
+    changeVoice,
+    finishRecording,
+    accepting: !recording && voice === null,
+  }
+}
+
 function Composer({
   ticketId,
   userId,
   quoted,
   onCancelQuote,
-  attachRef,
+  attachments,
   editing,
-  beginEditRef,
-  onStartEditing,
   onStopEditing,
   onSent,
 }: {
@@ -884,44 +971,18 @@ function Composer({
   userId: number
   onSent: () => void
   editing: Message | null
-  beginEditRef: MutableRefObject<((messageId: number) => void) | null>
-  onStartEditing: (messageId: number) => void
   onStopEditing: () => void
-  attachRef: MutableRefObject<((file: File) => void) | null>
+  attachments: Attachments
   quoted: Message | null
   onCancelQuote: () => void
 }) {
   const queryClient = useQueryClient()
-  const recorder = useVoiceRecorder()
-  const clearRecorderError = recorder.setError
+  const { file, fileError, voice, recorder } = attachments
   const [text, setText] = useState(() => readDraft(userId, ticketId))
   const [textTicketId, setTextTicketId] = useState(ticketId)
-  const [file, setFile] = useState<File | null>(null)
-  const [voice, setVoice] = useState<Recording | null>(null)
-  const voiceRef = useRef<Recording | null>(null)
-  const [fileError, setFileError] = useState<string | null>(null)
   const [contactOpen, setContactOpen] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const messageInput = useRef<HTMLTextAreaElement>(null)
-  const shownTicketId = useRef(ticketId)
-  useLayoutEffect(() => {
-    shownTicketId.current = ticketId
-  }, [ticketId])
-
-  const attachedTicketId = useRef(ticketId)
-  useLayoutEffect(() => {
-    if (attachedTicketId.current === ticketId) return
-    attachedTicketId.current = ticketId
-    setFile(null)
-    setFileError(null)
-    clearRecorderError(null)
-    if (voiceRef.current) {
-      URL.revokeObjectURL(voiceRef.current.url)
-      voiceRef.current = null
-    }
-    setVoice(null)
-    if (recorder.recording) recorder.cancel()
-  }, [ticketId, recorder.recording, recorder.cancel, clearRecorderError])
 
   if (textTicketId !== ticketId) {
     setTextTicketId(ticketId)
@@ -948,54 +1009,17 @@ function Composer({
     saveDraft(userId, ticketId, value)
   }
 
-  const attachFile = (chosen: File) => {
-    if (chosen.size > maxFileSize) {
-      setFileError('O arquivo passa de 16 MB. Escolha um arquivo menor.')
-      return
-    }
-    setFileError(null)
-    setFile(chosen)
-  }
-
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
     const chosen = event.target.files?.[0] ?? null
     event.target.value = ''
-    if (chosen) attachFile(chosen)
+    if (chosen) attachments.attach(chosen)
   }
-
-  const accepts = !editing && !recorder.recording && !voice
-  useEffect(() => {
-    attachRef.current = accepts ? attachFile : null
-  })
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = event.clipboardData.files[0]
     if (!pasted) return
     event.preventDefault()
-    attachFile(pasted)
-  }
-
-  const changeVoice = (recording: Recording | null) => {
-    if (voiceRef.current) {
-      URL.revokeObjectURL(voiceRef.current.url)
-    }
-    voiceRef.current = recording
-    setVoice(recording)
-  }
-
-  const finishRecording = async () => {
-    const at = ticketId
-    const recording = await recorder.stop()
-    if (shownTicketId.current !== at) {
-      if (recording) URL.revokeObjectURL(recording.url)
-      return
-    }
-    if (recording && recording.blob.size > maxFileSize) {
-      URL.revokeObjectURL(recording.url)
-      recorder.setError('O áudio passa de 16 MB. Grave um áudio mais curto.')
-      return
-    }
-    changeVoice(recording)
+    attachments.attach(pasted)
   }
 
   const editingId = editing?.id
@@ -1023,13 +1047,6 @@ function Composer({
     return () => cancelAnimationFrame(frame)
   }, [contactOpen])
 
-  useEffect(() => {
-    beginEditRef.current = (messageId) => {
-      if (recorder.recording) void finishRecording()
-      onStartEditing(messageId)
-    }
-  })
-
   const submit = () => {
     const body = text.trim()
     if (!body && !file && !voice) {
@@ -1047,8 +1064,8 @@ function Composer({
       queryClient,
     })
     changeText('')
-    setFile(null)
-    changeVoice(null)
+    attachments.clearFile()
+    attachments.changeVoice(null)
     onCancelQuote()
     onSent()
   }
@@ -1089,7 +1106,7 @@ function Composer({
             size="icon"
             variant="ghost"
             aria-label="Remover arquivo"
-            onClick={() => setFile(null)}
+            onClick={attachments.clearFile}
           >
             <X strokeWidth={1.7} aria-hidden />
           </Button>
@@ -1110,7 +1127,7 @@ function Composer({
           >
             <Trash2 strokeWidth={1.7} aria-hidden />
           </Button>
-          <Button size="icon" aria-label="Concluir gravação" onClick={finishRecording}>
+          <Button size="icon" aria-label="Concluir gravação" onClick={attachments.finishRecording}>
             <Check strokeWidth={1.7} aria-hidden />
           </Button>
         </div>
@@ -1126,7 +1143,7 @@ function Composer({
             variant="ghost"
             size="icon"
             aria-label="Descartar áudio"
-            onClick={() => changeVoice(null)}
+            onClick={() => attachments.changeVoice(null)}
           >
             <Trash2 strokeWidth={1.7} aria-hidden />
           </Button>
@@ -1178,7 +1195,7 @@ function Composer({
               size="icon"
               aria-label="Gravar áudio"
               onClick={() => {
-                setFileError(null)
+                attachments.clearError()
                 void recorder.start()
               }}
             >
@@ -1294,7 +1311,6 @@ export function ConversationCard({
   const quotedDraft = canReply && quoting !== null ? (byId.get(quoting) ?? null) : null
   if (quotedDraft && isHiddenByXet(quotedDraft)) setQuoting(null)
   const [editingId, setEditingId] = useState<number | null>(null)
-  const beginEdit = useRef<((messageId: number) => void) | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [changingTicketId, setChangingTicketId] = useState(ticket.id)
   if (changingTicketId !== ticket.id) {
@@ -1311,11 +1327,20 @@ export function ConversationCard({
   if (editingId !== null && !editing && messages.length > 0) setEditingId(null)
   if (deletingId !== null && !deleting && messages.length > 0) setDeletingId(null)
 
-  const attach = useRef<((file: File) => void) | null>(null)
+  const attachments = useAttachments(ticket.id, canReply)
+  const { recording, finishRecording } = attachments
+  const beginEdit = useCallback(
+    (messageId: number) => {
+      if (recording) void finishRecording()
+      setEditingId(messageId)
+    },
+    [recording, finishRecording],
+  )
+
   const depth = useRef(0)
   const [dragging, setDragging] = useState(false)
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
-  const accepting = () => canReply && attach.current !== null
+  const accepting = () => canReply && editing === null && attachments.accepting
   const dropProps = {
     onDragEnter: (event: DragEvent) => {
       if (!hasFiles(event) || !accepting()) return
@@ -1338,7 +1363,7 @@ export function ConversationCard({
       depth.current = 0
       setDragging(false)
       const dropped = event.dataTransfer.files[0]
-      if (dropped && accepting()) attach.current?.(dropped)
+      if (dropped && accepting()) attachments.attach(dropped)
     },
   }
 
@@ -1585,7 +1610,7 @@ export function ConversationCard({
                       onEdit={
                         server
                           ? canReply
-                            ? () => (beginEdit.current ?? setEditingId)(message.id)
+                            ? () => beginEdit(message.id)
                             : undefined
                           : local.status === 'confirmed'
                             ? undefined
@@ -1629,11 +1654,7 @@ export function ConversationCard({
                         : undefined
                     }
                     onReply={canReply ? () => setQuoting(item.message.id) : undefined}
-                    onEdit={
-                      canReply
-                        ? () => (beginEdit.current ?? setEditingId)(item.message.id)
-                        : undefined
-                    }
+                    onEdit={canReply ? () => beginEdit(item.message.id) : undefined}
                     onDelete={canReply ? () => setDeletingId(item.message.id) : undefined}
                     onTranscribe={() => transcribe.mutate(item.message.id)}
                     transcribing={transcribe.isPending && transcribe.variables === item.message.id}
@@ -1717,12 +1738,10 @@ export function ConversationCard({
         <Composer
           ticketId={ticket.id}
           userId={user.id}
-          attachRef={attach}
+          attachments={attachments}
           quoted={quotedDraft && !isHiddenByXet(quotedDraft) ? quotedDraft : null}
           onCancelQuote={() => setQuoting(null)}
           editing={editing}
-          beginEditRef={beginEdit}
-          onStartEditing={setEditingId}
           onStopEditing={() => setEditingId(null)}
           onSent={() => {
             manualUp.current = false

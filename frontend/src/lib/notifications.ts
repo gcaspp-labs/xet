@@ -1,5 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useEffectEvent, useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { type Sector, useSectors } from '@/lib/admin'
@@ -58,6 +58,19 @@ function sectorOfTicketsKey(key: readonly unknown[]) {
     : undefined
 }
 
+function seed(sectorId: number, tickets: TicketSummary[], userId: number) {
+  knownQueue.set(sectorId, new Set(tickets.filter((t) => t.status === 'queued').map((t) => t.id)))
+  for (const ticket of tickets) {
+    const count = myUnread(ticket, userId)
+    if (count !== undefined) {
+      knownUnread.set(unreadKey(sectorId, ticket.id), {
+        count,
+        readAt: readStamp(ticket.readAt),
+      })
+    }
+  }
+}
+
 export function useNotifications(user: User) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -111,38 +124,63 @@ export function useNotifications(user: User) {
     [watched, results, user.id],
   )
 
-  const watchedIds = useRef(new Set<number>())
-  useEffect(() => {
-    watchedIds.current = new Set(watched.map((s) => s.id))
-  }, [watched])
-
-  const navigateRef = useRef(navigate)
-  useEffect(() => {
-    navigateRef.current = navigate
-  }, [navigate])
-
-  useEffect(() => {
-    const seed = (sectorId: number, tickets: TicketSummary[]) => {
-      knownQueue.set(
-        sectorId,
-        new Set(tickets.filter((t) => t.status === 'queued').map((t) => t.id)),
-      )
-      for (const ticket of tickets) {
-        const count = myUnread(ticket, user.id)
-        if (count !== undefined) {
-          knownUnread.set(unreadKey(sectorId, ticket.id), {
-            count,
-            readAt: readStamp(ticket.readAt),
-          })
-        }
+  const onTicketsLoaded = useEffectEvent((sectorId: number, tickets: TicketSummary[]) => {
+    if (!watched.some((sector) => sector.id === sectorId)) {
+      return
+    }
+    const queued = tickets.filter((t) => t.status === 'queued')
+    const before = knownQueue.get(sectorId)
+    if (!before) {
+      seed(sectorId, tickets, user.id)
+      return
+    }
+    knownQueue.set(sectorId, new Set(queued.map((t) => t.id)))
+    for (const ticket of queued) {
+      if (!before.has(ticket.id)) {
+        toast(`Chamado recebido: ${ticket.contact.name}`, { id: `queue-${ticket.id}` })
+        alertQueueEntry(ticket.id, ticket.contact.name, () => {
+          void navigate(`/chamados/${ticket.id}`)
+        })
       }
     }
+    const seen = new Set<string>()
+    for (const ticket of tickets) {
+      const count = myUnread(ticket, user.id)
+      if (count === undefined) {
+        continue
+      }
+      const key = unreadKey(sectorId, ticket.id)
+      seen.add(key)
+      const previous = knownUnread.get(key)
+      const current: Unread = { count, readAt: readStamp(ticket.readAt) }
+      if (previous !== undefined && current.readAt < previous.readAt) {
+        continue
+      }
+      knownUnread.set(key, current)
+      if (
+        previous !== undefined &&
+        (count > previous.count || (count > 0 && current.readAt > previous.readAt)) &&
+        !isOpenAndVisible(ticket.id)
+      ) {
+        alertNewMessage(ticket.id, current, ticket.contact.name, () => {
+          void navigate(`/chamados/${ticket.id}`)
+        })
+      }
+    }
+    for (const key of knownUnread.keys()) {
+      if (key.startsWith(`${sectorId}:`) && !seen.has(key)) {
+        knownUnread.delete(key)
+      }
+    }
+  })
+
+  useEffect(() => {
     for (const [key, data] of queryClient.getQueriesData<TicketSummary[]>({
       queryKey: ['sectors'],
     })) {
       const sectorId = sectorOfTicketsKey(key)
       if (sectorId !== undefined && data) {
-        seed(sectorId, data)
+        seed(sectorId, data, user.id)
       }
     }
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
@@ -150,54 +188,10 @@ export function useNotifications(user: User) {
         return
       }
       const sectorId = sectorOfTicketsKey(event.query.queryKey)
-      if (sectorId === undefined || !watchedIds.current.has(sectorId)) {
+      if (sectorId === undefined) {
         return
       }
-      const tickets = (event.query.state.data as TicketSummary[] | undefined) ?? []
-      const queued = tickets.filter((t) => t.status === 'queued')
-      const before = knownQueue.get(sectorId)
-      if (!before) {
-        seed(sectorId, tickets)
-        return
-      }
-      knownQueue.set(sectorId, new Set(queued.map((t) => t.id)))
-      for (const ticket of queued) {
-        if (!before.has(ticket.id)) {
-          toast(`Chamado recebido: ${ticket.contact.name}`, { id: `queue-${ticket.id}` })
-          alertQueueEntry(ticket.id, ticket.contact.name, () => {
-            void navigateRef.current(`/chamados/${ticket.id}`)
-          })
-        }
-      }
-      const seen = new Set<string>()
-      for (const ticket of tickets) {
-        const count = myUnread(ticket, user.id)
-        if (count === undefined) {
-          continue
-        }
-        const key = unreadKey(sectorId, ticket.id)
-        seen.add(key)
-        const previous = knownUnread.get(key)
-        const current: Unread = { count, readAt: readStamp(ticket.readAt) }
-        if (previous !== undefined && current.readAt < previous.readAt) {
-          continue
-        }
-        knownUnread.set(key, current)
-        if (
-          previous !== undefined &&
-          (count > previous.count || (count > 0 && current.readAt > previous.readAt)) &&
-          !isOpenAndVisible(ticket.id)
-        ) {
-          alertNewMessage(ticket.id, current, ticket.contact.name, () => {
-            void navigateRef.current(`/chamados/${ticket.id}`)
-          })
-        }
-      }
-      for (const key of knownUnread.keys()) {
-        if (key.startsWith(`${sectorId}:`) && !seen.has(key)) {
-          knownUnread.delete(key)
-        }
-      }
+      onTicketsLoaded(sectorId, (event.query.state.data as TicketSummary[] | undefined) ?? [])
     })
     return () => {
       unsubscribe()
