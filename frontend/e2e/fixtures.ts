@@ -234,7 +234,12 @@ export async function trackSocket(page: Page) {
   })
 }
 
-export async function openWhenLive(page: Page, sectorId: number, url?: string) {
+export async function openWhenLive(
+  page: Page,
+  sectorId: number,
+  url?: string,
+  listPath = `/api/sectors/${sectorId}/tickets`,
+) {
   if (url) {
     await page.goto(url, { waitUntil: 'commit' })
   } else {
@@ -242,8 +247,7 @@ export async function openWhenLive(page: Page, sectorId: number, url?: string) {
   }
   const queue = page.waitForResponse(
     (response) =>
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === `/api/sectors/${sectorId}/tickets`,
+      response.request().method() === 'GET' && new URL(response.url()).pathname === listPath,
   )
   await (await queue).finished()
   await page.waitForFunction(() => window.__socketOpen)

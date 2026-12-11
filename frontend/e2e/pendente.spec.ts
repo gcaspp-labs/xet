@@ -424,7 +424,7 @@ test('a aba Pendentes se atualiza sozinha para o setor, e o administrador vê o 
       const adminPending = adminPage.waitForResponse(async (response) => {
         if (
           response.request().method() !== 'GET' ||
-          new URL(response.url()).pathname !== `/api/sectors/${sector.id}/pending-tickets`
+          new URL(response.url()).pathname !== '/api/tickets/pending'
         ) {
           return false
         }
