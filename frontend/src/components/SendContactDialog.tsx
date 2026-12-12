@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ContactCardItem } from '@/components/ContactCards'
 import { ContactSearch } from '@/components/ContactSearch'
 import { FormDialog } from '@/components/FormDialog'
@@ -46,18 +46,15 @@ export function SendContactDialog({
   const [contact, setContact] = useState<Contact | null>(null)
   const requestId = useRef<string | null>(null)
   const chosenRow = useRef<HTMLButtonElement>(null)
-  const preview = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const bodyScroll = useRef(0)
   const returning = useRef(false)
 
   const dialogBody = () => root.current?.closest<HTMLDivElement>('[data-slot="dialog-body"]')
 
-  useEffect(() => {
-    if (step === 'preview') {
-      preview.current?.focus()
-    }
-  }, [step])
+  const focusPreview = useCallback((element: HTMLDivElement | null) => {
+    element?.focus()
+  }, [])
 
   useEffect(() => {
     if (step !== 'search' || !returning.current) {
@@ -129,7 +126,7 @@ export function SendContactDialog({
       </div>
       {step === 'preview' && contact && (
         <div
-          ref={preview}
+          ref={focusPreview}
           tabIndex={-1}
           data-slot="contact-preview"
           className="flex flex-col gap-3"
