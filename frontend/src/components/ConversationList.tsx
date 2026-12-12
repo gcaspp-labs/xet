@@ -1,6 +1,5 @@
 import { CircleAlert, MessagesSquare, UserCheck } from 'lucide-react'
-import { useEffect } from 'react'
-import { Link, NavLink, useLocation } from 'react-router'
+import { Link, NavLink } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -53,9 +52,6 @@ function ConversationLink({ ticket, user }: { ticket: TicketSummary; user: User 
 export function ConversationList({ sectorId, user }: { sectorId: number; user: User }) {
   const { data: tickets = [] } = useTickets(sectorId)
   const assign = useAssignTicket()
-  const { pathname } = useLocation()
-  const { reset } = assign
-  useEffect(() => reset(), [pathname, reset])
 
   const recent = [...tickets].sort((a, b) => lastActivity(b) - lastActivity(a))
   const queued = recent.filter((t) => t.status === 'queued')
