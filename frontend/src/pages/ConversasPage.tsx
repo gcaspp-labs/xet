@@ -453,10 +453,24 @@ export default function ConversasPage() {
   const [query, setQuery] = useConversasSearch(ticketId ?? 0)
   const [action, setAction] = useState('')
   const [closingKey, setClosingKey] = useState(0)
+  const { reset: resetAssign } = assign
+  const { reset: resetResume } = resume
+  const resumeContext = useRef<number | null | undefined>(ticketId ?? null)
+  const resumeToast = useRef<string | number | null>(null)
   useEffect(() => {
+    resetAssign()
+    resetResume()
+    if (resumeToast.current !== null) toast.dismiss(resumeToast.current)
+    resumeToast.current = null
+    resumeContext.current = ticketId ?? null
     setOpenTicket(ticketId ?? null)
-    return () => setOpenTicket(null)
-  }, [ticketId])
+    return () => {
+      if (resumeToast.current !== null) toast.dismiss(resumeToast.current)
+      resumeToast.current = null
+      resumeContext.current = undefined
+      setOpenTicket(null)
+    }
+  }, [ticketId, resetAssign, resetResume])
   const tickets: SectorTicket[] = queueTickets
     .filter((item) => visibleSectorIds.has(item.sector.id))
     .map((item) => ({ ...item, sectorId: item.sector.id }))
@@ -506,6 +520,11 @@ export default function ConversasPage() {
   const leave = () => void navigate(returnTo)
   const show = (which: Panel) => (panel === which ? undefined : 'max-xl:hidden')
   const rightPanel = panel === 'queue' || panel === 'pending'
+  const resumeFailed = (context: number | null | undefined, err: Error) => {
+    if (resumeContext.current !== context) return
+    if (resumeToast.current !== null) toast.dismiss(resumeToast.current)
+    resumeToast.current = toast.error(err.message)
+  }
   const resumeFromList = (item: PendingTicket & { sectorId: number }) =>
     resume.mutate(
       { ticketId: item.id, sectorId: item.sectorId },
@@ -516,7 +535,7 @@ export default function ConversasPage() {
           setPanel('conversation')
           void navigate(ticketLink(item.id))
         },
-        onError: (err) => toast.error(err.message),
+        onError: (err) => resumeFailed(ticketId ?? null, err),
       },
     )
   const resumeOpen = (item: TicketDetail) =>
@@ -524,7 +543,7 @@ export default function ConversasPage() {
       { ticketId: item.id, sectorId: item.sector.id },
       {
         onSuccess: () => toast.success('Chamado retomado'),
-        onError: (err) => toast.error(err.message),
+        onError: (err) => resumeFailed(ticketId ?? null, err),
       },
     )
   const closed = ticket?.status === 'closed' && ticket.id === ticketId
@@ -543,8 +562,6 @@ export default function ConversasPage() {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [ticketId, navigate, returnTo])
-  const { reset: resetResume } = resume
-  useEffect(() => resetResume(), [location.pathname, resetResume])
   if (invalidId || isNotFound(ticketError)) return <NotFoundPage />
   if (!user || (closed && action === '')) return null
 

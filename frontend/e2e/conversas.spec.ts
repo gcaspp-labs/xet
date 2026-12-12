@@ -405,6 +405,105 @@ test('disputa na fila mostra aviso e remove o chamado já assumido', async ({
   await context.close()
 })
 
+test('o aviso de disputa na fila some ao navegar e assumir de novo funciona', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, supervisor } = await seedSector(baseURL!)
+  const disputed = { name: `Cliente disputado ${unique().id}`, phone: unique().phone }
+  const own = { name: `Cliente próprio ${unique().id}`, phone: unique().phone }
+  const later = { name: `Cliente depois ${unique().id}`, phone: unique().phone }
+  for (const contact of [disputed, own, later]) {
+    await receiveText(request, sector.id, {
+      phone: contact.phone,
+      contactName: contact.name,
+      body: 'Olá',
+    })
+  }
+
+  const api = await apiRequest.newContext({ baseURL })
+  let ownTicketId: number
+  try {
+    expect(
+      (
+        await api.post('/api/auth/login', {
+          data: { email: supervisor, password: userPassword },
+        })
+      ).ok(),
+    ).toBeTruthy()
+    ownTicketId = (
+      (await (await api.get(`/api/sectors/${sector.id}/tickets`)).json()) as {
+        id: number
+        contact: { phone: string }
+      }[]
+    ).find((ticket) => ticket.contact.phone === own.phone)!.id
+    expect((await api.post(`/api/tickets/${ownTicketId}/assign`)).ok()).toBeTruthy()
+  } finally {
+    await api.dispose()
+  }
+
+  const context = await browser.newContext()
+  const other = await context.newPage()
+  try {
+    await other.routeWebSocket(/\/api\/ws$/, () => {})
+    await signIn(other, supervisor, userPassword)
+    await expect(
+      other.getByRole('button', { name: `Assumir chamado de ${disputed.name}` }),
+    ).toBeVisible()
+
+    await signIn(page, agent, userPassword)
+    await page.getByRole('button', { name: `Assumir chamado de ${disputed.name}` }).click()
+    await expect(page.getByRole('button', { name: 'Encerrar', exact: true })).toBeVisible()
+
+    const contested = other.getByRole('button', {
+      name: `Assumir chamado de ${disputed.name}`,
+    })
+    await contested.click()
+    const warning = other
+      .getByRole('alert')
+      .filter({ hasText: 'Este chamado já foi assumido por outro atendente.' })
+    await expect(warning).toHaveCount(1)
+
+    const mine = other.getByRole('navigation', { name: 'Meus chamados' })
+    await mine.getByRole('link', { name: new RegExp(own.name) }).click()
+    await expect(other).toHaveURL(new RegExp(`/chamados/${ownTicketId}$`))
+    await expect(warning).toHaveCount(0)
+
+    await other.goBack()
+    await expect(other).toHaveURL(/\/chamados$/)
+    await expect(warning).toHaveCount(0)
+
+    await other.goForward()
+    await expect(other).toHaveURL(new RegExp(`/chamados/${ownTicketId}$`))
+    await expect(warning).toHaveCount(0)
+
+    await other.keyboard.press('Escape')
+    await expect(other).toHaveURL(/\/chamados$/)
+    await expect(warning).toHaveCount(0)
+
+    await other.getByRole('link', { name: 'Atendimentos', exact: true }).click()
+    await expect(other).toHaveURL(/\/atendimentos$/)
+    await other.getByRole('link', { name: 'Chamados', exact: true }).click()
+    await expect(other).toHaveURL(/\/chamados$/)
+    await expect(warning).toHaveCount(0)
+
+    await other.getByRole('link', { name: 'Dashboard', exact: true }).click()
+    await expect(other).toHaveURL(/\/dashboard$/)
+    await other.getByRole('link', { name: 'Chamados', exact: true }).click()
+    await expect(other).toHaveURL(/\/chamados$/)
+    await expect(warning).toHaveCount(0)
+
+    await other.getByRole('button', { name: `Assumir chamado de ${later.name}` }).click()
+    await expect(other).toHaveURL(/\/chamados\/\d+$/)
+    await expect(other.getByRole('button', { name: 'Encerrar', exact: true })).toBeVisible()
+    await expect(other.getByRole('navigation', { name: 'Meus chamados' })).toContainText(later.name)
+  } finally {
+    await context.close()
+  }
+})
+
 for (const action of ['Encerrar', 'Outro setor', 'Transferir'] as const) {
   test(`${action} na tela Chamados volta à lista sem chamado aberto`, async ({
     page,
