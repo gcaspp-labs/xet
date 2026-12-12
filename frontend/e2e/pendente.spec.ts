@@ -125,8 +125,6 @@ declare global {
   }
 }
 
-// O aviso de falha ao retomar é um toast que, sozinho, dura 2,5 s. Medir quanto tempo ele fica
-// na tela prova que quem o removeu foi a navegação, e não o tempo padrão do toast.
 async function watchResumeToast(page: Page) {
   await page.addInitScript(() => {
     const present = () =>
@@ -427,19 +425,16 @@ test('o aviso de falha ao retomar some em cada caminho de navegação e retomar 
     ).toBeLessThan(2000)
   }
 
-  // abrir outro chamado
   await failFromList()
   await openPendingFromList().click()
   await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
   await expectGoneByNavigation()
 
-  // Esc
   await failFromOpenTicket()
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/chamados$/)
   await expectGoneByNavigation()
 
-  // voltar do navegador
   await pendings().click()
   await openPendingFromList().click()
   await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
@@ -448,19 +443,16 @@ test('o aviso de falha ao retomar some em cada caminho de navegação e retomar 
   await expect(page).toHaveURL(/\/chamados$/)
   await expectGoneByNavigation()
 
-  // avançar do navegador, abrindo outro chamado de novo
   await failFromList()
   await page.goForward()
   await expect(page).toHaveURL(new RegExp(`/chamados/${pendingId}$`))
   await expectGoneByNavigation()
 
-  // sair para Atendimentos
   await failFromOpenTicket()
   await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
   await expect(page).toHaveURL(/\/atendimentos$/)
   await expectGoneByNavigation()
 
-  // sair para o Dashboard
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await expect(page).toHaveURL(/\/chamados$/)
   await failFromList()
@@ -468,7 +460,6 @@ test('o aviso de falha ao retomar some em cada caminho de navegação e retomar 
   await expect(page).toHaveURL(/\/dashboard$/)
   await expectGoneByNavigation()
 
-  // depois de tudo, retomar de novo funciona
   expect(
     (await page.request.post(`/api/tickets/${queuedId}/cancel`, { data: { reason: '' } })).ok(),
   ).toBeTruthy()
