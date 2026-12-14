@@ -1,6 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Role, User } from '@/lib/auth'
+import {
+  columnFilterTagText,
+  type ColumnFilterRules,
+  isColumnFilterActive,
+  useColumnFilters,
+} from '@/lib/column-filters'
 import { commaValues } from '@/lib/filter-helpers'
 import { connectionLabels, normalizeSearch, roleLabels } from '@/lib/format'
 import {
@@ -9,7 +15,6 @@ import {
   pageParams,
   positiveId,
   type SortDirection,
-  useQueryState,
 } from '@/lib/paging'
 
 export type Sector = {
@@ -133,14 +138,7 @@ export function cloneSectorFilterValues(values: SectorFilterValues): SectorFilte
   return { ...values, connections: [...values.connections] }
 }
 
-const sectorFilterColumns: Record<
-  SectorColumnKey,
-  {
-    isActive: (values: SectorFilterValues) => boolean
-    clear: (values: SectorFilterValues) => SectorFilterValues
-    text: (values: SectorFilterValues) => string
-  }
-> = {
+const sectorFilterColumns: ColumnFilterRules<SectorColumnKey, SectorFilterValues> = {
   setor: {
     isActive: (values) => values.name.trim() !== '',
     clear: (values) => ({ ...values, name: '' }),
@@ -164,57 +162,38 @@ const sectorFilterColumns: Record<
 }
 
 export function isSectorFilterActive(column: SectorColumnKey, values: SectorFilterValues) {
-  return sectorFilterColumns[column].isActive(values)
+  return isColumnFilterActive(sectorFilterColumns, column, values)
 }
 
 export function sectorFilterTagText(column: SectorColumnKey, values: SectorFilterValues) {
-  return sectorFilterColumns[column].text(values)
+  return columnFilterTagText(sectorFilterColumns, column, values, undefined)
 }
 
-export function useSectorsFilter() {
-  const { params, update } = useQueryState()
+function sectorValuesFromUrl(params: URLSearchParams): SectorFilterValues {
   const requestedConnections = commaValues(params, 'conexao')
-  const values: SectorFilterValues = {
+  return {
     name: params.get('nome') ?? '',
     email: params.get('email') ?? '',
     phone: params.get('numero') ?? '',
     connections: sectorConnectionStatuses.filter((status) => requestedConnections.includes(status)),
   }
-  const query = params.get('busca') ?? ''
-  const writeFilters = (
-    next: SectorFilterValues,
-    replace = false,
-    extra: Record<string, string | null> = {},
-  ) => {
-    update(
-      {
-        nome: next.name.trim() || null,
-        email: next.email.trim() || null,
-        numero: next.phone.trim() || null,
-        conexao: next.connections.length > 0 ? next.connections.join(',') : null,
-        ...extra,
-      },
-      replace,
-    )
-  }
+}
+
+function sectorValuesToUrl(values: SectorFilterValues): Record<string, string | null> {
   return {
-    values,
-    query,
-    setQuery: (value: string) => update({ busca: value === '' ? null : value }, true),
-    applyValues: (next: SectorFilterValues, extra?: Record<string, string | null>) =>
-      writeFilters(next, false, extra),
-    applyColumn: (_column: SectorColumnKey, next: SectorFilterValues) => writeFilters(next),
-    clearFilter: (column: SectorColumnKey) =>
-      writeFilters(sectorFilterColumns[column].clear(values)),
-    clearAll: () =>
-      update({
-        busca: null,
-        nome: null,
-        email: null,
-        numero: null,
-        conexao: null,
-      }),
+    nome: values.name.trim() || null,
+    email: values.email.trim() || null,
+    numero: values.phone.trim() || null,
+    conexao: values.connections.length > 0 ? values.connections.join(',') : null,
   }
+}
+
+export function useSectorsFilter() {
+  return useColumnFilters<SectorColumnKey, SectorFilterValues>({
+    rules: sectorFilterColumns,
+    read: sectorValuesFromUrl,
+    write: sectorValuesToUrl,
+  })
 }
 
 export type SectorsFilter = ReturnType<typeof useSectorsFilter>
@@ -259,23 +238,21 @@ export function filterAndSortSectors(
   const sign = direction === 'desc' ? -1 : 1
   const compareText = (a: string, b: string) =>
     normalizeSearch(a).localeCompare(normalizeSearch(b), 'pt-BR')
-  const isEmpty = (value: string | null) => value === null || value === ''
+  const isEmpty = (value: string | null): value is null | '' => value === null || value === ''
   const sorted = [...filtered].sort((a, b) => {
     if (sort === 'email' || sort === 'phone') {
       const aValue = sort === 'email' ? a.email : a.phone
       const bValue = sort === 'email' ? b.email : b.phone
-      const aEmpty = isEmpty(aValue)
-      const bEmpty = isEmpty(bValue)
-      if (aEmpty && bEmpty) {
+      if (isEmpty(aValue) && isEmpty(bValue)) {
         return compareText(a.name, b.name)
       }
-      if (aEmpty) {
+      if (isEmpty(aValue)) {
         return 1
       }
-      if (bEmpty) {
+      if (isEmpty(bValue)) {
         return -1
       }
-      const result = compareText(aValue!, bValue!)
+      const result = compareText(aValue, bValue)
       return result !== 0 ? result * sign : compareText(a.name, b.name)
     }
     const result =
@@ -350,14 +327,7 @@ const sectorFilterLabel = (sector: string, lookups: UserFilterLookups) =>
     ? 'Todos'
     : (lookups.sectors.find((item) => String(item.id) === sector)?.name ?? `#${sector}`)
 
-const userFilterColumns: Record<
-  UserColumnKey,
-  {
-    isActive: (values: UserFilterValues) => boolean
-    clear: (values: UserFilterValues) => UserFilterValues
-    text: (values: UserFilterValues, lookups: UserFilterLookups) => string
-  }
-> = {
+const userFilterColumns: ColumnFilterRules<UserColumnKey, UserFilterValues, UserFilterLookups> = {
   usuario: {
     isActive: (values) => values.name.trim() !== '',
     clear: (values) => ({ ...values, name: '' }),
@@ -384,7 +354,7 @@ const userFilterColumns: Record<
 }
 
 export function isUserFilterActive(column: UserColumnKey, values: UserFilterValues) {
-  return userFilterColumns[column].isActive(values)
+  return isColumnFilterActive(userFilterColumns, column, values)
 }
 
 export function userFilterTagText(
@@ -392,7 +362,7 @@ export function userFilterTagText(
   values: UserFilterValues,
   lookups: UserFilterLookups,
 ) {
-  return userFilterColumns[column].text(values, lookups)
+  return columnFilterTagText(userFilterColumns, column, values, lookups)
 }
 
 function userValuesFromUrl(params: URLSearchParams): UserFilterValues {
@@ -419,45 +389,21 @@ function userValuesFromUrl(params: URLSearchParams): UserFilterValues {
   }
 }
 
-export function useUsersFilter() {
-  const { params, update } = useQueryState()
-  const values = userValuesFromUrl(params)
-  const query = params.get('busca') ?? ''
-  const writeFilters = (
-    next: UserFilterValues,
-    replace = false,
-    extra: Record<string, string | null> = {},
-  ) => {
-    update(
-      {
-        nome: next.name.trim() || null,
-        papel: next.roles.length > 0 ? next.roles.join(',') : null,
-        setor: next.sectors.length > 0 ? next.sectors.join(',') : null,
-        situacao: next.statuses.length > 0 ? next.statuses.join(',') : null,
-        ...extra,
-        pagina: null,
-      },
-      replace,
-    )
-  }
+function userValuesToUrl(values: UserFilterValues): Record<string, string | null> {
   return {
-    values,
-    query,
-    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
-    applyValues: (next: UserFilterValues, extra?: Record<string, string | null>) =>
-      writeFilters(next, false, extra),
-    applyColumn: (_column: UserColumnKey, next: UserFilterValues) => writeFilters(next),
-    clearFilter: (column: UserColumnKey) => writeFilters(userFilterColumns[column].clear(values)),
-    clearAll: () =>
-      update({
-        busca: null,
-        nome: null,
-        papel: null,
-        setor: null,
-        situacao: null,
-        pagina: null,
-      }),
+    nome: values.name.trim() || null,
+    papel: values.roles.length > 0 ? values.roles.join(',') : null,
+    setor: values.sectors.length > 0 ? values.sectors.join(',') : null,
+    situacao: values.statuses.length > 0 ? values.statuses.join(',') : null,
   }
+}
+
+export function useUsersFilter() {
+  return useColumnFilters<UserColumnKey, UserFilterValues, UserFilterLookups>({
+    rules: userFilterColumns,
+    read: userValuesFromUrl,
+    write: userValuesToUrl,
+  })
 }
 
 export type UsersFilter = ReturnType<typeof useUsersFilter>

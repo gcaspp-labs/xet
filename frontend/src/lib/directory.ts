@@ -11,6 +11,12 @@ import { type Module, useSectors } from '@/lib/admin'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import {
+  columnFilterTagText,
+  type ColumnFilterRules,
+  isColumnFilterActive,
+  useColumnFilters,
+} from '@/lib/column-filters'
+import {
   normalizePhone,
   normalizeSearch,
   organizationLabel,
@@ -158,13 +164,10 @@ export function cloneOrganizationFilterValues(
 
 export const sortableOrganizationColumns: OrganizationColumnKey[] = ['nome', 'municipio', 'cnpj']
 
-const organizationFilterColumns: Record<
+const organizationFilterColumns: ColumnFilterRules<
   OrganizationColumnKey,
-  {
-    isActive: (values: OrganizationFilterValues) => boolean
-    clear: (values: OrganizationFilterValues) => OrganizationFilterValues
-    text: (values: OrganizationFilterValues, lookups: OrganizationFilterLookups) => string
-  }
+  OrganizationFilterValues,
+  OrganizationFilterLookups
 > = {
   nome: {
     isActive: (values) => values.name.trim() !== '',
@@ -192,7 +195,7 @@ export function isOrganizationFilterActive(
   column: OrganizationColumnKey,
   values: OrganizationFilterValues,
 ) {
-  return organizationFilterColumns[column].isActive(values)
+  return isColumnFilterActive(organizationFilterColumns, column, values)
 }
 
 export function organizationFilterTagText(
@@ -200,7 +203,7 @@ export function organizationFilterTagText(
   values: OrganizationFilterValues,
   lookups: OrganizationFilterLookups,
 ) {
-  return organizationFilterColumns[column].text(values, lookups)
+  return columnFilterTagText(organizationFilterColumns, column, values, lookups)
 }
 
 function commaIds(params: URLSearchParams, name: string) {
@@ -212,49 +215,32 @@ function commaIds(params: URLSearchParams, name: string) {
   return [...new Set(ids)]
 }
 
-export function useOrganizationsFilter() {
-  const { params, update } = useQueryState()
-  const values: OrganizationFilterValues = {
+function organizationValuesFromUrl(params: URLSearchParams): OrganizationFilterValues {
+  return {
     name: params.get('nome') ?? '',
     cnpj: params.get('cnpj') ?? '',
     municipalityIds: commaIds(params, 'municipio'),
   }
-  const query = params.get('busca') ?? ''
-  const writeFilters = (
-    next: OrganizationFilterValues,
-    replace = false,
-    extra: Record<string, string | null> = {},
-  ) => {
-    update(
-      {
-        nome: next.name.trim() || null,
-        cnpj: next.cnpj.trim() || null,
-        municipio: next.municipalityIds.length > 0 ? next.municipalityIds.join(',') : null,
-        ...extra,
-        pagina: null,
-      },
-      replace,
-    )
-  }
+}
+
+function organizationValuesToUrl(values: OrganizationFilterValues): Record<string, string | null> {
   return {
-    values,
-    query,
-    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
-    applyValues: (next: OrganizationFilterValues, extra?: Record<string, string | null>) =>
-      writeFilters(next, false, extra),
-    applyColumn: (_column: OrganizationColumnKey, next: OrganizationFilterValues) =>
-      writeFilters(next),
-    clearFilter: (column: OrganizationColumnKey) =>
-      writeFilters(organizationFilterColumns[column].clear(values)),
-    clearAll: () =>
-      update({
-        busca: null,
-        nome: null,
-        cnpj: null,
-        municipio: null,
-        pagina: null,
-      }),
+    nome: values.name.trim() || null,
+    cnpj: values.cnpj.trim() || null,
+    municipio: values.municipalityIds.length > 0 ? values.municipalityIds.join(',') : null,
   }
+}
+
+export function useOrganizationsFilter() {
+  return useColumnFilters<
+    OrganizationColumnKey,
+    OrganizationFilterValues,
+    OrganizationFilterLookups
+  >({
+    rules: organizationFilterColumns,
+    read: organizationValuesFromUrl,
+    write: organizationValuesToUrl,
+  })
 }
 
 export type OrganizationsFilter = ReturnType<typeof useOrganizationsFilter>
