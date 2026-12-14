@@ -50,6 +50,7 @@ import {
   type SubjectFilterLookups,
   type SubjectFilterValues,
   subjectFilterTagText,
+  moduleLabel,
   sortableSubjectColumns,
   useDeleteSolution,
   useDeleteSubject,
@@ -149,8 +150,7 @@ function SubjectSheet({
               <SelectContent>
                 {availableModules.map((module) => (
                   <SelectItem key={module.id} value={String(module.id)}>
-                    {module.name}
-                    {!module.active && ' (desativado)'}
+                    {moduleLabel(module)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -383,6 +383,18 @@ export default function SubjectsPage() {
   const hasAnyFilter =
     columns.some((column) => isSubjectFilterActive(column, filter.values)) ||
     filter.query.trim() !== ''
+  const renderFilterFields = (
+    column: SubjectColumnKey,
+    values: SubjectFilterValues,
+    onChange: (values: SubjectFilterValues) => void,
+  ) => (
+    <SubjectFilterFields
+      sectorId={sectorId ?? 0}
+      column={column}
+      values={values}
+      onChange={onChange}
+    />
+  )
   const filterConfig: ColumnFilterConfig<
     SubjectColumnKey,
     SubjectFilterValues,
@@ -397,21 +409,14 @@ export default function SubjectsPage() {
     empty: emptySubjectFilterValues,
     clone: cloneSubjectFilterValues,
     defaultSort: { column: defaultSubjectColumn, direction: 'asc' },
-    renderFields: (column, values, onChange) => (
-      <SubjectFilterFields
-        sectorId={sectorId ?? 0}
-        column={column}
-        values={values}
-        onChange={onChange}
-      />
-    ),
+    renderFields: renderFilterFields,
   }
   const moduleName = (id: number | null) => {
     if (id === null) {
       return 'Sem módulo'
     }
     const module = modules.find((item) => item.id === id)
-    return module ? `${module.name}${module.active ? '' : ' (desativado)'}` : ''
+    return module ? moduleLabel(module) : ''
   }
   const [editing, setEditing] = useState<Subject | null>(null)
   const [open, setOpen] = useState(false)
@@ -528,14 +533,9 @@ export default function SubjectsPage() {
                         onApply={(draft) => filter.applyColumn(column, draft)}
                         onClear={() => filter.clearFilter(column)}
                         onSort={(direction) => list.setOrder(column, direction)}
-                        renderContent={(draft, setDraft) => (
-                          <SubjectFilterFields
-                            sectorId={sectorId ?? 0}
-                            column={column}
-                            values={draft}
-                            onChange={setDraft}
-                          />
-                        )}
+                        renderContent={(draft, setDraft) =>
+                          renderFilterFields(column, draft, setDraft)
+                        }
                       />
                     )
                   })}

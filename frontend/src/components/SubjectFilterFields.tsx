@@ -1,6 +1,11 @@
 import { type ReactNode, useState } from 'react'
 import { ListFilterContent, TextFilterContent } from '@/components/ColumnFilter'
-import { type SubjectColumnKey, type SubjectFilterValues, useModules } from '@/lib/admin'
+import {
+  moduleLabel,
+  type SubjectColumnKey,
+  type SubjectFilterValues,
+  useModules,
+} from '@/lib/admin'
 import { matchesLabel, toggleValue } from '@/lib/filter-helpers'
 
 type FilterFieldProps = {
@@ -15,7 +20,7 @@ function ModuleFilter({ sectorId, values, onChange }: FilterFieldProps) {
   const options = [
     ...modules.map((module) => ({
       value: String(module.id),
-      label: `${module.name}${module.active ? '' : ' (desativado)'}`,
+      label: moduleLabel(module),
     })),
     { value: 'none', label: 'Sem módulo' },
   ].filter((option) => matchesLabel(option.label, search))

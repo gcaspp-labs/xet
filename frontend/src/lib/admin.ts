@@ -38,6 +38,10 @@ export type Module = {
   legacySector: string | null
 }
 
+export function moduleLabel(module: Pick<Module, 'name' | 'active'>) {
+  return `${module.name}${module.active ? '' : ' (desativado)'}`
+}
+
 export type AdminUser = User & { nickname: string; active: boolean; legacyUser: string | null }
 
 export class ModuleLegacySaveError extends Error {
@@ -577,7 +581,7 @@ const subjectModuleLabel = (value: string, lookups: SubjectFilterLookups) => {
     return 'Sem módulo'
   }
   const module = lookups.modules.find((item) => String(item.id) === value)
-  return module ? `${module.name}${module.active ? '' : ' (desativado)'}` : ''
+  return module ? moduleLabel(module) : ''
 }
 
 const subjectFilterColumns: ColumnFilterRules<
@@ -619,13 +623,13 @@ function subjectValuesFromUrl(params: URLSearchParams): SubjectFilterValues {
   const modules = [
     ...new Set(
       commaValues(params, 'modulo')
-        .map((value) =>
-          value === 'none'
-            ? 'none'
-            : positiveId(value) !== undefined
-              ? String(positiveId(value))
-              : null,
-        )
+        .map((value) => {
+          if (value === 'none') {
+            return 'none'
+          }
+          const id = positiveId(value)
+          return id !== undefined ? String(id) : null
+        })
         .filter((value): value is string => value !== null),
     ),
   ]
