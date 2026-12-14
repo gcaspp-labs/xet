@@ -1177,6 +1177,41 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
   await expect(page.getByText('Município: Itu')).toBeVisible()
 })
 
+test('a etiqueta de município espera a lista carregar em vez de mostrar o número', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  const organizations = await seedDirectory(
+    baseURL!,
+    [{ name: `Câmara ${id}`, municipality: 'Itu' }],
+    [],
+  )
+  const ituId = organizations[0].municipality.id
+  await signIn(page, own.supervisor, userPassword)
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let requested = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    requested = resolve
+  })
+  await page.route('**/api/organizations/municipalities', async (route) => {
+    requested()
+    await gate
+    await route.continue()
+  })
+  await page.goto(`/orgaos?busca=${id}&municipio=${ituId}`)
+  await waiting
+  await expect(page.getByRole('row').filter({ hasText: id })).toHaveCount(1)
+  await expect(page.locator('[data-filter-tag]')).toHaveCount(0)
+  await expect(page.getByText(`Município: #${ituId}`)).toHaveCount(0)
+  release()
+  await expect(page.getByText('Município: Itu')).toBeVisible()
+})
+
 test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Órgãos', async ({
   page,
   baseURL,
