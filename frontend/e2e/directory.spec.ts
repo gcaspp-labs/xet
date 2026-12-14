@@ -5,6 +5,7 @@ import {
   expectLockedDialog,
   fakeCnpjResponse,
   formatCnpj,
+  openColumnFilter,
   seedDirectory,
   seedSector,
   signIn,
@@ -1268,7 +1269,7 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
 
   await expect(rows).toHaveCount(5)
 
-  await column('Órgão').click()
+  await openColumnFilter(page, 'Órgão')
   await page.getByLabel('Contém', { exact: true }).fill(`CAMARA ${id}`)
   await apply()
   await expect(page).toHaveURL(/nome=CAMARA/)
@@ -1279,7 +1280,7 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
   await expect(column('Órgão')).toHaveClass(/bg-accent-soft/)
   await expect(page.getByText(`Órgão: CAMARA ${id}`)).toBeVisible()
 
-  await column('CNPJ').click()
+  await openColumnFilter(page, 'CNPJ')
   await page.getByLabel('Contém', { exact: true }).fill(alpha.slice(0, 6).toLowerCase())
   await apply()
   await expect(page).toHaveURL(/cnpj=/)
@@ -1293,7 +1294,7 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
   await expect(page).not.toHaveURL(/nome=/)
   await expect(rows).toHaveCount(5)
 
-  await column('CNPJ').click()
+  await openColumnFilter(page, 'CNPJ')
   await page.getByLabel('Contém', { exact: true }).fill(alpha.slice(0, 6).toLowerCase())
   await apply()
   await expect(rows).toHaveCount(1)
@@ -1302,7 +1303,7 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
   await page.getByRole('button', { name: 'Remover filtro CNPJ' }).click()
   await expect(rows).toHaveCount(5)
 
-  await column('Município').click()
+  await openColumnFilter(page, 'Município')
   const municipalitySearch = page.getByRole('searchbox', {
     name: 'Buscar valor de Município',
   })
@@ -1316,7 +1317,7 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
   await expect(rows).toHaveCount(4)
   await expect(page.getByText('Município: Itu, Salto')).toBeVisible()
 
-  await column('Órgão').click()
+  await openColumnFilter(page, 'Órgão')
   await page.getByLabel('Contém', { exact: true }).fill('escola')
   await apply()
   await expect(rows).toHaveCount(1)
@@ -1330,12 +1331,12 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
 
   await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
   await expect(rows).toHaveCount(4)
-  await column('Município').click()
+  await openColumnFilter(page, 'Município')
   await page.getByRole('button', { name: 'Limpar', exact: true }).click()
   await expect(page).not.toHaveURL(/municipio=/)
   await expect(rows).toHaveCount(5)
 
-  await column('Município').click()
+  await openColumnFilter(page, 'Município')
   await municipalitySearch.fill('salto')
   await page.getByRole('checkbox', { name: 'Salto', exact: true }).click()
   await apply()
