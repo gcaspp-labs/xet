@@ -1,31 +1,9 @@
 // Filtro de setor em Chamados: ver features/filtro-setor-chamados.md.
-import { execFileSync } from 'node:child_process'
-import { expect, journey, mineOf, panelOf } from '../scripts/journey-lib.mjs'
+import { expect, journey, mineOf, panelOf, writeDb } from '../scripts/journey-lib.mjs'
 
 const pickerOf = (page) => page.getByRole('combobox', { name: 'Setor', exact: true })
 const myTicketsOf = (page) => page.getByRole('navigation', { name: 'Meus chamados' })
 const historyLength = (page) => page.evaluate(() => history.length)
-
-// O setor inativo não tem rota de desativação: entra pelo banco da execução, como
-// preparação. O que a jornada prova é o filtro, não a desativação.
-const writeDb = (query) =>
-  execFileSync(
-    'docker',
-    [
-      'exec',
-      '-i',
-      process.env.VERIFY_APP_CONTAINER,
-      'psql',
-      '-U',
-      'xet',
-      '-d',
-      'xet',
-      '-At',
-      '-v',
-      'ON_ERROR_STOP=1',
-    ],
-    { encoding: 'utf8', input: `${query}\n` },
-  )
 
 await journey('filtro-setor-chamados', async (t) => {
   const admin = {
@@ -47,8 +25,9 @@ await journey('filtro-setor-chamados', async (t) => {
           Number(
             t.sql(
               `select t.id from tickets t join contacts c on c.id = t.contact_id
-                where t.sector_id = ${sector.id} and c.phone = '${contact.phone}'
+                where t.sector_id = :'sectorId' and c.phone = :'phone'
                   and t.status <> 'closed' order by t.id desc limit 1`,
+              { sectorId: sector.id, phone: contact.phone },
             )[0].id,
           )
 
@@ -90,7 +69,9 @@ await journey('filtro-setor-chamados', async (t) => {
 
       const inactiveContact = t.customer(`Fila ${inactive.name}`)
       await t.phone(inactive.id).receive(inactiveContact, 'Mensagem na fila do inativo')
-      writeDb(`update sectors set active = false where id = ${inactive.id}`)
+      // O setor inativo não tem rota de desativação: entra pelo banco da execução, como
+      // preparação. O que a jornada prova é o filtro, não a desativação.
+      writeDb(`update sectors set active = false where id = :'id'`, { id: inactive.id })
 
       return { sectorA, sectorB, inactive, inA, inB, inactiveContact }
     },

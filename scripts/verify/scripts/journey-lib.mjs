@@ -86,6 +86,32 @@ function pathMatches(filter, url) {
   return typeof filter === 'string' ? pathname.includes(filter) : filter.test(pathname)
 }
 
+// Escreve no banco da execução, para preparação que ainda não tem rota (a pausa do lançamento
+// automático, um setor inativo). Separado do `t.sql`, que é só de leitura. Os valores vão como
+// variáveis do psql, escritas `:'nome'` no texto, como em `sql`: o psql cita o valor como literal,
+// então um nome com apóstrofo não quebra a consulta.
+export function writeDb(query, params = {}) {
+  const variables = Object.entries(params).flatMap(([name, value]) => ['-v', `${name}=${value}`])
+  execFileSync(
+    'docker',
+    [
+      'exec',
+      '-i',
+      container,
+      'psql',
+      '-U',
+      'xet',
+      '-d',
+      'xet',
+      '-At',
+      '-v',
+      'ON_ERROR_STOP=1',
+      ...variables,
+    ],
+    { encoding: 'utf8', input: `${query}\n` },
+  )
+}
+
 // Sufixo único: uma jornada pode ser repetida no mesmo banco.
 export function uniqueId() {
   counter += 1
