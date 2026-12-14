@@ -89,47 +89,36 @@ const filterLabels: Record<ContactFilterName, string> = {
 type ContactLookups = ReturnType<typeof useContactFilterLookups>
 
 function activeFilterEntries(values: ContactFilterValues, lookups: ContactLookups) {
-  const entries: { name: ContactFilterName; label: string; text: string }[] = []
-  if (values.sectorIds.length > 0) {
-    entries.push({
+  const fields: { name: ContactFilterName; ids: number[]; labelOf: (id: number) => string }[] = [
+    {
       name: 'setor',
-      label: filterLabels.setor,
-      text: values.sectorIds
-        .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`)
-        .join(', '),
-    })
-  }
-  if (values.moduleIds.length > 0) {
-    entries.push({
+      ids: values.sectorIds,
+      labelOf: (id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`,
+    },
+    {
       name: 'modulo',
-      label: filterLabels.modulo,
-      text: values.moduleIds
-        .map((id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`)
-        .join(', '),
-    })
-  }
-  if (values.municipalityIds.length > 0) {
-    entries.push({
+      ids: values.moduleIds,
+      labelOf: (id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`,
+    },
+    {
       name: 'municipio',
-      label: filterLabels.municipio,
-      text: values.municipalityIds
-        .map(
-          (id) =>
-            lookups.municipalities.find((municipality) => municipality.id === id)?.name ?? `#${id}`,
-        )
-        .join(', '),
-    })
-  }
-  if (values.organizationIds.length > 0) {
-    entries.push({
+      ids: values.municipalityIds,
+      labelOf: (id) =>
+        lookups.municipalities.find((municipality) => municipality.id === id)?.name ?? `#${id}`,
+    },
+    {
       name: 'orgao',
-      label: filterLabels.orgao,
-      text: values.organizationIds
-        .map((id) => lookups.organizationLabels[id] ?? `#${id}`)
-        .join(', '),
-    })
-  }
-  return entries
+      ids: values.organizationIds,
+      labelOf: (id) => lookups.organizationLabels[id] ?? `#${id}`,
+    },
+  ]
+  return fields
+    .filter((field) => field.ids.length > 0)
+    .map((field) => ({
+      name: field.name,
+      label: filterLabels[field.name],
+      text: field.ids.map(field.labelOf).join(', '),
+    }))
 }
 
 function ContactIdentity({ contact }: { contact: Contact }) {
@@ -584,7 +573,7 @@ export default function ContactsPage() {
                       direction={list.direction}
                       canClear={orgaoActive}
                       initialDraft={() => cloneContactFilterValues(filter.values)}
-                      onApply={(draft) => filter.applyColumn('orgao', draft)}
+                      onApply={filter.applyValues}
                       onClear={() => filter.clearColumn('orgao')}
                       onSort={(direction) => list.setOrder('orgao', direction)}
                       renderContent={(draft, setDraft) => (
@@ -602,7 +591,7 @@ export default function ContactsPage() {
                       sortable={false}
                       canClear={setoresActive}
                       initialDraft={() => cloneContactFilterValues(filter.values)}
-                      onApply={(draft) => filter.applyColumn('setores', draft)}
+                      onApply={filter.applyValues}
                       onClear={() => filter.clearColumn('setores')}
                       renderContent={(draft, setDraft) => (
                         <ContactColumnFilterFields

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -275,40 +274,12 @@ func filterIDs(values []string) ([]int64, bool) {
 	return out, true
 }
 
-func filterID(r *http.Request, name string) (int64, bool) {
-	raw := r.URL.Query().Get(name)
-	if raw == "" {
-		return 0, true
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	return id, err == nil && id > 0
-}
-
-func filterIDs(r *http.Request, name string) ([]int64, bool) {
-	var ids []int64
-	for _, value := range r.URL.Query()[name] {
-		for _, part := range strings.Split(value, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			id, err := strconv.ParseInt(part, 10, 64)
-			if err != nil || id <= 0 {
-				return nil, false
-			}
-			if !slices.Contains(ids, id) {
-				ids = append(ids, id)
-			}
-		}
-	}
-	return ids, true
-}
-
 func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
-	sectorIDs, okSector := filterIDs(r, "sectorId")
-	moduleIDs, okModule := filterIDs(r, "moduleId")
-	municipalityIDs, okMunicipality := filterIDs(r, "municipalityId")
-	organizationIDs, okOrganization := filterIDs(r, "organizationId")
+	query := r.URL.Query()
+	sectorIDs, okSector := filterIDs(query["sectorId"])
+	moduleIDs, okModule := filterIDs(query["moduleId"])
+	municipalityIDs, okMunicipality := filterIDs(query["municipalityId"])
+	organizationIDs, okOrganization := filterIDs(query["organizationId"])
 	if !okSector || !okModule || !okMunicipality || !okOrganization {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
 		return

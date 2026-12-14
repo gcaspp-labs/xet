@@ -1,8 +1,9 @@
-import { type ReactNode, useDeferredValue, useState } from 'react'
+import { type ReactNode, type UIEventHandler, useDeferredValue, useState } from 'react'
 import { ListFilterContent } from '@/components/ColumnFilter'
 import { useSectors } from '@/lib/admin'
 import {
   type ContactFilterValues,
+  type Organization,
   useActiveModulesOf,
   useOrganizationDetails,
   useOrganizationMunicipalities,
@@ -96,8 +97,7 @@ export function MunicipalityFilterField({ values, onChange }: FilterFieldProps) 
           const organization = organizations[id]
           return (
             municipalityIds.length === 0 ||
-            !organization ||
-            municipalityIds.includes(organization.municipality.id)
+            (organization !== undefined && municipalityIds.includes(organization.municipality.id))
           )
         })
         onChange({ ...values, municipalityIds, organizationIds })
@@ -113,6 +113,45 @@ export function OrganizationFilterField({ values, onChange }: FilterFieldProps) 
   return <PagedOrganizationField values={values} onChange={onChange} />
 }
 
+function OrganizationList({
+  values,
+  onChange,
+  organizations,
+  search,
+  onSearch,
+  loading = false,
+  onScroll,
+}: FilterFieldProps & {
+  organizations: Organization[]
+  search: string
+  onSearch: (value: string) => void
+  loading?: boolean
+  onScroll?: UIEventHandler<HTMLDivElement>
+}) {
+  const options = organizations.map((organization) => ({
+    value: String(organization.id),
+    label: organizationLabel(organization.name, organization.municipality.name),
+  }))
+  return (
+    <ListFilterContent
+      label="Órgão"
+      options={options}
+      selected={values.organizationIds.map(String)}
+      search={search}
+      onSearch={onSearch}
+      loading={loading}
+      emptyLabel="Nenhum órgão encontrado."
+      onScroll={onScroll}
+      onToggle={(value) =>
+        onChange({
+          ...values,
+          organizationIds: toggleValue(values.organizationIds, Number(value)),
+        })
+      }
+    />
+  )
+}
+
 function PagedOrganizationField({ values, onChange }: FilterFieldProps) {
   const [search, setSearch] = useState('')
   const deferred = useDeferredValue(search)
@@ -120,36 +159,25 @@ function PagedOrganizationField({ values, onChange }: FilterFieldProps) {
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isFetching } =
     useOrganizationOptions(deferred, municipalityId)
   const organizations = data?.pages.flatMap((page) => page.items) ?? []
-  const options = organizations.map((organization) => ({
-    value: String(organization.id),
-    label: organizationLabel(organization.name, organization.municipality.name),
-  }))
   const loadMore = () => {
     if (hasNextPage && !isFetchingNextPage) {
       void fetchNextPage()
     }
   }
   return (
-    <ListFilterContent
-      label="Órgão"
-      options={options}
-      selected={values.organizationIds.map(String)}
+    <OrganizationList
+      values={values}
+      onChange={onChange}
+      organizations={organizations}
       search={search}
       onSearch={setSearch}
       loading={isFetching && organizations.length === 0}
-      emptyLabel="Nenhum órgão encontrado."
       onScroll={(event) => {
         const { scrollTop, clientHeight, scrollHeight } = event.currentTarget
         if (scrollHeight - scrollTop - clientHeight <= 8) {
           loadMore()
         }
       }}
-      onToggle={(value) =>
-        onChange({
-          ...values,
-          organizationIds: toggleValue(values.organizationIds, Number(value)),
-        })
-      }
     />
   )
 }
@@ -161,25 +189,14 @@ function ManyMunicipalitiesOrganizationField({ values, onChange }: FilterFieldPr
     deferred,
     values.municipalityIds,
   )
-  const options = organizations.map((organization) => ({
-    value: String(organization.id),
-    label: organizationLabel(organization.name, organization.municipality.name),
-  }))
   return (
-    <ListFilterContent
-      label="Órgão"
-      options={options}
-      selected={values.organizationIds.map(String)}
+    <OrganizationList
+      values={values}
+      onChange={onChange}
+      organizations={organizations}
       search={search}
       onSearch={setSearch}
       loading={loading && organizations.length === 0}
-      emptyLabel="Nenhum órgão encontrado."
-      onToggle={(value) =>
-        onChange({
-          ...values,
-          organizationIds: toggleValue(values.organizationIds, Number(value)),
-        })
-      }
     />
   )
 }

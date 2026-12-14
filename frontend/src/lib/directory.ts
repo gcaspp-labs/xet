@@ -207,7 +207,7 @@ function commaIds(params: URLSearchParams, name: string) {
   const ids = params
     .getAll(name)
     .flatMap((value) => value.split(','))
-    .map((value) => idParam(value.trim()))
+    .map((value) => positiveId(value.trim()))
     .filter((id): id is number => id !== undefined)
   return [...new Set(ids)]
 }
@@ -662,7 +662,6 @@ export function useContactListFilter() {
     values,
     query,
     setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
-    applyColumn: (_column: 'orgao' | 'setores', next: ContactFilterValues) => writeFilters(next),
     applyValues: (next: ContactFilterValues, extra?: Record<string, string | null>) =>
       writeFilters(next, false, extra),
     clearFilter: (name: 'setor' | 'modulo' | 'municipio' | 'orgao') => {
