@@ -113,24 +113,179 @@ export const organizationColumns: Record<string, OrganizationSort> = {
 }
 export const defaultOrganizationColumn = 'nome'
 
+export type OrganizationColumnKey = 'nome' | 'municipio' | 'cnpj'
+
+export const organizationColumnLabels: Record<OrganizationColumnKey, string> = {
+  nome: 'Órgão',
+  municipio: 'Município',
+  cnpj: 'CNPJ',
+}
+
+export type OrganizationFilterValues = {
+  name: string
+  cnpj: string
+  municipalityIds: number[]
+}
+
+export type OrganizationFilter = {
+  name?: string
+  cnpj?: string
+  municipalityIds?: number[]
+}
+
+export function emptyOrganizationFilterValues(): OrganizationFilterValues {
+  return { name: '', cnpj: '', municipalityIds: [] }
+}
+
+export function cloneOrganizationFilterValues(
+  values: OrganizationFilterValues,
+): OrganizationFilterValues {
+  return { ...values, municipalityIds: [...values.municipalityIds] }
+}
+
+export const sortableOrganizationColumns: OrganizationColumnKey[] = ['nome', 'municipio', 'cnpj']
+
+const organizationFilterColumns: Record<
+  OrganizationColumnKey,
+  {
+    isActive: (values: OrganizationFilterValues) => boolean
+    clear: (values: OrganizationFilterValues) => OrganizationFilterValues
+    text: (values: OrganizationFilterValues, municipalities: MunicipalityRef[]) => string
+  }
+> = {
+  nome: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  cnpj: {
+    isActive: (values) => values.cnpj.trim() !== '',
+    clear: (values) => ({ ...values, cnpj: '' }),
+    text: (values) => values.cnpj.trim(),
+  },
+  municipio: {
+    isActive: (values) => values.municipalityIds.length > 0,
+    clear: (values) => ({ ...values, municipalityIds: [] }),
+    text: (values, municipalities) =>
+      values.municipalityIds
+        .map((id) => municipalities.find((item) => item.id === id)?.name ?? `#${id}`)
+        .join(', '),
+  },
+}
+
+export function isOrganizationFilterActive(
+  column: OrganizationColumnKey,
+  values: OrganizationFilterValues,
+) {
+  return organizationFilterColumns[column].isActive(values)
+}
+
+export function organizationFilterTagText(
+  column: OrganizationColumnKey,
+  values: OrganizationFilterValues,
+  municipalities: MunicipalityRef[],
+) {
+  return organizationFilterColumns[column].text(values, municipalities)
+}
+
+function commaIds(params: URLSearchParams, name: string) {
+  const ids = params
+    .getAll(name)
+    .flatMap((value) => value.split(','))
+    .map((value) => idParam(value.trim()))
+    .filter((id): id is number => id !== undefined)
+  return [...new Set(ids)]
+}
+
+export function useOrganizationsFilter() {
+  const { params, update } = useQueryState()
+  const values: OrganizationFilterValues = {
+    name: params.get('nome') ?? '',
+    cnpj: params.get('cnpj') ?? '',
+    municipalityIds: commaIds(params, 'municipio'),
+  }
+  const query = params.get('busca') ?? ''
+  const filter: OrganizationFilter = {
+    name: values.name,
+    cnpj: values.cnpj,
+    municipalityIds: values.municipalityIds,
+  }
+  const writeFilters = (
+    next: OrganizationFilterValues,
+    replace = false,
+    extra: Record<string, string | null> = {},
+  ) => {
+    update(
+      {
+        nome: next.name.trim() || null,
+        cnpj: next.cnpj.trim() || null,
+        municipio: next.municipalityIds.length > 0 ? next.municipalityIds.join(',') : null,
+        ...extra,
+        pagina: null,
+      },
+      replace,
+    )
+  }
+  return {
+    values,
+    query,
+    filter,
+    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
+    applyValues: (next: OrganizationFilterValues, extra?: Record<string, string | null>) =>
+      writeFilters(next, false, extra),
+    applyColumn: (_column: OrganizationColumnKey, next: OrganizationFilterValues) =>
+      writeFilters(next),
+    clearFilter: (column: OrganizationColumnKey) =>
+      writeFilters(organizationFilterColumns[column].clear(values)),
+    clearAll: () =>
+      update({
+        busca: null,
+        nome: null,
+        cnpj: null,
+        municipio: null,
+        pagina: null,
+      }),
+  }
+}
+
+export type OrganizationsFilter = ReturnType<typeof useOrganizationsFilter>
+
 export function useOrganizations(
   query: string,
-  municipalityId?: number,
+  filter: OrganizationFilter = {},
   request: PageRequest<OrganizationSort> = { page: 1, sort: 'name', direction: 'asc' },
 ) {
+  const name = filter.name?.trim() ?? ''
+  const cnpj = filter.cnpj?.trim() ?? ''
+  const municipalityIds = filter.municipalityIds ?? []
   return useQuery({
     queryKey: [
       ...organizationsKey,
       query.trim(),
-      municipalityId,
+      name,
+      cnpj,
+      municipalityIds.join(','),
       request.page,
       request.sort,
       request.direction,
+      request.pageSize,
     ],
-    queryFn: () =>
-      api<Page<Organization>>(
-        searchPath('/organizations', query, { municipalityId }, pageParams(request)),
-      ),
+    queryFn: () => {
+      const params = new URLSearchParams(pageParams(request))
+      if (query.trim() !== '') {
+        params.set('q', query.trim())
+      }
+      if (name !== '') {
+        params.set('name', name)
+      }
+      if (cnpj !== '') {
+        params.set('cnpj', cnpj)
+      }
+      for (const id of municipalityIds) {
+        params.append('municipalityId', String(id))
+      }
+      return api<Page<Organization>>(`/organizations?${params.toString()}`)
+    },
     placeholderData: keepPreviousData,
   })
 }
