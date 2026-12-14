@@ -14,6 +14,7 @@ import UsersPage from '@/pages/admin/UsersPage'
 import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
+import Prototype853 from '@/pages/Prototype853'
 import TicketPage from '@/pages/ticket/TicketPage'
 
 function RequireAuth() {
@@ -40,6 +41,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #853: seletor de contato em tabela com filtro no cabeçalho e foto do perfil.
+  if (new URLSearchParams(window.location.search).get('prototype') === '853') {
+    return <Prototype853 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
