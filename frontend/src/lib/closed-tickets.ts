@@ -77,13 +77,6 @@ export const closedTicketColumns: Record<string, ClosedTicketSort> = {
 
 export const defaultClosedTicketColumn = 'data'
 
-export type ChannelChoice = 'whatsapp' | 'avulso'
-const channelParams: Record<ChannelChoice, TicketChannel> = {
-  whatsapp: 'whatsapp',
-  avulso: 'phone',
-}
-const legacyChannelParams: Record<string, ChannelChoice> = { telefone: 'avulso' }
-
 export type PeriodChoice = 'all' | 'today' | '7d' | '30d' | 'custom'
 
 const periodParams: Record<Exclude<PeriodChoice, 'all'>, string> = {
@@ -122,11 +115,6 @@ export function useClosedTicketsFilter() {
     [legacyStatusParam],
   )
 
-  const canalParam = params.get('canal') ?? ''
-  const channel =
-    (Object.keys(channelParams) as ChannelChoice[]).find((value) => value === canalParam) ??
-    (Object.hasOwn(legacyChannelParams, canalParam) ? legacyChannelParams[canalParam] : undefined)
-
   const periodParam = params.get('periodo')
   const period: PeriodChoice =
     (Object.entries(periodParams).find(([, value]) => value === periodParam)?.[0] as
@@ -139,9 +127,6 @@ export function useClosedTicketsFilter() {
     const next = new URLSearchParams()
     if (query.trim()) {
       next.set('q', query.trim())
-    }
-    if (channel !== undefined) {
-      next.set('channel', channelParams[channel])
     }
     if (period === 'custom') {
       if (from) {
@@ -169,7 +154,7 @@ export function useClosedTicketsFilter() {
       next.set('legacyStatus', legacyStatus.join(','))
     }
     return next
-  }, [query, period, from, to, sectorId, channel, assigneeId, module, subject, legacyStatus])
+  }, [query, period, from, to, sectorId, assigneeId, module, subject, legacyStatus])
 
   return {
     isAdmin,
@@ -180,7 +165,6 @@ export function useClosedTicketsFilter() {
     query,
     subject,
     legacyStatus,
-    channel,
     period,
     from,
     to,
@@ -206,8 +190,6 @@ export function useClosedTicketsFilter() {
       }),
     setAssignee: (value: number | undefined) =>
       update({ responsavel: value === undefined ? null : String(value), pagina: null }),
-    setChannel: (value: ChannelChoice | undefined) =>
-      update({ canal: value === undefined ? null : value, pagina: null }),
     setModule: (value: string) =>
       update({ modulo: value === '' ? null : value, pagina: null }, true),
     setPeriod: (value: PeriodChoice) =>

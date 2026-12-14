@@ -81,8 +81,8 @@ func (h *Handler) listSubjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter.Query = r.URL.Query().Get("q")
-	subjects, total, page, err := h.service.SearchSubjects(r.Context(), sectorID, filter,
-		paging.Parse(r, helpdesk.SubjectSortColumns, helpdesk.SortSubjectName, false))
+	page := paging.ParseDefault(r, helpdesk.SubjectSortColumns, helpdesk.SortSubjectName, false)
+	subjects, total, page, err := h.service.SearchSubjects(r.Context(), sectorID, filter, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
