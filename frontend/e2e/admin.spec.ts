@@ -545,7 +545,7 @@ test('apelido repetido é recusado no formulário', async ({ page, baseURL }) =>
   await expect(drawer).toHaveCount(0)
 })
 
-test('lista de usuários em páginas de 20, com busca e ordem no endereço', async ({
+test('lista de usuários em páginas de 10, com busca e ordem no endereço', async ({
   page,
   baseURL,
 }) => {
@@ -592,9 +592,9 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
 
   await search.fill(`LISTA ${id}`)
   await expect(page).toHaveURL(/busca=/)
-  await expect(rows).toHaveCount(20)
+  await expect(rows).toHaveCount(10)
   await expect(rows.first()).toContainText(names[0])
-  await expect(page.getByText('Página 1 de 2 · 23 usuários')).toBeVisible()
+  await expect(page.getByText('Página 1 de 3 · 23 usuários')).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Usuário' })).toHaveAttribute(
     'aria-sort',
     'ascending',
@@ -603,6 +603,10 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
 
   await pagination.getByRole('button', { name: 'Próxima' }).click()
   await expect(page).toHaveURL(/pagina=2/)
+  await expect(rows).toHaveCount(10)
+  await expect(rows.first()).toContainText(names[10])
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=3/)
   await expect(rows).toHaveCount(3)
   await expect(rows.last()).toContainText(names[22])
   await expect(rows.last()).toContainText('Inativo')
@@ -627,12 +631,12 @@ test('lista de usuários em páginas de 20, com busca e ordem no endereço', asy
   )
   await expect(page).toHaveURL(/pagina=9/)
   await expect(rows).toHaveCount(3)
-  await expect(page.getByText('Página 2 de 2 · 23 usuários')).toBeVisible()
+  await expect(page.getByText('Página 3 de 3 · 23 usuários')).toBeVisible()
 
   await pagination.getByRole('button', { name: 'Anterior' }).click()
-  await expect(page).not.toHaveURL(/pagina=/)
-  await expect(page.getByText('Página 1 de 2 · 23 usuários')).toBeVisible()
-  await expect(rows).toHaveCount(20)
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 23 usuários')).toBeVisible()
+  await expect(rows).toHaveCount(10)
 
   await search.fill(`lista2.${id}@e2e`)
   await expect(page).not.toHaveURL(/pagina=/)
