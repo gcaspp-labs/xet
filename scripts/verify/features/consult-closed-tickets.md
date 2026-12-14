@@ -6,14 +6,14 @@ Atendimentos é o histórico dos chamados encerrados: a pessoa busca, filtra, or
 
 - [jornada] A lista traz só chamados encerrados (encerrado, cancelado e transferido), do mais recente ao mais antigo; o chamado ainda aberto não aparece.
 - [jornada] A situação distingue Encerrado, Cancelado e Transferido, com o setor de destino ("para <setor>").
-- [jornada] O atendente não tem filtro de Situação nem botão de novo chamado.
+- [jornada] O atendente não tem filtro de Situação nem de Canal nem botão de novo chamado.
 - [jornada] Busca por texto sem acentos e maiúsculas, e filtros de Responsável, Módulo e Assunto, com sugestões nos dois últimos.
-- [jornada] Módulo é texto contido: um texto presente em mais de um módulo traz o chamado uma vez só.
+- [jornada] Módulo e Assunto são valores da lista: o chamado aparece quando o valor escolhido é um dos dele, uma vez só.
 - [jornada] Período (Hoje, Datas, Todo o período) e a mensagem "Nenhum chamado encontrado." quando nada bate.
 - [jornada] Clicar no título de uma coluna ordena e guarda a ordem no endereço; recarregar mantém busca e ordem.
 - [jornada] Clicar na linha abre a ficha só leitura em `/atendimentos/<id>`, e voltar devolve a lista.
 - [jornada] O administrador vê a coluna Setor, com Responsável e Módulo travados até escolher um setor; trocar de setor limpa os dois.
-- [jornada] Pela API, filtrar por situação responde 400, e o atendente pedindo outro setor recebe 403.
+- [jornada] Pela API, o filtro de situação traz só a situação escolhida, um filtro desconhecido responde 400, e o atendente pedindo outro setor recebe 403.
 - [não coberto] Paginação, ordem pelas demais colunas e correção do atendimento na ficha (`atendimentos.spec.ts`, `correction.spec.ts`).
 - [não coberto] Abas Detalhes e Histórico da ficha e o chamado anterior de uma transferência (`ficha-atendimento.spec.ts`; o chamado anterior também está em `transfer`).
 
@@ -45,4 +45,4 @@ scripts/verify/scripts/drive.sh consult-closed-tickets
 
 - **Tela:** a lista, o filtro e a ficha como descritos acima, com as capturas numeradas.
 - **`tickets`:** quatro chamados encerrados no setor de origem (um transferido, um cancelado, dois encerrados) e um aberto fora da lista, sem nenhum alterado pela consulta.
-- **API:** `GET /api/closed-tickets?status=queued` responde 400; `?sectorId=<outro setor>` do atendente responde 403.
+- **API:** `GET /api/closed-tickets?situation=cancelled` devolve só o cancelado; `?status=queued` responde 400; `?sectorId=<outro setor>` do atendente responde 403.
