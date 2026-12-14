@@ -20,17 +20,30 @@ where not exists (
                    or immutable_unaccent(m.name) ilike immutable_unaccent(w.name_pattern)
                    or coalesce(o.cnpj like ($2::text[])[w.position], false))
       )
-  and ($3::bigint = 0 or o.municipality_id = $3)
+  and ($3::text is null
+       or strpos(lower(immutable_unaccent(o.name)), lower(unaccent($3::text))) > 0)
+  and ($4::text is null
+       or (o.cnpj is not null and strpos(lower(o.cnpj), lower(unaccent($4::text))) > 0))
+  and (coalesce(cardinality($5::bigint[]), 0) = 0
+       or o.municipality_id = any($5::bigint[]))
 `
 
 type CountOrganizationsParams struct {
-	NamePatterns   []string
-	CnpjPatterns   []string
-	MunicipalityID int64
+	NamePatterns    []string
+	CnpjPatterns    []string
+	NameFilter      *string
+	CnpjFilter      *string
+	MunicipalityIds []int64
 }
 
 func (q *Queries) CountOrganizations(ctx context.Context, arg CountOrganizationsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countOrganizations, arg.NamePatterns, arg.CnpjPatterns, arg.MunicipalityID)
+	row := q.db.QueryRow(ctx, countOrganizations,
+		arg.NamePatterns,
+		arg.CnpjPatterns,
+		arg.NameFilter,
+		arg.CnpjFilter,
+		arg.MunicipalityIds,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -162,33 +175,40 @@ where not exists (
                    or immutable_unaccent(m.name) ilike immutable_unaccent(w.name_pattern)
                    or coalesce(o.cnpj like ($2::text[])[w.position], false))
       )
-  and ($3::bigint = 0 or o.municipality_id = $3)
+  and ($3::text is null
+       or strpos(lower(immutable_unaccent(o.name)), lower(unaccent($3::text))) > 0)
+  and ($4::text is null
+       or (o.cnpj is not null and strpos(lower(o.cnpj), lower(unaccent($4::text))) > 0))
+  and (coalesce(cardinality($5::bigint[]), 0) = 0
+       or o.municipality_id = any($5::bigint[]))
 order by
-  case when $4::text = 'municipality' and not $5::bool
+  case when $6::text = 'municipality' and not $7::bool
        then lower(immutable_unaccent(m.name)) end asc,
-  case when $4::text = 'municipality' and $5::bool
+  case when $6::text = 'municipality' and $7::bool
        then lower(immutable_unaccent(m.name)) end desc,
-  case when $4::text = 'cnpj' and not $5::bool
+  case when $6::text = 'cnpj' and not $7::bool
        then o.cnpj end asc nulls last,
-  case when $4::text = 'cnpj' and $5::bool
+  case when $6::text = 'cnpj' and $7::bool
        then o.cnpj end desc nulls last,
-  case when not $5::bool then lower(immutable_unaccent(o.name)) end asc,
-  case when $5::bool then lower(immutable_unaccent(o.name)) end desc,
-  case when not $5::bool then lower(immutable_unaccent(m.name)) end asc,
-  case when $5::bool then lower(immutable_unaccent(m.name)) end desc,
-  case when not $5::bool then o.id end asc,
-  case when $5::bool then o.id end desc
-limit $7 offset $6
+  case when not $7::bool then lower(immutable_unaccent(o.name)) end asc,
+  case when $7::bool then lower(immutable_unaccent(o.name)) end desc,
+  case when not $7::bool then lower(immutable_unaccent(m.name)) end asc,
+  case when $7::bool then lower(immutable_unaccent(m.name)) end desc,
+  case when not $7::bool then o.id end asc,
+  case when $7::bool then o.id end desc
+limit $9 offset $8
 `
 
 type SearchOrganizationsParams struct {
-	NamePatterns   []string
-	CnpjPatterns   []string
-	MunicipalityID int64
-	SortColumn     string
-	Descending     bool
-	PageOffset     int32
-	PageSize       int32
+	NamePatterns    []string
+	CnpjPatterns    []string
+	NameFilter      *string
+	CnpjFilter      *string
+	MunicipalityIds []int64
+	SortColumn      string
+	Descending      bool
+	PageOffset      int32
+	PageSize        int32
 }
 
 type SearchOrganizationsRow struct {
@@ -200,7 +220,9 @@ func (q *Queries) SearchOrganizations(ctx context.Context, arg SearchOrganizatio
 	rows, err := q.db.Query(ctx, searchOrganizations,
 		arg.NamePatterns,
 		arg.CnpjPatterns,
-		arg.MunicipalityID,
+		arg.NameFilter,
+		arg.CnpjFilter,
+		arg.MunicipalityIds,
 		arg.SortColumn,
 		arg.Descending,
 		arg.PageOffset,

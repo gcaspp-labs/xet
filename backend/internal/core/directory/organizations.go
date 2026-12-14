@@ -70,25 +70,55 @@ const (
 
 var OrganizationSortColumns = []string{SortOrganizationName, SortMunicipality, SortCNPJ}
 
-func (s *Service) SearchOrganizations(ctx context.Context, query string, municipalityID int64, page paging.Request) ([]Organization, int64, paging.Request, error) {
-	p := newOrganizationSearchPatterns(query)
+type OrganizationFilter struct {
+	Query           string
+	Name            string
+	CNPJ            string
+	MunicipalityIDs []int64
+}
+
+func trimmedOrNil(raw string) *string {
+	if text := strings.TrimSpace(raw); text != "" {
+		return &text
+	}
+	return nil
+}
+
+func cnpjFilterPattern(raw string) *string {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return nil
+	}
+	if stripped := cnpjFormatting.Replace(text); stripped != "" {
+		text = stripped
+	}
+	return &text
+}
+
+func (s *Service) SearchOrganizations(ctx context.Context, filter OrganizationFilter, page paging.Request) ([]Organization, int64, paging.Request, error) {
+	p := newOrganizationSearchPatterns(filter.Query)
+	nameFilter, cnpjFilter := trimmedOrNil(filter.Name), cnpjFilterPattern(filter.CNPJ)
 	total, err := s.q.CountOrganizations(ctx, db.CountOrganizationsParams{
-		NamePatterns:   p.names,
-		CnpjPatterns:   p.cnpjs,
-		MunicipalityID: municipalityID,
+		NamePatterns:    p.names,
+		CnpjPatterns:    p.cnpjs,
+		NameFilter:      nameFilter,
+		CnpjFilter:      cnpjFilter,
+		MunicipalityIds: filter.MunicipalityIDs,
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count organizations: %w", err)
 	}
 	page = page.Clamp(total)
 	rows, err := s.q.SearchOrganizations(ctx, db.SearchOrganizationsParams{
-		NamePatterns:   p.names,
-		CnpjPatterns:   p.cnpjs,
-		MunicipalityID: municipalityID,
-		SortColumn:     page.Sort,
-		Descending:     page.Descending,
-		PageOffset:     page.Offset(),
-		PageSize:       paging.PageSize,
+		NamePatterns:    p.names,
+		CnpjPatterns:    p.cnpjs,
+		NameFilter:      nameFilter,
+		CnpjFilter:      cnpjFilter,
+		MunicipalityIds: filter.MunicipalityIDs,
+		SortColumn:      page.Sort,
+		Descending:      page.Descending,
+		PageOffset:      page.Offset(),
+		PageSize:        int32(page.Size()),
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("search organizations: %w", err)

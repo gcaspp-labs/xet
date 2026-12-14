@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -89,13 +90,23 @@ func (h *Handler) listOrganizationMunicipalities(w http.ResponseWriter, r *http.
 }
 
 func (h *Handler) listOrganizations(w http.ResponseWriter, r *http.Request) {
-	municipalityID, ok := filterID(r, "municipalityId")
+	query := r.URL.Query()
+	municipalityIDs, ok := filterIDs(query["municipalityId"])
 	if !ok {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
 		return
 	}
-	page := paging.ParseDefault(r, OrganizationSortColumns, SortOrganizationName, false)
-	orgs, total, page, err := h.service.SearchOrganizations(r.Context(), r.URL.Query().Get("q"), municipalityID, page)
+	page, ok := paging.Parse(r, OrganizationSortColumns, paging.PageSizes, paging.PageSize, SortOrganizationName, false)
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Tamanho de página inválido.")
+		return
+	}
+	orgs, total, page, err := h.service.SearchOrganizations(r.Context(), OrganizationFilter{
+		Query:           query.Get("q"),
+		Name:            query.Get("name"),
+		CNPJ:            query.Get("cnpj"),
+		MunicipalityIDs: municipalityIDs,
+	}, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
@@ -243,6 +254,24 @@ func ToContactResponse(c Contact) ContactResponse {
 		out.Modules[i] = contactModuleResponse{ID: m.ID, SectorID: m.SectorID, Name: m.Name}
 	}
 	return out
+}
+
+func filterIDs(values []string) ([]int64, bool) {
+	out := make([]int64, 0, len(values))
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			id, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || id <= 0 {
+				return nil, false
+			}
+			out = append(out, id)
+		}
+	}
+	return out, true
 }
 
 func filterID(r *http.Request, name string) (int64, bool) {
