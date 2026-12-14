@@ -57,8 +57,8 @@ func toAdminUserResponse(u db.User) adminUserResponse {
 }
 
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
-	users, total, page, err := h.service.SearchUsers(r.Context(), r.URL.Query().Get("q"),
-		paging.Parse(r, UserSortColumns, SortUserName, false))
+	page := paging.ParseDefault(r, UserSortColumns, SortUserName, false)
+	users, total, page, err := h.service.SearchUsers(r.Context(), r.URL.Query().Get("q"), page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return

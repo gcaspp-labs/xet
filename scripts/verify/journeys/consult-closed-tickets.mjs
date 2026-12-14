@@ -105,6 +105,7 @@ await journey('consult-closed-tickets', async (t) => {
       await expect(rows(agentPage).nth(3)).toContainText('Rita Souza')
       await expect(agentPage.getByText('Aberto Pereira')).toHaveCount(0)
       await expect(agentPage.getByRole('combobox', { name: 'Situação' })).toHaveCount(0)
+      await expect(agentPage.getByRole('combobox', { name: 'Canal' })).toHaveCount(0)
       await expect(
         agentPage.getByRole('button', { name: /Novo chamado|Nova conversa/ }),
       ).toHaveCount(0)
@@ -123,16 +124,16 @@ await journey('consult-closed-tickets', async (t) => {
       await expect(rows(agentPage)).toHaveCount(1)
       await expect(rows(agentPage).first()).toContainText('Paulo Dias')
       await choose(agentPage, 'Responsável', 'Todos os responsáveis')
-      // Módulo é texto contido, com sugestões, sem acentos nem maiúsculas; basta um dos módulos do chamado.
+      // Módulo e Assunto são valores da lista: escolher o valor traz os chamados daquele módulo.
       const module = agentPage.getByRole('combobox', { name: 'Módulo' })
       await module.fill('patrimonio')
       await expect(agentPage.getByRole('option', { name: 'Patrimônio' })).toBeVisible()
-      await agentPage.keyboard.press('Escape')
+      await agentPage.getByRole('option', { name: 'Patrimônio' }).click()
       // O transferido (Marcos) não tem módulos: só Paulo atendeu Patrimônio.
       await expect(rows(agentPage)).toHaveCount(1)
-      // Um texto que está no nome dos dois módulos traz os chamados de qualquer um, uma vez só.
-      await module.fill('o')
-      await agentPage.keyboard.press('Escape')
+      await module.fill('Folha')
+      await expect(agentPage.getByRole('option', { name: 'Folha' })).toBeVisible()
+      await agentPage.getByRole('option', { name: 'Folha' }).click()
       await expect(rows(agentPage)).toHaveCount(2)
       await module.fill('')
       await agentPage.keyboard.press('Escape')
@@ -233,9 +234,15 @@ await journey('consult-closed-tickets', async (t) => {
       `select count(*)::int as n from tickets where sector_id = ${origin.id} and status <> 'closed'`,
     )
     t.observe('Chamados abertos do setor, fora da lista (banco)', JSON.stringify(open))
-    const response = await agentPage.request.get('/api/closed-tickets?status=queued')
+    const response = await agentPage.request.get('/api/closed-tickets?situation=cancelled')
     t.observe('Filtro de situação na API', `HTTP ${response.status()}`)
-    expect(response.status()).toBe(400)
+    expect(response.status()).toBe(200)
+    const situations = await response.json()
+    expect(situations.total).toBe(1)
+    expect(situations.items[0].protocol).toBe(tickets[2].protocol)
+    const unknown = await agentPage.request.get('/api/closed-tickets?status=queued')
+    t.observe('Filtro desconhecido na API', `HTTP ${unknown.status()}`)
+    expect(unknown.status()).toBe(400)
     const other = await agentPage.request.get(`/api/closed-tickets?sectorId=${destination.id}`)
     t.observe('Setor de outro, para atendente', `HTTP ${other.status()}`)
     expect(other.status()).toBe(403)

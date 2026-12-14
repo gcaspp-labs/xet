@@ -47,7 +47,6 @@ import { useSectors } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
 import { PhoneTag } from '@/components/TicketChannel'
 import {
-  type ChannelChoice,
   type ClosedTicket,
   type ClosedTicketSort,
   type ClosedTicketsFilter,
@@ -173,44 +172,6 @@ function ModuleField({
           </AutocompleteList>
         </AutocompleteContent>
       </Autocomplete>
-    </Field>
-  )
-}
-
-const channelChoices: { value: ChannelChoice; label: string }[] = [
-  { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'avulso', label: 'Avulso' },
-]
-
-function ChannelFilter({
-  value,
-  onChange,
-}: {
-  value: ChannelChoice | undefined
-  onChange: (value: ChannelChoice | undefined) => void
-}) {
-  const items = [{ value: all, label: 'Todos' }, ...channelChoices]
-  return (
-    <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
-      <FieldLabel htmlFor="atendimentos-canal">Canal</FieldLabel>
-      <Select
-        items={items}
-        value={value ?? all}
-        onValueChange={(next) =>
-          next && onChange(next === all ? undefined : (next as ChannelChoice))
-        }
-      >
-        <SelectTrigger id="atendimentos-canal">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </Field>
   )
 }
@@ -352,7 +313,6 @@ function Filters({ filter, onRegister }: { filter: ClosedTicketsFilter; onRegist
             </Field>
           </>
         )}
-        <ChannelFilter value={filter.channel} onChange={filter.setChannel} />
         {filter.isAdmin && (
           <FilterSelect
             id="atendimentos-setor"

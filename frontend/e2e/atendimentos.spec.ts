@@ -282,10 +282,7 @@ async function seedSearchMatch(
   return { sector, agent, contactName, closed }
 }
 
-test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta a lista', async ({
-  page,
-  baseURL,
-}) => {
+test('o atendimento avulso aparece com a marca Avulso na linha', async ({ page, baseURL }) => {
   const h = await seedPhoneRecord(baseURL!)
   await openList(page, h.origin.agent, userPassword)
   await expect(bodyRows(page)).toHaveCount(2)
@@ -295,37 +292,7 @@ test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta 
   const whatsappRow = bodyRows(page).filter({ hasText: h.whatsapp.protocol })
   await expect(whatsappRow.getByText('Avulso', { exact: true })).toHaveCount(0)
 
-  await choose(page, 'Canal', 'Avulso')
-  await expect(page).toHaveURL(/canal=avulso/)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
-  await page.reload()
-  await expect(page).toHaveURL(/canal=avulso/)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
-  await page.goto(`${baseURL}/atendimentos?canal=telefone`)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
-
-  await choose(page, 'Canal', 'WhatsApp')
-  await expect(page).toHaveURL(/canal=whatsapp/)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.whatsapp.protocol)
-
-  await choose(page, 'Canal', 'Todos')
-  await expect(page).not.toHaveURL(/canal=/)
-  await expect(bodyRows(page)).toHaveCount(2)
-
-  const channelQueries: string[] = []
-  page.on('request', (request) => {
-    const url = new URL(request.url())
-    if (url.pathname.endsWith('/api/closed-tickets') && url.searchParams.has('channel')) {
-      channelQueries.push(url.search)
-    }
-  })
-  await page.goto(`${baseURL}/atendimentos?canal=constructor`)
-  await expect(bodyRows(page)).toHaveCount(2)
-  expect(channelQueries).toEqual([])
+  await expect(page.getByLabel('Canal')).toHaveCount(0)
 })
 
 test('o filtro Status no legado recorta a lista e fica no endereço', async ({ page, baseURL }) => {
@@ -526,12 +493,10 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(bodyRows(page)).toHaveCount(2)
   await module.fill('patrimonio')
   await expect(page.getByRole('option', { name: 'Patrimônio' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await page.getByRole('option', { name: 'Patrimônio' }).click()
+  await expect(page).toHaveURL(/modulo=Patrim/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(paulo.name)
-  await module.fill('o')
-  await page.keyboard.press('Escape')
-  await expect(bodyRows(page)).toHaveCount(2)
   await module.fill('')
   await page.keyboard.press('Escape')
   await expect(bodyRows(page)).toHaveCount(4)
@@ -573,9 +538,9 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
 
   await page.getByRole('button', { name: '7 dias' }).click()
   await expect(page.getByRole('button', { name: '7 dias' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('combobox', { name: 'Módulo' }).fill('folha')
+  await page.getByRole('combobox', { name: 'Módulo' }).fill('Folha')
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('combobox', { name: 'Módulo' })).toHaveValue('folha')
+  await expect(page.getByRole('combobox', { name: 'Módulo' })).toHaveValue('Folha')
   await choose(page, 'Responsável', h.firstName)
   await expect(page.getByRole('combobox', { name: 'Responsável' })).toHaveText(
     new RegExp(h.firstName),
@@ -587,7 +552,7 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(rita.name)
   await expect(search).toHaveValue(`prefeitura de itu ${h.id}`)
-  await expect(page.getByRole('combobox', { name: 'Módulo' })).toHaveValue('folha')
+  await expect(page.getByRole('combobox', { name: 'Módulo' })).toHaveValue('Folha')
   await expect(page.getByRole('combobox', { name: 'Responsável' })).toHaveText(
     new RegExp(h.firstName),
   )

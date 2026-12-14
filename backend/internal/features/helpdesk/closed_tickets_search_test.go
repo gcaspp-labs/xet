@@ -438,10 +438,10 @@ func TestClosedTicketsSearchRespectsSectorsAndFilters(t *testing.T) {
 	}{
 		{qs("q", "alvo", "assigneeId", fmt.Sprint(c.ana.ID)), []string{"9001-000001", "9001-000004"}},
 		{qs("q", "alvo", "assigneeId", fmt.Sprint(c.ana.ID), "period", "today"), []string{"9001-000001"}},
-		{qs("q", "alvo", "channel", "phone"), []string{}},
+		{qs("q", "alvo", "channel", "phone"), []string{"9001-000001", "9001-000002", "9001-000003", "9001-000004"}},
 		{qs("q", "alvo", "channel", "whatsapp", "period", "30d"), []string{"9001-000001", "9001-000002", "9001-000003"}},
-		{qs("q", "alvo", "module", "folha"), []string{"9001-000001", "9001-000002"}},
-		{qs("q", "alvo", "subject", "contra"), []string{"9001-000001"}},
+		{qs("q", "alvo", "module", "Folha"), []string{"9001-000001", "9001-000002"}},
+		{qs("q", "alvo", "subject", "Contracheque atrasado"), []string{"9001-000001"}},
 	} {
 		if got := c.protocols(c.supToken, tc.query); fmt.Sprint(got) != fmt.Sprint(tc.want) {
 			t.Errorf("%s: %v, esperado %v", tc.query, got, tc.want)

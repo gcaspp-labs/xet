@@ -13,17 +13,20 @@ cross join lateral ticket_legacy_state(
     t.id, sqlc.arg(legacy_sees_all)::boolean, sqlc.narg(legacy_sector_id)::bigint, sqlc.arg(legacy_actor_id)::bigint
 ) ls
 where t.status = 'closed'
-  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-  and (sqlc.narg(assignee_id)::bigint is null or t.assignee_id = sqlc.narg(assignee_id))
-  and (sqlc.narg(channel)::ticket_channel is null or t.channel = sqlc.narg(channel))
-  and (sqlc.narg(module)::text is null
+  and (coalesce(cardinality(sqlc.narg(sector_ids)::bigint[]), 0) = 0 or t.sector_id = any(sqlc.narg(sector_ids)::bigint[]))
+  and (coalesce(cardinality(sqlc.narg(assignee_ids)::bigint[]), 0) = 0 or t.assignee_id = any(sqlc.narg(assignee_ids)::bigint[]))
+  and (coalesce(cardinality(sqlc.narg(organization_ids)::bigint[]), 0) = 0 or t.organization_id = any(sqlc.narg(organization_ids)::bigint[]))
+  and (coalesce(cardinality(sqlc.narg(module_names)::text[]), 0) = 0
       or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
-          where tm.ticket_id = t.id
-            and strpos(lower(unaccent(md.name)), lower(unaccent(sqlc.narg(module)::text))) > 0))
+          where tm.ticket_id = t.id and md.name = any(sqlc.narg(module_names)::text[])))
+  and (coalesce(cardinality(sqlc.narg(subjects)::text[]), 0) = 0 or t.subject = any(sqlc.narg(subjects)::text[]))
+  and (coalesce(cardinality(sqlc.narg(situations)::text[]), 0) = 0 or t.closure_type::text = any(sqlc.narg(situations)::text[]))
+  and (sqlc.narg(protocol)::text is null
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(protocol)::text))) > 0)
+  and (sqlc.narg(contact)::text is null
+      or strpos(lower(unaccent(c.name)), lower(unaccent(sqlc.narg(contact)::text))) > 0)
   and (sqlc.narg(closed_from)::timestamptz is null or t.closed_at >= sqlc.narg(closed_from)::timestamptz)
   and (sqlc.narg(closed_until)::timestamptz is null or t.closed_at < sqlc.narg(closed_until)::timestamptz)
-  and (sqlc.narg(subject)::text is null
-      or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(subject)::text))) > 0)
   and (sqlc.narg(legacy_status)::text[] is null
       or (ls.visible and ls.state = any(sqlc.narg(legacy_status)::text[])))
   and (sqlc.narg(search)::text is null
@@ -111,17 +114,20 @@ from (
         t.id, sqlc.arg(legacy_sees_all)::boolean, sqlc.narg(legacy_sector_id)::bigint, sqlc.arg(legacy_actor_id)::bigint
     ) ls
     where t.status = 'closed'
-      and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-      and (sqlc.narg(assignee_id)::bigint is null or t.assignee_id = sqlc.narg(assignee_id))
-      and (sqlc.narg(channel)::ticket_channel is null or t.channel = sqlc.narg(channel))
-      and (sqlc.narg(module)::text is null
+      and (coalesce(cardinality(sqlc.narg(sector_ids)::bigint[]), 0) = 0 or t.sector_id = any(sqlc.narg(sector_ids)::bigint[]))
+      and (coalesce(cardinality(sqlc.narg(assignee_ids)::bigint[]), 0) = 0 or t.assignee_id = any(sqlc.narg(assignee_ids)::bigint[]))
+      and (coalesce(cardinality(sqlc.narg(organization_ids)::bigint[]), 0) = 0 or t.organization_id = any(sqlc.narg(organization_ids)::bigint[]))
+      and (coalesce(cardinality(sqlc.narg(module_names)::text[]), 0) = 0
           or exists (select 1 from ticket_modules tm join modules md on md.id = tm.module_id
-              where tm.ticket_id = t.id
-                and strpos(lower(unaccent(md.name)), lower(unaccent(sqlc.narg(module)::text))) > 0))
+              where tm.ticket_id = t.id and md.name = any(sqlc.narg(module_names)::text[])))
+      and (coalesce(cardinality(sqlc.narg(subjects)::text[]), 0) = 0 or t.subject = any(sqlc.narg(subjects)::text[]))
+      and (coalesce(cardinality(sqlc.narg(situations)::text[]), 0) = 0 or t.closure_type::text = any(sqlc.narg(situations)::text[]))
+      and (sqlc.narg(protocol)::text is null
+          or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(protocol)::text))) > 0)
+      and (sqlc.narg(contact)::text is null
+          or strpos(lower(unaccent(c.name)), lower(unaccent(sqlc.narg(contact)::text))) > 0)
       and (sqlc.narg(closed_from)::timestamptz is null or t.closed_at >= sqlc.narg(closed_from)::timestamptz)
       and (sqlc.narg(closed_until)::timestamptz is null or t.closed_at < sqlc.narg(closed_until)::timestamptz)
-      and (sqlc.narg(subject)::text is null
-          or strpos(lower(unaccent(coalesce(t.subject, ''))), lower(unaccent(sqlc.narg(subject)::text))) > 0)
       and (sqlc.narg(legacy_status)::text[] is null
           or (ls.visible and ls.state = any(sqlc.narg(legacy_status)::text[])))
       and (sqlc.narg(search)::text is null
@@ -140,7 +146,7 @@ from (
                     where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
                       and immutable_unaccent(mt.text) ilike q.term))))
     order by page_order
-    limit 20 offset @page_offset
+    limit @page_size offset @page_offset
 ) listed
 join tickets t on t.id = listed.id
 cross join lateral (select immutable_unaccent(sqlc.narg(content_pattern)::text) as term) q
