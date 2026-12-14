@@ -2,8 +2,15 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/lib/api'
 import type { Role, User } from '@/lib/auth'
 import { commaValues } from '@/lib/filter-helpers'
-import { roleLabels } from '@/lib/format'
-import { type Page, type PageRequest, pageParams, positiveId, useQueryState } from '@/lib/paging'
+import { connectionLabels, normalizeSearch, roleLabels } from '@/lib/format'
+import {
+  type Page,
+  type PageRequest,
+  pageParams,
+  positiveId,
+  type SortDirection,
+  useQueryState,
+} from '@/lib/paging'
 
 export type Sector = {
   id: number
@@ -75,6 +82,209 @@ export function useSaveSectorLegacy() {
       api<Sector>(`/sectors/${id}/legacy-sector`, { method: 'PUT', body: { legacySector } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: sectorsKey }),
   })
+}
+
+export type SectorSort = 'name' | 'email' | 'phone' | 'connection'
+export type SectorColumnKey = 'setor' | 'email' | 'numero' | 'conexao'
+
+export const sectorColumns: Record<string, SectorSort> = {
+  setor: 'name',
+  email: 'email',
+  numero: 'phone',
+  conexao: 'connection',
+}
+export const defaultSectorColumn = 'setor'
+
+export const sectorColumnLabels: Record<SectorColumnKey, string> = {
+  setor: 'Setor',
+  email: 'E-mail',
+  numero: 'Número',
+  conexao: 'Conexão',
+}
+
+export const sortableSectorColumns: SectorColumnKey[] = ['setor', 'email', 'numero', 'conexao']
+
+export const sectorConnectionStatuses: Sector['connectionStatus'][] = [
+  'connected',
+  'connecting',
+  'disconnected',
+  'logged_out',
+]
+
+const connectionOrder: Record<Sector['connectionStatus'], number> = {
+  connected: 0,
+  connecting: 1,
+  disconnected: 2,
+  logged_out: 3,
+}
+
+export type SectorFilterValues = {
+  name: string
+  email: string
+  phone: string
+  connections: Sector['connectionStatus'][]
+}
+
+export function emptySectorFilterValues(): SectorFilterValues {
+  return { name: '', email: '', phone: '', connections: [] }
+}
+
+export function cloneSectorFilterValues(values: SectorFilterValues): SectorFilterValues {
+  return { ...values, connections: [...values.connections] }
+}
+
+const sectorFilterColumns: Record<
+  SectorColumnKey,
+  {
+    isActive: (values: SectorFilterValues) => boolean
+    clear: (values: SectorFilterValues) => SectorFilterValues
+    text: (values: SectorFilterValues) => string
+  }
+> = {
+  setor: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  email: {
+    isActive: (values) => values.email.trim() !== '',
+    clear: (values) => ({ ...values, email: '' }),
+    text: (values) => values.email.trim(),
+  },
+  numero: {
+    isActive: (values) => values.phone.trim() !== '',
+    clear: (values) => ({ ...values, phone: '' }),
+    text: (values) => values.phone.trim(),
+  },
+  conexao: {
+    isActive: (values) => values.connections.length > 0,
+    clear: (values) => ({ ...values, connections: [] }),
+    text: (values) => values.connections.map((status) => connectionLabels[status].label).join(', '),
+  },
+}
+
+export function isSectorFilterActive(column: SectorColumnKey, values: SectorFilterValues) {
+  return sectorFilterColumns[column].isActive(values)
+}
+
+export function sectorFilterTagText(column: SectorColumnKey, values: SectorFilterValues) {
+  return sectorFilterColumns[column].text(values)
+}
+
+export function useSectorsFilter() {
+  const { params, update } = useQueryState()
+  const requestedConnections = commaValues(params, 'conexao')
+  const values: SectorFilterValues = {
+    name: params.get('nome') ?? '',
+    email: params.get('email') ?? '',
+    phone: params.get('numero') ?? '',
+    connections: sectorConnectionStatuses.filter((status) => requestedConnections.includes(status)),
+  }
+  const query = params.get('busca') ?? ''
+  const writeFilters = (
+    next: SectorFilterValues,
+    replace = false,
+    extra: Record<string, string | null> = {},
+  ) => {
+    update(
+      {
+        nome: next.name.trim() || null,
+        email: next.email.trim() || null,
+        numero: next.phone.trim() || null,
+        conexao: next.connections.length > 0 ? next.connections.join(',') : null,
+        ...extra,
+      },
+      replace,
+    )
+  }
+  return {
+    values,
+    query,
+    setQuery: (value: string) => update({ busca: value === '' ? null : value }, true),
+    applyValues: (next: SectorFilterValues, extra?: Record<string, string | null>) =>
+      writeFilters(next, false, extra),
+    applyColumn: (_column: SectorColumnKey, next: SectorFilterValues) => writeFilters(next),
+    clearFilter: (column: SectorColumnKey) =>
+      writeFilters(sectorFilterColumns[column].clear(values)),
+    clearAll: () =>
+      update({
+        busca: null,
+        nome: null,
+        email: null,
+        numero: null,
+        conexao: null,
+      }),
+  }
+}
+
+export type SectorsFilter = ReturnType<typeof useSectorsFilter>
+
+export function filterAndSortSectors(
+  sectors: Sector[],
+  query: string,
+  filter: SectorFilterValues,
+  sort: SectorSort,
+  direction: SortDirection,
+): Sector[] {
+  const name = normalizeSearch(filter.name.trim())
+  const email = normalizeSearch(filter.email.trim())
+  const phoneQuery = filter.phone.trim()
+  const phoneDigits = phoneQuery.replace(/\D/g, '')
+  const search = normalizeSearch(query.trim())
+  const searchDigits = query.replace(/\D/g, '')
+  const filtered = sectors.filter((sector) => {
+    if (name !== '' && !normalizeSearch(sector.name).includes(name)) {
+      return false
+    }
+    if (email !== '' && !normalizeSearch(sector.email ?? '').includes(email)) {
+      return false
+    }
+    if (phoneQuery !== '' && (phoneDigits === '' || !(sector.phone ?? '').includes(phoneDigits))) {
+      return false
+    }
+    if (filter.connections.length > 0 && !filter.connections.includes(sector.connectionStatus)) {
+      return false
+    }
+    if (search !== '') {
+      const matchesText =
+        normalizeSearch(sector.name).includes(search) ||
+        normalizeSearch(sector.email ?? '').includes(search)
+      const matchesPhone = searchDigits !== '' && (sector.phone ?? '').includes(searchDigits)
+      if (!matchesText && !matchesPhone) {
+        return false
+      }
+    }
+    return true
+  })
+  const sign = direction === 'desc' ? -1 : 1
+  const compareText = (a: string, b: string) =>
+    normalizeSearch(a).localeCompare(normalizeSearch(b), 'pt-BR')
+  const isEmpty = (value: string | null) => value === null || value === ''
+  const sorted = [...filtered].sort((a, b) => {
+    if (sort === 'email' || sort === 'phone') {
+      const aValue = sort === 'email' ? a.email : a.phone
+      const bValue = sort === 'email' ? b.email : b.phone
+      const aEmpty = isEmpty(aValue)
+      const bEmpty = isEmpty(bValue)
+      if (aEmpty && bEmpty) {
+        return compareText(a.name, b.name)
+      }
+      if (aEmpty) {
+        return 1
+      }
+      if (bEmpty) {
+        return -1
+      }
+      const result = compareText(aValue!, bValue!)
+      return result !== 0 ? result * sign : compareText(a.name, b.name)
+    }
+    const result =
+      sort === 'name'
+        ? compareText(a.name, b.name)
+        : connectionOrder[a.connectionStatus] - connectionOrder[b.connectionStatus]
+    return result !== 0 ? result * sign : compareText(a.name, b.name)
+  })
+  return sorted
 }
 
 export type UserSort = 'name' | 'role' | 'sector' | 'status'
