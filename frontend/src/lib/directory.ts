@@ -427,7 +427,7 @@ export function useContactOptions(query: string, filter: ContactFilter = {}) {
           '/contacts',
           query,
           filter,
-          pageParams({ page: pageParam, sort: 'name', direction: 'asc' }),
+          pageParams({ page: pageParam, pageSize: 20, sort: 'name', direction: 'asc' }),
         ),
       ),
     getNextPageParam: (last, pages) => {
@@ -449,7 +449,7 @@ export function useContactByPhone(phone: string) {
           '/contacts',
           digits,
           {},
-          pageParams({ page: 1, sort: 'name', direction: 'asc' }),
+          pageParams({ page: 1, pageSize: 20, sort: 'name', direction: 'asc' }),
         ),
       ),
     enabled: digits.length >= 10,
