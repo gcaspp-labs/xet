@@ -3,20 +3,17 @@
 // ClosingFields: "Corrigir atendimento" (CorrectionSheet) e "Registrar atendimento avulso"
 // (PhoneRegistrationSheet). Ver: https://github.com/gcaspp-labs/xet/issues/857
 //
-// Versão única da janela (largura 720px, até 92vw; Resolução mais alta; sem as duas frases
-// de dica; campos reorganizados lado a lado mantendo a ordem lógica) e três versões para o
-// campo Módulos, escolhidas por ?variant=:
-//   A — combo com caixas de marcar dentro e os escolhidos como etiquetas no campo
-//   B — etiquetas clicáveis lado a lado, quebrando linha
-//   C — caixas de marcar em 3 colunas
-// Parâmetros: ?prototype=857&variant=A|B|C&janela=encerrar|corrigir|avulso&tema=claro|escuro&captura=1
+// Versão aprovada (A): janela de 720px (até 92vw; no celular tela cheia), Resolução mais
+// alta, sem as duas frases de dica, campos reorganizados lado a lado mantendo a ordem lógica,
+// Contato no resumo com o nome numa linha e o telefone embaixo em texto menor e secundário,
+// e Módulos como combo com caixas de marcar e os escolhidos como etiquetas no campo.
+// Parâmetros: ?prototype=857&janela=encerrar|corrigir|avulso&tema=claro|escuro&captura=1
 // Dados fictícios (o repositório é público).
 import {
   Bell,
   BookUser,
   Boxes,
   Building2,
-  Check,
   ChevronDown,
   ClipboardCheck,
   Landmark,
@@ -28,7 +25,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, type ReactNode, useMemo, useState } from 'react'
 import symbol from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo.svg'
 import symbolDark from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-simbolo-escuro.svg'
 import { Topbar } from '@/components/Topbar'
@@ -69,14 +66,11 @@ import { cn } from '@/lib/utils'
 // --- parâmetros -------------------------------------------------------------
 
 type Tema = 'claro' | 'escuro'
-type Variante = 'A' | 'B' | 'C'
 type Janela = 'encerrar' | 'corrigir' | 'avulso'
 
 const params = new URLSearchParams(window.location.search)
 const captura = params.get('captura') === '1'
 const tema = (params.get('tema') ?? 'claro') as Tema
-const varianteParam = params.get('variant')
-const varianteInicial: Variante = varianteParam === 'B' || varianteParam === 'C' ? varianteParam : 'A'
 const janelaParam = params.get('janela')
 const janelaInicial: Janela =
   janelaParam === 'corrigir' || janelaParam === 'avulso' ? janelaParam : 'encerrar'
@@ -84,12 +78,6 @@ const janelaInicial: Janela =
 if (typeof document !== 'undefined') {
   document.documentElement.dataset.theme = tema === 'escuro' ? 'dark' : 'light'
 }
-
-const variantes: { id: Variante; label: string }[] = [
-  { id: 'A', label: 'A (combo com caixas de marcar)' },
-  { id: 'B', label: 'B (etiquetas clicáveis)' },
-  { id: 'C', label: 'C (caixas em 3 colunas)' },
-]
 
 const janelas: { id: Janela; label: string }[] = [
   { id: 'encerrar', label: 'Encerrar chamado' },
@@ -252,70 +240,6 @@ function ComboModulos({
   )
 }
 
-function EtiquetasModulos({
-  selecionados,
-  onToggle,
-}: {
-  selecionados: Set<number>
-  onToggle: (id: number) => void
-}) {
-  return (
-    <FieldSet>
-      <FieldLegend variant="label">Módulos</FieldLegend>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Módulos">
-        {modulos.map((modulo) => {
-          const ativo = selecionados.has(modulo.id)
-          return (
-            <button
-              key={modulo.id}
-              type="button"
-              aria-pressed={ativo}
-              onClick={() => onToggle(modulo.id)}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-(--radius-pill) border px-2.5 py-1 text-[calc(13px*var(--text-scale))] transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                ativo
-                  ? 'border-primary bg-primary font-medium text-primary-foreground'
-                  : 'border-line bg-card text-ink-soft hover:bg-muted hover:text-foreground',
-              )}
-            >
-              {ativo && <Check strokeWidth={2} className="size-3.5" aria-hidden />}
-              {modulo.name}
-            </button>
-          )
-        })}
-      </div>
-    </FieldSet>
-  )
-}
-
-function ColunasModulos({
-  selecionados,
-  onToggle,
-}: {
-  selecionados: Set<number>
-  onToggle: (id: number) => void
-}) {
-  return (
-    <FieldSet>
-      <FieldLegend variant="label">Módulos</FieldLegend>
-      <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-3">
-        {modulos.map((modulo) => (
-          <label
-            key={modulo.id}
-            className="flex min-w-0 cursor-pointer items-center gap-2 text-[calc(13px*var(--text-scale))]"
-          >
-            <Checkbox
-              checked={selecionados.has(modulo.id)}
-              onCheckedChange={() => onToggle(modulo.id)}
-            />
-            <span className="min-w-0 break-words">{modulo.name}</span>
-          </label>
-        ))}
-      </div>
-    </FieldSet>
-  )
-}
-
 // --- campos compartilhados --------------------------------------------------
 
 function OrgaoField() {
@@ -448,7 +372,6 @@ function ResolucaoField({
 }
 
 function BlocoAtendimento({
-  variante,
   selecionados,
   onToggle,
   onLimpar,
@@ -459,7 +382,6 @@ function BlocoAtendimento({
   orgaoPrimeiro = false,
   comSolucoes = true,
 }: {
-  variante: Variante
   selecionados: Set<number>
   onToggle: (id: number) => void
   onLimpar: () => void
@@ -470,25 +392,10 @@ function BlocoAtendimento({
   orgaoPrimeiro?: boolean
   comSolucoes?: boolean
 }) {
-  const campoModulos =
-    variante === 'A' ? (
-      <ComboModulos
-        selecionados={selecionados}
-        onToggle={onToggle}
-        onLimpar={onLimpar}
-      />
-    ) : variante === 'B' ? (
-      <EtiquetasModulos selecionados={selecionados} onToggle={onToggle} />
-    ) : (
-      <ColunasModulos selecionados={selecionados} onToggle={onToggle} />
-    )
   return (
     <>
       {orgaoPrimeiro && <OrgaoField />}
-      {campoModulos}
-      {selecionados.size === 0 && variante !== 'A' && (
-        <FieldDescription>Marque um módulo para ver os assuntos.</FieldDescription>
-      )}
+      <ComboModulos selecionados={selecionados} onToggle={onToggle} onLimpar={onLimpar} />
       <AssuntoField
         selecionados={selecionados}
         valor={assunto}
@@ -528,7 +435,7 @@ function BlocoAtendimento({
 
 const sheetWidth = 'w-[min(720px,92vw)] max-w-[92vw]'
 
-function JanelaEncerrar({ variante, onClose }: { variante: Variante; onClose: () => void }) {
+function JanelaEncerrar({ onClose }: { onClose: () => void }) {
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set([2, 10, 12]))
   const [assunto, setAssunto] = useState('Erro ao entrar no sistema')
   const [resolucao, setResolucao] = useState(
@@ -555,7 +462,10 @@ function JanelaEncerrar({ variante, onClose }: { variante: Variante; onClose: ()
             <dl className="grid grid-cols-3 gap-3">
               <div>
                 <dt className="label text-ink-soft">Contato</dt>
-                <dd>Ana Clara Menezes · (19) 97777-0033</dd>
+                <dd>
+                  <span className="block">Ana Clara Menezes</span>
+                  <span className="caption mono-num block text-ink-soft">(19) 97777-0033</span>
+                </dd>
               </div>
               <div>
                 <dt className="label text-ink-soft">Setor</dt>
@@ -567,7 +477,6 @@ function JanelaEncerrar({ variante, onClose }: { variante: Variante; onClose: ()
               </div>
             </dl>
             <BlocoAtendimento
-              variante={variante}
               selecionados={selecionados}
               onToggle={toggle}
               onLimpar={() => setSelecionados(new Set())}
@@ -589,7 +498,7 @@ function JanelaEncerrar({ variante, onClose }: { variante: Variante; onClose: ()
   )
 }
 
-function JanelaCorrigir({ variante, onClose }: { variante: Variante; onClose: () => void }) {
+function JanelaCorrigir({ onClose }: { onClose: () => void }) {
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set([2, 10, 12]))
   const [assunto, setAssunto] = useState('Erro ao entrar no sistema')
   const [resolucao, setResolucao] = useState(
@@ -615,7 +524,6 @@ function JanelaCorrigir({ variante, onClose }: { variante: Variante; onClose: ()
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-[18px]">
           <FieldGroup className="gap-[15px]">
             <BlocoAtendimento
-              variante={variante}
               selecionados={selecionados}
               onToggle={toggle}
               onLimpar={() => setSelecionados(new Set())}
@@ -648,7 +556,7 @@ function JanelaCorrigir({ variante, onClose }: { variante: Variante; onClose: ()
   )
 }
 
-function JanelaAvulso({ variante, onClose }: { variante: Variante; onClose: () => void }) {
+function JanelaAvulso({ onClose }: { onClose: () => void }) {
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set([2, 12]))
   const [assunto, setAssunto] = useState('')
   const [resolucao, setResolucao] = useState('')
@@ -699,7 +607,7 @@ function JanelaAvulso({ variante, onClose }: { variante: Variante; onClose: () =
                   <div className="min-w-0 flex-1">
                     <p className="body-strong truncate">Carlos Eduardo Nogueira</p>
                     <p className="caption truncate text-ink-soft">
-                      (19) 96666-0022 · Prefeitura de Itupeva
+                      <span className="mono-num">(19) 96666-0022</span> · Prefeitura de Itupeva
                     </p>
                   </div>
                   <Button type="button" variant="ghost" size="sm">
@@ -713,7 +621,6 @@ function JanelaAvulso({ variante, onClose }: { variante: Variante; onClose: () =
               <span className="h-px flex-1 bg-line-soft" />
             </div>
             <BlocoAtendimento
-              variante={variante}
               selecionados={selecionados}
               onToggle={toggle}
               onLimpar={() => setSelecionados(new Set())}
@@ -811,17 +718,9 @@ function Shell({ tema, children }: { tema: Tema; children: ReactNode }) {
 // --- página do protótipo ----------------------------------------------------
 
 export default function Prototype857() {
-  const [variante, setVariante] = useState<Variante>(varianteInicial)
   const [janela, setJanela] = useState<Janela>(janelaInicial)
   const [open, setOpen] = useState(true)
   const [key, setKey] = useState(0)
-
-  const trocarVariante = (next: Variante) => {
-    const url = new URL(window.location.href)
-    url.searchParams.set('variant', next)
-    window.history.replaceState(null, '', url)
-    setVariante(next)
-  }
 
   const trocarJanela = (next: Janela) => {
     const url = new URL(window.location.href)
@@ -831,30 +730,6 @@ export default function Prototype857() {
     setOpen(true)
     setKey((value) => value + 1)
   }
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable ||
-          target.closest('[role="dialog"], [data-slot="popover-content"]'))
-      ) {
-        return
-      }
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-      const index = variantes.findIndex((item) => item.id === variante)
-      const next = (index + (event.key === 'ArrowRight' ? 1 : variantes.length - 1)) % variantes.length
-      trocarVariante(variantes[next].id)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
-
-  const currentIndex = variantes.findIndex((item) => item.id === variante)
-  const current = variantes[currentIndex] ?? variantes[0]
 
   return (
     <Shell tema={tema}>
@@ -886,44 +761,18 @@ export default function Prototype857() {
           </Card>
         )}
         {open && key >= 0 && janela === 'encerrar' && (
-          <JanelaEncerrar key={`encerrar-${key}`} variante={variante} onClose={() => setOpen(false)} />
+          <JanelaEncerrar key={`encerrar-${key}`} onClose={() => setOpen(false)} />
         )}
         {open && janela === 'corrigir' && (
-          <JanelaCorrigir key={`corrigir-${key}`} variante={variante} onClose={() => setOpen(false)} />
+          <JanelaCorrigir key={`corrigir-${key}`} onClose={() => setOpen(false)} />
         )}
         {open && janela === 'avulso' && (
-          <JanelaAvulso key={`avulso-${key}`} variante={variante} onClose={() => setOpen(false)} />
+          <JanelaAvulso key={`avulso-${key}`} onClose={() => setOpen(false)} />
         )}
       </div>
       {!captura && (
         <div className="fixed bottom-4 left-1/2 z-[70] flex -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-(--radius-pill) border border-line bg-foreground px-1.5 py-1 text-background shadow-(--shadow)">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Versão anterior"
-            className="text-background hover:bg-background/15 hover:text-background"
-            onClick={() => {
-              const prev = (currentIndex + variantes.length - 1) % variantes.length
-              trocarVariante(variantes[prev].id)
-            }}
-          >
-            <span aria-hidden>←</span>
-          </Button>
-          <span className="caption px-1 font-medium whitespace-nowrap">
-            Protótipo #857 · {currentIndex + 1}/{variantes.length} · {current.label}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Próxima versão"
-            className="text-background hover:bg-background/15 hover:text-background"
-            onClick={() => {
-              const next = (currentIndex + 1) % variantes.length
-              trocarVariante(variantes[next].id)
-            }}
-          >
-            <span aria-hidden>→</span>
-          </Button>
+          <span className="caption px-1 font-medium whitespace-nowrap">Protótipo #857</span>
           <span className="mx-1 h-4 w-px bg-background/25" aria-hidden />
           {janelas.map((item) => (
             <button

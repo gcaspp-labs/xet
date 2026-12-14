@@ -1,6 +1,7 @@
 import { chromium } from 'playwright'
 
 // Capturas do protótipo #857 (redesenho da janela Encerrar chamado e das janelas com ClosingFields).
+// Versão aprovada (Módulos em combo com caixas de marcar e etiquetas no campo).
 // Computador 1440x1000, janela de 720px; dados fictícios, setor com 15 módulos.
 const out = process.argv[2] ?? '../prototype-captures'
 const base = 'http://localhost:5473/?prototype=857&captura=1'
@@ -44,11 +45,11 @@ async function captura(nome, opcoes, preparar) {
   await ctx.close()
 }
 
-await captura('857-01-A-combo', { query: 'variant=A&janela=encerrar' })
+await captura('857-01-encerrar', { query: 'janela=encerrar' })
 
 await captura(
-  '857-02-A-combo-aberto',
-  { query: 'variant=A&janela=encerrar' },
+  '857-02-modulos-aberto',
+  { query: 'janela=encerrar' },
   async (page) => {
     await page.locator('[aria-label="Módulos"]').click()
     await page.waitForTimeout(300)
@@ -56,8 +57,8 @@ await captura(
 )
 
 await captura(
-  '857-03-A-muitos-selecionados',
-  { query: 'variant=A&janela=encerrar' },
+  '857-03-muitos-selecionados',
+  { query: 'janela=encerrar' },
   async (page) => {
     await page.locator('[aria-label="Módulos"]').click()
     for (const nome of ['Protocolo', 'Frotas', 'Compras', 'Contratos', 'Ouvidoria']) {
@@ -68,18 +69,10 @@ await captura(
   },
 )
 
-await captura('857-04-B-etiquetas', { query: 'variant=B&janela=encerrar' })
+await captura('857-04-corrigir', { query: 'janela=corrigir' })
 
-await captura('857-05-C-colunas', { query: 'variant=C&janela=encerrar' })
+await captura('857-05-avulso', { query: 'janela=avulso' })
 
-await captura('857-06-corrigir-A', { query: 'variant=A&janela=corrigir' })
-
-await captura('857-07-corrigir-C', { query: 'variant=C&janela=corrigir' })
-
-await captura('857-08-avulso-B', { query: 'variant=B&janela=avulso' })
-
-await captura('857-09-avulso-A', { query: 'variant=A&janela=avulso' })
-
-await captura('857-10-escuro-C', { query: 'variant=C&janela=encerrar', tema: 'escuro' })
+await captura('857-06-escuro', { query: 'janela=encerrar', tema: 'escuro' })
 
 await browser.close()
