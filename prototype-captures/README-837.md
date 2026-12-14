@@ -10,7 +10,7 @@ tabelas de cadastro (#838 a #845) vão seguir.
 - Arquivo: `frontend/src/pages/Prototype837.tsx`, montado por `?prototype=837` no `App.tsx`.
 - Tela: `http://localhost:5473/?prototype=837` (nesta pasta o frontend é o 5473).
 - Dados fictícios, 34 atendimentos, 10 por página.
-- Capturas em 1620x1100 (as dez colunas da tabela cabem inteiras).
+- Capturas de desktop em 1620x1100 (as dez colunas cabem inteiras) e do celular em 390x844.
 
 ## O que a tela mostra
 
