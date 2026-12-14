@@ -11,6 +11,7 @@ import {
   MobileColumnFilterPanel,
 } from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { MunicipalityPicker } from '@/components/MunicipalityPicker'
 import { OrganizationFilterFields } from '@/components/OrganizationFilterFields'
 import { Pagination } from '@/components/Pagination'
@@ -294,7 +295,7 @@ export default function OrganizationsPage() {
           onClearAll={filter.clearAll}
         />
         <Card className="gap-0 py-0">
-          {organizations && organizations.length > 0 ? (
+          {organizations && (organizations.length > 0 || hasAnyFilter) ? (
             <Table>
               <TableHeader>
                 <TableRow>
@@ -329,51 +330,57 @@ export default function OrganizationsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {organizations.map((organization) => (
-                  <TableRow key={organization.id}>
-                    <TableCell>
-                      <p className="body-strong">{organization.name}</p>
-                      {organization.legacyCode && (
-                        <p className="caption text-ink-soft mono-num">
-                          No legado: {organization.legacyCode}
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell>{organization.municipality.name}</TableCell>
-                    <TableCell className="mono-num">
-                      {organization.cnpj ? formatCnpj(organization.cnpj) : '—'}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Histórico de ${organization.name}`}
-                        onClick={() =>
-                          history.open({
-                            kind: 'organization',
-                            id: organization.id,
-                            name: organizationLabel(
-                              organization.name,
-                              organization.municipality.name,
-                            ),
-                          })
-                        }
-                      >
-                        Histórico
-                      </Button>
-                      {canEdit && (
+                {organizations.length > 0 ? (
+                  organizations.map((organization) => (
+                    <TableRow key={organization.id}>
+                      <TableCell>
+                        <p className="body-strong">{organization.name}</p>
+                        {organization.legacyCode && (
+                          <p className="caption text-ink-soft mono-num">
+                            No legado: {organization.legacyCode}
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell>{organization.municipality.name}</TableCell>
+                      <TableCell className="mono-num">
+                        {organization.cnpj ? formatCnpj(organization.cnpj) : '—'}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <Button
                           variant="ghost"
                           size="sm"
-                          aria-label={`Editar ${organization.name}`}
-                          onClick={() => openSheet(organization)}
+                          aria-label={`Histórico de ${organization.name}`}
+                          onClick={() =>
+                            history.open({
+                              kind: 'organization',
+                              id: organization.id,
+                              name: organizationLabel(
+                                organization.name,
+                                organization.municipality.name,
+                              ),
+                            })
+                          }
                         >
-                          Editar
+                          Histórico
                         </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                        {canEdit && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Editar ${organization.name}`}
+                            onClick={() => openSheet(organization)}
+                          >
+                            Editar
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum órgão encontrado.
+                  </TableEmptyRow>
+                )}
               </TableBody>
             </Table>
           ) : (
@@ -382,9 +389,7 @@ export default function OrganizationsPage() {
                 <EmptyMedia>
                   <Landmark strokeWidth={1.7} aria-hidden />
                 </EmptyMedia>
-                <EmptyDescription>
-                  {hasAnyFilter ? 'Nenhum órgão encontrado.' : 'Nenhum órgão cadastrado.'}
-                </EmptyDescription>
+                <EmptyDescription>Nenhum órgão cadastrado.</EmptyDescription>
               </Empty>
             )
           )}

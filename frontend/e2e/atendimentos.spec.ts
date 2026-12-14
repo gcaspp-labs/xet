@@ -161,7 +161,6 @@ async function openList(page: Page, email: string, password: string) {
   await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
 }
 
-const rows = (page: Page) => page.getByRole('table').getByRole('row')
 const bodyRows = (page: Page) => page.getByRole('table').locator('tbody').getByRole('row')
 
 async function contactIdOf(baseURL: string, name: string) {
@@ -325,7 +324,9 @@ test('o filtro Status no legado recorta a lista e fica no endereço', async ({ p
   await page.getByRole('checkbox', { name: 'Erro' }).click()
   await apply()
   await expect(page).toHaveURL(/status-legado=failed/)
-  await expect(bodyRows(page)).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
+  await expect(menu()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Remover filtro Status no legado' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Remover filtro Status no legado' }).click()
@@ -454,7 +455,8 @@ test('atendente de outro setor não vê o histórico deste', async ({ page, base
   const h = await seedHistory(baseURL!)
   await openList(page, h.destination.agent, userPassword)
   await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
-  await expect(rows(page)).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(page.getByRole('columnheader', { name: 'Protocolo' })).toBeVisible()
   const response = await page.request.get(`/api/closed-tickets?sectorId=${h.origin.sector.id}`)
   expect(response.status()).toBe(403)
   await h.firstApi.dispose()

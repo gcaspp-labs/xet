@@ -12,6 +12,7 @@ import {
 } from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
 import { SectorFilterFields } from '@/components/SectorFilterFields'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -222,7 +223,7 @@ export default function SectorsPage() {
           onClearAll={filter.clearAll}
         />
         <Card className="gap-0 py-0">
-          {visible && visible.length > 0 ? (
+          {visible && (visible.length > 0 || hasAnyFilter) ? (
             <Table>
               <TableHeader>
                 <TableRow>
@@ -253,44 +254,52 @@ export default function SectorsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visible.map((sector) => {
-                  const connection = connectionLabels[sector.connectionStatus]
-                  return (
-                    <TableRow key={sector.id}>
-                      <TableCell>
-                        <p className="body-strong">{sector.name}</p>
-                        {sector.legacySector && (
-                          <p className="caption text-ink-soft">No legado: {sector.legacySector}</p>
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className={
-                          sector.email
-                            ? 'min-w-40 whitespace-normal wrap-anywhere'
-                            : 'text-muted-foreground'
-                        }
-                      >
-                        {sector.email ?? '—'}
-                      </TableCell>
-                      <TableCell className={sector.phone ? 'mono-num' : 'text-muted-foreground'}>
-                        {sector.phone ? formatPhone(sector.phone) : 'Não conectado'}
-                      </TableCell>
-                      <TableCell>
-                        <Badge tone={connection.tone}>{connection.label}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Editar ${sector.name}`}
-                          onClick={() => openSheet(sector)}
+                {visible.length > 0 ? (
+                  visible.map((sector) => {
+                    const connection = connectionLabels[sector.connectionStatus]
+                    return (
+                      <TableRow key={sector.id}>
+                        <TableCell>
+                          <p className="body-strong">{sector.name}</p>
+                          {sector.legacySector && (
+                            <p className="caption text-ink-soft">
+                              No legado: {sector.legacySector}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell
+                          className={
+                            sector.email
+                              ? 'min-w-40 whitespace-normal wrap-anywhere'
+                              : 'text-muted-foreground'
+                          }
                         >
-                          Editar
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
+                          {sector.email ?? '—'}
+                        </TableCell>
+                        <TableCell className={sector.phone ? 'mono-num' : 'text-muted-foreground'}>
+                          {sector.phone ? formatPhone(sector.phone) : 'Não conectado'}
+                        </TableCell>
+                        <TableCell>
+                          <Badge tone={connection.tone}>{connection.label}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Editar ${sector.name}`}
+                            onClick={() => openSheet(sector)}
+                          >
+                            Editar
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum setor encontrado.
+                  </TableEmptyRow>
+                )}
               </TableBody>
             </Table>
           ) : (
@@ -299,9 +308,7 @@ export default function SectorsPage() {
                 <EmptyMedia>
                   <Building2 strokeWidth={1.7} aria-hidden />
                 </EmptyMedia>
-                <EmptyDescription>
-                  {hasAnyFilter ? 'Nenhum setor encontrado.' : 'Nenhum setor cadastrado.'}
-                </EmptyDescription>
+                <EmptyDescription>Nenhum setor cadastrado.</EmptyDescription>
               </Empty>
             )
           )}

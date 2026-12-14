@@ -13,6 +13,7 @@ import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { Pagination } from '@/components/Pagination'
 import { PhoneRegistrationSheet } from '@/components/PhoneRegistrationSheet'
 import { MatchLine } from '@/components/SearchMatch'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -438,17 +439,26 @@ export default function AtendimentosPage() {
           </Alert>
         )}
         <Card className="min-h-0 flex-1 gap-0 py-0">
-          {tickets && tickets.length > 0 ? (
-            isMobile ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <TicketCards
-                  tickets={tickets}
-                  term={filter.query}
-                  isAdmin={filter.isAdmin}
-                  showsLegacyLaunch={showsLegacyLaunch}
-                  canManageLegacyLaunch={canManageLegacyLaunch}
-                />
-              </div>
+          {tickets &&
+            (isMobile ? (
+              tickets.length > 0 ? (
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <TicketCards
+                    tickets={tickets}
+                    term={filter.query}
+                    isAdmin={filter.isAdmin}
+                    showsLegacyLaunch={showsLegacyLaunch}
+                    canManageLegacyLaunch={canManageLegacyLaunch}
+                  />
+                </div>
+              ) : (
+                <Empty>
+                  <EmptyMedia>
+                    <Inbox strokeWidth={1.7} aria-hidden />
+                  </EmptyMedia>
+                  <EmptyDescription>Nenhum chamado encontrado.</EmptyDescription>
+                </Empty>
+              )
             ) : (
               <Table containerClassName="min-h-0 flex-1 overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 in-data-[contrast=high]:bg-background">
@@ -484,29 +494,25 @@ export default function AtendimentosPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {tickets.map((ticket) => (
-                    <TicketRow
-                      key={ticket.id}
-                      ticket={ticket}
-                      isAdmin={filter.isAdmin}
-                      showsLegacyLaunch={showsLegacyLaunch}
-                      canManageLegacyLaunch={canManageLegacyLaunch}
-                      term={filter.query}
-                    />
-                  ))}
+                  {tickets.length > 0 ? (
+                    tickets.map((ticket) => (
+                      <TicketRow
+                        key={ticket.id}
+                        ticket={ticket}
+                        isAdmin={filter.isAdmin}
+                        showsLegacyLaunch={showsLegacyLaunch}
+                        canManageLegacyLaunch={canManageLegacyLaunch}
+                        term={filter.query}
+                      />
+                    ))
+                  ) : (
+                    <TableEmptyRow colSpan={columns.length}>
+                      Nenhum chamado encontrado.
+                    </TableEmptyRow>
+                  )}
                 </TableBody>
               </Table>
-            )
-          ) : (
-            tickets && (
-              <Empty>
-                <EmptyMedia>
-                  <Inbox strokeWidth={1.7} aria-hidden />
-                </EmptyMedia>
-                <EmptyDescription>Nenhum chamado encontrado.</EmptyDescription>
-              </Empty>
-            )
-          )}
+            ))}
           {data && (
             <Pagination
               page={data.page}
