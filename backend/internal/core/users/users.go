@@ -33,6 +33,7 @@ var (
 	ErrSelfLockout     = errors.New("admin cannot deactivate or change the role of their own account")
 	ErrWrongPassword   = errors.New("current password is wrong")
 	ErrSamePassword    = errors.New("new password equals the current one")
+	ErrInvalidFilter   = errors.New("invalid filter")
 )
 
 type UserHasTicketsError struct {
@@ -257,6 +258,22 @@ const (
 
 var UserSortColumns = []string{SortUserName, SortUserRole, SortUserSector, SortUserStatus}
 
+// UserPageSizes are the page sizes the list offers; it starts at 10.
+var UserPageSizes = paging.PageSizes
+
+const UserDefaultPageSize = 10
+
+// Filter carries the column filters of the user list. Lists hold OR values and
+// different fields are combined with AND, together with Search.
+type Filter struct {
+	Search    string
+	Name      string
+	Roles     []db.UserRole
+	SectorIDs []int64
+	NoSector  bool
+	Active    []bool
+}
+
 func searchPattern(query string) string {
 	if query = strings.TrimSpace(query); query == "" {
 		return ""
@@ -264,19 +281,47 @@ func searchPattern(query string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
 }
 
-func (s *Service) SearchUsers(ctx context.Context, query string, page paging.Request) ([]db.User, int64, paging.Request, error) {
-	pattern := searchPattern(query)
-	total, err := s.q.CountUsers(ctx, pattern)
+// validate refuses sectors that don't exist: the filter comes from the list of
+// registered sectors, so an unknown id is a bad request.
+func (f Filter) validate(ctx context.Context, q *db.Queries) error {
+	for _, sectorID := range f.SectorIDs {
+		if _, err := q.GetSector(ctx, sectorID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidFilter
+		} else if err != nil {
+			return fmt.Errorf("get sector: %w", err)
+		}
+	}
+	return nil
+}
+
+func (f Filter) roles() []string {
+	out := make([]string, len(f.Roles))
+	for i, role := range f.Roles {
+		out[i] = string(role)
+	}
+	return out
+}
+
+func (s *Service) SearchUsers(ctx context.Context, filter Filter, page paging.Request) ([]db.User, int64, paging.Request, error) {
+	if err := filter.validate(ctx, s.q); err != nil {
+		return nil, 0, page, err
+	}
+	search, name := searchPattern(filter.Search), searchPattern(filter.Name)
+	total, err := s.q.CountUsers(ctx, db.CountUsersParams{
+		SearchPattern: search, NamePattern: name, Roles: filter.roles(),
+		SectorIds: filter.SectorIDs, NoSector: filter.NoSector, ActiveFlags: filter.Active,
+	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count users: %w", err)
 	}
 	page = page.Clamp(total)
 	rows, err := s.q.SearchUsers(ctx, db.SearchUsersParams{
-		SearchPattern: pattern,
-		SortColumn:    page.Sort,
-		Descending:    page.Descending,
-		PageOffset:    page.Offset(),
-		PageSize:      paging.PageSize,
+		SearchPattern: search, NamePattern: name, Roles: filter.roles(),
+		SectorIds: filter.SectorIDs, NoSector: filter.NoSector, ActiveFlags: filter.Active,
+		SortColumn: page.Sort,
+		Descending: page.Descending,
+		PageOffset: page.Offset(),
+		PageSize:   int32(page.Size()), //nolint:gosec // the page size comes from the allowed sizes
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("search users: %w", err)

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -57,8 +59,20 @@ func toAdminUserResponse(u db.User) adminUserResponse {
 }
 
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
-	page := paging.ParseDefault(r, UserSortColumns, SortUserName, false)
-	users, total, page, err := h.service.SearchUsers(r.Context(), r.URL.Query().Get("q"), page)
+	filter, ok := userListFilter(w, r)
+	if !ok {
+		return
+	}
+	page, ok := paging.Parse(r, UserSortColumns, UserPageSizes, UserDefaultPageSize, SortUserName, false)
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	}
+	users, total, page, err := h.service.SearchUsers(r.Context(), filter, page)
+	if errors.Is(err, ErrInvalidFilter) {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	}
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
@@ -68,6 +82,96 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		out[i] = toAdminUserResponse(u)
 	}
 	httpx.WriteJSON(w, http.StatusOK, paging.NewPage(out, total, page))
+}
+
+// userListFilter reads the column filters: role, sectorId (or "none" for the
+// users without sector) and status (active/inactive), each accepting repeated
+// values or a comma separated list. q is the general search and name the
+// Usuário column, both "contains" over the name, the nickname and the email.
+func userListFilter(w http.ResponseWriter, r *http.Request) (Filter, bool) {
+	query := r.URL.Query()
+	roles, ok := userRoles(query["role"])
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return Filter{}, false
+	}
+	sectorIDs, noSector, ok := userSectors(query["sectorId"])
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return Filter{}, false
+	}
+	active, ok := userStatuses(query["status"])
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return Filter{}, false
+	}
+	return Filter{
+		Search: query.Get("q"), Name: query.Get("name"),
+		Roles: roles, SectorIDs: sectorIDs, NoSector: noSector, Active: active,
+	}, true
+}
+
+func userListValues(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			if part = strings.TrimSpace(part); part != "" && !slices.Contains(out, part) {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
+}
+
+func userRoles(values []string) ([]db.UserRole, bool) {
+	out := make([]db.UserRole, 0, len(values))
+	for _, value := range userListValues(values) {
+		role := db.UserRole(value)
+		if !role.Valid() {
+			return nil, false
+		}
+		out = append(out, role)
+	}
+	return out, true
+}
+
+func userSectors(values []string) ([]int64, bool, bool) {
+	var ids []int64
+	noSector := false
+	for _, value := range userListValues(values) {
+		if value == "none" {
+			noSector = true
+			continue
+		}
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, false, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, noSector, true
+}
+
+func userStatuses(values []string) ([]bool, bool) {
+	var out []bool
+	active, inactive := false, false
+	for _, value := range userListValues(values) {
+		switch value {
+		case "active":
+			active = true
+		case "inactive":
+			inactive = true
+		default:
+			return nil, false
+		}
+	}
+	if active {
+		out = append(out, true)
+	}
+	if inactive {
+		out = append(out, false)
+	}
+	return out, true
 }
 
 type createUserRequest struct {

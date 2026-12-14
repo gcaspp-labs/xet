@@ -16,10 +16,37 @@ where ($1::text = ''
        or immutable_unaccent(u.name) ilike immutable_unaccent($1)
        or immutable_unaccent(u.nickname) ilike immutable_unaccent($1)
        or immutable_unaccent(u.email) ilike immutable_unaccent($1))
+  and ($2::text = ''
+       or immutable_unaccent(u.name) ilike immutable_unaccent($2)
+       or immutable_unaccent(u.nickname) ilike immutable_unaccent($2)
+       or immutable_unaccent(u.email) ilike immutable_unaccent($2))
+  and (coalesce(cardinality($3::text[]), 0) = 0
+       or u.role::text = any($3::text[]))
+  and ((coalesce(cardinality($4::bigint[]), 0) = 0 and (not $5::bool))
+       or coalesce(u.sector_id = any($4::bigint[]), false)
+       or ($5::bool and u.sector_id is null))
+  and (coalesce(cardinality($6::boolean[]), 0) = 0
+       or u.active = any($6::boolean[]))
 `
 
-func (q *Queries) CountUsers(ctx context.Context, searchPattern string) (int64, error) {
-	row := q.db.QueryRow(ctx, countUsers, searchPattern)
+type CountUsersParams struct {
+	SearchPattern string
+	NamePattern   string
+	Roles         []string
+	SectorIds     []int64
+	NoSector      bool
+	ActiveFlags   []bool
+}
+
+func (q *Queries) CountUsers(ctx context.Context, arg CountUsersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsers,
+		arg.SearchPattern,
+		arg.NamePattern,
+		arg.Roles,
+		arg.SectorIds,
+		arg.NoSector,
+		arg.ActiveFlags,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -162,28 +189,44 @@ where ($1::text = ''
        or immutable_unaccent(u.name) ilike immutable_unaccent($1)
        or immutable_unaccent(u.nickname) ilike immutable_unaccent($1)
        or immutable_unaccent(u.email) ilike immutable_unaccent($1))
+  and ($2::text = ''
+       or immutable_unaccent(u.name) ilike immutable_unaccent($2)
+       or immutable_unaccent(u.nickname) ilike immutable_unaccent($2)
+       or immutable_unaccent(u.email) ilike immutable_unaccent($2))
+  and (coalesce(cardinality($3::text[]), 0) = 0
+       or u.role::text = any($3::text[]))
+  and ((coalesce(cardinality($4::bigint[]), 0) = 0 and (not $5::bool))
+       or coalesce(u.sector_id = any($4::bigint[]), false)
+       or ($5::bool and u.sector_id is null))
+  and (coalesce(cardinality($6::boolean[]), 0) = 0
+       or u.active = any($6::boolean[]))
 order by
-  case when $2::text = 'role' and not $3::bool
+  case when $7::text = 'role' and not $8::bool
        then case u.role when 'admin' then 0 when 'agent' then 1 else 2 end end asc,
-  case when $2::text = 'role' and $3::bool
+  case when $7::text = 'role' and $8::bool
        then case u.role when 'admin' then 0 when 'agent' then 1 else 2 end end desc,
-  case when $2::text = 'sector' and not $3::bool
+  case when $7::text = 'sector' and not $8::bool
        then lower(immutable_unaccent(s.name)) end asc nulls last,
-  case when $2::text = 'sector' and $3::bool
+  case when $7::text = 'sector' and $8::bool
        then lower(immutable_unaccent(s.name)) end desc nulls last,
-  case when $2::text = 'status' and not $3::bool then not u.active end asc,
-  case when $2::text = 'status' and $3::bool then not u.active end desc,
-  case when $2::text <> 'status' and not $3::bool
+  case when $7::text = 'status' and not $8::bool then not u.active end asc,
+  case when $7::text = 'status' and $8::bool then not u.active end desc,
+  case when $7::text <> 'status' and not $8::bool
        then lower(immutable_unaccent(u.name)) end asc,
-  case when $2::text <> 'status' and $3::bool
+  case when $7::text <> 'status' and $8::bool
        then lower(immutable_unaccent(u.name)) end desc,
-  case when not $3::bool then u.id end asc,
-  case when $3::bool then u.id end desc
-limit $5 offset $4
+  case when not $8::bool then u.id end asc,
+  case when $8::bool then u.id end desc
+limit $10 offset $9
 `
 
 type SearchUsersParams struct {
 	SearchPattern string
+	NamePattern   string
+	Roles         []string
+	SectorIds     []int64
+	NoSector      bool
+	ActiveFlags   []bool
 	SortColumn    string
 	Descending    bool
 	PageOffset    int32
@@ -197,6 +240,11 @@ type SearchUsersRow struct {
 func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
 	rows, err := q.db.Query(ctx, searchUsers,
 		arg.SearchPattern,
+		arg.NamePattern,
+		arg.Roles,
+		arg.SectorIds,
+		arg.NoSector,
+		arg.ActiveFlags,
 		arg.SortColumn,
 		arg.Descending,
 		arg.PageOffset,

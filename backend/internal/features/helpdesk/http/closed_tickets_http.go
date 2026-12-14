@@ -199,7 +199,7 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page, ok := paging.Parse(r, helpdesk.ClosedTicketSortColumns, helpdesk.ClosedTicketPageSizes, "date", true)
+	page, ok := paging.Parse(r, helpdesk.ClosedTicketSortColumns, helpdesk.ClosedTicketPageSizes, paging.PageSize, "date", true)
 	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return
