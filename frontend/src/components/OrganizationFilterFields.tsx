@@ -5,21 +5,7 @@ import {
   type OrganizationFilterValues,
   useOrganizationMunicipalities,
 } from '@/lib/directory'
-
-function normalize(value: string) {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-}
-
-function matches(label: string, search: string) {
-  return normalize(label).includes(normalize(search.trim()))
-}
-
-function toggleValue<T>(list: T[], value: T) {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
-}
+import { matchesLabel, toggleValue } from '@/lib/filter-helpers'
 
 type FilterFieldProps = {
   values: OrganizationFilterValues
@@ -30,7 +16,7 @@ function MunicipalityFilter({ values, onChange }: FilterFieldProps) {
   const { data: municipalities = [] } = useOrganizationMunicipalities()
   const [search, setSearch] = useState('')
   const options = municipalities
-    .filter((municipality) => matches(municipality.name, search))
+    .filter((municipality) => matchesLabel(municipality.name, search))
     .map((municipality) => ({ value: String(municipality.id), label: municipality.name }))
   return (
     <ListFilterContent

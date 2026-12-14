@@ -588,11 +588,23 @@ test('lista de usuários em páginas de 10, com busca e ordem no endereço', asy
   const search = page.getByRole('searchbox', { name: 'Buscar usuários' })
   const rows = page.getByRole('row').filter({ hasText: `Lista ${id}` })
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const sizeSelect = () => page.getByRole('combobox', { name: 'Por página' })
+  const chooseSize = async (size: number) => {
+    await sizeSelect().click()
+    await page.getByRole('option', { name: String(size), exact: true }).click()
+  }
+  const sortBy = async (column: string, direction: 'Crescente' | 'Decrescente') => {
+    await page.getByRole('table').getByRole('button', { name: column, exact: true }).click()
+    await page.getByRole('radio', { name: direction, exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('radio', { name: direction, exact: true })).toHaveCount(0)
+  }
   await expect(search).toHaveAttribute('placeholder', 'Nome, apelido ou e-mail')
 
   await search.fill(`LISTA ${id}`)
   await expect(page).toHaveURL(/busca=/)
   await expect(rows).toHaveCount(10)
+  await expect(sizeSelect()).toContainText('10')
   await expect(rows.first()).toContainText(names[0])
   await expect(page.getByText('Página 1 de 3 · 23 usuários')).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Usuário' })).toHaveAttribute(
@@ -612,12 +624,37 @@ test('lista de usuários em páginas de 10, com busca e ordem no endereço', asy
   await expect(rows.last()).toContainText('Inativo')
   await expect(pagination.getByRole('button', { name: 'Próxima' })).toBeDisabled()
 
-  await page.getByRole('button', { name: 'Situação', exact: true }).click()
+  await chooseSize(20)
+  await expect(page).toHaveURL(/tamanho=20/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(rows).toHaveCount(20)
+  await expect(page.getByText('Página 1 de 2 · 23 usuários')).toBeVisible()
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(rows).toHaveCount(3)
+  await page.reload()
+  await expect(page).toHaveURL(/tamanho=20/)
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(rows).toHaveCount(3)
+  await chooseSize(50)
+  await expect(page).toHaveURL(/tamanho=50/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(rows).toHaveCount(23)
+  await expect(page.getByText('Página 1 de 1 · 23 usuários')).toBeVisible()
+  await chooseSize(100)
+  await expect(page).toHaveURL(/tamanho=100/)
+  await expect(rows).toHaveCount(23)
+  await chooseSize(10)
+  await expect(page).not.toHaveURL(/tamanho=/)
+  await expect(rows).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 23 usuários')).toBeVisible()
+
+  await sortBy('Situação', 'Crescente')
   await expect(page).toHaveURL(/ordem=situacao/)
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(search).toHaveValue(`LISTA ${id}`)
   await expect(rows.first()).toContainText(names[0])
-  await page.getByRole('button', { name: 'Situação', exact: true }).click()
+  await sortBy('Situação', 'Decrescente')
   await expect(page).toHaveURL(/direcao=desc/)
   await expect(rows.first()).toContainText(names[22])
   await expect(rows.first()).toContainText('Inativo')
@@ -644,7 +681,8 @@ test('lista de usuários em páginas de 10, com busca e ordem no endereço', asy
   await expect(page).toHaveURL(/direcao=desc/)
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(names[2])
-  await expect(pagination).toBeHidden()
+  await expect(page.getByText('Página 1 de 1 · 1 usuário')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima' })).toBeDisabled()
 
   await page.getByRole('button', { name: `Editar ${names[2]}` }).click()
   await expect(page.getByRole('dialog', { name: 'Editar usuário' })).toBeVisible()
@@ -654,6 +692,18 @@ test('lista de usuários em páginas de 10, com busca e ordem no endereço', asy
   await expect(page.getByText('Nenhum usuário encontrado.')).toBeVisible()
   await expect(rows).toHaveCount(0)
 
+  await page.getByRole('link', { name: 'Setores' }).click()
+  await expect(page.getByRole('heading', { name: 'Setores' })).toBeVisible()
+  await page.getByRole('button', { name: 'Configurações' }).click()
+  await page.getByRole('menuitem', { name: 'Usuários' }).click()
+  await expect(page).toHaveURL(/\/admin\/usuarios$/)
+  await expect(search).toHaveValue('')
+  await expect(sizeSelect()).toContainText('10')
+  await expect(page.getByRole('columnheader', { name: 'Usuário' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  )
+
   await page.setViewportSize({ width: 390, height: 844 })
   await search.fill(`lista2.${id}@e2e`)
   await expect(rows.first()).toContainText(`Atendente · ${sector.name}`)
@@ -661,6 +711,255 @@ test('lista de usuários em páginas de 10, com busca e ordem no endereço', asy
   await expect(page.getByRole('button', { name: `Editar ${names[2]}` })).toBeInViewport({
     ratio: 1,
   })
+})
+
+test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Limpar filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const { id } = unique()
+  const sectorA = await seedSector(baseURL!, `Setor Alfa ${id}`)
+  const sectorB = await seedSector(baseURL!, `Setor Beta ${id}`)
+  const api = await adminApi(baseURL!)
+  const create = async (input: {
+    name: string
+    nickname: string
+    email: string
+    role: 'agent' | 'supervisor' | 'admin'
+    sectorId: number | null
+  }): Promise<{ id: number } & typeof input> => {
+    const created = await json<{ id: number }>(
+      await api.post('/api/users', { data: { ...input, password: userPassword } }),
+    )
+    return { ...input, id: created.id }
+  }
+  const adminUser = await create({
+    name: `Alfa ${id} Admin`,
+    nickname: `adm ${id}`,
+    email: `adm.${id}@e2e.test`,
+    role: 'admin',
+    sectorId: null,
+  })
+  const agentA = await create({
+    name: `Alfa ${id} Beto`,
+    nickname: `Apelido ${id}`,
+    email: `beto.${id}@e2e.test`,
+    role: 'agent',
+    sectorId: sectorA.sector.id,
+  })
+  const supervisorA = await create({
+    name: `Alfa ${id} Supervisora`,
+    nickname: `supa ${id}`,
+    email: `supa.${id}@e2e.test`,
+    role: 'supervisor',
+    sectorId: sectorA.sector.id,
+  })
+  const agentB = await create({
+    name: `Alfa ${id} Agente B`,
+    nickname: `agb ${id}`,
+    email: `agenteb.${id}@e2e.test`,
+    role: 'agent',
+    sectorId: sectorB.sector.id,
+  })
+  const supervisorB = await create({
+    name: `Alfa ${id} Supervisora B`,
+    nickname: `supb ${id}`,
+    email: `supb.${id}@e2e.test`,
+    role: 'supervisor',
+    sectorId: sectorB.sector.id,
+  })
+  for (const inactive of [supervisorA, supervisorB]) {
+    const updated = await api.put(`/api/users/${inactive.id}`, {
+      data: {
+        name: inactive.name,
+        nickname: inactive.nickname,
+        email: inactive.email,
+        role: inactive.role,
+        sectorId: inactive.sectorId,
+        active: false,
+      },
+    })
+    expect(updated.ok()).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, admin.email, admin.password)
+  const base = `/admin/usuarios?busca=${encodeURIComponent(`Alfa ${id}`)}`
+  await page.goto(base)
+  const rows = page.getByRole('row').filter({ hasText: `Alfa ${id}` })
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+
+  await expect(rows).toHaveCount(5)
+
+  await column('Usuário').click()
+  await page.getByLabel('Contém', { exact: true }).fill(`apelido ${id}`)
+  await apply()
+  await expect(page).toHaveURL(/nome=/)
+  await expect(page).toHaveURL(/busca=/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(agentA.name)
+  await expect(column('Usuário')).toHaveAttribute('data-filtered', 'true')
+  await expect(column('Usuário')).toHaveClass(/bg-accent-soft/)
+  await expect(page.getByText(`Usuário: apelido ${id}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Usuário' }).click()
+  await expect(page).not.toHaveURL(/nome=/)
+  await expect(rows).toHaveCount(5)
+
+  await column('Usuário').click()
+  await page.getByLabel('Contém', { exact: true }).fill(`agenteb.${id}@`)
+  await apply()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(agentB.name)
+  await page.getByRole('button', { name: 'Remover filtro Usuário' }).click()
+  await expect(rows).toHaveCount(5)
+
+  await column('Papel').click()
+  await page.getByRole('checkbox', { name: 'Atendente', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Administrador', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/papel=agent%2Cadmin/)
+  await expect(rows).toHaveCount(3)
+  await expect(page.getByText('Papel: Atendente, Administrador')).toBeVisible()
+
+  await column('Setor').click()
+  const sectorSearch = page.getByRole('searchbox', { name: 'Buscar valor de Setor' })
+  await sectorSearch.fill('beta')
+  await expect(page.getByRole('checkbox', { name: sectorA.sector.name, exact: true })).toHaveCount(
+    0,
+  )
+  await expect(page.getByRole('checkbox', { name: sectorB.sector.name, exact: true })).toBeVisible()
+  await sectorSearch.fill(sectorA.sector.name)
+  await page.getByRole('checkbox', { name: sectorA.sector.name, exact: true }).click()
+  await sectorSearch.fill('todos')
+  await page.getByRole('checkbox', { name: 'Todos', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/setor=/)
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByText(`Setor: ${sectorA.sector.name}, Todos`)).toBeVisible()
+
+  await column('Situação').click()
+  await page.getByRole('checkbox', { name: 'Inativo', exact: true }).click()
+  await apply()
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByText('Nenhum usuário encontrado.')).toBeVisible()
+  await expect(page.getByText('Situação: Inativo')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Situação' }).click()
+  await expect(rows).toHaveCount(2)
+  await column('Situação').click()
+  await page.getByRole('checkbox', { name: 'Inativo', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Ativo', exact: true }).click()
+  await apply()
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByText('Situação: Ativo, Inativo')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Remover filtro Papel' }).click()
+  await expect(page).not.toHaveURL(/papel=/)
+  await expect(rows).toHaveCount(3)
+
+  await column('Setor').click()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/setor=/)
+  await expect(page).toHaveURL(/situacao=/)
+  await expect(rows).toHaveCount(5)
+
+  await column('Situação').click()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/situacao=/)
+  await expect(rows).toHaveCount(5)
+
+  await column('Usuário').click()
+  await page.getByLabel('Contém', { exact: true }).fill('admin')
+  await apply()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(adminUser.name)
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/nome=|papel=|setor=|situacao=|busca=/)
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+  await expect(column('Usuário')).toHaveAttribute('data-filtered', 'false')
+
+  await page.goto(
+    `${base}&papel=agent%2Csupervisor&setor=${sectorA.sector.id}&ordem=situacao&direcao=desc&tamanho=20&pagina=1`,
+  )
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText(supervisorA.name)
+  await expect(rows.first()).toContainText('Inativo')
+  await expect(page.getByText('Papel: Atendente, Supervisor')).toBeVisible()
+  await expect(page.getByText(`Setor: ${sectorA.sector.name}`)).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Situação' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  )
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toContainText('20')
+  await page.reload()
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByText('Papel: Atendente, Supervisor')).toBeVisible()
+})
+
+test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Usuários', async ({
+  page,
+  baseURL,
+}) => {
+  const { id } = unique()
+  const sector = await seedSector(baseURL!, `Setor Móvel ${id}`)
+  const api = await adminApi(baseURL!)
+  for (const [index, person] of [
+    { name: `Móvel ${id} Ana`, role: 'agent' as const, nickname: `ana ${id}` },
+    { name: `Móvel ${id} Bruno`, role: 'supervisor' as const, nickname: `bruno ${id}` },
+  ].entries()) {
+    const created = await api.post('/api/users', {
+      data: {
+        name: person.name,
+        nickname: person.nickname,
+        email: `movel${index}.${id}@e2e.test`,
+        role: person.role,
+        sectorId: sector.sector.id,
+        password: userPassword,
+      },
+    })
+    expect(created.ok()).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, admin.email, admin.password)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/admin/usuarios?busca=${encodeURIComponent(`Móvel ${id}`)}`)
+  const rows = page.getByRole('row').filter({ hasText: `Móvel ${id}` })
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Nenhum filtro ativo')).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Papel' }).click()
+  await dialog.getByRole('button', { name: 'Ordem crescente' }).click()
+  await dialog.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/ordem=papel/)
+  await expect(page).toHaveURL(/direcao=desc/)
+  await expect(rows.first()).toContainText(`Móvel ${id} Bruno`)
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await panel.getByRole('button', { name: 'Papel', exact: true }).click()
+  await panel.getByRole('checkbox', { name: 'Supervisor', exact: true }).click()
+  await panel.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(page).toHaveURL(/papel=supervisor/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Móvel ${id} Bruno`)
+  await expect(rows.first()).toContainText(`Supervisor · ${sector.sector.name}`)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName(
+    'Filtros, 1 ativo',
+  )
+  await expect(page.getByText('Papel: Supervisor')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Remover filtro Papel' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
 })
 
 test('administrador grava, troca e limpa o Usuário no legado', async ({ page, baseURL }) => {

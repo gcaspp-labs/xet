@@ -2,6 +2,7 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { HistoryMatch } from '@/lib/conversation'
+import { commaValues } from '@/lib/filter-helpers'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
 import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
 import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
@@ -133,14 +134,6 @@ export const closedTicketsKey = ['closed-tickets']
 export type ClosedTicketFilterOptions = {
   assignees: { id: number; name: string; active: boolean }[]
   modules: { id: number; name: string; active: boolean }[]
-}
-
-function commaValues(params: URLSearchParams, name: string) {
-  return params
-    .getAll(name)
-    .flatMap((value) => value.split(','))
-    .map((value) => value.trim())
-    .filter((value) => value !== '')
 }
 
 function repeatedValues(params: URLSearchParams, name: string) {
