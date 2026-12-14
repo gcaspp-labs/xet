@@ -57,11 +57,7 @@ func toAdminUserResponse(u db.User) adminUserResponse {
 }
 
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
-	page, ok := paging.Parse(r, UserSortColumns, nil, SortUserName, false)
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return
-	}
+	page := paging.ParseDefault(r, UserSortColumns, SortUserName, false)
 	users, total, page, err := h.service.SearchUsers(r.Context(), r.URL.Query().Get("q"), page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -122,7 +121,7 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	if err != nil {
 		return nil, 0, page, err
 	}
-	modules := nonEmptyList(filter.ModuleNames)
+	modules := filter.ModuleNames
 	if len(modules) > 0 && len(sectorIDs) == 0 {
 		return nil, 0, page, ErrInvalidDashboardFilter
 	}
@@ -134,7 +133,7 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	if err != nil {
 		return nil, 0, page, err
 	}
-	subjects := nonEmptyList(filter.Subjects)
+	subjects := filter.Subjects
 	search := nonEmpty(filter.Search)
 	content := closedTicketsContent(search)
 	seesAll, legacySectorID := legacyLaunchVisibility(actor)
@@ -237,20 +236,6 @@ func (s *Service) closedTicketsOrganizations(ctx context.Context, organizations 
 		}
 	}
 	return organizations, nil
-}
-
-func nonEmptyList(values []string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value != "" && !slices.Contains(out, value) {
-			out = append(out, value)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
 }
 
 func closureTypeValues(situations []db.ClosureType) []string {

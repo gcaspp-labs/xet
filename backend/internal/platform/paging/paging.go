@@ -43,6 +43,12 @@ func Parse(r *http.Request, allowedSorts []string, allowedPageSizes []int, defau
 	return req, true
 }
 
+// ParseDefault is for list routes that don't let the client choose the page size.
+func ParseDefault(r *http.Request, allowedSorts []string, defaultSort string, defaultDescending bool) Request {
+	req, _ := Parse(r, allowedSorts, nil, defaultSort, defaultDescending)
+	return req
+}
+
 func (p Request) Size() int {
 	if p.PageSize > 0 {
 		return p.PageSize

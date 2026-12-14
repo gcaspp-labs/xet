@@ -3,6 +3,7 @@ package helpdeskhttp
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,24 +55,7 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 		Search: query.Get("q"), Protocol: query.Get("protocol"), Contact: query.Get("contact"),
 		ModuleNames: closedTicketList(query["module"]), Subjects: closedTicketList(query["subject"]),
 	}
-	var ok bool
-	if filter.SectorIDs, ok = closedTicketIDs(query["sectorId"]); !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return helpdesk.ClosedTicketsFilter{}, false
-	}
-	if filter.AssigneeIDs, ok = closedTicketIDs(query["assigneeId"]); !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return helpdesk.ClosedTicketsFilter{}, false
-	}
-	if filter.OrganizationIDs, ok = closedTicketIDs(query["organizationId"]); !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return helpdesk.ClosedTicketsFilter{}, false
-	}
-	if filter.Situations, ok = closedTicketSituations(query["situation"]); !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return helpdesk.ClosedTicketsFilter{}, false
-	}
-	if filter.LegacyStatus, ok = closedTicketsLegacyStatus(query["legacyStatus"]); !ok {
+	if !applyClosedTicketListFilters(query, &filter) {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return helpdesk.ClosedTicketsFilter{}, false
 	}
@@ -113,6 +97,32 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 		}
 	}
 	return filter, true
+}
+
+func applyClosedTicketListFilters(query url.Values, filter *helpdesk.ClosedTicketsFilter) bool {
+	sectorIDs, ok := closedTicketIDs(query["sectorId"])
+	if !ok {
+		return false
+	}
+	assigneeIDs, ok := closedTicketIDs(query["assigneeId"])
+	if !ok {
+		return false
+	}
+	organizationIDs, ok := closedTicketIDs(query["organizationId"])
+	if !ok {
+		return false
+	}
+	situations, ok := closedTicketSituations(query["situation"])
+	if !ok {
+		return false
+	}
+	legacyStatus, ok := closedTicketsLegacyStatus(query["legacyStatus"])
+	if !ok {
+		return false
+	}
+	filter.SectorIDs, filter.AssigneeIDs, filter.OrganizationIDs = sectorIDs, assigneeIDs, organizationIDs
+	filter.Situations, filter.LegacyStatus = situations, legacyStatus
+	return true
 }
 
 func closedTicketList(values []string) []string {
@@ -163,19 +173,12 @@ var legacyStatusParams = map[string]helpdesk.LegacyLaunchState{
 
 func closedTicketsLegacyStatus(values []string) ([]helpdesk.LegacyLaunchState, bool) {
 	out := make([]helpdesk.LegacyLaunchState, 0, len(values))
-	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
-			if part = strings.TrimSpace(part); part == "" {
-				continue
-			}
-			state, ok := legacyStatusParams[part]
-			if !ok {
-				return nil, false
-			}
-			if !slices.Contains(out, state) {
-				out = append(out, state)
-			}
+	for _, value := range closedTicketList(values) {
+		state, ok := legacyStatusParams[value]
+		if !ok {
+			return nil, false
 		}
+		out = append(out, state)
 	}
 	return out, true
 }

@@ -232,11 +232,32 @@ func TestClosedTicketsScopeBySector(t *testing.T) {
 func TestClosedTicketsSituationFilter(t *testing.T) {
 	t.Parallel()
 	c := newClosedList(t)
+	e := c.e
+
+	other := e.Contact(c.supToken, "Nina Prado", "5511955554444", c.org, c.sector.ID)
+	var originalID int64
+	if err := e.Pool.QueryRow(t.Context(), `
+		insert into tickets (protocol, sector_id, contact_id, organization_id, status, assignee_id,
+		    arrived_at, assigned_at, started_at)
+		values ('9001-000007', $1, $2, $3, 'in_progress', $4, now(), now(), now())
+		returning id`, c.sector.ID, other, c.org, c.ana.ID).Scan(&originalID); err != nil {
+		t.Fatal(err)
+	}
+	closedAt := dayStart(t, 0).Add(3 * time.Hour)
+	if _, err := e.Pool.Exec(t.Context(), `
+		insert into tickets (protocol, sector_id, contact_id, organization_id, assignee_id, status,
+		    arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type,
+		    merged_into_ticket_id, channel)
+		values ('9001-000008', $1, $2, $3, $4, 'closed', $5, $5, $5, $6, $6, $4, 'merged', $7, 'whatsapp')`,
+		c.sector.ID, other, c.org, c.ana.ID, closedAt.Add(-72*time.Hour), closedAt, originalID); err != nil {
+		t.Fatal(err)
+	}
 
 	c.expect(c.supToken, qs("situation", "resolved"), "9001-000001", "9001-000002")
 	c.expect(c.supToken, qs("situation", "cancelled"), "9001-000003")
 	c.expect(c.supToken, qs("situation", "transferred"), "9001-000004")
-	c.expect(c.supToken, qs("situation", "merged"))
+	c.expect(c.supToken, qs("situation", "merged"), "9001-000008")
+	c.expect(c.adminToken, qs("situation", "merged"), "9001-000008")
 	c.expect(c.supToken, qsm("situation", "cancelled", "situation", "transferred"), "9001-000003", "9001-000004")
 	c.expect(c.supToken, qs("situation", "resolved,transferred"), "9001-000001", "9001-000002", "9001-000004")
 	c.expect(c.adminToken, qs("situation", "resolved"), "9001-000005", "9001-000001", "9001-000002")

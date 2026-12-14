@@ -94,11 +94,7 @@ func (h *Handler) listOrganizations(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
 		return
 	}
-	page, ok := paging.Parse(r, OrganizationSortColumns, nil, SortOrganizationName, false)
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return
-	}
+	page := paging.ParseDefault(r, OrganizationSortColumns, SortOrganizationName, false)
 	orgs, total, page, err := h.service.SearchOrganizations(r.Context(), r.URL.Query().Get("q"), municipalityID, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
@@ -267,11 +263,7 @@ func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
 		return
 	}
-	page, ok := paging.Parse(r, ContactSortColumns, nil, SortContactName, false)
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return
-	}
+	page := paging.ParseDefault(r, ContactSortColumns, SortContactName, false)
 	contacts, total, page, err := h.service.SearchContacts(r.Context(), ContactFilter{
 		Query: r.URL.Query().Get("q"), SectorID: sectorID, ModuleID: moduleID,
 		MunicipalityID: municipalityID, OrganizationID: organizationID,

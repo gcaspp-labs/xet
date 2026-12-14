@@ -56,11 +56,7 @@ func (h *Handler) contactHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page, ok := paging.Parse(r, helpdesk.HistorySortColumns, nil, "arrived", true)
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return
-	}
+	page := paging.ParseDefault(r, helpdesk.HistorySortColumns, "arrived", true)
 	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, r.URL.Query().Get("q"), page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
@@ -74,11 +70,7 @@ func (h *Handler) organizationHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page, ok := paging.Parse(r, helpdesk.HistorySortColumns, nil, "arrived", true)
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return
-	}
+	page := paging.ParseDefault(r, helpdesk.HistorySortColumns, "arrived", true)
 	rows, total, page, err := h.service.OrganizationHistory(r.Context(), auth.CurrentUser(r.Context()), organizationID, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
