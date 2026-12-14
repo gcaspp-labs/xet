@@ -24,23 +24,23 @@ func TestUserListPages(t *testing.T) {
 		want        []string
 		total, page float64
 	}{
-		{"", all[:20], 45, 1},
-		{"?page=2", all[20:40], 45, 2},
-		{"?page=3", all[40:], 45, 3},
-		{"?page=9", all[40:], 45, 3},
-		{"?page=abc", all[:20], 45, 1},
-		{"?page=0", all[:20], 45, 1},
-		{"?direction=desc", reversed[:20], 45, 1},
-		{"?sort=name&direction=desc&page=3", reversed[40:], 45, 3},
-		{"?sort=email&direction=desc", all[:20], 45, 1},
-		{"?sort=name&direction=sideways", all[:20], 45, 1},
+		{"", all[:10], 45, 1},
+		{"?page=2", all[10:20], 45, 2},
+		{"?page=3", all[20:30], 45, 3},
+		{"?page=9", all[40:], 45, 5},
+		{"?page=abc", all[:10], 45, 1},
+		{"?page=0", all[:10], 45, 1},
+		{"?direction=desc", reversed[:10], 45, 1},
+		{"?sort=name&direction=desc&page=3", reversed[20:30], 45, 3},
+		{"?sort=email&direction=desc", all[:10], 45, 1},
+		{"?sort=name&direction=sideways", all[:10], 45, 1},
 	} {
 		items, resp := userPage(e, token, tc.query)
 		if got := field(items, "name"); !slices.Equal(got, tc.want) {
 			t.Errorf("users%s: got %v, want %v", tc.query, got, tc.want)
 		}
-		if resp.Body["total"] != tc.total || resp.Body["page"] != tc.page || resp.Body["pageSize"] != float64(20) {
-			t.Errorf("users%s: total %v page %v pageSize %v, want %v %v 20",
+		if resp.Body["total"] != tc.total || resp.Body["page"] != tc.page || resp.Body["pageSize"] != float64(10) {
+			t.Errorf("users%s: total %v page %v pageSize %v, want %v %v 10",
 				tc.query, resp.Body["total"], resp.Body["page"], resp.Body["pageSize"], tc.total, tc.page)
 		}
 	}
@@ -89,7 +89,7 @@ func TestUserListTieBreaksByID(t *testing.T) {
 	}
 	emails := func(query string) []string {
 		var out []string
-		for _, page := range []string{"", "&page=2"} {
+		for _, page := range []string{"", "&page=2", "&page=3"} {
 			items, _ := userPage(e, token, query+page)
 			for _, email := range field(items, "email") {
 				if email != "admin@exemplo.com" {
@@ -159,10 +159,10 @@ func TestUserListSearchSortAndPage(t *testing.T) {
 		want        []string
 		total, page float64
 	}{
-		{"?q=busca", numbered("Busca", 1, 20), 30, 1},
-		{"?q=BUSCA&page=2", numbered("Busca", 21, 30), 30, 2},
-		{"?q=busca&direction=desc&page=2", numbered("Busca", 10, 1), 30, 2},
-		{"?q=busca&sort=sector&direction=desc&page=5", numbered("Busca", 10, 1), 30, 2},
+		{"?q=busca", numbered("Busca", 1, 10), 30, 1},
+		{"?q=BUSCA&page=2", numbered("Busca", 11, 20), 30, 2},
+		{"?q=busca&direction=desc&page=2", numbered("Busca", 20, 11), 30, 2},
+		{"?q=busca&sort=sector&direction=desc&page=5", numbered("Busca", 10, 1), 30, 3},
 		{"?q=outro&page=2", numbered("Outro", 1, 10), 10, 1},
 		{"?q=nada&page=3", nil, 0, 1},
 	} {
@@ -228,7 +228,7 @@ func TestUserListStatusOrdersByID(t *testing.T) {
 	}
 	seeded := func(query string) []string {
 		var out []string
-		for page := 1; page <= 3; page++ {
+		for page := 1; page <= 6; page++ {
 			items, resp := userPage(e, token, fmt.Sprintf("%s&page=%d", query, page))
 			if resp.Body["page"] != float64(page) {
 				t.Fatalf("users%s&page=%d: page %v, want %d", query, page, resp.Body["page"], page)
