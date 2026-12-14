@@ -5,6 +5,8 @@
 // Funil destacado na coluna filtrada, etiquetas com ✕ e "Limpar filtros" acima da tabela,
 // 10/20/50/100 por página no rodapé começando em 10, e no celular um botão "Filtros" com a
 // contagem abrindo o painel com as mesmas colunas.
+// Aplicar (ou limpar) um filtro não mexe na ordem: ela só muda ao escolher Crescente ou
+// Decrescente, e a coluna que não é a ordenada abre com os dois desmarcados.
 //   ?prototype=837&tema=claro|escuro&perfil=admin|atendente&captura=1
 // Dados fictícios (o repositório é público).
 import {
@@ -772,9 +774,6 @@ function MenuColuna({
 }: MenuProps) {
   const [aberto, setAberto] = useState(false)
   const [rascunho, setRascunho] = useState<Rascunho>(() => rascunhoDe(filtros, coluna.chave))
-  const [direcao, setDirecao] = useState<'asc' | 'desc'>(
-    ordem.coluna === coluna.chave ? ordem.direcao : 'asc',
-  )
   const travado = coluna.chave === 'responsavel' && perfil !== 'admin'
   const valores = useMemo(
     () => (travado ? [eu] : valoresDaColuna(coluna.chave)),
@@ -785,13 +784,11 @@ function MenuColuna({
     setAberto(mudou)
     if (mudou) {
       setRascunho(rascunhoDe(filtros, coluna.chave))
-      setDirecao(ordem.coluna === coluna.chave ? ordem.direcao : 'asc')
     }
   }
 
   function aplicar() {
     onAplicar(valorDe(coluna.chave, rascunho))
-    if (coluna.ordenavel) onOrdenar(coluna.chave, direcao)
     setAberto(false)
   }
 
@@ -854,7 +851,7 @@ function MenuColuna({
             <Ordenacao
               coluna={coluna}
               ordem={ordem}
-              onOrdenar={(valor) => setDirecao(valor)}
+              onOrdenar={(valor) => onOrdenar(coluna.chave, valor)}
             />
           </div>
         )}
