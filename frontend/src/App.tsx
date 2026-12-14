@@ -15,6 +15,7 @@ import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
 import TicketPage from '@/pages/ticket/TicketPage'
+import Prototype837 from '@/pages/Prototype837'
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
@@ -40,6 +41,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #837: filtro e ordenação no cabeçalho das tabelas de cadastro (spec #835).
+  if (new URLSearchParams(window.location.search).get('prototype') === '837') {
+    return <Prototype837 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
