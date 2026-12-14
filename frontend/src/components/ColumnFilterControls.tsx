@@ -1,0 +1,280 @@
+import { ArrowDown, ArrowUp, ChevronDown, ListFilter, X } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { ColumnFilterTag } from '@/components/ColumnFilter'
+import { SearchBox } from '@/components/SearchBox'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { type PagedList, sortParamsFor, type SortDirection } from '@/lib/paging'
+import { cn } from '@/lib/utils'
+
+export type ColumnFilterConfig<Column extends string, Values, Lookups> = {
+  columns: readonly Column[]
+  sortableColumns: readonly Column[]
+  labels: Record<Column, string>
+  isActive: (column: Column, values: Values) => boolean
+  tagText: (column: Column, values: Values, lookups: Lookups) => string
+  useLookups: (values: Values) => Lookups
+  empty: () => Values
+  clone: (values: Values) => Values
+  defaultSort: { column: Column; direction: SortDirection }
+  renderFields: (column: Column, values: Values, onChange: (values: Values) => void) => ReactNode
+}
+
+export function ColumnFilterToolbar<Column extends string, Values, Lookups>({
+  config,
+  values,
+  query,
+  onQueryChange,
+  searchLabel,
+  searchPlaceholder,
+  isMobile,
+  onOpenPanel,
+  onClearFilter,
+  onClearAll,
+}: {
+  config: ColumnFilterConfig<Column, Values, Lookups>
+  values: Values
+  query: string
+  onQueryChange: (value: string) => void
+  searchLabel: string
+  searchPlaceholder: string
+  isMobile: boolean
+  onOpenPanel: () => void
+  onClearFilter: (column: Column) => void
+  onClearAll: () => void
+}) {
+  const { columns, labels, isActive, tagText } = config
+  const lookups = config.useLookups(values)
+  const activeCount = columns.filter((column) => isActive(column, values)).length
+  const hasAnyFilter = activeCount > 0 || query.trim() !== ''
+
+  return (
+    <div className="flex shrink-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <div className={cn('flex items-center gap-2', isMobile && 'w-full')}>
+          <SearchBox
+            value={query}
+            onChange={onQueryChange}
+            label={searchLabel}
+            placeholder={searchPlaceholder}
+            className={cn(isMobile && 'min-w-0 max-w-none flex-1')}
+          />
+          {isMobile && (
+            <Button
+              variant="outline"
+              onClick={onOpenPanel}
+              aria-label={
+                activeCount > 0
+                  ? `Filtros, ${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`
+                  : 'Filtros'
+              }
+            >
+              <ListFilter strokeWidth={1.7} aria-hidden />
+              Filtros
+              {activeCount > 0 && (
+                <span
+                  aria-hidden
+                  className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                >
+                  {activeCount}
+                </span>
+              )}
+            </Button>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {columns
+            .filter((column) => isActive(column, values))
+            .map((column) => {
+              const value = tagText(column, values, lookups)
+              if (!value) {
+                return null
+              }
+              return (
+                <ColumnFilterTag
+                  key={column}
+                  columnKey={column}
+                  label={labels[column]}
+                  value={value}
+                  onRemove={() => onClearFilter(column)}
+                />
+              )
+            })}
+          {hasAnyFilter && (
+            <Button variant="ghost" size="sm" onClick={onClearAll}>
+              <X strokeWidth={1.7} aria-hidden />
+              Limpar filtros
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function MobileColumnFilterPanel<Column extends string, Values, Lookups>({
+  config,
+  values,
+  list,
+  onApply,
+  onClose,
+}: {
+  config: ColumnFilterConfig<Column, Values, Lookups>
+  values: Values
+  list: PagedList
+  onApply: (values: Values, sort: Record<string, string | null>) => void
+  onClose: () => void
+}) {
+  const {
+    columns,
+    sortableColumns,
+    labels,
+    isActive,
+    tagText,
+    clone,
+    empty,
+    defaultSort,
+    renderFields,
+  } = config
+  const [draft, setDraft] = useState<Values>(() => clone(values))
+  const [order, setOrder] = useState<{ column: Column; direction: SortDirection }>(() => ({
+    column: sortableColumns.includes(list.column as Column)
+      ? (list.column as Column)
+      : defaultSort.column,
+    direction: list.direction,
+  }))
+  const [expanded, setExpanded] = useState<Column | null>(null)
+  const lookups = config.useLookups(draft)
+  const activeCount = columns.filter((column) => isActive(column, draft)).length
+
+  const apply = () => {
+    onApply(
+      draft,
+      sortParamsFor(defaultSort.column, defaultSort.direction, order.column, order.direction),
+    )
+    onClose()
+  }
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="w-[min(420px,92vw)] gap-0 p-0">
+        <DialogHeader>
+          <DialogTitle>Filtros</DialogTitle>
+          <p className="caption text-ink-faint">
+            {activeCount === 0
+              ? 'Nenhum filtro ativo'
+              : `${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`}
+          </p>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          <div className="flex flex-col gap-2 pb-3">
+            <p className="overline text-ink-faint">Ordenar por</p>
+            <div className="flex gap-2">
+              <Select
+                items={sortableColumns.map((column) => ({
+                  value: column,
+                  label: labels[column],
+                }))}
+                value={order.column}
+                onValueChange={(value) =>
+                  value && setOrder((current) => ({ ...current, column: value as Column }))
+                }
+              >
+                <SelectTrigger className="min-w-0 flex-1" aria-label="Ordenar por">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {sortableColumns.map((column) => (
+                    <SelectItem key={column} value={column}>
+                      {labels[column]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
+                title={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
+                onClick={() =>
+                  setOrder((current) => ({
+                    ...current,
+                    direction: current.direction === 'asc' ? 'desc' : 'asc',
+                  }))
+                }
+              >
+                {order.direction === 'asc' ? (
+                  <ArrowUp strokeWidth={1.7} aria-hidden />
+                ) : (
+                  <ArrowDown strokeWidth={1.7} aria-hidden />
+                )}
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-col">
+            {columns.map((column) => {
+              const open = expanded === column
+              const summary = isActive(column, draft) ? tagText(column, draft, lookups) : ''
+              return (
+                <div key={column} className="border-t border-line-soft">
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setExpanded(open ? null : column)}
+                    className="flex w-full items-center gap-2 py-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                  >
+                    <span className="body-sm min-w-0 flex-1">
+                      <span className={cn('block', summary ? 'text-ink' : 'text-ink-soft')}>
+                        {labels[column]}
+                      </span>
+                      {summary && (
+                        <span className="caption block truncate text-accent-strong">{summary}</span>
+                      )}
+                    </span>
+                    {summary && (
+                      <span className="caption text-ink-faint" aria-hidden>
+                        •
+                      </span>
+                    )}
+                    <ChevronDown
+                      strokeWidth={1.7}
+                      aria-hidden
+                      className={cn(
+                        'size-[15px] text-ink-faint transition-transform',
+                        open && 'rotate-180',
+                      )}
+                    />
+                  </button>
+                  {open && (
+                    <div className="pb-3">
+                      {renderFields(column, draft, (next) => setDraft(next))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setDraft(empty())}>
+            Limpar filtros
+          </Button>
+          <Button onClick={apply}>Aplicar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

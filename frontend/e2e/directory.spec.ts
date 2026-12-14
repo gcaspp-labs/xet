@@ -1020,6 +1020,8 @@ test('a ordem escolhida em contatos e em órgãos continua a mesma depois de rec
   await page.goto(`/orgaos?busca=${id}`)
   await expect(rows).toHaveText([new RegExp(`Autarquia ${id}`), new RegExp(`Câmara ${id}`)])
   await page.getByRole('button', { name: 'Município', exact: true }).click()
+  await page.getByRole('radio', { name: 'Crescente', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/ordem=municipio/)
   await expect(rows).toHaveText([new RegExp(`Câmara ${id}`), new RegExp(`Autarquia ${id}`)])
   await page.reload()
@@ -1118,7 +1120,7 @@ test('reabrir o endereço com órgão restaura o filtro, mesmo sem contatos enco
   await expect(rows.first()).toContainText(`Hugo ${id}`)
 })
 
-test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e ordem no endereço', async ({
+test('10 por página, escolha do tamanho, ordenação pelo menu e endereço restaurado', async ({
   page,
   baseURL,
 }) => {
@@ -1137,22 +1139,60 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
   await page.goto(`/orgaos?busca=${id}`)
   const rows = page.getByRole('row').filter({ hasText: id })
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const sizeSelect = () => page.getByRole('combobox', { name: 'Por página' })
+  const chooseSize = async (size: number) => {
+    await sizeSelect().click()
+    await page.getByRole('option', { name: String(size), exact: true }).click()
+  }
+  const sortBy = async (column: string, direction: 'Crescente' | 'Decrescente') => {
+    await page.getByRole('table').getByRole('button', { name: column, exact: true }).click()
+    await page.getByRole('radio', { name: direction, exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('radio', { name: direction, exact: true })).toHaveCount(0)
+  }
 
-  await expect(rows).toHaveCount(20)
+  await expect(rows).toHaveCount(10)
   await expect(rows.first()).toContainText(names[0])
-  await expect(page.getByText('Página 1 de 2 · 23 órgãos')).toBeVisible()
+  await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
+  await expect(sizeSelect()).toContainText('10')
   await expect(page.getByRole('columnheader', { name: 'Órgão' })).toHaveAttribute(
     'aria-sort',
     'ascending',
   )
 
+  await chooseSize(20)
+  await expect(page).toHaveURL(/tamanho=20/)
+  await expect(rows).toHaveCount(20)
+  await expect(page.getByText('Página 1 de 2 · 23 órgãos')).toBeVisible()
   await pagination.getByRole('button', { name: 'Próxima' }).click()
   await expect(page).toHaveURL(/pagina=2/)
   await expect(rows).toHaveCount(3)
   await expect(rows.last()).toContainText(names[22])
   await expect(pagination.getByRole('button', { name: 'Próxima' })).toBeDisabled()
+  await page.reload()
+  await expect(page).toHaveURL(/tamanho=20/)
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(rows).toHaveCount(3)
 
-  await page.getByRole('button', { name: 'Órgão', exact: true }).click()
+  await chooseSize(50)
+  await expect(page).toHaveURL(/tamanho=50/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(rows).toHaveCount(23)
+  await expect(page.getByText('Página 1 de 1 · 23 órgãos')).toBeVisible()
+  await chooseSize(100)
+  await expect(page).toHaveURL(/tamanho=100/)
+  await expect(rows).toHaveCount(23)
+  await chooseSize(10)
+  await expect(page).not.toHaveURL(/tamanho=/)
+  await expect(rows).toHaveCount(10)
+
+  await page.getByRole('table').getByRole('button', { name: 'Órgão', exact: true }).click()
+  await expect(page.getByRole('radio', { name: 'Crescente', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  )
+  await page.getByRole('radio', { name: 'Decrescente', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/direcao=desc/)
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(rows.first()).toContainText(names[22])
@@ -1161,7 +1201,7 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
     'descending',
   )
 
-  await page.getByRole('button', { name: 'Município', exact: true }).click()
+  await sortBy('Município', 'Crescente')
   await expect(page).toHaveURL(/ordem=municipio/)
   await expect(page).not.toHaveURL(/direcao=/)
   await expect(rows.first()).toContainText(names[22])
@@ -1173,7 +1213,7 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
   await page.goto(`/orgaos?busca=${id}&ordem=municipio&pagina=9`)
   await expect(page).toHaveURL(/pagina=9/)
   await expect(rows).toHaveCount(3)
-  await expect(page.getByText('Página 2 de 2 · 23 órgãos')).toBeVisible()
+  await expect(page.getByText('Página 3 de 3 · 23 órgãos')).toBeVisible()
 
   await page.getByRole('link', { name: 'Contatos' }).click()
   await expect(page).toHaveURL(/\/contatos/)
@@ -1186,7 +1226,7 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
   await page.getByLabel('Buscar órgãos').fill(`${id} n1`)
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(rows).toHaveCount(10)
-  await expect(pagination).toBeHidden()
+  await expect(page.getByText('Página 1 de 1 · 10 órgãos')).toBeVisible()
 
   await page.goto(`/orgaos?busca=${id}&ordem=inexistente&direcao=desc`)
   await expect(rows.first()).toContainText(names[0])
@@ -1194,6 +1234,224 @@ test('órgãos em páginas de 20, ordenados pela coluna, com busca, página e or
     'aria-sort',
     'ascending',
   )
+})
+
+test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  const numeric = uniqueCnpj()
+  const alpha = uniqueCnpj(true)
+  const other = uniqueCnpj()
+  const organizations = await seedDirectory(
+    baseURL!,
+    [
+      { name: `Câmara ${id}`, cnpj: numeric, municipality: 'Itu' },
+      { name: `Prefeitura ${id}`, cnpj: alpha, municipality: 'Itu' },
+      { name: `Escola ${id}`, cnpj: other, municipality: 'Salto' },
+      { name: `Fundo ${id}`, municipality: 'Peruíbe' },
+      { name: `Conselho ${id}`, municipality: 'Salto' },
+    ],
+    [],
+  )
+  const ituId = organizations[0].municipality.id
+  const saltoId = organizations[2].municipality.id
+  await signIn(page, own.supervisor, userPassword)
+  await page.goto(`/orgaos?busca=${id}`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Buscar órgãos' })
+
+  await expect(rows).toHaveCount(5)
+
+  await column('Órgão').click()
+  await page.getByLabel('Contém', { exact: true }).fill(`CAMARA ${id}`)
+  await apply()
+  await expect(page).toHaveURL(/nome=CAMARA/)
+  await expect(page).toHaveURL(new RegExp(`busca=${id}`))
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Câmara ${id}`)
+  await expect(column('Órgão')).toHaveAttribute('data-filtered', 'true')
+  await expect(column('Órgão')).toHaveClass(/bg-accent-soft/)
+  await expect(page.getByText(`Órgão: CAMARA ${id}`)).toBeVisible()
+
+  await column('CNPJ').click()
+  await page.getByLabel('Contém', { exact: true }).fill(alpha.slice(0, 6).toLowerCase())
+  await apply()
+  await expect(page).toHaveURL(/cnpj=/)
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByText('Nenhum órgão encontrado.')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro CNPJ' }).click()
+  await expect(page).not.toHaveURL(/cnpj=/)
+  await expect(rows).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(page).not.toHaveURL(/nome=/)
+  await expect(rows).toHaveCount(5)
+
+  await column('CNPJ').click()
+  await page.getByLabel('Contém', { exact: true }).fill(alpha.slice(0, 6).toLowerCase())
+  await apply()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Prefeitura ${id}`)
+  await expect(page.getByText(`CNPJ: ${alpha.slice(0, 6).toLowerCase()}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro CNPJ' }).click()
+  await expect(rows).toHaveCount(5)
+
+  await column('Município').click()
+  const municipalitySearch = page.getByRole('searchbox', {
+    name: 'Buscar valor de Município',
+  })
+  await municipalitySearch.fill('itu')
+  await expect(page.getByRole('checkbox', { name: 'Salto', exact: true })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Itu', exact: true }).click()
+  await municipalitySearch.fill('salto')
+  await page.getByRole('checkbox', { name: 'Salto', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(new RegExp(`municipio=${ituId}%2C${saltoId}`))
+  await expect(rows).toHaveCount(4)
+  await expect(page.getByText('Município: Itu, Salto')).toBeVisible()
+
+  await column('Órgão').click()
+  await page.getByLabel('Contém', { exact: true }).fill('escola')
+  await apply()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Escola ${id}`)
+  await expect(page.locator('[data-filter-tag]')).toHaveCount(2)
+
+  await search.fill('nenhum')
+  await expect(page.getByText('Nenhum órgão encontrado.')).toBeVisible()
+  await search.fill(id)
+  await expect(rows).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(rows).toHaveCount(4)
+  await column('Município').click()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/municipio=/)
+  await expect(rows).toHaveCount(5)
+
+  await column('Município').click()
+  await municipalitySearch.fill('salto')
+  await page.getByRole('checkbox', { name: 'Salto', exact: true }).click()
+  await apply()
+  await expect(rows).toHaveCount(2)
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/nome=|cnpj=|municipio=|busca=/)
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+  await expect(column('Município')).toHaveAttribute('data-filtered', 'false')
+
+  await page.goto(
+    `/orgaos?busca=${id}&municipio=${ituId}&nome=camara&ordem=municipio&tamanho=20&pagina=1`,
+  )
+  await expect(page.getByLabel('Buscar órgãos')).toHaveValue(id)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Câmara ${id}`)
+  await expect(page.getByText('Município: Itu')).toBeVisible()
+  await expect(page.getByText(/Órgão: camara/)).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Município' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  )
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toContainText('20')
+  await page.reload()
+  await expect(rows).toHaveCount(1)
+  await expect(page.getByText('Município: Itu')).toBeVisible()
+})
+
+test('a etiqueta de município espera a lista carregar em vez de mostrar o número', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  const organizations = await seedDirectory(
+    baseURL!,
+    [{ name: `Câmara ${id}`, municipality: 'Itu' }],
+    [],
+  )
+  const ituId = organizations[0].municipality.id
+  await signIn(page, own.supervisor, userPassword)
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let requested = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    requested = resolve
+  })
+  await page.route('**/api/organizations/municipalities', async (route) => {
+    requested()
+    await gate
+    await route.continue()
+  })
+  await page.goto(`/orgaos?busca=${id}&municipio=${ituId}`)
+  await waiting
+  await expect(page.getByRole('row').filter({ hasText: id })).toHaveCount(1)
+  await expect(page.locator('[data-filter-tag]')).toHaveCount(0)
+  await expect(page.getByText(`Município: #${ituId}`)).toHaveCount(0)
+  release()
+  await expect(page.getByText('Município: Itu')).toBeVisible()
+})
+
+test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Órgãos', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  await seedDirectory(
+    baseURL!,
+    [
+      { name: `Câmara ${id}`, municipality: 'Itu' },
+      { name: `Prefeitura ${id}`, municipality: 'Itu' },
+      { name: `Escola ${id}`, municipality: 'Salto' },
+      { name: `Fundo ${id}`, municipality: 'Peruíbe' },
+      { name: `Conselho ${id}`, municipality: 'Salto' },
+    ],
+    [],
+  )
+  await signIn(page, own.supervisor, userPassword)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/orgaos?busca=${id}`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  await expect(rows).toHaveCount(5)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Nenhum filtro ativo')).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Município' }).click()
+  await dialog.getByRole('button', { name: 'Ordem crescente' }).click()
+  await dialog.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/ordem=municipio/)
+  await expect(page).toHaveURL(/direcao=desc/)
+  await expect(rows.first()).toContainText(`Escola ${id}`)
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await panel.getByRole('button', { name: 'Órgão', exact: true }).click()
+  await panel.getByLabel('Contém', { exact: true }).fill(`camara ${id}`)
+  await panel.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(page).toHaveURL(/nome=/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Câmara ${id}`)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName(
+    'Filtros, 1 ativo',
+  )
+  await expect(page.getByText(`Órgão: camara ${id}`)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(rows).toHaveCount(5)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
 })
 
 async function openOrganizationPicker(page: Page, baseURL: string) {

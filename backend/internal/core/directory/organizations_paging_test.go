@@ -142,3 +142,47 @@ func TestOrganizationListEmpty(t *testing.T) {
 		t.Errorf("empty list: %v", resp.Body)
 	}
 }
+
+func TestOrganizationListPageSizes(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
+	admin := e.Login("admin@exemplo.com", testPassword)
+	itu, salto := e.Municipality("Itu"), e.Municipality("Salto")
+	if _, err := e.Pool.Exec(t.Context(), `
+		insert into organizations (name, municipality_id)
+		select 'Órgão ' || lpad(n::text, 2, '0'), case when n <= 15 then $1::bigint else $2::bigint end
+		from generate_series(1, 25) n`, itu, salto); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		query string
+		size  float64
+		page  float64
+		count int
+		total float64
+	}{
+		{"?pageSize=10", 10, 1, 10, 25},
+		{"?pageSize=10&page=3", 10, 3, 5, 25},
+		{"?pageSize=20", 20, 1, 20, 25},
+		{"?pageSize=50", 50, 1, 25, 25},
+		{"?pageSize=100", 100, 1, 25, 25},
+		{fmt.Sprintf("?municipalityId=%d&pageSize=10&page=2", itu), 10, 2, 5, 15},
+		{fmt.Sprintf("?name=orgao&municipalityId=%d&pageSize=10&page=2", itu), 10, 2, 5, 15},
+		{fmt.Sprintf("?municipalityId=%d&municipalityId=%d&pageSize=10&page=2", itu, salto), 10, 2, 10, 25},
+	} {
+		items, resp := e.DoPage("/api/organizations"+tc.query, admin)
+		if len(items) != tc.count || resp.Body["pageSize"] != tc.size || resp.Body["page"] != tc.page || resp.Body["total"] != tc.total {
+			t.Errorf("organizations%s: %d items, page %v, size %v, total %v; want %d, %v, %v, %v",
+				tc.query, len(items), resp.Body["page"], resp.Body["pageSize"], resp.Body["total"],
+				tc.count, tc.page, tc.size, tc.total)
+		}
+	}
+	for _, query := range []string{"?pageSize=15", "?pageSize=0", "?pageSize=abc", "?pageSize=-10"} {
+		resp := e.Do(http.MethodGet, "/api/organizations"+query, admin, nil)
+		if resp.Status != http.StatusBadRequest || resp.Body["error"] != "Tamanho de página inválido." {
+			t.Errorf("organizations%s: status %d, error %v; want 400 and page size message", query, resp.Status, resp.Body["error"])
+		}
+	}
+}
