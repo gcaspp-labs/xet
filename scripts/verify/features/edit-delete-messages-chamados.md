@@ -10,7 +10,8 @@ O responsável do chamado aberto edita o texto ou a legenda de uma mensagem envi
 - [jornada] A janela de exclusão mostra "Excluir para todos", "Excluir para mim" e "Cancelar"; Cancelar não exclui.
 - [jornada] Excluir para mim troca o conteúdo por "Mensagem excluída no XET" nas duas sessões e depois de recarregar.
 - [jornada] Edição e exclusão do cliente mostram o conteúdo conhecido com "Editada" e "Excluída".
-- [não coberto] Resultado incerto do WhatsApp na tela, prazo de 15 minutos e de exclusão para todos, mensagem enviando ou com falha, áudio, temas, teclado e foco, confirmação duplicada, prévia na lista (inclusive excluir para todos), citação em preparo que some quando a mensagem citada é excluída, supervisor já conectado, mensagem do celular sem menu e perda de responsável durante a edição (testes ponta a ponta em `frontend/e2e/message-edit-delete.spec.ts`).
+- [jornada] Pelo mouse, abrir Editar foca o campo com o cursor no fim e Cancelar devolve o foco ao compositor (jornada `foco-por-mouse`).
+- [não coberto] Resultado incerto do WhatsApp na tela, prazo de 15 minutos e de exclusão para todos, mensagem enviando ou com falha, áudio, temas, teclado, confirmação duplicada, prévia na lista (inclusive excluir para todos), citação em preparo que some quando a mensagem citada é excluída, supervisor já conectado, mensagem do celular sem menu e perda de responsável durante a edição (testes ponta a ponta em `frontend/e2e/message-edit-delete.spec.ts`).
 - [manual] Edição de texto e legenda e exclusão para todos chegando num celular real pelo Whatsmeow.
 
 ## How to get to it

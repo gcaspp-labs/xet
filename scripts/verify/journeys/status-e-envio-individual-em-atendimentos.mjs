@@ -34,17 +34,12 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
         { key: 'extraNotSent2', name: 'Diego Não Enviado' },
       ].map((person) => ({ ...person, customer: t.customer(person.name) }))
       for (const person of people) {
-        await t.apiOk(
-          t.admin.post('/api/contacts', {
-            data: {
-              name: person.customer.name,
-              phone: person.customer.phone,
-              organizationId: Number(org.id),
-              sectorIds: [sector.id],
-            },
-          }),
-          `cadastrar ${person.customer.name}`,
-        )
+        await t.seedContact({
+          name: person.customer.name,
+          phone: person.customer.phone,
+          organizationId: Number(org.id),
+          sectorIds: [sector.id],
+        })
         await t.phone(sector.id).receive(person.customer, 'Bom dia')
       }
 

@@ -22,17 +22,12 @@ await journey('lancamento-em-lote', async (t) => {
         name: organization.name,
       })
       const customer = t.customer('Paulo Lançável')
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: customer.name,
-            phone: customer.phone,
-            organizationId: Number(org.id),
-            sectorIds: [seeded.id],
-          },
-        }),
-        'cadastrar o contato com o órgão',
-      )
+      await t.seedContact({
+        name: customer.name,
+        phone: customer.phone,
+        organizationId: Number(org.id),
+        sectorIds: [seeded.id],
+      })
       await t.phone(seeded.id).receive(customer, 'Preciso do contracheque')
       const modules = t.sql(`select id from modules where sector_id = ${seeded.id} order by name`)
       const agentApi = await t.apiAs(seeded.agents[0])

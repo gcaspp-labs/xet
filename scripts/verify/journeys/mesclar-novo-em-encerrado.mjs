@@ -136,17 +136,12 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
 
       const contact = t.customer('Marina Cliente')
       const otherContact = t.customer('Otávio Cliente')
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: contact.name,
-            phone: contact.phone,
-            organizationId,
-            sectorIds: [seeded.id],
-          },
-        }),
-        `cadastrar ${contact.name}`,
-      )
+      await t.seedContact({
+        name: contact.name,
+        phone: contact.phone,
+        organizationId,
+        sectorIds: [seeded.id],
+      })
 
       const agentApi = await t.apiAs(agent)
       const receive = (body) => t.phone(seeded.id).receive(contact, body)
