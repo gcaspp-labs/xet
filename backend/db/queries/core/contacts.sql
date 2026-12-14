@@ -35,12 +35,12 @@ where (@name_pattern::text = ''
        or immutable_unaccent(m.name) ilike immutable_unaccent(@name_pattern)
        or (@phone_pattern::text <> '' and c.phone like @phone_pattern)
        or (@cnpj_pattern::text <> '' and o.cnpj like @cnpj_pattern))
-  and (@sector_id::bigint = 0 or exists (
-       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = @sector_id))
-  and (@module_id::bigint = 0 or exists (
-       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = @module_id))
-  and (@municipality_id::bigint = 0 or o.municipality_id = @municipality_id)
-  and (@organization_id::bigint = 0 or c.organization_id = @organization_id)
+  and (cardinality(@sector_ids::bigint[]) = 0 or exists (
+       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = any(@sector_ids::bigint[])))
+  and (cardinality(@module_ids::bigint[]) = 0 or exists (
+       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any(@module_ids::bigint[])))
+  and (cardinality(@municipality_ids::bigint[]) = 0 or o.municipality_id = any(@municipality_ids::bigint[]))
+  and (cardinality(@organization_ids::bigint[]) = 0 or c.organization_id = any(@organization_ids::bigint[]))
 order by
   case when @sort_column::text = 'organization' and not @descending::bool
        then lower(immutable_unaccent(o.name)) end asc nulls last,
@@ -63,12 +63,12 @@ where (@name_pattern::text = ''
        or immutable_unaccent(m.name) ilike immutable_unaccent(@name_pattern)
        or (@phone_pattern::text <> '' and c.phone like @phone_pattern)
        or (@cnpj_pattern::text <> '' and o.cnpj like @cnpj_pattern))
-  and (@sector_id::bigint = 0 or exists (
-       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = @sector_id))
-  and (@module_id::bigint = 0 or exists (
-       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = @module_id))
-  and (@municipality_id::bigint = 0 or o.municipality_id = @municipality_id)
-  and (@organization_id::bigint = 0 or c.organization_id = @organization_id);
+  and (cardinality(@sector_ids::bigint[]) = 0 or exists (
+       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = any(@sector_ids::bigint[])))
+  and (cardinality(@module_ids::bigint[]) = 0 or exists (
+       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any(@module_ids::bigint[])))
+  and (cardinality(@municipality_ids::bigint[]) = 0 or o.municipality_id = any(@municipality_ids::bigint[]))
+  and (cardinality(@organization_ids::bigint[]) = 0 or c.organization_id = any(@organization_ids::bigint[]));
 
 -- name: ListSectorsOfContacts :many
 select cs.contact_id, s.id, s.name

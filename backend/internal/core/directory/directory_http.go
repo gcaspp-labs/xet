@@ -4,7 +4,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -254,19 +256,43 @@ func filterID(r *http.Request, name string) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
+func filterIDs(r *http.Request, name string) ([]int64, bool) {
+	var ids []int64
+	for _, value := range r.URL.Query()[name] {
+		for _, part := range strings.Split(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			id, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || id <= 0 {
+				return nil, false
+			}
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, true
+}
+
 func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
-	sectorID, okSector := filterID(r, "sectorId")
-	moduleID, okModule := filterID(r, "moduleId")
-	municipalityID, okMunicipality := filterID(r, "municipalityId")
-	organizationID, okOrganization := filterID(r, "organizationId")
+	sectorIDs, okSector := filterIDs(r, "sectorId")
+	moduleIDs, okModule := filterIDs(r, "moduleId")
+	municipalityIDs, okMunicipality := filterIDs(r, "municipalityId")
+	organizationIDs, okOrganization := filterIDs(r, "organizationId")
 	if !okSector || !okModule || !okMunicipality || !okOrganization {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
 		return
 	}
-	page := paging.ParseDefault(r, ContactSortColumns, SortContactName, false)
+	page, okPage := paging.Parse(r, ContactSortColumns, paging.PageSizes, ContactDefaultPageSize, SortContactName, false)
+	if !okPage {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	}
 	contacts, total, page, err := h.service.SearchContacts(r.Context(), ContactFilter{
-		Query: r.URL.Query().Get("q"), SectorID: sectorID, ModuleID: moduleID,
-		MunicipalityID: municipalityID, OrganizationID: organizationID,
+		Query: r.URL.Query().Get("q"), SectorIDs: sectorIDs, ModuleIDs: moduleIDs,
+		MunicipalityIDs: municipalityIDs, OrganizationIDs: organizationIDs,
 	}, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)

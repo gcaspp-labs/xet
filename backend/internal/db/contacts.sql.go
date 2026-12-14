@@ -52,22 +52,22 @@ where ($1::text = ''
        or immutable_unaccent(m.name) ilike immutable_unaccent($1)
        or ($2::text <> '' and c.phone like $2)
        or ($3::text <> '' and o.cnpj like $3))
-  and ($4::bigint = 0 or exists (
-       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = $4))
-  and ($5::bigint = 0 or exists (
-       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = $5))
-  and ($6::bigint = 0 or o.municipality_id = $6)
-  and ($7::bigint = 0 or c.organization_id = $7)
+  and (cardinality($4::bigint[]) = 0 or exists (
+       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = any($4::bigint[])))
+  and (cardinality($5::bigint[]) = 0 or exists (
+       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any($5::bigint[])))
+  and (cardinality($6::bigint[]) = 0 or o.municipality_id = any($6::bigint[]))
+  and (cardinality($7::bigint[]) = 0 or c.organization_id = any($7::bigint[]))
 `
 
 type CountContactsParams struct {
-	NamePattern    string
-	PhonePattern   string
-	CnpjPattern    string
-	SectorID       int64
-	ModuleID       int64
-	MunicipalityID int64
-	OrganizationID int64
+	NamePattern     string
+	PhonePattern    string
+	CnpjPattern     string
+	SectorIds       []int64
+	ModuleIds       []int64
+	MunicipalityIds []int64
+	OrganizationIds []int64
 }
 
 func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (int64, error) {
@@ -75,10 +75,10 @@ func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (i
 		arg.NamePattern,
 		arg.PhonePattern,
 		arg.CnpjPattern,
-		arg.SectorID,
-		arg.ModuleID,
-		arg.MunicipalityID,
-		arg.OrganizationID,
+		arg.SectorIds,
+		arg.ModuleIds,
+		arg.MunicipalityIds,
+		arg.OrganizationIds,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -473,12 +473,12 @@ where ($1::text = ''
        or immutable_unaccent(m.name) ilike immutable_unaccent($1)
        or ($2::text <> '' and c.phone like $2)
        or ($3::text <> '' and o.cnpj like $3))
-  and ($4::bigint = 0 or exists (
-       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = $4))
-  and ($5::bigint = 0 or exists (
-       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = $5))
-  and ($6::bigint = 0 or o.municipality_id = $6)
-  and ($7::bigint = 0 or c.organization_id = $7)
+  and (cardinality($4::bigint[]) = 0 or exists (
+       select 1 from contact_sectors cs where cs.contact_id = c.id and cs.sector_id = any($4::bigint[])))
+  and (cardinality($5::bigint[]) = 0 or exists (
+       select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any($5::bigint[])))
+  and (cardinality($6::bigint[]) = 0 or o.municipality_id = any($6::bigint[]))
+  and (cardinality($7::bigint[]) = 0 or c.organization_id = any($7::bigint[]))
 order by
   case when $8::text = 'organization' and not $9::bool
        then lower(immutable_unaccent(o.name)) end asc nulls last,
@@ -492,17 +492,17 @@ limit $11 offset $10
 `
 
 type SearchContactsParams struct {
-	NamePattern    string
-	PhonePattern   string
-	CnpjPattern    string
-	SectorID       int64
-	ModuleID       int64
-	MunicipalityID int64
-	OrganizationID int64
-	SortColumn     string
-	Descending     bool
-	PageOffset     int32
-	PageSize       int32
+	NamePattern     string
+	PhonePattern    string
+	CnpjPattern     string
+	SectorIds       []int64
+	ModuleIds       []int64
+	MunicipalityIds []int64
+	OrganizationIds []int64
+	SortColumn      string
+	Descending      bool
+	PageOffset      int32
+	PageSize        int32
 }
 
 type SearchContactsRow struct {
@@ -518,10 +518,10 @@ func (q *Queries) SearchContacts(ctx context.Context, arg SearchContactsParams) 
 		arg.NamePattern,
 		arg.PhonePattern,
 		arg.CnpjPattern,
-		arg.SectorID,
-		arg.ModuleID,
-		arg.MunicipalityID,
-		arg.OrganizationID,
+		arg.SectorIds,
+		arg.ModuleIds,
+		arg.MunicipalityIds,
+		arg.OrganizationIds,
 		arg.SortColumn,
 		arg.Descending,
 		arg.PageOffset,
