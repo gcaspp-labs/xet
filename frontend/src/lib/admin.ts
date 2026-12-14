@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Role, User } from '@/lib/auth'
-import { type Page, type PageRequest, pageParams } from '@/lib/paging'
+import { roleLabels } from '@/lib/format'
+import { type Page, type PageRequest, pageParams, positiveId, useQueryState } from '@/lib/paging'
 
 export type Sector = {
   id: number
@@ -76,6 +77,7 @@ export function useSaveSectorLegacy() {
 }
 
 export type UserSort = 'name' | 'role' | 'sector' | 'status'
+export type UserColumnKey = 'usuario' | 'papel' | 'setor' | 'situacao'
 
 export const userColumns: Record<string, UserSort> = {
   usuario: 'name',
@@ -85,13 +87,214 @@ export const userColumns: Record<string, UserSort> = {
 }
 export const defaultUserColumn = 'usuario'
 
-export function useUsers(query: string, request: PageRequest<UserSort>) {
+export const userColumnLabels: Record<UserColumnKey, string> = {
+  usuario: 'Usuário',
+  papel: 'Papel',
+  setor: 'Setor',
+  situacao: 'Situação',
+}
+
+export const sortableUserColumns: UserColumnKey[] = ['usuario', 'papel', 'setor', 'situacao']
+
+export type UserStatus = 'active' | 'inactive'
+export const userStatusLabels: Record<UserStatus, string> = {
+  active: 'Ativo',
+  inactive: 'Inativo',
+}
+export const userStatuses: UserStatus[] = ['active', 'inactive']
+export const userRoles: Role[] = ['agent', 'supervisor', 'admin']
+
+export type UserFilterValues = {
+  name: string
+  roles: Role[]
+  sectors: string[]
+  statuses: UserStatus[]
+}
+
+export type UserFilterLookups = {
+  sectors: Sector[]
+  ready: boolean
+}
+
+export function useUserFilterLookups(_values: UserFilterValues): UserFilterLookups {
+  const { data: sectors, isPending } = useSectors()
+  return { sectors: sectors ?? [], ready: !isPending }
+}
+
+export function emptyUserFilterValues(): UserFilterValues {
+  return { name: '', roles: [], sectors: [], statuses: [] }
+}
+
+export function cloneUserFilterValues(values: UserFilterValues): UserFilterValues {
+  return {
+    ...values,
+    roles: [...values.roles],
+    sectors: [...values.sectors],
+    statuses: [...values.statuses],
+  }
+}
+
+const sectorFilterLabel = (sector: string, lookups: UserFilterLookups) =>
+  sector === 'none'
+    ? 'Todos'
+    : (lookups.sectors.find((item) => String(item.id) === sector)?.name ?? `#${sector}`)
+
+const userFilterColumns: Record<
+  UserColumnKey,
+  {
+    isActive: (values: UserFilterValues) => boolean
+    clear: (values: UserFilterValues) => UserFilterValues
+    text: (values: UserFilterValues, lookups: UserFilterLookups) => string
+  }
+> = {
+  usuario: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  papel: {
+    isActive: (values) => values.roles.length > 0,
+    clear: (values) => ({ ...values, roles: [] }),
+    text: (values) => values.roles.map((role) => roleLabels[role]).join(', '),
+  },
+  setor: {
+    isActive: (values) => values.sectors.length > 0,
+    clear: (values) => ({ ...values, sectors: [] }),
+    text: (values, lookups) =>
+      lookups.ready
+        ? values.sectors.map((sector) => sectorFilterLabel(sector, lookups)).join(', ')
+        : '',
+  },
+  situacao: {
+    isActive: (values) => values.statuses.length > 0,
+    clear: (values) => ({ ...values, statuses: [] }),
+    text: (values) => values.statuses.map((status) => userStatusLabels[status]).join(', '),
+  },
+}
+
+export function isUserFilterActive(column: UserColumnKey, values: UserFilterValues) {
+  return userFilterColumns[column].isActive(values)
+}
+
+export function userFilterTagText(
+  column: UserColumnKey,
+  values: UserFilterValues,
+  lookups: UserFilterLookups,
+) {
+  return userFilterColumns[column].text(values, lookups)
+}
+
+function commaValues(params: URLSearchParams, name: string) {
+  return params
+    .getAll(name)
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter((value) => value !== '')
+}
+
+function userValuesFromUrl(params: URLSearchParams): UserFilterValues {
+  const requestedRoles = commaValues(params, 'papel')
+  const requestedStatuses = commaValues(params, 'situacao')
+  const sectors = [
+    ...new Set(
+      commaValues(params, 'setor')
+        .map((value) =>
+          value === 'none'
+            ? 'none'
+            : positiveId(value) !== undefined
+              ? String(positiveId(value))
+              : null,
+        )
+        .filter((value): value is string => value !== null),
+    ),
+  ]
+  return {
+    name: params.get('nome') ?? '',
+    roles: userRoles.filter((role) => requestedRoles.includes(role)),
+    sectors,
+    statuses: userStatuses.filter((status) => requestedStatuses.includes(status)),
+  }
+}
+
+export function useUsersFilter() {
+  const { params, update } = useQueryState()
+  const values = userValuesFromUrl(params)
+  const query = params.get('busca') ?? ''
+  const writeFilters = (
+    next: UserFilterValues,
+    replace = false,
+    extra: Record<string, string | null> = {},
+  ) => {
+    update(
+      {
+        nome: next.name.trim() || null,
+        papel: next.roles.length > 0 ? next.roles.join(',') : null,
+        setor: next.sectors.length > 0 ? next.sectors.join(',') : null,
+        situacao: next.statuses.length > 0 ? next.statuses.join(',') : null,
+        ...extra,
+        pagina: null,
+      },
+      replace,
+    )
+  }
+  return {
+    values,
+    query,
+    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
+    applyValues: (next: UserFilterValues, extra?: Record<string, string | null>) =>
+      writeFilters(next, false, extra),
+    applyColumn: (_column: UserColumnKey, next: UserFilterValues) => writeFilters(next),
+    clearFilter: (column: UserColumnKey) => writeFilters(userFilterColumns[column].clear(values)),
+    clearAll: () =>
+      update({
+        busca: null,
+        nome: null,
+        papel: null,
+        setor: null,
+        situacao: null,
+        pagina: null,
+      }),
+  }
+}
+
+export type UsersFilter = ReturnType<typeof useUsersFilter>
+
+export function useUsers(
+  query: string,
+  filter: UserFilterValues = emptyUserFilterValues(),
+  request: PageRequest<UserSort> = { page: 1, sort: 'name', direction: 'asc' },
+) {
+  const name = filter.name.trim()
   return useQuery({
-    queryKey: [...usersKey, 'page', query.trim(), request.page, request.sort, request.direction],
+    queryKey: [
+      ...usersKey,
+      'page',
+      query.trim(),
+      name,
+      filter.roles.join(','),
+      filter.sectors.join(','),
+      filter.statuses.join(','),
+      request.page,
+      request.sort,
+      request.direction,
+      request.pageSize,
+    ],
     queryFn: () => {
       const search = new URLSearchParams(pageParams(request))
       if (query.trim()) {
         search.set('q', query.trim())
+      }
+      if (name !== '') {
+        search.set('name', name)
+      }
+      for (const role of filter.roles) {
+        search.append('role', role)
+      }
+      for (const sector of filter.sectors) {
+        search.append('sectorId', sector)
+      }
+      for (const status of filter.statuses) {
+        search.append('status', status)
       }
       return api<Page<AdminUser>>(`/users?${search}`)
     },

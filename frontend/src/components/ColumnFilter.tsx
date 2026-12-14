@@ -24,6 +24,7 @@ export function ColumnFilterMenu<Draft>({
   direction = 'asc',
   sortable = true,
   align = 'start',
+  className,
   canClear,
   initialDraft,
   onApply,
@@ -38,6 +39,7 @@ export function ColumnFilterMenu<Draft>({
   direction?: SortDirection
   sortable?: boolean
   align?: 'start' | 'center' | 'end'
+  className?: string
   canClear: boolean
   initialDraft: () => Draft
   onApply: (draft: Draft) => void
@@ -90,6 +92,7 @@ export function ColumnFilterMenu<Draft>({
 
   return (
     <TableHead
+      className={className}
       aria-sort={
         sortable
           ? sorted
