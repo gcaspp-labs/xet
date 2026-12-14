@@ -5,6 +5,7 @@ import { conversationOf, expect, journey, panelOf } from '../scripts/journey-lib
 // Só para a captura, força :focus-visible no elemento ativo e desfaz em seguida.
 async function shotFocused(page, t, label) {
   const client = await page.context().newCDPSession(page)
+  let nodeId
   try {
     await client.send('DOM.enable')
     await client.send('CSS.enable')
@@ -15,15 +16,17 @@ async function shotFocused(page, t, label) {
     if (!result.objectId) {
       throw new Error('Nenhum elemento focado para a captura')
     }
-    const { nodeId } = await client.send('DOM.requestNode', { objectId: result.objectId })
+    ;({ nodeId } = await client.send('DOM.requestNode', { objectId: result.objectId }))
     await client.send('CSS.forcePseudoState', {
       nodeId,
       forcedPseudoClasses: ['focus-visible'],
     })
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())))
     await t.shot(page, label)
-    await client.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })
   } finally {
+    if (nodeId !== undefined) {
+      await client.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }).catch(() => {})
+    }
     await client.detach()
   }
 }
@@ -40,18 +43,13 @@ await journey('foco-por-mouse', async (t) => {
 
   await t.step('Cadastrar órgão e contato com telefone no setor', async () => {
     const org = await t.seedOrganization('Itu')
-    const [rowOrg] = await t.sql(`select id from organizations where name = '${org.name}'`)
-    const response = await t.admin.post('/api/contacts', {
-      data: {
-        name: contato.name,
-        phone: contato.phone,
-        organizationId: Number(rowOrg.id),
-        sectorIds: [sector.id],
-      },
+    const [rowOrg] = t.sql(`select id from organizations where name = '${org.name}'`)
+    await t.seedContact({
+      name: contato.name,
+      phone: contato.phone,
+      organizationId: Number(rowOrg.id),
+      sectorIds: [sector.id],
     })
-    if (!response.ok()) {
-      throw new Error(`contato: ${response.status()} ${await response.text()}`)
-    }
   })
 
   await t.step('Mensagem do cliente chega à fila', () =>

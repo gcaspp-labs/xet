@@ -66,17 +66,12 @@ await journey('contatos', async (t) => {
     const longContact = t.customer(`Maria Aparecida Oliveira de Souza ${id}`)
     const plainContact = t.customer(`João Pereira da Silva ${id}`)
     const createContact = (contact, organizationId) =>
-      t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: contact.name,
-            phone: contact.phone,
-            organizationId,
-            sectorIds: [sector.id],
-          },
-        }),
-        `criar contato ${contact.name}`,
-      )
+      t.seedContact({
+        name: contact.name,
+        phone: contact.phone,
+        organizationId,
+        sectorIds: [sector.id],
+      })
     await createContact(longContact, withCnpj.id)
     await createContact(plainContact, withoutCnpj.id)
     return { ...sector, testId: id, cnpj, withCnpj, withoutCnpj, longContact, plainContact }

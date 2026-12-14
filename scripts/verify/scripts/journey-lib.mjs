@@ -346,6 +346,18 @@ class Journey {
     return { name, municipality }
   }
 
+  // Cadastra um contato num órgão e nos setores dados, como o administrador faria: é
+  // pré-condição, não o que se prova. Devolve o contato criado pela API.
+  async seedContact({ name, phone, organizationId, sectorIds }) {
+    const response = await this.apiOk(
+      this.admin.post('/api/contacts', {
+        data: { name, phone, organizationId, sectorIds },
+      }),
+      `criar contato ${name}`,
+    )
+    return response.json()
+  }
+
   customer(name) {
     return { name, phone: `5511${uniqueId().slice(0, 9)}` }
   }

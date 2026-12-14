@@ -12,17 +12,12 @@ await journey('mesclado-no-atendimento', async (t) => {
       const moduleId = Number(
         t.sql(`select id from modules where sector_id = ${sector.id} and name = 'Folha'`)[0].id,
       )
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: customer.name,
-            phone: customer.phone,
-            organizationId: orgId,
-            sectorIds: [sector.id],
-          },
-        }),
-        `cadastrar ${customer.name}`,
-      )
+      await t.seedContact({
+        name: customer.name,
+        phone: customer.phone,
+        organizationId: orgId,
+        sectorIds: [sector.id],
+      })
 
       const phone = t.phone(sector.id)
       const agent = await t.apiAs(sector.agents[0])

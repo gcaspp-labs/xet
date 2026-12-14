@@ -26,7 +26,7 @@ scripts/verify/scripts/drive.sh foco-por-mouse
 
 ## Gotchas
 
-- A jornada usa só o mouse e confere o foco com `toBeFocused()`; o cursor no fim é conferido por `selectionStart` e `selectionEnd`, porque a captura não mostra o cursor piscando.
+- Os caminhos de foco usam só o mouse; o envio da resposta e o texto da busca são só preparação. O foco é conferido com `toBeFocused()`, e o cursor no fim por `selectionStart` e `selectionEnd`, porque a captura não mostra o cursor piscando.
 - Depois de um clique, o Chromium não desenha o anel de foco em elementos focados por script; só para a captura, a jornada força `:focus-visible` no elemento ativo pelo CDP (`CSS.forcePseudoState`) e desfaz logo em seguida. A interação e o estado da tela não mudam.
 - O foco pelo teclado fica em `frontend/e2e/message-edit-delete.spec.ts` e `frontend/e2e/send-contact.spec.ts`, não nesta jornada.
 

@@ -22,17 +22,12 @@ await journey('consult-closed-tickets', async (t) => {
         { customer: t.customer('Marcos Lima'), org: orgB },
       ]
       for (const person of people) {
-        await t.apiOk(
-          t.admin.post('/api/contacts', {
-            data: {
-              name: person.customer.name,
-              phone: person.customer.phone,
-              organizationId: orgId(person.org),
-              sectorIds: [origin.id],
-            },
-          }),
-          `cadastrar ${person.customer.name}`,
-        )
+        await t.seedContact({
+          name: person.customer.name,
+          phone: person.customer.phone,
+          organizationId: orgId(person.org),
+          sectorIds: [origin.id],
+        })
         await t.phone(origin.id).receive(person.customer, 'Bom dia')
       }
       const first = await t.apiAs(origin.agents[0])
