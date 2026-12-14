@@ -1,10 +1,18 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Building2, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
+import { SectorFilterFields } from '@/components/SectorFilterFields'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,9 +28,28 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { type Sector, useSaveSector, useSaveSectorLegacy, useSectors } from '@/lib/admin'
+import { useIsMobile } from '@/hooks/use-mobile'
+import {
+  cloneSectorFilterValues,
+  defaultSectorColumn,
+  emptySectorFilterValues,
+  filterAndSortSectors,
+  isSectorFilterActive,
+  type Sector,
+  type SectorColumnKey,
+  sectorColumnLabels,
+  sectorColumns,
+  type SectorFilterValues,
+  sectorFilterTagText,
+  sortableSectorColumns,
+  useSaveSector,
+  useSaveSectorLegacy,
+  useSectors,
+  useSectorsFilter,
+} from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
 import { connectionLabels, formatPhone } from '@/lib/format'
+import { usePagedList } from '@/lib/paging'
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Informe o nome do setor.'),
@@ -131,10 +158,36 @@ function SectorSheet({
 export default function SectorsPage() {
   const { data: user } = useCurrentUser()
   const canEditAll = user?.role === 'admin'
+  const filter = useSectorsFilter()
+  const deferredQuery = useDeferredValue(filter.query)
+  const list = usePagedList(sectorColumns, defaultSectorColumn, 'asc', { paginated: false })
   const { data: sectors, isPending } = useSectors()
+  const visible = sectors
+    ? filterAndSortSectors(sectors, deferredQuery, filter.values, list.request.sort, list.direction)
+    : undefined
+  const isMobile = useIsMobile()
+  const [panelOpen, setPanelOpen] = useState(false)
   const [editing, setEditing] = useState<Sector | null>(null)
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
+  const columns = sortableSectorColumns
+  const hasAnyFilter =
+    columns.some((column) => isSectorFilterActive(column, filter.values)) ||
+    filter.query.trim() !== ''
+  const filterConfig: ColumnFilterConfig<SectorColumnKey, SectorFilterValues, undefined> = {
+    columns,
+    sortableColumns: columns,
+    labels: sectorColumnLabels,
+    isActive: isSectorFilterActive,
+    tagText: (column, values) => sectorFilterTagText(column, values),
+    useLookups: () => undefined,
+    empty: emptySectorFilterValues,
+    clone: cloneSectorFilterValues,
+    defaultSort: { column: defaultSectorColumn, direction: 'asc' },
+    renderFields: (column, values, onChange) => (
+      <SectorFilterFields column={column} values={values} onChange={onChange} />
+    ),
+  }
 
   const openSheet = (sector: Sector | null) => {
     setEditing(sector)
@@ -157,59 +210,96 @@ export default function SectorsPage() {
         }
       />
       <PageContent>
-        <Card>
-          {sectors && sectors.length > 0 ? (
+        <ColumnFilterToolbar
+          config={filterConfig}
+          values={filter.values}
+          query={filter.query}
+          onQueryChange={filter.setQuery}
+          searchLabel="Buscar setores"
+          searchPlaceholder="Nome, e-mail ou número"
+          isMobile={isMobile}
+          onOpenPanel={() => setPanelOpen(true)}
+          onClearFilter={filter.clearFilter}
+          onClearAll={filter.clearAll}
+        />
+        <Card className="gap-0 py-0">
+          {visible && (visible.length > 0 || hasAnyFilter) ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Setor</TableHead>
-                  <TableHead>E-mail</TableHead>
-                  <TableHead>Número</TableHead>
-                  <TableHead>Conexão</TableHead>
+                  {columns.map((column) => {
+                    const active = isSectorFilterActive(column, filter.values)
+                    return (
+                      <ColumnFilterMenu
+                        key={column}
+                        label={sectorColumnLabels[column]}
+                        columnKey={column}
+                        active={active}
+                        sorted={list.column === column}
+                        direction={list.direction}
+                        canClear={active}
+                        initialDraft={() => cloneSectorFilterValues(filter.values)}
+                        onApply={(draft) => filter.applyColumn(column, draft)}
+                        onClear={() => filter.clearFilter(column)}
+                        onSort={(direction) => list.setOrder(column, direction)}
+                        renderContent={(draft, setDraft) => (
+                          <SectorFilterFields column={column} values={draft} onChange={setDraft} />
+                        )}
+                      />
+                    )
+                  })}
                   <TableHead className="w-0">
                     <span className="sr-only">Ações</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sectors.map((sector) => {
-                  const connection = connectionLabels[sector.connectionStatus]
-                  return (
-                    <TableRow key={sector.id}>
-                      <TableCell>
-                        <p className="body-strong">{sector.name}</p>
-                        {sector.legacySector && (
-                          <p className="caption text-ink-soft">No legado: {sector.legacySector}</p>
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className={
-                          sector.email
-                            ? 'min-w-40 whitespace-normal wrap-anywhere'
-                            : 'text-muted-foreground'
-                        }
-                      >
-                        {sector.email ?? '—'}
-                      </TableCell>
-                      <TableCell className={sector.phone ? 'mono-num' : 'text-muted-foreground'}>
-                        {sector.phone ? formatPhone(sector.phone) : 'Não conectado'}
-                      </TableCell>
-                      <TableCell>
-                        <Badge tone={connection.tone}>{connection.label}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Editar ${sector.name}`}
-                          onClick={() => openSheet(sector)}
+                {visible.length > 0 ? (
+                  visible.map((sector) => {
+                    const connection = connectionLabels[sector.connectionStatus]
+                    return (
+                      <TableRow key={sector.id}>
+                        <TableCell>
+                          <p className="body-strong">{sector.name}</p>
+                          {sector.legacySector && (
+                            <p className="caption text-ink-soft">
+                              No legado: {sector.legacySector}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell
+                          className={
+                            sector.email
+                              ? 'min-w-40 whitespace-normal wrap-anywhere'
+                              : 'text-muted-foreground'
+                          }
                         >
-                          Editar
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
+                          {sector.email ?? '—'}
+                        </TableCell>
+                        <TableCell className={sector.phone ? 'mono-num' : 'text-muted-foreground'}>
+                          {sector.phone ? formatPhone(sector.phone) : 'Não conectado'}
+                        </TableCell>
+                        <TableCell>
+                          <Badge tone={connection.tone}>{connection.label}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Editar ${sector.name}`}
+                            onClick={() => openSheet(sector)}
+                          >
+                            Editar
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum setor encontrado.
+                  </TableEmptyRow>
+                )}
               </TableBody>
             </Table>
           ) : (
@@ -231,6 +321,15 @@ export default function SectorsPage() {
         open={open}
         onOpenChange={setOpen}
       />
+      {panelOpen && (
+        <MobileColumnFilterPanel
+          config={filterConfig}
+          values={filter.values}
+          list={list}
+          onApply={filter.applyValues}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
     </>
   )
 }

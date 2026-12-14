@@ -1286,6 +1286,8 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
   await expect(page).toHaveURL(/cnpj=/)
   await expect(rows).toHaveCount(0)
   await expect(page.getByText('Nenhum órgão encontrado.')).toBeVisible()
+  await expect(column('Órgão')).toBeVisible()
+  await expect(column('CNPJ')).toBeVisible()
   await page.getByRole('button', { name: 'Remover filtro CNPJ' }).click()
   await expect(page).not.toHaveURL(/cnpj=/)
   await expect(rows).toHaveCount(1)
@@ -1326,6 +1328,7 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
 
   await search.fill('nenhum')
   await expect(page.getByText('Nenhum órgão encontrado.')).toBeVisible()
+  await expect(column('Órgão')).toBeVisible()
   await search.fill(id)
   await expect(rows).toHaveCount(1)
 
