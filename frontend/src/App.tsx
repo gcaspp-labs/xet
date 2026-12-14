@@ -14,6 +14,7 @@ import UsersPage from '@/pages/admin/UsersPage'
 import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
+import Prototype857 from '@/pages/Prototype857'
 import TicketPage from '@/pages/ticket/TicketPage'
 
 function RequireAuth() {
@@ -40,6 +41,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #857: redesenho da janela Encerrar chamado e das janelas que usam ClosingFields.
+  if (new URLSearchParams(window.location.search).get('prototype') === '857') {
+    return <Prototype857 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
