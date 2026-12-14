@@ -79,7 +79,7 @@ const tema = (params.get('tema') ?? 'claro') as Tema
 const perfil = (params.get('perfil') ?? 'admin') as Perfil
 
 if (typeof document !== 'undefined') {
-  document.documentElement.dataset.theme = tema
+  document.documentElement.dataset.theme = tema === 'escuro' ? 'dark' : 'light'
 }
 
 // --- dados fictícios --------------------------------------------------------
