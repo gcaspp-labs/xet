@@ -16,22 +16,8 @@ import {
   useClosedTicketSubjects,
 } from '@/lib/closed-tickets'
 import { useOrganizationOptions } from '@/lib/directory'
+import { matchesLabel, toggleValue } from '@/lib/filter-helpers'
 import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
-
-function normalize(value: string) {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-}
-
-function matches(label: string, search: string) {
-  return normalize(label).includes(normalize(search.trim()))
-}
-
-function toggleValue<T>(list: T[], value: T) {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
-}
 
 type FilterFieldProps = {
   values: ClosedTicketFilterValues
@@ -90,7 +76,7 @@ function SectorFilter({
   const { data: sectors = [] } = useSectors()
   const [search, setSearch] = useState('')
   const options = sectors
-    .filter((sector) => matches(sector.name, search))
+    .filter((sector) => matchesLabel(sector.name, search))
     .map((sector) => ({ value: String(sector.id), label: sector.name }))
   return (
     <ListFilterContent
@@ -173,7 +159,7 @@ function AssigneeFilter({
       value: String(person.id),
       label: person.active ? person.name : `${person.name} (inativo)`,
     }))
-    .filter((option) => matches(option.label, search))
+    .filter((option) => matchesLabel(option.label, search))
   return (
     <ListFilterContent
       label="Responsável"
@@ -208,7 +194,7 @@ function ModuleFilter({
   const [search, setSearch] = useState('')
   const names = [...new Set((data?.modules ?? []).map((module) => module.name))]
   const options = names
-    .filter((name) => matches(name, search))
+    .filter((name) => matchesLabel(name, search))
     .map((name) => ({ value: name, label: name }))
   return (
     <ListFilterContent
@@ -265,7 +251,7 @@ function SituationFilter({
   const [search, setSearch] = useState('')
   const options = situationKinds
     .map((kind) => ({ value: kind, label: situationLabel(kind) }))
-    .filter((option) => matches(option.label, search))
+    .filter((option) => matchesLabel(option.label, search))
   return (
     <ListFilterContent
       label="Situação"
@@ -293,7 +279,7 @@ function LegacyStatusFilter({
   const [search, setSearch] = useState('')
   const options = legacyLaunchRowStates
     .map((state) => ({ value: state, label: legacyLaunchStateMeta[state].label }))
-    .filter((option) => matches(option.label, search))
+    .filter((option) => matchesLabel(option.label, search))
   return (
     <ListFilterContent
       label="Status no legado"

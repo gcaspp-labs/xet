@@ -10,15 +10,8 @@ import {
   useSectors,
 } from '@/lib/admin'
 import type { Role } from '@/lib/auth'
-import { normalizeSearch, roleLabels } from '@/lib/format'
-
-function matches(label: string, search: string) {
-  return normalizeSearch(label).includes(normalizeSearch(search.trim()))
-}
-
-function toggleValue<T>(list: T[], value: T) {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
-}
+import { matchesLabel, toggleValue } from '@/lib/filter-helpers'
+import { roleLabels } from '@/lib/format'
 
 type FilterFieldProps = {
   values: UserFilterValues
@@ -29,7 +22,7 @@ function RoleFilter({ values, onChange }: FilterFieldProps) {
   const [search, setSearch] = useState('')
   const options = userRoles
     .map((role) => ({ value: role, label: roleLabels[role] }))
-    .filter((option) => matches(option.label, search))
+    .filter((option) => matchesLabel(option.label, search))
   return (
     <ListFilterContent
       label="Papel"
@@ -48,7 +41,7 @@ function SectorFilter({ values, onChange }: FilterFieldProps) {
   const options = [
     ...sectors.map((sector) => ({ value: String(sector.id), label: sector.name })),
     { value: 'none', label: 'Todos' },
-  ].filter((option) => matches(option.label, search))
+  ].filter((option) => matchesLabel(option.label, search))
   return (
     <ListFilterContent
       label="Setor"
@@ -65,7 +58,7 @@ function StatusFilter({ values, onChange }: FilterFieldProps) {
   const [search, setSearch] = useState('')
   const options = userStatuses
     .map((status) => ({ value: status, label: userStatusLabels[status] }))
-    .filter((option) => matches(option.label, search))
+    .filter((option) => matchesLabel(option.label, search))
   return (
     <ListFilterContent
       label="Situação"

@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Role, User } from '@/lib/auth'
+import { commaValues } from '@/lib/filter-helpers'
 import { roleLabels } from '@/lib/format'
 import { type Page, type PageRequest, pageParams, positiveId, useQueryState } from '@/lib/paging'
 
@@ -182,14 +183,6 @@ export function userFilterTagText(
   lookups: UserFilterLookups,
 ) {
   return userFilterColumns[column].text(values, lookups)
-}
-
-function commaValues(params: URLSearchParams, name: string) {
-  return params
-    .getAll(name)
-    .flatMap((value) => value.split(','))
-    .map((value) => value.trim())
-    .filter((value) => value !== '')
 }
 
 function userValuesFromUrl(params: URLSearchParams): UserFilterValues {
