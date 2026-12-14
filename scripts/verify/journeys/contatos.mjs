@@ -130,10 +130,16 @@ await journey('contatos', async (t) => {
 
   await t.step('Nos cartões, a ordem vai para o endereço e inverte', async () => {
     await page.setViewportSize({ width: 1000, height: 900 })
-    await page.getByRole('combobox', { name: 'Ordenar por' }).click()
+    await page.getByRole('button', { name: /^Filtros/ }).click()
+    const filters = page.getByRole('dialog', { name: 'Filtros' })
+    await expect(filters).toBeVisible()
+    await t.shot(page, 'cartoes-painel-filtros')
+    await filters.getByRole('combobox', { name: 'Ordenar por' }).click()
     await page.getByRole('option', { name: 'Órgão' }).click()
+    await filters.getByRole('button', { name: 'Ordem crescente' }).click()
+    await filters.getByRole('button', { name: 'Aplicar' }).click()
+    await expect(filters).toHaveCount(0)
     await expect(page).toHaveURL(/ordem=orgao/)
-    await page.getByRole('button', { name: 'Ordem crescente, inverter para decrescente' }).click()
     await expect(page).toHaveURL(/direcao=desc/)
     await t.shot(page, 'cartoes-ordenacao')
   })

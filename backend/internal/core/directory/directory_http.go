@@ -274,28 +274,24 @@ func filterIDs(values []string) ([]int64, bool) {
 	return out, true
 }
 
-func filterID(r *http.Request, name string) (int64, bool) {
-	raw := r.URL.Query().Get(name)
-	if raw == "" {
-		return 0, true
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	return id, err == nil && id > 0
-}
-
 func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
-	sectorID, okSector := filterID(r, "sectorId")
-	moduleID, okModule := filterID(r, "moduleId")
-	municipalityID, okMunicipality := filterID(r, "municipalityId")
-	organizationID, okOrganization := filterID(r, "organizationId")
+	query := r.URL.Query()
+	sectorIDs, okSector := filterIDs(query["sectorId"])
+	moduleIDs, okModule := filterIDs(query["moduleId"])
+	municipalityIDs, okMunicipality := filterIDs(query["municipalityId"])
+	organizationIDs, okOrganization := filterIDs(query["organizationId"])
 	if !okSector || !okModule || !okMunicipality || !okOrganization {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
 		return
 	}
-	page := paging.ParseDefault(r, ContactSortColumns, SortContactName, false)
+	page, okPage := paging.Parse(r, ContactSortColumns, paging.PageSizes, ContactDefaultPageSize, SortContactName, false)
+	if !okPage {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	}
 	contacts, total, page, err := h.service.SearchContacts(r.Context(), ContactFilter{
-		Query: r.URL.Query().Get("q"), SectorID: sectorID, ModuleID: moduleID,
-		MunicipalityID: municipalityID, OrganizationID: organizationID,
+		Query: r.URL.Query().Get("q"), SectorIDs: sectorIDs, ModuleIDs: moduleIDs,
+		MunicipalityIDs: municipalityIDs, OrganizationIDs: organizationIDs,
 	}, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)

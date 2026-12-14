@@ -50,6 +50,13 @@ func (in ContactInput) normalize() (ContactInput, error) {
 	return in, nil
 }
 
+func nonNilIDs(ids []int64) []int64 {
+	if ids == nil {
+		return []int64{}
+	}
+	return ids
+}
+
 func sortedIDs(ids []int64) []int64 {
 	ids = slices.Clone(ids)
 	slices.Sort(ids)
@@ -57,11 +64,11 @@ func sortedIDs(ids []int64) []int64 {
 }
 
 type ContactFilter struct {
-	Query          string
-	SectorID       int64
-	ModuleID       int64
-	MunicipalityID int64
-	OrganizationID int64
+	Query           string
+	SectorIDs       []int64
+	ModuleIDs       []int64
+	MunicipalityIDs []int64
+	OrganizationIDs []int64
 }
 
 const (
@@ -71,33 +78,39 @@ const (
 
 var ContactSortColumns = []string{SortContactName, SortOrganization}
 
+const ContactDefaultPageSize = 10
+
 func (s *Service) SearchContacts(ctx context.Context, filter ContactFilter, page paging.Request) ([]Contact, int64, paging.Request, error) {
 	p := newSearchPatterns(filter.Query)
+	sectorIDs := nonNilIDs(filter.SectorIDs)
+	moduleIDs := nonNilIDs(filter.ModuleIDs)
+	municipalityIDs := nonNilIDs(filter.MunicipalityIDs)
+	organizationIDs := nonNilIDs(filter.OrganizationIDs)
 	total, err := s.q.CountContacts(ctx, db.CountContactsParams{
-		NamePattern:    p.name,
-		PhonePattern:   p.phone,
-		CnpjPattern:    p.cnpj,
-		SectorID:       filter.SectorID,
-		ModuleID:       filter.ModuleID,
-		MunicipalityID: filter.MunicipalityID,
-		OrganizationID: filter.OrganizationID,
+		NamePattern:     p.name,
+		PhonePattern:    p.phone,
+		CnpjPattern:     p.cnpj,
+		SectorIds:       sectorIDs,
+		ModuleIds:       moduleIDs,
+		MunicipalityIds: municipalityIDs,
+		OrganizationIds: organizationIDs,
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count contacts: %w", err)
 	}
 	page = page.Clamp(total)
 	rows, err := s.q.SearchContacts(ctx, db.SearchContactsParams{
-		NamePattern:    p.name,
-		PhonePattern:   p.phone,
-		CnpjPattern:    p.cnpj,
-		SectorID:       filter.SectorID,
-		ModuleID:       filter.ModuleID,
-		MunicipalityID: filter.MunicipalityID,
-		OrganizationID: filter.OrganizationID,
-		SortColumn:     page.Sort,
-		Descending:     page.Descending,
-		PageOffset:     page.Offset(),
-		PageSize:       paging.PageSize,
+		NamePattern:     p.name,
+		PhonePattern:    p.phone,
+		CnpjPattern:     p.cnpj,
+		SectorIds:       sectorIDs,
+		ModuleIds:       moduleIDs,
+		MunicipalityIds: municipalityIDs,
+		OrganizationIds: organizationIDs,
+		SortColumn:      page.Sort,
+		Descending:      page.Descending,
+		PageOffset:      page.Offset(),
+		PageSize:        int32(page.Size()), //nolint:gosec // the page size comes from the allowed sizes
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("search contacts: %w", err)

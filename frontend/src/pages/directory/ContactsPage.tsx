@@ -1,26 +1,29 @@
-import { ArrowDown, ArrowUp, BookUser, Download, Plus } from 'lucide-react'
+import { BookUser, Download, Plus } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
+import {
+  ContactColumnFilterFields,
+  ModuleFilterField,
+  MunicipalityFilterField,
+  OrganizationFilterField,
+  SectorFilterField,
+} from '@/components/ContactColumnFilterFields'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
 import { ContactAvatar } from '@/components/ContactAvatar'
-import { ContactFilters } from '@/components/ContactFilters'
 import { ContactSheet } from '@/components/ContactSheet'
 import { ImportContactsSheet } from '@/components/ImportContactsSheet'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { Pagination } from '@/components/Pagination'
-import { SearchBox } from '@/components/SearchBox'
-import { SortableTableHead } from '@/components/SortableTableHead'
 import { HistorySheet, useHistoryTarget } from '@/components/TicketHistory'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -33,15 +36,103 @@ import { useMinWidth } from '@/hooks/use-mobile'
 import { useCurrentUser } from '@/lib/auth'
 import {
   type Contact,
+  type ContactFilterValues,
+  cloneContactFilterValues,
   contactColumns,
   defaultContactColumn,
-  useContactFilterInAddress,
+  emptyContactFilterValues,
+  useContactFilterLookups,
+  useContactListFilter,
   useContacts,
 } from '@/lib/directory'
 import { formatCnpj, formatPhone } from '@/lib/format'
 import { usePagedList } from '@/lib/paging'
 
 const TABLE_BREAKPOINT = 1080
+
+type ContactFilterName = 'setor' | 'modulo' | 'municipio' | 'orgao'
+type ContactFilterColumn = ContactFilterName | 'nome'
+
+const contactFilterColumns: ContactFilterName[] = ['setor', 'modulo', 'municipio', 'orgao']
+const contactSortableColumns: ContactFilterColumn[] = ['nome', 'orgao']
+
+const contactColumnLabels: Record<ContactFilterColumn, string> = {
+  nome: 'Contato',
+  setor: 'Setor',
+  modulo: 'Módulo',
+  municipio: 'Município',
+  orgao: 'Órgão',
+}
+
+type ContactLookups = ReturnType<typeof useContactFilterLookups>
+
+function isContactFilterActive(column: ContactFilterColumn, values: ContactFilterValues) {
+  switch (column) {
+    case 'setor':
+      return values.sectorIds.length > 0
+    case 'modulo':
+      return values.moduleIds.length > 0
+    case 'municipio':
+      return values.municipalityIds.length > 0
+    case 'orgao':
+      return values.organizationIds.length > 0
+    case 'nome':
+      return false
+  }
+}
+
+function contactFilterTagText(
+  column: ContactFilterColumn,
+  values: ContactFilterValues,
+  lookups: ContactLookups,
+) {
+  switch (column) {
+    case 'setor':
+      return values.sectorIds
+        .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`)
+        .join(', ')
+    case 'modulo':
+      return values.moduleIds
+        .map((id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`)
+        .join(', ')
+    case 'municipio':
+      return values.municipalityIds
+        .map(
+          (id) =>
+            lookups.municipalities.find((municipality) => municipality.id === id)?.name ?? `#${id}`,
+        )
+        .join(', ')
+    case 'orgao':
+      return values.organizationIds
+        .map((id) => lookups.organizationLabels[id] ?? `#${id}`)
+        .join(', ')
+    case 'nome':
+      return ''
+  }
+}
+
+function ContactFilterField({
+  column,
+  values,
+  onChange,
+}: {
+  column: ContactFilterColumn
+  values: ContactFilterValues
+  onChange: (values: ContactFilterValues) => void
+}) {
+  switch (column) {
+    case 'setor':
+      return <SectorFilterField values={values} onChange={onChange} />
+    case 'modulo':
+      return <ModuleFilterField values={values} onChange={onChange} />
+    case 'municipio':
+      return <MunicipalityFilterField values={values} onChange={onChange} />
+    case 'orgao':
+      return <OrganizationFilterField values={values} onChange={onChange} />
+    case 'nome':
+      return null
+  }
+}
 
 function ContactIdentity({ contact }: { contact: Contact }) {
   return (
@@ -184,61 +275,11 @@ function ContactCards({
   )
 }
 
-const sortChoices = [
-  { value: 'nome', label: 'Contato' },
-  { value: 'orgao', label: 'Órgão' },
-]
-
-function ContactSort({ list }: { list: ReturnType<typeof usePagedList> }) {
-  const ascending = list.direction === 'asc'
-  return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-line-soft px-4 py-2">
-      <label htmlFor="contatos-ordem" className="caption shrink-0 text-ink-faint">
-        Ordenar por
-      </label>
-      <Select
-        items={sortChoices}
-        value={list.column}
-        onValueChange={(next) => next && list.setSort(next)}
-      >
-        <SelectTrigger id="contatos-ordem" size="sm" className="min-w-0 flex-1">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {sortChoices.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        onClick={list.invertDirection}
-        aria-label={
-          ascending
-            ? 'Ordem crescente, inverter para decrescente'
-            : 'Ordem decrescente, inverter para crescente'
-        }
-        title={ascending ? 'Ordem crescente' : 'Ordem decrescente'}
-      >
-        {ascending ? (
-          <ArrowUp strokeWidth={1.7} aria-hidden />
-        ) : (
-          <ArrowDown strokeWidth={1.7} aria-hidden />
-        )}
-      </Button>
-    </div>
-  )
-}
-
 export default function ContactsPage() {
-  const { query, setQuery, ...contactFilter } = useContactFilterInAddress()
-  const deferredQuery = useDeferredValue(query)
-  const list = usePagedList(contactColumns, defaultContactColumn)
-  const { data, isPending } = useContacts(deferredQuery, contactFilter.filter, list.request)
+  const filter = useContactListFilter()
+  const deferredQuery = useDeferredValue(filter.query)
+  const list = usePagedList(contactColumns, defaultContactColumn, 'asc', { pageSize: true })
+  const { data, isPending } = useContacts(deferredQuery, filter.values, list.request)
   const contacts = data?.items
   const wide = useMinWidth(TABLE_BREAKPOINT)
   const { data: user, isPending: userPending } = useCurrentUser()
@@ -251,6 +292,28 @@ export default function ContactsPage() {
   const [newContact, setNewContact] = useState<Contact | null>(null)
   const [newOpen, setNewOpen] = useState(false)
   const [newKey, setNewKey] = useState(0)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const hasAnyFilter =
+    contactFilterColumns.some((column) => isContactFilterActive(column, filter.values)) ||
+    filter.query.trim() !== ''
+  const filterConfig: ColumnFilterConfig<ContactFilterColumn, ContactFilterValues, ContactLookups> =
+    {
+      columns: contactFilterColumns,
+      sortableColumns: contactSortableColumns,
+      labels: contactColumnLabels,
+      isActive: isContactFilterActive,
+      tagText: contactFilterTagText,
+      useLookups: useContactFilterLookups,
+      empty: emptyContactFilterValues,
+      clone: cloneContactFilterValues,
+      defaultSort: { column: defaultContactColumn, direction: 'asc' },
+      renderFields: (column, values, onChange) => (
+        <ContactFilterField column={column} values={values} onChange={onChange} />
+      ),
+    }
+  const orgaoActive =
+    filter.values.municipalityIds.length > 0 || filter.values.organizationIds.length > 0
+  const setoresActive = filter.values.sectorIds.length > 0 || filter.values.moduleIds.length > 0
   const startSectorId = user?.role === 'admin' ? undefined : (user?.sectorId ?? undefined)
   const canStartConversation = user?.role === 'admin' || startSectorId !== undefined
 
@@ -303,13 +366,22 @@ export default function ContactsPage() {
         }
       />
       <PageContent>
-        <SearchBox
-          value={query}
-          onChange={setQuery}
-          label="Buscar contatos"
-          placeholder="Nome, município, telefone ou CNPJ"
+        <ColumnFilterToolbar
+          config={filterConfig}
+          values={filter.values}
+          query={filter.query}
+          onQueryChange={filter.setQuery}
+          searchLabel="Buscar contatos"
+          searchPlaceholder="Nome, município, telefone ou CNPJ"
+          isMobile={!wide}
+          onOpenPanel={() => setPanelOpen(true)}
+          onClearFilter={(column) => {
+            if (column !== 'nome') {
+              filter.clearFilter(column)
+            }
+          }}
+          onClearAll={filter.clearAll}
         />
-        <ContactFilters {...contactFilter} />
         <Card className="gap-0 py-0">
           {contacts && contacts.length > 0 ? (
             wide ? (
@@ -322,9 +394,50 @@ export default function ContactsPage() {
                 </colgroup>
                 <TableHeader>
                   <TableRow>
-                    <SortableTableHead label="Contato" column="nome" list={list} />
-                    <SortableTableHead label="Órgão" column="orgao" list={list} />
-                    <TableHead>Setores e módulos</TableHead>
+                    <ColumnFilterMenu
+                      label="Contato"
+                      columnKey="nome"
+                      active={false}
+                      sorted={list.column === 'nome'}
+                      direction={list.direction}
+                      onSort={(direction) => list.setOrder('nome', direction)}
+                    />
+                    <ColumnFilterMenu
+                      label="Órgão"
+                      columnKey="orgao"
+                      active={orgaoActive}
+                      sorted={list.column === 'orgao'}
+                      direction={list.direction}
+                      canClear={orgaoActive}
+                      initialDraft={() => cloneContactFilterValues(filter.values)}
+                      onApply={filter.applyValues}
+                      onClear={() => filter.clearColumn('orgao')}
+                      onSort={(direction) => list.setOrder('orgao', direction)}
+                      renderContent={(draft, setDraft) => (
+                        <ContactColumnFilterFields
+                          column="orgao"
+                          values={draft}
+                          onChange={setDraft}
+                        />
+                      )}
+                    />
+                    <ColumnFilterMenu
+                      label="Setores e módulos"
+                      columnKey="setores"
+                      active={setoresActive}
+                      sortable={false}
+                      canClear={setoresActive}
+                      initialDraft={() => cloneContactFilterValues(filter.values)}
+                      onApply={filter.applyValues}
+                      onClear={() => filter.clearColumn('setores')}
+                      renderContent={(draft, setDraft) => (
+                        <ContactColumnFilterFields
+                          column="setores"
+                          values={draft}
+                          onChange={setDraft}
+                        />
+                      )}
+                    />
                     <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -348,10 +461,7 @@ export default function ContactsPage() {
                 </TableBody>
               </Table>
             ) : (
-              <>
-                <ContactSort list={list} />
-                <ContactCards contacts={contacts} actions={actions} />
-              </>
+              <ContactCards contacts={contacts} actions={actions} />
             )
           ) : (
             !isPending && (
@@ -360,9 +470,7 @@ export default function ContactsPage() {
                   <BookUser strokeWidth={1.7} aria-hidden />
                 </EmptyMedia>
                 <EmptyDescription>
-                  {deferredQuery.trim() || Object.values(contactFilter.filter).some(Boolean)
-                    ? 'Nenhum contato encontrado.'
-                    : 'Nenhum contato cadastrado.'}
+                  {hasAnyFilter ? 'Nenhum contato encontrado.' : 'Nenhum contato cadastrado.'}
                 </EmptyDescription>
               </Empty>
             )
@@ -370,10 +478,11 @@ export default function ContactsPage() {
           {data && (
             <Pagination
               page={data.page}
-              pageSize={data.pageSize}
+              pageSize={list.pageSize ?? data.pageSize}
               total={data.total}
               noun={['contato', 'contatos']}
               onPage={list.setPage}
+              onPageSize={(size) => list.setPageSize(size)}
             />
           )}
         </Card>
@@ -394,6 +503,15 @@ export default function ContactsPage() {
           onOpenChange={setNewOpen}
         />
       ) : null}
+      {panelOpen && (
+        <MobileColumnFilterPanel
+          config={filterConfig}
+          values={filter.values}
+          list={list}
+          onApply={filter.applyValues}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
     </>
   )
 }
