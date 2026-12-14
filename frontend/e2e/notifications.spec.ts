@@ -604,7 +604,10 @@ test('atendente vê os lançamentos com erro no legado no sino e resolve sem rec
   await item.click()
 
   await expect(page).toHaveURL(/\/atendimentos\?status-legado=failed$/)
-  await expect(page.getByRole('button', { name: 'Status no legado: Erro' })).toBeVisible()
+  await expect(page.getByText('Status no legado: Erro')).toBeVisible()
+  await expect(
+    page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true }),
+  ).toHaveAttribute('data-filtered', 'true')
   const row = page.getByRole('table').locator('tbody').getByRole('row')
   await expect(row).toContainText('Regina Erro')
   await row.getByRole('button', { name: 'Tentar de novo' }).click()

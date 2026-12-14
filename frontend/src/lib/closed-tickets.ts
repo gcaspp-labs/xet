@@ -1,9 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { HistoryMatch } from '@/lib/conversation'
-import { type ClosureKind } from '@/lib/format'
+import { type ClosureKind, closureTypeLabels } from '@/lib/format'
 import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
 
@@ -25,6 +24,8 @@ export const legacyLaunchRowStates: LegacyLaunchRowState[] = [
   'failed',
   'notApplicable',
 ]
+
+export const situationKinds: ClosureKind[] = ['resolved', 'transferred', 'cancelled', 'merged']
 
 export type ClosedTicketLegacyLaunch = {
   state: LegacyLaunchRowState
@@ -77,7 +78,47 @@ export const closedTicketColumns: Record<string, ClosedTicketSort> = {
 
 export const defaultClosedTicketColumn = 'data'
 
+export type ClosedTicketColumnKey =
+  | 'protocolo'
+  | 'data'
+  | 'contato'
+  | 'orgao'
+  | 'setor'
+  | 'responsavel'
+  | 'assunto'
+  | 'modulos'
+  | 'situacao'
+  | 'legado'
+
+export const closedTicketColumnLabels: Record<ClosedTicketColumnKey, string> = {
+  protocolo: 'Protocolo',
+  data: 'Data',
+  contato: 'Contato',
+  orgao: 'Órgão',
+  setor: 'Setor',
+  responsavel: 'Responsável',
+  assunto: 'Assunto',
+  modulos: 'Módulos',
+  situacao: 'Situação',
+  legado: 'Status no legado',
+}
+
 export type PeriodChoice = 'all' | 'today' | '7d' | '30d' | 'custom'
+
+export type PeriodValue = { choice: PeriodChoice; from: string; to: string }
+
+export type ClosedTicketFilterValues = {
+  protocol: string
+  contact: string
+  period: PeriodValue
+  organizationIds: number[]
+  sectorIds: number[]
+  assigneeIds: number[]
+  modules: string[]
+  subjects: string[]
+  situations: ClosureKind[]
+  legacyStatus: LegacyLaunchRowState[]
+}
 
 const periodParams: Record<Exclude<PeriodChoice, 'all'>, string> = {
   today: 'hoje',
@@ -93,114 +134,327 @@ export type ClosedTicketFilterOptions = {
   modules: { id: number; name: string; active: boolean }[]
 }
 
+function commaValues(params: URLSearchParams, name: string) {
+  return params
+    .getAll(name)
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter((value) => value !== '')
+}
+
+function repeatedValues(params: URLSearchParams, name: string) {
+  return params
+    .getAll(name)
+    .map((value) => value.trim())
+    .filter((value) => value !== '')
+}
+
+function idValues(params: URLSearchParams, name: string) {
+  const ids = commaValues(params, name)
+    .map((raw) => positiveId(raw))
+    .filter((id): id is number => id !== undefined)
+  return [...new Set(ids)]
+}
+
+export function emptyFilterValues(): ClosedTicketFilterValues {
+  return {
+    protocol: '',
+    contact: '',
+    period: { choice: 'all', from: '', to: '' },
+    organizationIds: [],
+    sectorIds: [],
+    assigneeIds: [],
+    modules: [],
+    subjects: [],
+    situations: [],
+    legacyStatus: [],
+  }
+}
+
+export function cloneFilterValues(values: ClosedTicketFilterValues): ClosedTicketFilterValues {
+  return {
+    ...values,
+    period: { ...values.period },
+    organizationIds: [...values.organizationIds],
+    sectorIds: [...values.sectorIds],
+    assigneeIds: [...values.assigneeIds],
+    modules: [...values.modules],
+    subjects: [...values.subjects],
+    situations: [...values.situations],
+    legacyStatus: [...values.legacyStatus],
+  }
+}
+
+export function isFilterActive(
+  column: ClosedTicketColumnKey,
+  values: ClosedTicketFilterValues,
+): boolean {
+  switch (column) {
+    case 'protocolo':
+      return values.protocol.trim() !== ''
+    case 'contato':
+      return values.contact.trim() !== ''
+    case 'data':
+      return values.period.choice !== 'all'
+    case 'orgao':
+      return values.organizationIds.length > 0
+    case 'setor':
+      return values.sectorIds.length > 0
+    case 'responsavel':
+      return values.assigneeIds.length > 0
+    case 'assunto':
+      return values.subjects.length > 0
+    case 'modulos':
+      return values.modules.length > 0
+    case 'situacao':
+      return values.situations.length > 0
+    case 'legado':
+      return values.legacyStatus.length > 0
+  }
+}
+
+export function periodSummary(period: PeriodValue) {
+  if (period.choice === 'all') {
+    return ''
+  }
+  if (period.choice === 'today') {
+    return 'Hoje'
+  }
+  if (period.choice === '7d') {
+    return 'Últimos 7 dias'
+  }
+  if (period.choice === '30d') {
+    return 'Últimos 30 dias'
+  }
+  const format = (value: string) => {
+    const [year, month, day] = value.split('-')
+    return year && month && day ? `${day}/${month}/${year}` : ''
+  }
+  const from = period.from ? format(period.from) : 'início'
+  const to = period.to ? format(period.to) : 'hoje'
+  return `${from} a ${to}`
+}
+
+export function situationLabel(kind: ClosureKind) {
+  return closureTypeLabels[kind]
+}
+
+function periodUpdates(period: PeriodValue) {
+  if (period.choice === 'all') {
+    return { periodo: null, de: null, ate: null }
+  }
+  if (period.choice === 'custom') {
+    return {
+      periodo: periodParams.custom,
+      de: period.from || null,
+      ate: period.to || null,
+    }
+  }
+  return { periodo: periodParams[period.choice], de: null, ate: null }
+}
+
 export function useClosedTicketsFilter() {
   const { data: user } = useCurrentUser()
   const { params, update } = useQueryState()
   const isAdmin = user?.role === 'admin'
 
-  const sectorId = isAdmin ? positiveId(params.get('setor')) : undefined
-  const hasSector = isAdmin ? sectorId !== undefined : user !== undefined
-  const assigneeId = hasSector ? positiveId(params.get('responsavel')) : undefined
-  const module = hasSector ? (params.get('modulo') ?? '') : ''
+  const fromUrl = (): ClosedTicketFilterValues => {
+    const periodParam = params.get('periodo')
+    const periodChoice = Object.entries(periodParams).find(
+      ([, value]) => value === periodParam,
+    )?.[0] as Exclude<PeriodChoice, 'all'> | undefined
+    const period: PeriodValue = {
+      choice: periodChoice ?? 'all',
+      from: periodChoice === 'custom' ? (params.get('de') ?? '') : '',
+      to: periodChoice === 'custom' ? (params.get('ate') ?? '') : '',
+    }
+    const sectorIds = isAdmin ? idValues(params, 'setor') : []
+    const hasSector = isAdmin ? sectorIds.length > 0 : user !== undefined
+    const requestedSituations = commaValues(params, 'situacao')
+    const requestedLegacy = commaValues(params, 'status-legado')
+    return {
+      protocol: params.get('protocolo') ?? '',
+      contact: params.get('contato') ?? '',
+      period,
+      organizationIds: idValues(params, 'orgao'),
+      sectorIds,
+      assigneeIds: hasSector ? idValues(params, 'responsavel') : [],
+      modules: hasSector ? repeatedValues(params, 'modulo') : [],
+      subjects: repeatedValues(params, 'assunto'),
+      situations: situationKinds.filter((kind) => requestedSituations.includes(kind)),
+      legacyStatus: legacyLaunchRowStates.filter((state) => requestedLegacy.includes(state)),
+    }
+  }
+
+  const values = fromUrl()
   const query = params.get('busca') ?? ''
-  const subject = params.get('assunto') ?? ''
-  const legacyStatusParam = params.get('status-legado') ?? ''
-  const legacyStatus = useMemo(
-    () =>
-      legacyStatusParam
-        .split(',')
-        .filter((state): state is LegacyLaunchRowState =>
-          legacyLaunchRowStates.includes(state as LegacyLaunchRowState),
-        ),
-    [legacyStatusParam],
-  )
+  const datesValid =
+    !values.period.from || !values.period.to || values.period.from <= values.period.to
 
-  const periodParam = params.get('periodo')
-  const period: PeriodChoice =
-    (Object.entries(periodParams).find(([, value]) => value === periodParam)?.[0] as
-      Exclude<PeriodChoice, 'all'> | undefined) ?? 'all'
-  const from = period === 'custom' ? (params.get('de') ?? '') : ''
-  const to = period === 'custom' ? (params.get('ate') ?? '') : ''
-  const datesValid = !from || !to || from <= to
+  const search = new URLSearchParams()
+  if (query.trim()) {
+    search.set('q', query.trim())
+  }
+  if (values.protocol.trim()) {
+    search.set('protocol', values.protocol.trim())
+  }
+  if (values.contact.trim()) {
+    search.set('contact', values.contact.trim())
+  }
+  if (values.period.choice === 'custom') {
+    if (values.period.from) {
+      search.set('from', values.period.from)
+    }
+    if (values.period.to) {
+      search.set('to', values.period.to)
+    }
+  } else if (values.period.choice !== 'all') {
+    search.set('period', values.period.choice)
+  }
+  for (const id of values.organizationIds) {
+    search.append('organizationId', String(id))
+  }
+  for (const id of values.sectorIds) {
+    search.append('sectorId', String(id))
+  }
+  for (const id of values.assigneeIds) {
+    search.append('assigneeId', String(id))
+  }
+  for (const name of values.modules) {
+    search.append('module', name)
+  }
+  for (const name of values.subjects) {
+    search.append('subject', name)
+  }
+  for (const kind of values.situations) {
+    search.append('situation', kind)
+  }
+  for (const state of values.legacyStatus) {
+    search.append('legacyStatus', state)
+  }
 
-  const search = useMemo(() => {
-    const next = new URLSearchParams()
-    if (query.trim()) {
-      next.set('q', query.trim())
-    }
-    if (period === 'custom') {
-      if (from) {
-        next.set('from', from)
-      }
-      if (to) {
-        next.set('to', to)
-      }
-    } else if (period !== 'all') {
-      next.set('period', period)
-    }
-    if (sectorId !== undefined) {
-      next.set('sectorId', String(sectorId))
-    }
-    if (assigneeId !== undefined) {
-      next.set('assigneeId', String(assigneeId))
-    }
-    if (module.trim()) {
-      next.set('module', module.trim())
-    }
-    if (subject.trim()) {
-      next.set('subject', subject.trim())
-    }
-    if (legacyStatus.length > 0) {
-      next.set('legacyStatus', legacyStatus.join(','))
-    }
-    return next
-  }, [query, period, from, to, sectorId, assigneeId, module, subject, legacyStatus])
+  const writeFilters = (
+    next: ClosedTicketFilterValues,
+    replace = false,
+    extra: Record<string, string | null> = {},
+  ) => {
+    const sectorIds = isAdmin ? next.sectorIds : []
+    const hasSector = isAdmin ? sectorIds.length > 0 : user !== undefined
+    const assigneeIds = hasSector ? next.assigneeIds : []
+    const modules = hasSector ? next.modules : []
+    update(
+      {
+        protocolo: next.protocol.trim() || null,
+        contato: next.contact.trim() || null,
+        ...periodUpdates(next.period),
+        orgao: next.organizationIds.length > 0 ? next.organizationIds.join(',') : null,
+        setor: isAdmin ? (sectorIds.length > 0 ? sectorIds.join(',') : null) : null,
+        responsavel: assigneeIds.length > 0 ? assigneeIds.join(',') : null,
+        modulo: modules.length > 0 ? modules : null,
+        assunto: next.subjects.length > 0 ? next.subjects : null,
+        situacao:
+          next.situations.length > 0
+            ? situationKinds.filter((kind) => next.situations.includes(kind)).join(',')
+            : null,
+        'status-legado':
+          next.legacyStatus.length > 0
+            ? legacyLaunchRowStates.filter((state) => next.legacyStatus.includes(state)).join(',')
+            : null,
+        ...extra,
+        pagina: null,
+      },
+      replace,
+    )
+  }
 
   return {
     isAdmin,
-    hasSector,
-    sectorId,
-    assigneeId,
-    module,
+    hasSector: isAdmin ? values.sectorIds.length > 0 : user !== undefined,
+    values,
     query,
-    subject,
-    legacyStatus,
-    period,
-    from,
-    to,
     datesValid,
     search,
     setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
-    setSubject: (value: string) =>
-      update({ assunto: value === '' ? null : value, pagina: null }, true),
-    setLegacyStatus: (states: LegacyLaunchRowState[]) =>
-      update({
-        'status-legado':
-          states.length === 0
-            ? null
-            : legacyLaunchRowStates.filter((state) => states.includes(state)).join(','),
-        pagina: null,
+    setProtocol: (value: string) => writeFilters({ ...values, protocol: value }),
+    setContact: (value: string) => writeFilters({ ...values, contact: value }),
+    applyValues: (next: ClosedTicketFilterValues, extra?: Record<string, string | null>) =>
+      writeFilters(next, false, extra),
+    applyColumn: (column: ClosedTicketColumnKey, next: ClosedTicketFilterValues) => {
+      if (column === 'setor') {
+        writeFilters({ ...next, assigneeIds: [], modules: [] })
+        return
+      }
+      writeFilters(next)
+    },
+    setPeriod: (choice: PeriodChoice) =>
+      writeFilters({
+        ...values,
+        period: {
+          choice,
+          from: choice === 'custom' ? values.period.from : '',
+          to: choice === 'custom' ? values.period.to : '',
+        },
       }),
-    setSector: (value: number | undefined) =>
-      update({
-        setor: value === undefined ? null : String(value),
-        responsavel: null,
-        modulo: null,
-        pagina: null,
+    setDate: (name: 'from' | 'to', value: string) =>
+      writeFilters({
+        ...values,
+        period: { ...values.period, choice: 'custom', [name]: value },
       }),
-    setAssignee: (value: number | undefined) =>
-      update({ responsavel: value === undefined ? null : String(value), pagina: null }),
-    setModule: (value: string) =>
-      update({ modulo: value === '' ? null : value, pagina: null }, true),
-    setPeriod: (value: PeriodChoice) =>
+    clearFilter: (column: ClosedTicketColumnKey) => {
+      const next: ClosedTicketFilterValues = { ...values }
+      switch (column) {
+        case 'protocolo':
+          next.protocol = ''
+          break
+        case 'contato':
+          next.contact = ''
+          break
+        case 'data':
+          next.period = { choice: 'all', from: '', to: '' }
+          break
+        case 'orgao':
+          next.organizationIds = []
+          break
+        case 'setor':
+          next.sectorIds = []
+          next.assigneeIds = []
+          next.modules = []
+          break
+        case 'responsavel':
+          next.assigneeIds = []
+          break
+        case 'assunto':
+          next.subjects = []
+          break
+        case 'modulos':
+          next.modules = []
+          break
+        case 'situacao':
+          next.situations = []
+          break
+        case 'legado':
+          next.legacyStatus = []
+          break
+      }
+      writeFilters(next)
+    },
+    clearAll: () =>
       update({
-        periodo: value === 'all' ? null : periodParams[value],
+        busca: null,
+        protocolo: null,
+        contato: null,
+        periodo: null,
         de: null,
         ate: null,
+        orgao: null,
+        setor: null,
+        responsavel: null,
+        modulo: null,
+        assunto: null,
+        situacao: null,
+        'status-legado': null,
         pagina: null,
       }),
-    setDate: (name: 'de' | 'ate', value: string) =>
-      update({ [name]: value === '' ? null : value, pagina: null }),
   }
 }
 
@@ -222,28 +476,85 @@ export function useClosedTickets(
   })
 }
 
-export function useClosedTicketFilterOptions(filter: ClosedTicketsFilter) {
+function mergeOptions(pages: ClosedTicketFilterOptions[]): ClosedTicketFilterOptions {
+  const assignees = new Map<number, ClosedTicketFilterOptions['assignees'][number]>()
+  const modules = new Map<string, ClosedTicketFilterOptions['modules'][number]>()
+  for (const page of pages) {
+    for (const assignee of page.assignees) {
+      assignees.set(assignee.id, assignee)
+    }
+    for (const module of page.modules) {
+      modules.set(module.name, module)
+    }
+  }
+  return {
+    assignees: [...assignees.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    modules: [...modules.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+  }
+}
+
+export function useClosedTicketFilterOptions(sectorIds: number[], isAdmin: boolean) {
+  const ids = isAdmin ? sectorIds : []
   return useQuery({
-    queryKey: [...closedTicketsKey, 'filters', filter.sectorId ?? 'own'],
-    queryFn: () =>
-      api<ClosedTicketFilterOptions>(
-        `/closed-tickets/filters${filter.sectorId === undefined ? '' : `?sectorId=${filter.sectorId}`}`,
-      ),
-    enabled: filter.hasSector,
+    queryKey: [...closedTicketsKey, 'filters', isAdmin ? ids.join(',') : 'own'],
+    queryFn: async () => {
+      if (!isAdmin) {
+        return api<ClosedTicketFilterOptions>('/closed-tickets/filters')
+      }
+      const pages = await Promise.all(
+        ids.map((id) => api<ClosedTicketFilterOptions>(`/closed-tickets/filters?sectorId=${id}`)),
+      )
+      return mergeOptions(pages)
+    },
+    enabled: !isAdmin || ids.length > 0,
   })
 }
 
-export function useClosedTicketSubjects(filter: ClosedTicketsFilter, text: string) {
+function subjectsPath(sectorId: number | undefined, text: string) {
   const query = new URLSearchParams()
-  if (filter.sectorId !== undefined) {
-    query.set('sectorId', String(filter.sectorId))
+  if (sectorId !== undefined) {
+    query.set('sectorId', String(sectorId))
   }
   if (text.trim()) {
     query.set('q', text.trim())
   }
+  const search = query.toString()
+  return search === '' ? '/closed-tickets/subjects' : `/closed-tickets/subjects?${search}`
+}
+
+export function useClosedTicketSubjects(sectorIds: number[], isAdmin: boolean, text: string) {
+  const ids = isAdmin ? sectorIds : []
+  const paths =
+    isAdmin && ids.length > 0
+      ? ids.map((id) => subjectsPath(id, text))
+      : [subjectsPath(undefined, text)]
+  const key = paths.join('|')
   return useQuery({
-    queryKey: [...closedTicketsKey, 'subjects', query.toString()],
-    queryFn: () => api<string[]>(`/closed-tickets/subjects?${query.toString()}`),
+    queryKey: [...closedTicketsKey, 'subjects', key],
+    queryFn: async () => {
+      const lists = await Promise.all(paths.map((path) => api<string[]>(path)))
+      const unique = [...new Set(lists.flat())]
+      unique.sort((a, b) => a.localeCompare(b, 'pt-BR'))
+      return unique
+    },
     placeholderData: keepPreviousData,
   })
+}
+
+export function useOrganizationNames(ids: number[]) {
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['organizations', 'detail', id],
+      queryFn: () => api<{ id: number; name: string }>(`/organizations/${id}`),
+      staleTime: Infinity,
+    })),
+  })
+  const names: Record<number, string> = {}
+  ids.forEach((id, index) => {
+    const data = results[index]?.data
+    if (data) {
+      names[id] = data.name
+    }
+  })
+  return names
 }

@@ -5,17 +5,44 @@ export type Page<T> = { items: T[]; total: number; page: number; pageSize: numbe
 
 export type SortDirection = 'asc' | 'desc'
 
+export const pageSizes = [10, 20, 50, 100] as const
+export type PageSize = (typeof pageSizes)[number]
+export const defaultPageSize: PageSize = 10
+
+export function parsePageSize(raw: string | null): PageSize {
+  const value = Number(raw)
+  return pageSizes.includes(value as PageSize) ? (value as PageSize) : defaultPageSize
+}
+
 export type PageRequest<Sort extends string> = {
   page: number
+  pageSize?: PageSize
   sort: Sort
   direction: SortDirection
 }
 
 export function pageParams<Sort extends string>(request: PageRequest<Sort>) {
-  return {
+  const params: Record<string, string> = {
     page: String(request.page),
     sort: request.sort,
     direction: request.direction,
+  }
+  if (request.pageSize !== undefined) {
+    params.pageSize = String(request.pageSize)
+  }
+  return params
+}
+
+export function sortParamsFor(
+  defaultColumn: string,
+  defaultDirection: SortDirection,
+  column: string,
+  direction: SortDirection,
+) {
+  const first: SortDirection = column === defaultColumn ? defaultDirection : 'asc'
+  return {
+    ordem: column === defaultColumn ? null : column,
+    direcao: direction === first ? null : direction,
   }
 }
 
@@ -27,13 +54,20 @@ export function useQueryState() {
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
   const update = useCallback(
-    (next: Record<string, string | null>, replace = false) => {
+    (next: Record<string, string | string[] | null>, replace = false) => {
       setParams(
         () => {
           const copy = new URLSearchParams(window.location.search)
           for (const [key, value] of Object.entries(next)) {
             if (value === null) {
               copy.delete(key)
+            } else if (Array.isArray(value)) {
+              copy.delete(key)
+              for (const item of value) {
+                if (item !== '') {
+                  copy.append(key, item)
+                }
+              }
             } else {
               copy.set(key, value)
             }
@@ -52,6 +86,7 @@ export function usePagedList<Sort extends string>(
   columns: Record<string, Sort>,
   defaultColumn: string,
   defaultDirection: SortDirection = 'asc',
+  options: { pageSize?: boolean } = {},
 ) {
   const { params, update } = useQueryState()
   const chosen = params.get('ordem') ?? defaultColumn
@@ -66,17 +101,31 @@ export function usePagedList<Sort extends string>(
       ? asked
       : firstDirection(column)
   const page = Math.max(1, Math.trunc(Number(params.get('pagina'))) || 1)
+  const pageSize = options.pageSize ? parsePageSize(params.get('tamanho')) : undefined
   const sortParams = (nextColumn: string, nextDirection: SortDirection) => ({
-    ordem: nextColumn === defaultColumn ? null : nextColumn,
-    direcao: nextDirection === firstDirection(nextColumn) ? null : nextDirection,
+    ...sortParamsFor(defaultColumn, defaultDirection, nextColumn, nextDirection),
     pagina: null,
   })
   return {
     column,
     direction,
     page,
-    request: { page, sort: columns[column], direction } as PageRequest<Sort>,
+    pageSize,
+    request: {
+      page,
+      ...(pageSize !== undefined ? { pageSize } : {}),
+      sort: columns[column],
+      direction,
+    } as PageRequest<Sort>,
     setPage: (next: number) => update({ pagina: next === 1 ? null : String(next) }),
+    setPageSize: (next: PageSize) =>
+      update({ tamanho: next === defaultPageSize ? null : String(next), pagina: null }),
+    setOrder: (nextColumn: string, nextDirection: SortDirection) => {
+      if (!Object.hasOwn(columns, nextColumn)) {
+        return
+      }
+      update(sortParams(nextColumn, nextDirection))
+    },
     toggleSort: (next: string) => {
       const nextDirection: SortDirection =
         column === next ? (direction === 'asc' ? 'desc' : 'asc') : 'asc'
