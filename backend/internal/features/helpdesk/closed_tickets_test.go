@@ -179,6 +179,14 @@ func qs(pairs ...string) string {
 	return "?" + values.Encode()
 }
 
+func qsm(pairs ...string) string {
+	values := url.Values{}
+	for i := 0; i < len(pairs); i += 2 {
+		values.Add(pairs[i], pairs[i+1])
+	}
+	return "?" + values.Encode()
+}
+
 func TestClosedTicketsScopeBySector(t *testing.T) {
 	t.Parallel()
 	c := newClosedList(t)
@@ -210,13 +218,44 @@ func TestClosedTicketsScopeBySector(t *testing.T) {
 	c.refuse(c.supToken, qs("assigneeId", fmt.Sprint(c.rhUser)), http.StatusBadRequest)
 	c.refuse(c.adminToken, qs("sectorId", "9999"), http.StatusBadRequest)
 	c.refuse(c.adminToken, qs("sectorId", "x"), http.StatusBadRequest)
+
+	c.expect(c.adminToken, qsm("sectorId", fmt.Sprint(c.sector.ID), "sectorId", fmt.Sprint(c.rh)),
+		"9001-000005", "9001-000001", "9001-000002", "9001-000003", "9001-000004")
+	c.expect(c.adminToken, qs("sectorId", fmt.Sprint(c.sector.ID)+","+fmt.Sprint(c.rh)),
+		"9001-000005", "9001-000001", "9001-000002", "9001-000003", "9001-000004")
+	c.expect(c.anaToken, qsm("sectorId", fmt.Sprint(c.sector.ID), "sectorId", fmt.Sprint(c.sector.ID)),
+		"9001-000001", "9001-000002", "9001-000003", "9001-000004")
+	c.refuse(c.anaToken, qsm("sectorId", fmt.Sprint(c.sector.ID), "sectorId", fmt.Sprint(c.rh)), http.StatusForbidden)
+	c.refuse(c.adminToken, qsm("sectorId", fmt.Sprint(c.rh), "sectorId", "9999"), http.StatusBadRequest)
 }
 
-func TestClosedTicketsRefuseTheSituationFilter(t *testing.T) {
+func TestClosedTicketsSituationFilter(t *testing.T) {
+	t.Parallel()
+	c := newClosedList(t)
+
+	c.expect(c.supToken, qs("situation", "resolved"), "9001-000001", "9001-000002")
+	c.expect(c.supToken, qs("situation", "cancelled"), "9001-000003")
+	c.expect(c.supToken, qs("situation", "transferred"), "9001-000004")
+	c.expect(c.supToken, qs("situation", "merged"))
+	c.expect(c.supToken, qsm("situation", "cancelled", "situation", "transferred"), "9001-000003", "9001-000004")
+	c.expect(c.supToken, qs("situation", "resolved,transferred"), "9001-000001", "9001-000002", "9001-000004")
+	c.expect(c.adminToken, qs("situation", "resolved"), "9001-000005", "9001-000001", "9001-000002")
+	c.expect(c.adminToken, qsm("sectorId", fmt.Sprint(c.sector.ID), "situation", "cancelled"), "9001-000003")
+	c.expect(c.adminToken, qsm("sectorId", fmt.Sprint(c.rh), "situation", "resolved"), "9001-000005")
+	c.expect(c.adminToken, qsm("sectorId", fmt.Sprint(c.sector.ID), "situation", "resolved"), "9001-000001", "9001-000002")
+	c.expect(c.supToken, qs("q", "maria", "situation", "cancelled"), "9001-000003")
+	c.expect(c.supToken, qs("q", "rui", "situation", "cancelled"))
+
+	c.refuse(c.supToken, qs("situation", "encerrado"), http.StatusBadRequest)
+	c.refuse(c.supToken, qs("situation", "resolved,cancelado"), http.StatusBadRequest)
+	c.refuse(c.adminToken, qs("situation", "x"), http.StatusBadRequest)
+}
+
+func TestClosedTicketsRefuseUnknownFilters(t *testing.T) {
 	t.Parallel()
 	c := newClosedList(t)
 	for _, query := range []string{
-		qs("status", "queued"), qs("status", "closed"), qs("situation", "cancelled"), qs("closureType", "resolved"),
+		qs("status", "queued"), qs("status", "closed"), qs("closureType", "resolved"),
 	} {
 		c.refuse(c.adminToken, query, http.StatusBadRequest)
 		c.refuse(c.supToken, query, http.StatusBadRequest)
@@ -278,25 +317,42 @@ func TestClosedTicketsSearchAndFilters(t *testing.T) {
 
 	c.expect(c.supToken, qs("assigneeId", id(c.ana.ID)), "9001-000001", "9001-000004")
 	c.expect(c.supToken, qs("assigneeId", id(c.bia)), "9001-000002")
+	c.expect(c.supToken, qsm("assigneeId", id(c.ana.ID), "assigneeId", id(c.sup)), "9001-000001", "9001-000003", "9001-000004")
+	c.expect(c.supToken, qs("assigneeId", id(c.sup), "situation", "cancelled"), "9001-000003")
 	c.expect(c.adminToken, qs("sectorId", id(c.sector.ID), "assigneeId", id(c.sup)), "9001-000003")
 
-	c.expect(c.supToken, qs("module", "fol"), "9001-000001", "9001-000002")
-	c.expect(c.supToken, qs("module", "PATRIMONIO"), "9001-000002", "9001-000004")
-	c.expect(c.supToken, qs("module", "zzz"))
-	c.expect(c.supToken, qs("module", "o"), "9001-000001", "9001-000002", "9001-000004")
-	c.expect(c.adminToken, qs("sectorId", id(c.rh), "module", "folha"), "9001-000005")
+	c.expect(c.supToken, qs("protocol", "000004"), "9001-000004")
+	c.expect(c.supToken, qs("protocol", "9001"), "9001-000001", "9001-000002", "9001-000003", "9001-000004")
+	c.expect(c.supToken, qs("protocol", "zzz"))
+	c.expect(c.supToken, qs("contact", "JOAO"), "9001-000002")
+	c.expect(c.supToken, qs("contact", "joão da"), "9001-000002")
+	c.expect(c.supToken, qs("contact", "MARIA"), "9001-000001", "9001-000003")
+	c.expect(c.supToken, qs("contact", "zzz"))
 
-	c.expect(c.supToken, qs("subject", "contra"), "9001-000001")
-	c.expect(c.supToken, qs("subject", "FERIAS"), "9001-000002")
-	c.expect(c.supToken, qs("subject", "renda"), "9001-000004")
+	c.expect(c.supToken, qs("module", "Folha"), "9001-000001", "9001-000002")
+	c.expect(c.supToken, qs("module", "Patrimônio"), "9001-000002", "9001-000004")
+	c.expect(c.supToken, qsm("module", "Folha", "module", "Patrimônio"), "9001-000001", "9001-000002", "9001-000004")
+	c.expect(c.supToken, qs("module", "fol"))
+	c.expect(c.supToken, qs("module", "zzz"))
+	c.expect(c.adminToken, qs("sectorId", id(c.rh), "module", "Folha"), "9001-000005")
+
+	c.expect(c.supToken, qs("subject", "Contracheque atrasado"), "9001-000001")
+	c.expect(c.supToken, qs("subject", "Férias"), "9001-000002")
+	c.expect(c.supToken, qsm("subject", "Férias", "subject", "Imposto de renda"), "9001-000002", "9001-000004")
+	c.expect(c.supToken, qs("subject", "contra"))
 	c.expect(c.supToken, qs("subject", "zzz"))
-	c.expect(c.adminToken, qs("subject", "admiss"), "9001-000005")
+	c.expect(c.adminToken, qs("subject", "Admissão"), "9001-000005")
+
+	c.expect(c.supToken, qs("organizationId", id(c.org)), "9001-000001", "9001-000004")
+	c.expect(c.adminToken, qs("organizationId", id(c.org)), "9001-000005", "9001-000001", "9001-000004")
+	c.refuse(c.adminToken, qs("organizationId", "9999"), http.StatusBadRequest)
 
 	c.expect(c.supToken, qs("q", "campinas", "assigneeId", id(c.ana.ID), "period", "7d"), "9001-000001")
-	c.expect(c.supToken, qs("module", "folha", "subject", "ferias", "assigneeId", id(c.bia)), "9001-000002")
+	c.expect(c.supToken, qs("q", "campinas", "contact", "maria", "situation", "resolved"), "9001-000001")
+	c.expect(c.supToken, qs("module", "Folha", "subject", "Férias", "assigneeId", id(c.bia)), "9001-000002")
 }
 
-func TestClosedTicketsChannelFilter(t *testing.T) {
+func TestClosedTicketsChannelIsNoLongerAFilter(t *testing.T) {
 	t.Parallel()
 	c := newClosedList(t)
 	c.e.insertClosed(closedTicket{
@@ -305,14 +361,11 @@ func TestClosedTicketsChannelFilter(t *testing.T) {
 		closedAt: dayStart(t, 0).Add(3 * time.Hour), channel: "phone",
 	})
 
-	c.expect(c.supToken, "", "9001-000007", "9001-000001", "9001-000002", "9001-000003", "9001-000004")
-	c.expect(c.supToken, qs("channel", "phone"), "9001-000007")
-	c.expect(c.supToken, qs("channel", "whatsapp"), "9001-000001", "9001-000002", "9001-000003", "9001-000004")
-	c.expect(c.adminToken, qs("channel", "phone"), "9001-000007")
-	c.expect(c.adminToken, qs("sectorId", fmt.Sprint(c.rh), "channel", "phone"))
-
-	c.expect(c.supToken, qs("channel", "whatsapp", "subject", "contra"), "9001-000001")
-	c.expect(c.supToken, qs("channel", "phone", "subject", "contra"))
+	all := []string{"9001-000007", "9001-000001", "9001-000002", "9001-000003", "9001-000004"}
+	c.expect(c.supToken, "", all...)
+	c.expect(c.supToken, qs("channel", "phone"), all...)
+	c.expect(c.supToken, qs("channel", "whatsapp"), all...)
+	c.expect(c.supToken, qs("channel", "fax"), all...)
 
 	for _, item := range c.e.DoPageItems("/api/closed-tickets", c.supToken) {
 		want := "whatsapp"
@@ -323,8 +376,6 @@ func TestClosedTicketsChannelFilter(t *testing.T) {
 			t.Errorf("%v: channel %v, want %v", item["protocol"], item["channel"], want)
 		}
 	}
-
-	c.refuse(c.supToken, qs("channel", "fax"), http.StatusBadRequest)
 }
 
 func TestClosedTicketsSortAndPage(t *testing.T) {
@@ -429,6 +480,40 @@ func TestClosedTicketsPaginate(t *testing.T) {
 			t.Errorf("%q: page %v of %v, %d items, total %v", tc.query, resp.Body["page"], tc.page, len(items), resp.Body["total"])
 		}
 	}
+	for _, tc := range []struct {
+		query string
+		page  float64
+		size  float64
+		count int
+	}{
+		{qs("pageSize", "10"), 1, 10, 10},
+		{qs("pageSize", "10", "page", "2"), 2, 10, 10},
+		{qs("pageSize", "10", "page", "5"), 5, 10, 9},
+		{qs("pageSize", "10", "page", "99"), 5, 10, 9},
+		{qs("pageSize", "50"), 1, 50, 49},
+		{qs("pageSize", "100"), 1, 100, 49},
+	} {
+		items, resp := e.DoPage("/api/closed-tickets"+tc.query, c.supToken)
+		if resp.Body["total"] != float64(49) || resp.Body["page"] != tc.page || resp.Body["pageSize"] != tc.size || len(items) != tc.count {
+			t.Errorf("%q: page %v size %v of %v/%v, %d items, total %v",
+				tc.query, resp.Body["page"], resp.Body["pageSize"], tc.page, tc.size, len(items), resp.Body["total"])
+		}
+	}
+	for _, query := range []string{qs("pageSize", "15"), qs("pageSize", "0"), qs("pageSize", "abc"), qs("pageSize", "-10")} {
+		c.refuse(c.supToken, query, http.StatusBadRequest)
+	}
+	seen := map[int64]bool{}
+	for page := 1; page <= 5; page++ {
+		for _, item := range e.DoPageItems(fmt.Sprintf("/api/closed-tickets?pageSize=10&page=%d", page), c.supToken) {
+			if seen[id(item)] {
+				t.Fatalf("pageSize=10: ticket %d repeats in page %d", id(item), page)
+			}
+			seen[id(item)] = true
+		}
+	}
+	if len(seen) != 49 {
+		t.Fatalf("pageSize=10: %d tickets in 5 pages, want 49", len(seen))
+	}
 	for _, column := range []string{"contact", "assignee", "situation", "subject", "organization", "sector", "date"} {
 		for _, direction := range []string{"asc", "desc"} {
 			seen := map[int64]bool{}
@@ -445,7 +530,7 @@ func TestClosedTicketsPaginate(t *testing.T) {
 			}
 		}
 	}
-	_, resp := e.DoPage("/api/closed-tickets?subject=assunto&page=2", c.supToken)
+	_, resp := e.DoPage("/api/closed-tickets?subject=Assunto&page=2", c.supToken)
 	if resp.Body["total"] != float64(45) || resp.Body["page"] != float64(2) {
 		t.Errorf("filtered page = %v", resp.Body)
 	}

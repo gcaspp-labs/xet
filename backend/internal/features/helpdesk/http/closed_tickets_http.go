@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,14 +46,32 @@ type legacyLaunchRowResponse struct {
 
 func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.ClosedTicketsFilter, bool) {
 	query := r.URL.Query()
-	if query.Has("status") || query.Has("situation") || query.Has("closureType") {
-		httpx.WriteError(w, http.StatusBadRequest, "A lista só tem chamados encerrados: não há filtro de situação.")
+	if query.Has("status") || query.Has("closureType") {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return helpdesk.ClosedTicketsFilter{}, false
 	}
-	filter := helpdesk.ClosedTicketsFilter{Search: query.Get("q"), Module: query.Get("module"), Subject: query.Get("subject")}
-	var okStatus bool
-	filter.LegacyStatus, okStatus = closedTicketsLegacyStatus(query["legacyStatus"])
-	if !okStatus {
+	filter := helpdesk.ClosedTicketsFilter{
+		Search: query.Get("q"), Protocol: query.Get("protocol"), Contact: query.Get("contact"),
+		ModuleNames: closedTicketList(query["module"]), Subjects: closedTicketList(query["subject"]),
+	}
+	var ok bool
+	if filter.SectorIDs, ok = closedTicketIDs(query["sectorId"]); !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return helpdesk.ClosedTicketsFilter{}, false
+	}
+	if filter.AssigneeIDs, ok = closedTicketIDs(query["assigneeId"]); !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return helpdesk.ClosedTicketsFilter{}, false
+	}
+	if filter.OrganizationIDs, ok = closedTicketIDs(query["organizationId"]); !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return helpdesk.ClosedTicketsFilter{}, false
+	}
+	if filter.Situations, ok = closedTicketSituations(query["situation"]); !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return helpdesk.ClosedTicketsFilter{}, false
+	}
+	if filter.LegacyStatus, ok = closedTicketsLegacyStatus(query["legacyStatus"]); !ok {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return helpdesk.ClosedTicketsFilter{}, false
 	}
@@ -93,16 +112,43 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 			return filter, false
 		}
 	}
-
-	var okSector, okAssignee, okChannel bool
-	filter.SectorID, okSector = dashboardFilterID(r, "sectorId")
-	filter.AssigneeID, okAssignee = dashboardFilterID(r, "assigneeId")
-	filter.Channel, okChannel = dashboardFilterChannel(r)
-	if !okSector || !okAssignee || !okChannel {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return filter, false
-	}
 	return filter, true
+}
+
+func closedTicketList(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			if part = strings.TrimSpace(part); part != "" && !slices.Contains(out, part) {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
+}
+
+func closedTicketIDs(values []string) ([]int64, bool) {
+	out := make([]int64, 0, len(values))
+	for _, value := range closedTicketList(values) {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, false
+		}
+		out = append(out, id)
+	}
+	return out, true
+}
+
+func closedTicketSituations(values []string) ([]db.ClosureType, bool) {
+	out := make([]db.ClosureType, 0, len(values))
+	for _, value := range closedTicketList(values) {
+		situation := db.ClosureType(value)
+		if !situation.Valid() {
+			return nil, false
+		}
+		out = append(out, situation)
+	}
+	return out, true
 }
 
 var legacyStatusParams = map[string]helpdesk.LegacyLaunchState{
@@ -150,7 +196,12 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, total, page, err := h.service.ClosedTickets(r.Context(), auth.CurrentUser(r.Context()), filter, paging.Parse(r, helpdesk.ClosedTicketSortColumns, "date", true))
+	page, ok := paging.Parse(r, helpdesk.ClosedTicketSortColumns, helpdesk.ClosedTicketPageSizes, "date", true)
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	}
+	rows, total, page, err := h.service.ClosedTickets(r.Context(), auth.CurrentUser(r.Context()), filter, page)
 	if err != nil {
 		h.writeClosedTicketsError(w, r, err)
 		return

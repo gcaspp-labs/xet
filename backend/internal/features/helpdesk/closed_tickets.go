@@ -2,11 +2,15 @@ package helpdesk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -15,14 +19,18 @@ import (
 
 var ClosedTicketSortColumns = []string{"protocol", "date", "contact", "organization", "sector", "assignee", "subject", "situation"}
 
+var ClosedTicketPageSizes = []int{10, 20, 50, 100}
+
 type ClosedTicketsFilter struct {
 	Search                  string
+	Protocol, Contact       string
 	ClosedFrom, ClosedUntil *time.Time
-	SectorID                *int64
-	AssigneeID              *int64
-	Channel                 *db.TicketChannel
-	Module                  string
-	Subject                 string
+	SectorIDs               []int64
+	AssigneeIDs             []int64
+	OrganizationIDs         []int64
+	ModuleNames             []string
+	Subjects                []string
+	Situations              []db.ClosureType
 	LegacyStatus            []LegacyLaunchState
 }
 
@@ -110,14 +118,23 @@ func searchDigits(search string) *string {
 }
 
 func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter ClosedTicketsFilter, page paging.Request) ([]ClosedTicketEntry, int64, paging.Request, error) {
-	scope, err := s.CheckDashboardFilter(ctx, actor, DashboardFilter{SectorID: filter.SectorID, AssigneeID: filter.AssigneeID})
+	sectorIDs, err := s.closedTicketsSectors(ctx, actor, filter.SectorIDs)
 	if err != nil {
 		return nil, 0, page, err
 	}
-	module := nonEmpty(filter.Module)
-	if module != nil && scope.SectorID == nil {
+	modules := nonEmptyList(filter.ModuleNames)
+	if len(modules) > 0 && len(sectorIDs) == 0 {
 		return nil, 0, page, ErrInvalidDashboardFilter
 	}
+	assignees, err := s.closedTicketsAssignees(ctx, sectorIDs, filter.AssigneeIDs)
+	if err != nil {
+		return nil, 0, page, err
+	}
+	organizations, err := s.closedTicketsOrganizations(ctx, filter.OrganizationIDs)
+	if err != nil {
+		return nil, 0, page, err
+	}
+	subjects := nonEmptyList(filter.Subjects)
 	search := nonEmpty(filter.Search)
 	content := closedTicketsContent(search)
 	seesAll, legacySectorID := legacyLaunchVisibility(actor)
@@ -126,9 +143,11 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		digits = searchDigits(*search)
 	}
 	total, err := s.q.CountClosedTicketsPage(ctx, db.CountClosedTicketsPageParams{
-		SectorID: scope.SectorID, AssigneeID: scope.AssigneeID, Channel: dashboardChannel(filter.Channel), Module: module,
+		SectorIds: sectorIDs, AssigneeIds: assignees, OrganizationIds: organizations,
+		ModuleNames: modules, Subjects: subjects, Situations: closureTypeValues(filter.Situations),
+		Protocol: nonEmpty(filter.Protocol), Contact: nonEmpty(filter.Contact),
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
-		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits, ContentPattern: content,
+		Search: search, SearchDigits: digits, ContentPattern: content,
 		LegacyStatus: legacyStatusValues(filter.LegacyStatus), LegacySeesAll: seesAll, LegacySectorID: legacySectorID,
 		LegacyActorID: actor.ID,
 	})
@@ -137,12 +156,14 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	}
 	page = page.Clamp(total)
 	rows, err := s.q.ListClosedTicketsPage(ctx, db.ListClosedTicketsPageParams{
-		SectorID: scope.SectorID, AssigneeID: scope.AssigneeID, Channel: dashboardChannel(filter.Channel), Module: module,
+		SectorIds: sectorIDs, AssigneeIds: assignees, OrganizationIds: organizations,
+		ModuleNames: modules, Subjects: subjects, Situations: closureTypeValues(filter.Situations),
+		Protocol: nonEmpty(filter.Protocol), Contact: nonEmpty(filter.Contact),
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
-		Subject: nonEmpty(filter.Subject), Search: search, SearchDigits: digits, ContentPattern: content,
+		Search: search, SearchDigits: digits, ContentPattern: content,
 		LegacyStatus: legacyStatusValues(filter.LegacyStatus), LegacySeesAll: seesAll, LegacySectorID: legacySectorID,
 		LegacyActorID: actor.ID,
-		Sort:          page.Sort, Direction: historyDirection(page), PageOffset: page.Offset(),
+		Sort:          page.Sort, Direction: historyDirection(page), PageOffset: page.Offset(), PageSize: int32(page.Size()),
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("list closed tickets: %w", err)
@@ -158,6 +179,89 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 		}
 	}
 	return out, total, page, nil
+}
+
+func (s *Service) closedTicketsSectors(ctx context.Context, actor auth.User, sectors []int64) ([]int64, error) {
+	if !actor.HasRole(db.UserRoleAdmin) {
+		for _, id := range sectors {
+			if !actor.CanAccessSector(id) {
+				return nil, ErrForbidden
+			}
+		}
+		if actor.SectorID == nil {
+			return nil, ErrForbidden
+		}
+		return []int64{*actor.SectorID}, nil
+	}
+	for _, id := range sectors {
+		if _, err := s.q.GetSector(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalidDashboardFilter
+		} else if err != nil {
+			return nil, fmt.Errorf("get sector: %w", err)
+		}
+	}
+	return sectors, nil
+}
+
+func (s *Service) closedTicketsAssignees(ctx context.Context, sectorIDs, assignees []int64) ([]int64, error) {
+	if len(assignees) == 0 {
+		return nil, nil
+	}
+	if len(sectorIDs) == 0 {
+		return nil, ErrInvalidDashboardFilter
+	}
+	allowed := map[int64]bool{}
+	for _, sectorID := range sectorIDs {
+		rows, err := s.q.ListDashboardAssignees(ctx, sectorID)
+		if err != nil {
+			return nil, fmt.Errorf("list dashboard assignees: %w", err)
+		}
+		for _, row := range rows {
+			allowed[row.ID] = true
+		}
+	}
+	for _, id := range assignees {
+		if !allowed[id] {
+			return nil, ErrInvalidDashboardFilter
+		}
+	}
+	return assignees, nil
+}
+
+func (s *Service) closedTicketsOrganizations(ctx context.Context, organizations []int64) ([]int64, error) {
+	for _, id := range organizations {
+		if _, err := s.q.GetOrganization(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalidDashboardFilter
+		} else if err != nil {
+			return nil, fmt.Errorf("get organization: %w", err)
+		}
+	}
+	return organizations, nil
+}
+
+func nonEmptyList(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" && !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func closureTypeValues(situations []db.ClosureType) []string {
+	if len(situations) == 0 {
+		return nil
+	}
+	out := make([]string, len(situations))
+	for i, situation := range situations {
+		out[i] = string(situation)
+	}
+	return out
 }
 
 func legacyLaunchVisibility(actor auth.User) (seesAll bool, sectorID *int64) {
