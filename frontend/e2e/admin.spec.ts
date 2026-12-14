@@ -985,6 +985,15 @@ test('Módulos filtram por nome e situação, ordenam e limpam os filtros', asyn
     })
     expect(updated.ok()).toBeTruthy()
   }
+  for (const [path, data] of [
+    ['legacy-system', { legacySystem: `SISTEMA ${id}` }],
+    ['legacy-sector', { legacySector: 'SOCIAL' }],
+  ] as const) {
+    const saved = await api.put(`/api/sectors/${sector.id}/modules/${contabilidade.id}/${path}`, {
+      data,
+    })
+    expect(saved.ok()).toBeTruthy()
+  }
   await api.dispose()
 
   await signIn(page, admin.email, admin.password)
@@ -1077,6 +1086,18 @@ test('Módulos filtram por nome e situação, ordenam e limpam os filtros', asyn
   await expect(rows).toHaveCount(3)
   await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
   await expect(column('Módulo')).toHaveAttribute('data-filtered', 'false')
+
+  const search = page.getByRole('searchbox', { name: 'Buscar módulos no legado' })
+  await search.fill(contabilidade.name)
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByText('Nenhum módulo encontrado.')).toBeVisible()
+  await search.fill('sistema')
+  await expect(page).toHaveURL(/busca=sistema/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(contabilidade.name)
+  await search.fill('')
+  await expect(page).not.toHaveURL(/busca=/)
+  await expect(rows).toHaveCount(3)
 
   await expect(page.getByRole('columnheader', { name: 'Módulo' })).toHaveAttribute(
     'aria-sort',
@@ -1172,6 +1193,18 @@ test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Mód
   await expect(page).toHaveURL(/ordem=situacao/)
   await expect(rows).toHaveCount(2)
   await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
+})
+
+test('setor sem módulos mostra Nenhum módulo cadastrado mesmo com filtro no endereço', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/modulos?nome=inexistente')
+  await chooseOption(page, 'Setor', sector.name)
+  await expect(page.getByText('Nenhum módulo cadastrado.')).toBeVisible()
+  await expect(page.getByText('Nenhum módulo encontrado.')).toHaveCount(0)
 })
 
 test('administrador grava, troca e limpa o Usuário no legado', async ({ page, baseURL }) => {

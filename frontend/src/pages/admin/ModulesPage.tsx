@@ -236,9 +236,6 @@ export default function ModulesPage() {
   const [sheetKey, setSheetKey] = useState(0)
   const sectorItems = sectors.map((s) => ({ value: s.id.toString(), label: s.name }))
   const columns = sortableModuleColumns
-  const hasAnyFilter =
-    columns.some((column) => isModuleFilterActive(column, filter.values)) ||
-    filter.query.trim() !== ''
   const filterConfig: ColumnFilterConfig<ModuleColumnKey, ModuleFilterValues, undefined> = {
     columns,
     sortableColumns: columns,
@@ -302,8 +299,8 @@ export default function ModulesPage() {
             values={filter.values}
             query={filter.query}
             onQueryChange={filter.setQuery}
-            searchLabel="Buscar módulos"
-            searchPlaceholder="Nome do módulo"
+            searchLabel="Buscar módulos no legado"
+            searchPlaceholder="Sistema ou setor no legado"
             isMobile={isMobile}
             onOpenPanel={() => setPanelOpen(true)}
             onClearFilter={filter.clearFilter}
@@ -394,9 +391,7 @@ export default function ModulesPage() {
                 <EmptyDescription>
                   {sectorId === undefined
                     ? 'Cadastre um setor para gerenciar módulos.'
-                    : hasAnyFilter
-                      ? 'Nenhum módulo encontrado.'
-                      : 'Nenhum módulo cadastrado.'}
+                    : 'Nenhum módulo cadastrado.'}
                 </EmptyDescription>
               </Empty>
             )

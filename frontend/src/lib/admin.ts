@@ -509,8 +509,11 @@ export function filterAndSortModules(
         return false
       }
     }
-    if (search !== '' && !normalizeSearch(module.name).includes(search)) {
-      return false
+    if (search !== '') {
+      const legacy = normalizeSearch(`${module.legacySystem ?? ''} ${module.legacySector ?? ''}`)
+      if (!legacy.includes(search)) {
+        return false
+      }
     }
     return true
   })
