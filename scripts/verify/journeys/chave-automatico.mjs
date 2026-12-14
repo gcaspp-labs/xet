@@ -1,33 +1,11 @@
 // Chave do lançamento automático: ver features/chave-automatico.md.
-import { expect, journey } from '../scripts/journey-lib.mjs'
-import { execFileSync } from 'node:child_process'
-
-// A pausa ainda não tem rota (é a #422): entra pelo banco da execução, como
-// preparação. O que a jornada prova é a chave, não a pausa.
-const write = (query) =>
-  execFileSync(
-    'docker',
-    [
-      'exec',
-      '-i',
-      process.env.VERIFY_APP_CONTAINER,
-      'psql',
-      '-U',
-      'xet',
-      '-d',
-      'xet',
-      '-At',
-      '-v',
-      'ON_ERROR_STOP=1',
-    ],
-    { encoding: 'utf8', input: `${query}\n` },
-  )
+import { expect, journey, writeDb } from '../scripts/journey-lib.mjs'
 
 // Deixa a configuração como estava para as outras jornadas de `drive.sh all`:
 // a chave desligada e sem pausa. Roda mesmo se um passo falhar.
 const reset = () => {
   try {
-    write(`update legacy_launch_settings
+    writeDb(`update legacy_launch_settings
       set automatic_enabled = false, paused_at = null, paused_reason = null, consecutive_failures = 0
       where id = 1`)
   } catch (error) {
@@ -58,7 +36,7 @@ await journey('chave-automatico', async (t) => {
     await t.step('Na pausa, a chave mostra o estado real e continua funcionando', async () => {
       // A pausa será gravada pela #422; aqui ela entra pelo banco, e o que se prova
       // é a chave não travar nem mentir o estado por causa dela.
-      write(`update legacy_launch_settings
+      writeDb(`update legacy_launch_settings
         set paused_at = now(), paused_reason = 'Legado fora do ar.', consecutive_failures = 2
         where id = 1`)
       await page.reload()
