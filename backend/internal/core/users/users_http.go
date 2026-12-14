@@ -59,22 +59,15 @@ func toAdminUserResponse(u db.User) adminUserResponse {
 }
 
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
-	filter, ok := userListFilter(w, r)
-	if !ok {
-		return
-	}
-	page, ok := paging.Parse(r, UserSortColumns, UserPageSizes, UserDefaultPageSize, SortUserName, false)
-	if !ok {
+	filter, filterOK := userListFilter(r)
+	page, pageOK := paging.Parse(r, UserSortColumns, UserPageSizes(), UserDefaultPageSize, SortUserName, false)
+	if !filterOK || !pageOK {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return
 	}
 	users, total, page, err := h.service.SearchUsers(r.Context(), filter, page)
-	if errors.Is(err, ErrInvalidFilter) {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return
-	}
 	if err != nil {
-		httpx.InternalError(h.logger, w, r, err)
+		h.userError(w, r, err)
 		return
 	}
 	out := make([]adminUserResponse, len(users))
@@ -88,21 +81,12 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 // users without sector) and status (active/inactive), each accepting repeated
 // values or a comma separated list. q is the general search and name the
 // Usuário column, both "contains" over the name, the nickname and the email.
-func userListFilter(w http.ResponseWriter, r *http.Request) (Filter, bool) {
+func userListFilter(r *http.Request) (Filter, bool) {
 	query := r.URL.Query()
-	roles, ok := userRoles(query["role"])
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return Filter{}, false
-	}
-	sectorIDs, noSector, ok := userSectors(query["sectorId"])
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
-		return Filter{}, false
-	}
-	active, ok := userStatuses(query["status"])
-	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+	roles, rolesOK := userRoles(query["role"])
+	sectorIDs, noSector, sectorsOK := userSectors(query["sectorId"])
+	active, statusesOK := userStatuses(query["status"])
+	if !rolesOK || !sectorsOK || !statusesOK {
 		return Filter{}, false
 	}
 	return Filter{
@@ -263,6 +247,8 @@ func (h *Handler) userError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusNotFound, "Usuário não encontrado.")
 	case errors.Is(err, ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem permissão para esta ação.")
+	case errors.Is(err, ErrInvalidFilter):
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 	default:
 		httpx.InternalError(h.logger, w, r, err)
 	}

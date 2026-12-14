@@ -20,14 +20,13 @@ where id = @id;
 -- name: CountUsers :one
 select count(*)
 from users u
-where (@search_pattern::text = ''
-       or immutable_unaccent(u.name) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.nickname) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.email) ilike immutable_unaccent(@search_pattern))
-  and (@name_pattern::text = ''
-       or immutable_unaccent(u.name) ilike immutable_unaccent(@name_pattern)
-       or immutable_unaccent(u.nickname) ilike immutable_unaccent(@name_pattern)
-       or immutable_unaccent(u.email) ilike immutable_unaccent(@name_pattern))
+where not exists (
+        select 1
+        from unnest(@name_patterns::text[]) as w(name_pattern)
+        where not (immutable_unaccent(u.name) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.nickname) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.email) ilike immutable_unaccent(w.name_pattern))
+      )
   and (coalesce(cardinality(@roles::text[]), 0) = 0
        or u.role::text = any(@roles::text[]))
   and ((coalesce(cardinality(@sector_ids::bigint[]), 0) = 0 and (not @no_sector::bool))
@@ -40,14 +39,13 @@ where (@search_pattern::text = ''
 select sqlc.embed(u)
 from users u
 left join sectors s on s.id = u.sector_id
-where (@search_pattern::text = ''
-       or immutable_unaccent(u.name) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.nickname) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.email) ilike immutable_unaccent(@search_pattern))
-  and (@name_pattern::text = ''
-       or immutable_unaccent(u.name) ilike immutable_unaccent(@name_pattern)
-       or immutable_unaccent(u.nickname) ilike immutable_unaccent(@name_pattern)
-       or immutable_unaccent(u.email) ilike immutable_unaccent(@name_pattern))
+where not exists (
+        select 1
+        from unnest(@name_patterns::text[]) as w(name_pattern)
+        where not (immutable_unaccent(u.name) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.nickname) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.email) ilike immutable_unaccent(w.name_pattern))
+      )
   and (coalesce(cardinality(@roles::text[]), 0) = 0
        or u.role::text = any(@roles::text[]))
   and ((coalesce(cardinality(@sector_ids::bigint[]), 0) = 0 and (not @no_sector::bool))

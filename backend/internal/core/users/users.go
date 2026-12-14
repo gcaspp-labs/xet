@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -259,7 +260,9 @@ const (
 var UserSortColumns = []string{SortUserName, SortUserRole, SortUserSector, SortUserStatus}
 
 // UserPageSizes are the page sizes the list offers; it starts at 10.
-var UserPageSizes = paging.PageSizes
+func UserPageSizes() []int {
+	return slices.Clone(paging.PageSizes)
+}
 
 const UserDefaultPageSize = 10
 
@@ -284,11 +287,20 @@ func searchPattern(query string) string {
 // validate refuses sectors that don't exist: the filter comes from the list of
 // registered sectors, so an unknown id is a bad request.
 func (f Filter) validate(ctx context.Context, q *db.Queries) error {
+	if len(f.SectorIDs) == 0 {
+		return nil
+	}
+	found, err := q.ListSectorIDs(ctx, f.SectorIDs)
+	if err != nil {
+		return fmt.Errorf("list sector ids: %w", err)
+	}
+	existing := make(map[int64]bool, len(found))
+	for _, id := range found {
+		existing[id] = true
+	}
 	for _, sectorID := range f.SectorIDs {
-		if _, err := q.GetSector(ctx, sectorID); errors.Is(err, pgx.ErrNoRows) {
+		if !existing[sectorID] {
 			return ErrInvalidFilter
-		} else if err != nil {
-			return fmt.Errorf("get sector: %w", err)
 		}
 	}
 	return nil
@@ -302,26 +314,52 @@ func (f Filter) roles() []string {
 	return out
 }
 
+// listQuery carries the search and column filters shared by CountUsers and
+// SearchUsers; its fields match db.CountUsersParams, so it converts directly.
+type listQuery struct {
+	NamePatterns []string
+	Roles        []string
+	SectorIds    []int64
+	NoSector     bool
+	ActiveFlags  []bool
+}
+
+func (f Filter) listQuery() listQuery {
+	patterns := make([]string, 0, 2)
+	for _, term := range []string{f.Search, f.Name} {
+		if pattern := searchPattern(term); pattern != "" {
+			patterns = append(patterns, pattern)
+		}
+	}
+	return listQuery{
+		NamePatterns: patterns,
+		Roles:        f.roles(),
+		SectorIds:    f.SectorIDs,
+		NoSector:     f.NoSector,
+		ActiveFlags:  f.Active,
+	}
+}
+
 func (s *Service) SearchUsers(ctx context.Context, filter Filter, page paging.Request) ([]db.User, int64, paging.Request, error) {
 	if err := filter.validate(ctx, s.q); err != nil {
 		return nil, 0, page, err
 	}
-	search, name := searchPattern(filter.Search), searchPattern(filter.Name)
-	total, err := s.q.CountUsers(ctx, db.CountUsersParams{
-		SearchPattern: search, NamePattern: name, Roles: filter.roles(),
-		SectorIds: filter.SectorIDs, NoSector: filter.NoSector, ActiveFlags: filter.Active,
-	})
+	q := filter.listQuery()
+	total, err := s.q.CountUsers(ctx, db.CountUsersParams(q))
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count users: %w", err)
 	}
 	page = page.Clamp(total)
 	rows, err := s.q.SearchUsers(ctx, db.SearchUsersParams{
-		SearchPattern: search, NamePattern: name, Roles: filter.roles(),
-		SectorIds: filter.SectorIDs, NoSector: filter.NoSector, ActiveFlags: filter.Active,
-		SortColumn: page.Sort,
-		Descending: page.Descending,
-		PageOffset: page.Offset(),
-		PageSize:   int32(page.Size()), //nolint:gosec // the page size comes from the allowed sizes
+		NamePatterns: q.NamePatterns,
+		Roles:        q.Roles,
+		SectorIds:    q.SectorIds,
+		NoSector:     q.NoSector,
+		ActiveFlags:  q.ActiveFlags,
+		SortColumn:   page.Sort,
+		Descending:   page.Descending,
+		PageOffset:   page.Offset(),
+		PageSize:     int32(page.Size()), //nolint:gosec // the page size comes from the allowed sizes
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("search users: %w", err)

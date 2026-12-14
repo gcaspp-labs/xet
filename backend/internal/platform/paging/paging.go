@@ -19,9 +19,6 @@ type Request struct {
 }
 
 func Parse(r *http.Request, allowedSorts []string, allowedPageSizes []int, defaultPageSize int, defaultSort string, defaultDescending bool) (Request, bool) {
-	if defaultPageSize <= 0 {
-		defaultPageSize = PageSize
-	}
 	q := r.URL.Query()
 	req := Request{Page: 1, PageSize: defaultPageSize, Sort: defaultSort, Descending: defaultDescending}
 	if page, err := strconv.Atoi(q.Get("page")); err == nil && page > 1 {

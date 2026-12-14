@@ -33,3 +33,7 @@ update sectors
 set legacy_sector = @legacy_sector
 where id = @id
 returning *;
+
+-- name: ListSectorIDs :many
+select id from sectors
+where id = any(@ids::bigint[]);
