@@ -160,7 +160,7 @@ export default function SectorsPage() {
   const canEditAll = user?.role === 'admin'
   const filter = useSectorsFilter()
   const deferredQuery = useDeferredValue(filter.query)
-  const list = usePagedList(sectorColumns, defaultSectorColumn, 'asc', { paginate: false })
+  const list = usePagedList(sectorColumns, defaultSectorColumn, 'asc', { paginated: false })
   const { data: sectors, isPending } = useSectors()
   const visible = sectors
     ? filterAndSortSectors(sectors, deferredQuery, filter.values, list.request.sort, list.direction)
