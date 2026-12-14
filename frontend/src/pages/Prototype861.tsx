@@ -1,8 +1,10 @@
 // PROTÓTIPO #861 — descartável, não vai para a main.
-// Cartão de contato na conversa no estilo do WhatsApp: foto à esquerda, nome em destaque
-// com só o ícone de copiar número ao lado (tooltip "Copiar número"), órgão e telefone em
-// texto pequeno embaixo do nome; rodapé com Conversar e Salvar contato. Vale igual no
-// balão recebido e no enviado. Ver: https://github.com/gcaspp-labs/xet/issues/861
+// Cartão de contato na conversa no estilo do WhatsApp: foto à esquerda, só o nome em
+// destaque com o ícone de copiar número ao lado (tooltip "Copiar número"); rodapé com
+// Conversar e Salvar contato. Sem número nem órgão no cartão: salvo no XET mostra o nome
+// do cadastro, senão o nome que veio no cartão. A lista de vários números continua
+// mostrando os números. Vale igual no balão recebido e no enviado.
+// Ver: https://github.com/gcaspp-labs/xet/issues/861
 //
 // Uma única versão (ajuste de componente existente), com as cenas de cada estado.
 // Parâmetros: ?prototype=861&cena=nao-salvo&tema=claro|escuro&captura=1
@@ -35,7 +37,7 @@ type PhoneItem = { phone: string; saved: boolean }
 
 type CardSpec = {
   name: string
-  organization: string | null
+  registeredName: string
   phones: PhoneItem[]
   photo?: string | null
   phoneName?: boolean
@@ -61,21 +63,21 @@ const photoB = photoSvg('#f1dfd2', '#b98f7a', '#a07a68')
 
 const maria = (saved: boolean, photo: string | null = null): CardSpec => ({
   name: 'Maria Aparecida de Souza',
-  organization: 'Prefeitura Municipal de Itupeva — Secretaria de Educação',
+  registeredName: 'Maria Souza',
   phones: [{ phone: '5511988887777', saved }],
   photo,
 })
 
 const joao = (saved: boolean, photo: string | null = null): CardSpec => ({
   name: 'João Batista Ferreira',
-  organization: 'Prefeitura Municipal de Itupeva — Secretaria de Obras',
+  registeredName: 'João Ferreira',
   phones: [{ phone: '5511977776666', saved }],
   photo,
 })
 
 const anaPaula = (saved: boolean, photo: string | null = null): CardSpec => ({
   name: 'Ana Paula Ribeiro',
-  organization: 'Câmara Municipal de Itupeva — Administração',
+  registeredName: 'Ana Paula Ribeiro',
   phones: [
     { phone: '5511966665555', saved },
     { phone: '5511966664444', saved },
@@ -86,7 +88,7 @@ const anaPaula = (saved: boolean, photo: string | null = null): CardSpec => ({
 
 const rafael = (saved: boolean, photo: string | null = null): CardSpec => ({
   name: 'Rafael dos Santos Lima',
-  organization: 'Câmara Municipal de Itupeva — Finanças',
+  registeredName: 'Rafael Lima',
   phones: [
     { phone: '5511955554444', saved },
     { phone: '5511955553333', saved },
@@ -98,7 +100,7 @@ const scenes: Scene[] = [
   {
     id: 'nao-salvo',
     label: 'Não salvo · 1 número',
-    desc: 'Contato que ainda não está salvo: rodapé com Conversar e Salvar contato. O mesmo cartão no balão recebido e no enviado.',
+    desc: 'Contato que ainda não está salvo no XET: o cartão mostra só o nome que veio no cartão, sem número nem órgão, e o rodapé traz Conversar e Salvar contato. O mesmo cartão no balão recebido e no enviado.',
     canStart: true,
     received: maria(false),
     sent: joao(false),
@@ -106,7 +108,7 @@ const scenes: Scene[] = [
   {
     id: 'salvo-foto',
     label: 'Já salvo · com foto',
-    desc: 'Contato salvo com foto no cadastro: a foto aparece no lugar das iniciais e o rodapé inteiro fica só com Conversar.',
+    desc: 'Contato salvo no XET: o cartão mostra o nome do cadastro (aqui, Maria Souza e João Ferreira, diferentes do nome que veio no cartão), com a foto do cadastro no lugar das iniciais, e o rodapé inteiro fica só com Conversar.',
     canStart: true,
     received: maria(true, photoA),
     sent: joao(true, photoB),
@@ -114,7 +116,7 @@ const scenes: Scene[] = [
   {
     id: 'sem-permissao-nao-salvo',
     label: 'Sem permissão · não salvo',
-    desc: 'Quem não pode abrir chamado só pode salvar o contato: o rodapé fica só com Salvar contato.',
+    desc: 'Quem não pode abrir chamado só pode salvar o contato: o cartão mostra o nome que veio no cartão e o rodapé fica só com Salvar contato.',
     canStart: false,
     received: maria(false),
     sent: joao(false),
@@ -122,7 +124,7 @@ const scenes: Scene[] = [
   {
     id: 'sem-permissao-salvo',
     label: 'Sem permissão · já salvo',
-    desc: 'Sem permissão para abrir chamado e contato já salvo: o cartão fica sem rodapé.',
+    desc: 'Sem permissão para abrir chamado e contato já salvo: o cartão mostra o nome do cadastro e fica sem rodapé.',
     canStart: false,
     received: maria(true, photoA),
     sent: joao(true),
@@ -130,7 +132,7 @@ const scenes: Scene[] = [
   {
     id: 'varios',
     label: 'Vários números · não salvo',
-    desc: 'Um cartão só. O ícone de copiar e os botões Conversar e Salvar contato abrem a lista de números para escolher.',
+    desc: 'Um cartão só, sem número nem órgão; o ícone de copiar e os botões Conversar e Salvar contato abrem a lista de números para escolher.',
     canStart: true,
     received: anaPaula(false),
     sent: rafael(false),
@@ -138,7 +140,7 @@ const scenes: Scene[] = [
   {
     id: 'varios-salvos',
     label: 'Vários números · todos salvos',
-    desc: 'Com todos os números salvos, o rodapé fica só com Conversar. Copiar continua abrindo a lista de números.',
+    desc: 'Com todos os números salvos, o cartão mostra o nome do cadastro e o rodapé fica só com Conversar. Copiar continua abrindo a lista de números.',
     canStart: true,
     received: anaPaula(true, photoA),
     sent: rafael(true, photoB),
@@ -146,9 +148,9 @@ const scenes: Scene[] = [
   {
     id: 'previa-historico',
     label: 'Prévia e histórico',
-    desc: 'Na prévia de Enviar contato e no histórico de alterações o cartão aparece igual, com o rodapé sem ação.',
+    desc: 'Na prévia de Enviar contato e no histórico de alterações o cartão aparece igual, só com o nome (o que veio no cartão, se não salvo; o do cadastro, se salvo) e o rodapé sem ação.',
     canStart: true,
-    received: maria(false, photoA),
+    received: maria(true, photoA),
     sent: joao(false, photoB),
     contexts: true,
   },
@@ -161,12 +163,12 @@ function initials(name: string) {
   return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? '')).toUpperCase()
 }
 
-function CardAvatar({ spec }: { spec: CardSpec }) {
+function CardAvatar({ spec, name }: { spec: CardSpec; name: string }) {
   if (spec.photo) {
     return (
       <img
         src={spec.photo}
-        alt={`Foto de ${spec.name}`}
+        alt={`Foto de ${name}`}
         className="size-12 shrink-0 rounded-full border border-line-soft object-cover"
       />
     )
@@ -186,7 +188,7 @@ function CardAvatar({ spec }: { spec: CardSpec }) {
       aria-hidden
       className="flex size-12 shrink-0 items-center justify-center rounded-full border border-line-soft bg-accent-soft text-[calc(17px*var(--text-scale))] font-semibold text-accent-strong select-none"
     >
-      {initials(spec.name)}
+      {initials(name)}
     </span>
   )
 }
@@ -286,10 +288,9 @@ function PrototypeCard({
   const canConversar = canStart
   const canSalvar = !allSaved
   const hasFooter = canConversar || canSalvar
-  const label =
-    phones.length > 0
-      ? `Contato: ${spec.name}, ${phones.map((item) => formatPhone(item.phone)).join(', ')}`
-      : `Contato: ${spec.name}`
+  const savedIndex = saved.findIndex(Boolean)
+  const displayName = savedIndex >= 0 ? spec.registeredName : spec.name
+  const label = `Contato: ${displayName}`
 
   const report = (text: string) => onAction?.(text)
 
@@ -404,32 +405,21 @@ function PrototypeCard({
       aria-label={label}
       data-testid="contact-card"
       data-contact={spec.name}
+      data-contact-name={displayName}
       className="flex w-72 max-w-full flex-col overflow-hidden rounded-(--radius-12) border border-line bg-card text-foreground"
     >
-      <div className="flex items-start gap-3 p-3">
-        <CardAvatar spec={spec} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-start gap-1">
-            <p className="body-strong min-w-0 break-words">{spec.name}</p>
-            <Tooltip>
-              <TooltipTrigger delay={0} render={<span className="inline-flex shrink-0" />}>
-                {copyControl}
-              </TooltipTrigger>
-              <TooltipContent side="top" sideOffset={4}>
-                Copiar número
-              </TooltipContent>
-            </Tooltip>
-          </div>
-          {spec.organization && (
-            <p className="caption break-words text-ink-soft">{spec.organization}</p>
-          )}
-          <div className="flex flex-col">
-            {phones.map((item) => (
-              <span key={item.phone} className="mono-num caption break-words text-ink-soft">
-                {formatPhone(item.phone)}
-              </span>
-            ))}
-          </div>
+      <div className="flex items-center gap-3 p-3">
+        <CardAvatar spec={spec} name={displayName} />
+        <div className="flex min-w-0 flex-1 items-start gap-1">
+          <p className="body-strong min-w-0 break-words">{displayName}</p>
+          <Tooltip>
+            <TooltipTrigger delay={0} render={<span className="inline-flex shrink-0" />}>
+              {copyControl}
+            </TooltipTrigger>
+            <TooltipContent side="top" sideOffset={4}>
+              Copiar número
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
       {hasFooter && (
