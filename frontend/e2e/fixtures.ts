@@ -797,6 +797,12 @@ export async function chooseAction(page: Page, name: string) {
   await page.getByRole('menuitem', { name, exact: true }).click()
 }
 
+export async function openColumnFilter(page: Page, name: string) {
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('table').getByRole('button', { name, exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+}
+
 export async function openMenuAndWait(trigger: Locator) {
   await trigger.click()
   await expect(trigger.page().getByRole('menu')).toBeVisible()
