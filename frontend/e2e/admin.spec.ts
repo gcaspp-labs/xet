@@ -1,7 +1,10 @@
+import { execFileSync } from 'node:child_process'
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
+  addSolutions,
   admin,
   adminApi,
+  e2eDbContainer,
   json,
   login,
   openColumnFilter,
@@ -1537,4 +1540,418 @@ test('falha no de-para do módulo mantém a janela aberta e o reenvio completa',
   const rows = page.getByRole('row', { name: new RegExp(name) })
   await expect(rows).toHaveCount(1)
   await expect(rows).toContainText('No legado: Sistema SISTEMA')
+})
+
+test('Assuntos paginam de 10 em 10, com busca, ordem, filtros e tamanho no endereço', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const module = await json<{ id: number }>(
+    await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Folha ${id}` } }),
+  )
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Lista ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  for (const name of names) {
+    expect(
+      (
+        await api.post(`/api/sectors/${sector.id}/subjects`, {
+          data: { name, moduleId: module.id },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/assuntos')
+  const search = page.getByRole('searchbox', { name: 'Buscar assuntos' })
+  const rows = page.locator('[data-subject]').filter({ hasText: `Lista ${id}` })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const sizeSelect = () => page.getByRole('combobox', { name: 'Por página' })
+  const chooseSize = async (size: number) => {
+    await sizeSelect().click()
+    await page.getByRole('option', { name: String(size), exact: true }).click()
+  }
+  await expect(search).toHaveAttribute('placeholder', 'Assunto ou solução')
+
+  await search.fill(`LISTA ${id}`)
+  await expect(page).toHaveURL(/busca=/)
+  await expect(rows).toHaveCount(10)
+  await expect(sizeSelect()).toContainText('10')
+  await expect(page.getByText('Página 1 de 3 · 23 assuntos')).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Assunto' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  )
+  await expect(pagination.getByRole('button', { name: 'Anterior' })).toBeDisabled()
+
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(rows).toHaveCount(10)
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=3/)
+  await expect(rows).toHaveCount(3)
+  await expect(pagination.getByRole('button', { name: 'Próxima' })).toBeDisabled()
+
+  await chooseSize(20)
+  await expect(page).toHaveURL(/tamanho=20/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(rows).toHaveCount(20)
+  await expect(page.getByText('Página 1 de 2 · 23 assuntos')).toBeVisible()
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(rows).toHaveCount(3)
+  await page.reload()
+  await expect(page).toHaveURL(/tamanho=20/)
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(rows).toHaveCount(3)
+  await chooseSize(50)
+  await expect(page).toHaveURL(/tamanho=50/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(rows).toHaveCount(23)
+  await expect(page.getByText('Página 1 de 1 · 23 assuntos')).toBeVisible()
+  await chooseSize(100)
+  await expect(page).toHaveURL(/tamanho=100/)
+  await expect(rows).toHaveCount(23)
+  await chooseSize(10)
+  await expect(page).not.toHaveURL(/tamanho=/)
+  await expect(rows).toHaveCount(10)
+
+  await page.getByRole('table').getByRole('button', { name: 'Módulo', exact: true }).click()
+  await page.getByRole('radio', { name: 'Decrescente', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/ordem=modulo/)
+  await expect(page).toHaveURL(/direcao=desc/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(search).toHaveValue(`LISTA ${id}`)
+  await expect(page.getByRole('columnheader', { name: 'Módulo' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  )
+
+  await page.goto(
+    `/assuntos?busca=${encodeURIComponent(`lista ${id}`)}&assunto=${encodeURIComponent(`Lista ${id} 1`)}&modulo=${module.id}&ordem=assunto&direcao=desc&tamanho=20&pagina=1`,
+  )
+  await expect(rows).toHaveCount(10)
+  await expect(page.getByText(`Assunto: Lista ${id} 1`)).toBeVisible()
+  await expect(page.getByText(`Módulo: Folha ${id}`)).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Assunto' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  )
+  await expect(sizeSelect()).toContainText('20')
+  await page.reload()
+  await expect(rows).toHaveCount(10)
+  await expect(page.getByText(`Assunto: Lista ${id} 1`)).toBeVisible()
+})
+
+test('trocar de setor em Assuntos volta à página 1 e limpa busca e filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const first = await seedSector(baseURL!)
+  const second = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const firstModule = await json<{ id: number }>(
+    await api.post(`/api/sectors/${first.sector.id}/modules`, { data: { name: `Folha ${id}` } }),
+  )
+  for (let n = 1; n <= 12; n++) {
+    expect(
+      (
+        await api.post(`/api/sectors/${first.sector.id}/subjects`, {
+          data: { name: `A ${id} ${String(n).padStart(2, '0')}`, moduleId: firstModule.id },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  const secondModule = await json<{ id: number }>(
+    await api.post(`/api/sectors/${second.sector.id}/modules`, { data: { name: `Folha ${id}` } }),
+  )
+  expect(
+    (
+      await api.post(`/api/sectors/${second.sector.id}/subjects`, {
+        data: { name: `B ${id}`, moduleId: secondModule.id },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await api.dispose()
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/assuntos')
+  const sectorSelect = page.getByRole('combobox', { name: 'Setor' })
+  await sectorSelect.click()
+  await page.getByRole('option', { name: first.sector.name }).click()
+  await page.getByRole('searchbox', { name: 'Buscar assuntos' }).fill(`A ${id}`)
+  await expect(page.locator('[data-subject]')).toHaveCount(10)
+  await page.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.locator('[data-subject]')).toHaveCount(2)
+
+  await page.goto(`/assuntos?pagina=2&busca=${encodeURIComponent(`A ${id}`)}`)
+  await page.getByRole('table').getByRole('button', { name: 'Módulo', exact: true }).click()
+  await page.getByRole('checkbox', { name: `Folha ${id}`, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page).toHaveURL(/modulo=/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await page.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page).toHaveURL(/modulo=/)
+  await expect(page).toHaveURL(/busca=/)
+
+  await sectorSelect.click()
+  await page.getByRole('option', { name: second.sector.name }).click()
+  await expect(page).not.toHaveURL(/pagina=|busca=|modulo=|assunto=/)
+  await expect(page.locator('[data-subject]')).toHaveCount(1)
+  await expect(page.locator('[data-subject]')).toContainText(`B ${id}`)
+})
+
+test('Assuntos filtram por assunto e módulo, somam com a busca e limpam os filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const createModule = async (name: string) =>
+    json<{ id: number }>(await api.post(`/api/sectors/${sector.id}/modules`, { data: { name } }))
+  const folha = await createModule(`Folha ${id}`)
+  const patrimonio = await createModule(`Patrimônio ${id}`)
+  const antiga = await createModule(`Antiga ${id}`)
+  expect(
+    (
+      await api.put(`/api/sectors/${sector.id}/modules/${antiga.id}`, {
+        data: { name: `Antiga ${id}`, active: false },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  for (const [name, moduleId] of [
+    [`Contracheque ${id}`, folha.id],
+    [`Férias ${id}`, patrimonio.id],
+    [`Admissão ${id}`, folha.id],
+  ] as const) {
+    expect(
+      (
+        await api.post(`/api/sectors/${sector.id}/subjects`, {
+          data: { name, moduleId },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+  await addSolutions(baseURL!, sector.id, `Contracheque ${id}`, [
+    'Enviar segunda via.',
+    'Consultar o portal.',
+  ])
+  await addSolutions(baseURL!, sector.id, `Férias ${id}`, [
+    'Agendar pelo portal.',
+    'Período confirmado.',
+  ])
+  await addSolutions(baseURL!, sector.id, `Admissão ${id}`, ['Documentos conferidos.'])
+  execFileSync('docker', [
+    'exec',
+    e2eDbContainer,
+    'psql',
+    '-U',
+    'xet',
+    '-d',
+    'xet',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-c',
+    `INSERT INTO subjects (sector_id, name) VALUES (${sector.id}, 'Legado ${id}')`,
+  ])
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/assuntos')
+  const subjects = page.locator('[data-subject]')
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Buscar assuntos' })
+  await expect(subjects).toHaveCount(4)
+
+  await openColumnFilter(page, 'Assunto')
+  await page.getByLabel('Contém', { exact: true }).fill(`CONTRACHEQUE ${id}`)
+  await apply()
+  await expect(page).toHaveURL(/assunto=/)
+  await expect(subjects).toHaveCount(1)
+  await expect(subjects.first()).toContainText(`Contracheque ${id}`)
+  await expect(subjects.first()).toContainText('2 soluções')
+  await expect(page.locator(`[data-solution-of="Contracheque ${id}"]`)).toHaveCount(2)
+  await expect(column('Assunto')).toHaveAttribute('data-filtered', 'true')
+  await expect(column('Assunto')).toHaveClass(/bg-accent-soft/)
+  await expect(page.getByText(`Assunto: CONTRACHEQUE ${id}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Assunto' }).click()
+  await expect(page).not.toHaveURL(/assunto=/)
+  await expect(subjects).toHaveCount(4)
+
+  await openColumnFilter(page, 'Assunto')
+  await page.getByLabel('Contém', { exact: true }).fill('ferias')
+  await apply()
+  await expect(subjects).toHaveCount(1)
+  await expect(subjects.first()).toContainText(`Férias ${id}`)
+  await expect(page.locator(`[data-solution-of="Férias ${id}"]`)).toHaveCount(2)
+  await page.getByRole('button', { name: 'Remover filtro Assunto' }).click()
+  await expect(subjects).toHaveCount(4)
+
+  await openColumnFilter(page, 'Módulo')
+  await expect(page.getByRole('checkbox', { name: `Folha ${id}`, exact: true })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: `Patrimônio ${id}`, exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('checkbox', { name: `Antiga ${id} (desativado)`, exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Sem módulo', exact: true })).toBeVisible()
+  const moduleSearch = page.getByRole('searchbox', { name: 'Buscar valor de Módulo' })
+  await moduleSearch.fill('patri')
+  await expect(page.getByRole('checkbox', { name: `Folha ${id}`, exact: true })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: `Patrimônio ${id}`, exact: true })).toBeVisible()
+  await moduleSearch.fill('')
+  await page.getByRole('checkbox', { name: `Folha ${id}`, exact: true }).click()
+  await page.getByRole('checkbox', { name: `Patrimônio ${id}`, exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(new RegExp(`modulo=${folha.id}%2C${patrimonio.id}`))
+  await expect(subjects).toHaveCount(3)
+  await expect(page.getByText(`Módulo: Folha ${id}, Patrimônio ${id}`)).toBeVisible()
+
+  await openColumnFilter(page, 'Assunto')
+  await page.getByLabel('Contém', { exact: true }).fill('ferias')
+  await apply()
+  await expect(page).toHaveURL(/assunto=/)
+  await expect(subjects).toHaveCount(1)
+  await expect(subjects.first()).toContainText(`Férias ${id}`)
+  await page.getByRole('button', { name: 'Remover filtro Assunto' }).click()
+  await expect(subjects).toHaveCount(3)
+  await page.getByRole('button', { name: 'Remover filtro Módulo' }).click()
+  await expect(page).not.toHaveURL(/modulo=/)
+  await expect(subjects).toHaveCount(4)
+
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: 'Sem módulo', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/modulo=none/)
+  await expect(subjects).toHaveCount(1)
+  await expect(subjects.first()).toContainText(`Legado ${id}`)
+  await expect(page.getByText('Módulo: Sem módulo')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Módulo' }).click()
+  await expect(subjects).toHaveCount(4)
+
+  await search.fill('portal')
+  await expect(page).toHaveURL(/busca=portal/)
+  await expect(subjects).toHaveCount(2)
+  await expect(page.locator(`[data-solution-of="Contracheque ${id}"]`)).toHaveCount(1)
+  await expect(page.locator(`[data-solution-of="Contracheque ${id}"]`)).toContainText(
+    'Consultar o portal.',
+  )
+  await expect(page.locator(`[data-solution-of="Férias ${id}"]`)).toHaveCount(1)
+  await expect(page.locator(`[data-solution-of="Férias ${id}"]`)).toContainText(
+    'Agendar pelo portal.',
+  )
+  await expect(
+    page.locator('[data-subject]').filter({ hasText: `Contracheque ${id}` }),
+  ).toContainText('2 soluções')
+  await search.fill('')
+
+  await openColumnFilter(page, 'Assunto')
+  await page.getByLabel('Contém', { exact: true }).fill('inexistente')
+  await apply()
+  await expect(subjects).toHaveCount(0)
+  await expect(page.getByText('Nenhum assunto encontrado.')).toBeVisible()
+  await expect(column('Assunto')).toBeVisible()
+  await expect(column('Módulo')).toBeVisible()
+  await openColumnFilter(page, 'Assunto')
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/assunto=/)
+  await expect(subjects).toHaveCount(4)
+
+  await openColumnFilter(page, 'Assunto')
+  await page.getByLabel('Contém', { exact: true }).fill('ferias')
+  await apply()
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: `Folha ${id}`, exact: true }).click()
+  await apply()
+  await expect(subjects).toHaveCount(0)
+  await expect(page.getByText('Nenhum assunto encontrado.')).toBeVisible()
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/assunto=|modulo=|busca=/)
+  await expect(subjects).toHaveCount(4)
+  await expect(column('Assunto')).toHaveAttribute('data-filtered', 'false')
+  await expect(column('Módulo')).toHaveAttribute('data-filtered', 'false')
+})
+
+test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Assuntos', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const alfa = await json<{ id: number }>(
+    await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Alfa ${id}` } }),
+  )
+  const beta = await json<{ id: number }>(
+    await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Beta ${id}` } }),
+  )
+  for (const [name, moduleId] of [
+    [`Móvel ${id} A`, alfa.id],
+    [`Móvel ${id} B`, beta.id],
+  ] as const) {
+    expect(
+      (
+        await api.post(`/api/sectors/${sector.id}/subjects`, {
+          data: { name, moduleId },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/assuntos?busca=${encodeURIComponent(`Móvel ${id}`)}`)
+  const rows = page.locator('[data-subject]')
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Nenhum filtro ativo')).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Módulo' }).click()
+  await dialog.getByRole('button', { name: 'Ordem crescente' }).click()
+  await dialog.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/ordem=modulo/)
+  await expect(page).toHaveURL(/direcao=desc/)
+  await expect(rows.first()).toContainText(`Móvel ${id} B`)
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await panel.getByRole('button', { name: 'Módulo', exact: true }).click()
+  await panel.getByRole('checkbox', { name: `Beta ${id}`, exact: true }).click()
+  await panel.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`modulo=${beta.id}`))
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Móvel ${id} B`)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName(
+    'Filtros, 1 ativo',
+  )
+  await expect(page.getByText(`Módulo: Beta ${id}`)).toBeVisible()
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const reopened = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(reopened.getByText('1 ativo')).toBeVisible()
+  await reopened.getByRole('button', { name: 'Limpar filtros' }).click()
+  await reopened.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(reopened).toHaveCount(0)
+  await expect(page).not.toHaveURL(/modulo=/)
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
 })

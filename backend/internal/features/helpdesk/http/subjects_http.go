@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -54,20 +56,25 @@ type solutionRequest struct {
 }
 
 func subjectModuleFilter(w http.ResponseWriter, r *http.Request) (filter helpdesk.SubjectFilter, ok bool) {
-	module := r.URL.Query().Get("moduleId")
-	switch module {
-	case "", "all":
-		return filter, true
-	case "none":
-		filter.Unclassified = true
-		return filter, true
+	for _, raw := range r.URL.Query()["moduleId"] {
+		for _, module := range strings.Split(raw, ",") {
+			switch module = strings.TrimSpace(module); module {
+			case "", "all":
+				continue
+			case "none":
+				filter.Unclassified = true
+				continue
+			}
+			moduleID, err := strconv.ParseInt(module, 10, 64)
+			if err != nil || moduleID <= 0 {
+				httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha um módulo válido.")
+				return helpdesk.SubjectFilter{}, false
+			}
+			if !slices.Contains(filter.ModuleIDs, moduleID) {
+				filter.ModuleIDs = append(filter.ModuleIDs, moduleID)
+			}
+		}
 	}
-	moduleID, err := strconv.ParseInt(module, 10, 64)
-	if err != nil || moduleID <= 0 {
-		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha um módulo válido.")
-		return filter, false
-	}
-	filter.ModuleID = moduleID
 	return filter, true
 }
 
@@ -81,7 +88,12 @@ func (h *Handler) listSubjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter.Query = r.URL.Query().Get("q")
-	page := paging.ParseDefault(r, helpdesk.SubjectSortColumns, helpdesk.SortSubjectName, false)
+	filter.Name = r.URL.Query().Get("name")
+	page, ok := paging.Parse(r, helpdesk.SubjectSortColumns, paging.PageSizes, helpdesk.SubjectDefaultPageSize, helpdesk.SortSubjectName, false)
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	}
 	subjects, total, page, err := h.service.SearchSubjects(r.Context(), sectorID, filter, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
