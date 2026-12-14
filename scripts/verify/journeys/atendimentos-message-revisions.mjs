@@ -15,17 +15,12 @@ await journey('atendimentos-message-revisions', async (t) => {
         t.sql(`select id from modules where sector_id = ${sector.id} and name = 'Folha'`)[0].id,
       )
       const customer = t.customer('Nina Cliente')
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: customer.name,
-            phone: customer.phone,
-            organizationId: orgId,
-            sectorIds: [sector.id],
-          },
-        }),
-        `cadastrar ${customer.name}`,
-      )
+      await t.seedContact({
+        name: customer.name,
+        phone: customer.phone,
+        organizationId: orgId,
+        sectorIds: [sector.id],
+      })
 
       const phone = t.phone(sector.id)
       const external = await phone.receive(customer, 'Preciso do boleto de setembro')

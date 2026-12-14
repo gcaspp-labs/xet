@@ -22,17 +22,12 @@ await journey('mesclar-encerrado-em-pendente', async (t) => {
       const contact = t.customer('Marina Cliente')
       const orgId = Number(t.sql(`select id from organizations where name = '${org.name}'`)[0].id)
       // O encerramento exige o contato cadastrado num órgão; o cadastro é preparação, não o que se prova.
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: contact.name,
-            phone: contact.phone,
-            organizationId: orgId,
-            sectorIds: [seeded.id],
-          },
-        }),
-        `cadastrar ${contact.name}`,
-      )
+      await t.seedContact({
+        name: contact.name,
+        phone: contact.phone,
+        organizationId: orgId,
+        sectorIds: [seeded.id],
+      })
       await t.phone(seeded.id).receive(contact, 'Preciso da segunda via do contracheque de março')
       return { sector: seeded, customer: contact, organization: org }
     },
