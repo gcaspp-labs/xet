@@ -12,6 +12,7 @@ import {
 } from '@/components/ColumnFilterControls'
 import { UserFilterFields } from '@/components/UserFilterFields'
 import { FormDialog } from '@/components/FormDialog'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { Pagination } from '@/components/Pagination'
 import { PasswordInput } from '@/components/PasswordInput'
 import { PageContent, Topbar } from '@/components/Topbar'
@@ -444,7 +445,7 @@ export default function UsersPage() {
           onClearAll={filter.clearAll}
         />
         <Card className="gap-0 py-0">
-          {users.length > 0 ? (
+          {users.length > 0 || (hasAnyFilter && !isPending) ? (
             <Table>
               <TableHeader>
                 <TableRow>
@@ -480,37 +481,45 @@ export default function UsersPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {users.map((user) => (
-                  <TableRow key={user.id}>
-                    <TableCell className="w-full max-w-0 whitespace-normal [overflow-wrap:anywhere] sm:w-auto sm:max-w-none">
-                      <p className="body-strong">{user.name}</p>
-                      <p className="caption text-ink-faint">{user.email}</p>
-                      {user.legacyUser && (
-                        <p className="caption text-ink-soft">No legado: {user.legacyUser}</p>
-                      )}
-                      <p className="caption text-ink-soft sm:hidden">
-                        {roleLabels[user.role]} · {sectorLabel(user)}
-                      </p>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">{roleLabels[user.role]}</TableCell>
-                    <TableCell className="hidden sm:table-cell">{sectorLabel(user)}</TableCell>
-                    <TableCell>
-                      <Badge tone={user.active ? 'success' : 'neutral'}>
-                        {user.active ? 'Ativo' : 'Inativo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Editar ${user.name}`}
-                        onClick={() => openSheet(user)}
-                      >
-                        Editar
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {users.length > 0 ? (
+                  users.map((user) => (
+                    <TableRow key={user.id}>
+                      <TableCell className="w-full max-w-0 whitespace-normal [overflow-wrap:anywhere] sm:w-auto sm:max-w-none">
+                        <p className="body-strong">{user.name}</p>
+                        <p className="caption text-ink-faint">{user.email}</p>
+                        {user.legacyUser && (
+                          <p className="caption text-ink-soft">No legado: {user.legacyUser}</p>
+                        )}
+                        <p className="caption text-ink-soft sm:hidden">
+                          {roleLabels[user.role]} · {sectorLabel(user)}
+                        </p>
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">
+                        {roleLabels[user.role]}
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">{sectorLabel(user)}</TableCell>
+                      <TableCell>
+                        <Badge tone={user.active ? 'success' : 'neutral'}>
+                          {user.active ? 'Ativo' : 'Inativo'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Editar ${user.name}`}
+                          onClick={() => openSheet(user)}
+                        >
+                          Editar
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum usuário encontrado.
+                  </TableEmptyRow>
+                )}
               </TableBody>
             </Table>
           ) : (
@@ -519,9 +528,7 @@ export default function UsersPage() {
                 <EmptyMedia>
                   <Users strokeWidth={1.7} aria-hidden />
                 </EmptyMedia>
-                <EmptyDescription>
-                  {hasAnyFilter ? 'Nenhum usuário encontrado.' : 'Nenhum usuário cadastrado.'}
-                </EmptyDescription>
+                <EmptyDescription>Nenhum usuário cadastrado.</EmptyDescription>
               </Empty>
             )
           )}

@@ -1,15 +1,20 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Role, User } from '@/lib/auth'
+import {
+  columnFilterTagText,
+  type ColumnFilterRules,
+  isColumnFilterActive,
+  useColumnFilters,
+} from '@/lib/column-filters'
 import { commaValues } from '@/lib/filter-helpers'
-import { normalizeSearch, roleLabels } from '@/lib/format'
+import { connectionLabels, normalizeSearch, roleLabels } from '@/lib/format'
 import {
   type Page,
   type PageRequest,
   pageParams,
   positiveId,
   type SortDirection,
-  useQueryState,
 } from '@/lib/paging'
 
 export type Sector = {
@@ -84,6 +89,182 @@ export function useSaveSectorLegacy() {
   })
 }
 
+export type SectorSort = 'name' | 'email' | 'phone' | 'connection'
+export type SectorColumnKey = 'setor' | 'email' | 'numero' | 'conexao'
+
+export const sectorColumns: Record<string, SectorSort> = {
+  setor: 'name',
+  email: 'email',
+  numero: 'phone',
+  conexao: 'connection',
+}
+export const defaultSectorColumn = 'setor'
+
+export const sectorColumnLabels: Record<SectorColumnKey, string> = {
+  setor: 'Setor',
+  email: 'E-mail',
+  numero: 'Número',
+  conexao: 'Conexão',
+}
+
+export const sortableSectorColumns: SectorColumnKey[] = ['setor', 'email', 'numero', 'conexao']
+
+export const sectorConnectionStatuses: Sector['connectionStatus'][] = [
+  'connected',
+  'connecting',
+  'disconnected',
+  'logged_out',
+]
+
+const connectionOrder: Record<Sector['connectionStatus'], number> = {
+  connected: 0,
+  connecting: 1,
+  disconnected: 2,
+  logged_out: 3,
+}
+
+export type SectorFilterValues = {
+  name: string
+  email: string
+  phone: string
+  connections: Sector['connectionStatus'][]
+}
+
+export function emptySectorFilterValues(): SectorFilterValues {
+  return { name: '', email: '', phone: '', connections: [] }
+}
+
+export function cloneSectorFilterValues(values: SectorFilterValues): SectorFilterValues {
+  return { ...values, connections: [...values.connections] }
+}
+
+const sectorFilterColumns: ColumnFilterRules<SectorColumnKey, SectorFilterValues> = {
+  setor: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  email: {
+    isActive: (values) => values.email.trim() !== '',
+    clear: (values) => ({ ...values, email: '' }),
+    text: (values) => values.email.trim(),
+  },
+  numero: {
+    isActive: (values) => values.phone.trim() !== '',
+    clear: (values) => ({ ...values, phone: '' }),
+    text: (values) => values.phone.trim(),
+  },
+  conexao: {
+    isActive: (values) => values.connections.length > 0,
+    clear: (values) => ({ ...values, connections: [] }),
+    text: (values) => values.connections.map((status) => connectionLabels[status].label).join(', '),
+  },
+}
+
+export function isSectorFilterActive(column: SectorColumnKey, values: SectorFilterValues) {
+  return isColumnFilterActive(sectorFilterColumns, column, values)
+}
+
+export function sectorFilterTagText(column: SectorColumnKey, values: SectorFilterValues) {
+  return columnFilterTagText(sectorFilterColumns, column, values, undefined)
+}
+
+function sectorValuesFromUrl(params: URLSearchParams): SectorFilterValues {
+  const requestedConnections = commaValues(params, 'conexao')
+  return {
+    name: params.get('nome') ?? '',
+    email: params.get('email') ?? '',
+    phone: params.get('numero') ?? '',
+    connections: sectorConnectionStatuses.filter((status) => requestedConnections.includes(status)),
+  }
+}
+
+function sectorValuesToUrl(values: SectorFilterValues): Record<string, string | null> {
+  return {
+    nome: values.name.trim() || null,
+    email: values.email.trim() || null,
+    numero: values.phone.trim() || null,
+    conexao: values.connections.length > 0 ? values.connections.join(',') : null,
+  }
+}
+
+export function useSectorsFilter() {
+  return useColumnFilters<SectorColumnKey, SectorFilterValues>({
+    rules: sectorFilterColumns,
+    read: sectorValuesFromUrl,
+    write: sectorValuesToUrl,
+    paginated: false,
+  })
+}
+
+export type SectorsFilter = ReturnType<typeof useSectorsFilter>
+
+export function filterAndSortSectors(
+  sectors: Sector[],
+  query: string,
+  filter: SectorFilterValues,
+  sort: SectorSort,
+  direction: SortDirection,
+): Sector[] {
+  const name = normalizeSearch(filter.name.trim())
+  const email = normalizeSearch(filter.email.trim())
+  const phoneQuery = filter.phone.trim()
+  const phoneDigits = phoneQuery.replace(/\D/g, '')
+  const search = normalizeSearch(query.trim())
+  const searchDigits = query.replace(/\D/g, '')
+  const filtered = sectors.filter((sector) => {
+    if (name !== '' && !normalizeSearch(sector.name).includes(name)) {
+      return false
+    }
+    if (email !== '' && !normalizeSearch(sector.email ?? '').includes(email)) {
+      return false
+    }
+    if (phoneQuery !== '' && (phoneDigits === '' || !(sector.phone ?? '').includes(phoneDigits))) {
+      return false
+    }
+    if (filter.connections.length > 0 && !filter.connections.includes(sector.connectionStatus)) {
+      return false
+    }
+    if (search !== '') {
+      const matchesText =
+        normalizeSearch(sector.name).includes(search) ||
+        normalizeSearch(sector.email ?? '').includes(search)
+      const matchesPhone = searchDigits !== '' && (sector.phone ?? '').includes(searchDigits)
+      if (!matchesText && !matchesPhone) {
+        return false
+      }
+    }
+    return true
+  })
+  const sign = direction === 'desc' ? -1 : 1
+  const compareText = (a: string, b: string) =>
+    normalizeSearch(a).localeCompare(normalizeSearch(b), 'pt-BR')
+  const isEmpty = (value: string | null): value is null | '' => value === null || value === ''
+  const sorted = [...filtered].sort((a, b) => {
+    if (sort === 'email' || sort === 'phone') {
+      const aValue = sort === 'email' ? a.email : a.phone
+      const bValue = sort === 'email' ? b.email : b.phone
+      if (isEmpty(aValue) && isEmpty(bValue)) {
+        return compareText(a.name, b.name)
+      }
+      if (isEmpty(aValue)) {
+        return 1
+      }
+      if (isEmpty(bValue)) {
+        return -1
+      }
+      const result = compareText(aValue, bValue)
+      return result !== 0 ? result * sign : compareText(a.name, b.name)
+    }
+    const result =
+      sort === 'name'
+        ? compareText(a.name, b.name)
+        : connectionOrder[a.connectionStatus] - connectionOrder[b.connectionStatus]
+    return result !== 0 ? result * sign : compareText(a.name, b.name)
+  })
+  return sorted
+}
+
 export type UserSort = 'name' | 'role' | 'sector' | 'status'
 export type UserColumnKey = 'usuario' | 'papel' | 'setor' | 'situacao'
 
@@ -147,14 +328,7 @@ const sectorFilterLabel = (sector: string, lookups: UserFilterLookups) =>
     ? 'Todos'
     : (lookups.sectors.find((item) => String(item.id) === sector)?.name ?? `#${sector}`)
 
-const userFilterColumns: Record<
-  UserColumnKey,
-  {
-    isActive: (values: UserFilterValues) => boolean
-    clear: (values: UserFilterValues) => UserFilterValues
-    text: (values: UserFilterValues, lookups: UserFilterLookups) => string
-  }
-> = {
+const userFilterColumns: ColumnFilterRules<UserColumnKey, UserFilterValues, UserFilterLookups> = {
   usuario: {
     isActive: (values) => values.name.trim() !== '',
     clear: (values) => ({ ...values, name: '' }),
@@ -181,7 +355,7 @@ const userFilterColumns: Record<
 }
 
 export function isUserFilterActive(column: UserColumnKey, values: UserFilterValues) {
-  return userFilterColumns[column].isActive(values)
+  return isColumnFilterActive(userFilterColumns, column, values)
 }
 
 export function userFilterTagText(
@@ -189,7 +363,7 @@ export function userFilterTagText(
   values: UserFilterValues,
   lookups: UserFilterLookups,
 ) {
-  return userFilterColumns[column].text(values, lookups)
+  return columnFilterTagText(userFilterColumns, column, values, lookups)
 }
 
 function userValuesFromUrl(params: URLSearchParams): UserFilterValues {
@@ -216,45 +390,21 @@ function userValuesFromUrl(params: URLSearchParams): UserFilterValues {
   }
 }
 
-export function useUsersFilter() {
-  const { params, update } = useQueryState()
-  const values = userValuesFromUrl(params)
-  const query = params.get('busca') ?? ''
-  const writeFilters = (
-    next: UserFilterValues,
-    replace = false,
-    extra: Record<string, string | null> = {},
-  ) => {
-    update(
-      {
-        nome: next.name.trim() || null,
-        papel: next.roles.length > 0 ? next.roles.join(',') : null,
-        setor: next.sectors.length > 0 ? next.sectors.join(',') : null,
-        situacao: next.statuses.length > 0 ? next.statuses.join(',') : null,
-        ...extra,
-        pagina: null,
-      },
-      replace,
-    )
-  }
+function userValuesToUrl(values: UserFilterValues): Record<string, string | null> {
   return {
-    values,
-    query,
-    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
-    applyValues: (next: UserFilterValues, extra?: Record<string, string | null>) =>
-      writeFilters(next, false, extra),
-    applyColumn: (_column: UserColumnKey, next: UserFilterValues) => writeFilters(next),
-    clearFilter: (column: UserColumnKey) => writeFilters(userFilterColumns[column].clear(values)),
-    clearAll: () =>
-      update({
-        busca: null,
-        nome: null,
-        papel: null,
-        setor: null,
-        situacao: null,
-        pagina: null,
-      }),
+    nome: values.name.trim() || null,
+    papel: values.roles.length > 0 ? values.roles.join(',') : null,
+    setor: values.sectors.length > 0 ? values.sectors.join(',') : null,
+    situacao: values.statuses.length > 0 ? values.statuses.join(',') : null,
   }
+}
+
+export function useUsersFilter() {
+  return useColumnFilters<UserColumnKey, UserFilterValues, UserFilterLookups>({
+    rules: userFilterColumns,
+    read: userValuesFromUrl,
+    write: userValuesToUrl,
+  })
 }
 
 export type UsersFilter = ReturnType<typeof useUsersFilter>
@@ -416,14 +566,7 @@ export function cloneModuleFilterValues(values: ModuleFilterValues): ModuleFilte
   return { ...values, statuses: [...values.statuses] }
 }
 
-const moduleFilterColumns: Record<
-  ModuleColumnKey,
-  {
-    isActive: (values: ModuleFilterValues) => boolean
-    clear: (values: ModuleFilterValues) => ModuleFilterValues
-    text: (values: ModuleFilterValues) => string
-  }
-> = {
+const moduleFilterColumns: ColumnFilterRules<ModuleColumnKey, ModuleFilterValues> = {
   modulo: {
     isActive: (values) => values.name.trim() !== '',
     clear: (values) => ({ ...values, name: '' }),
@@ -437,11 +580,11 @@ const moduleFilterColumns: Record<
 }
 
 export function isModuleFilterActive(column: ModuleColumnKey, values: ModuleFilterValues) {
-  return moduleFilterColumns[column].isActive(values)
+  return isColumnFilterActive(moduleFilterColumns, column, values)
 }
 
 export function moduleFilterTagText(column: ModuleColumnKey, values: ModuleFilterValues) {
-  return moduleFilterColumns[column].text(values)
+  return columnFilterTagText(moduleFilterColumns, column, values, undefined)
 }
 
 function moduleValuesFromUrl(params: URLSearchParams): ModuleFilterValues {
@@ -452,40 +595,20 @@ function moduleValuesFromUrl(params: URLSearchParams): ModuleFilterValues {
   }
 }
 
-export function useModulesFilter() {
-  const { params, update } = useQueryState()
-  const values = moduleValuesFromUrl(params)
-  const query = params.get('busca') ?? ''
-  const writeFilters = (
-    next: ModuleFilterValues,
-    replace = false,
-    extra: Record<string, string | null> = {},
-  ) => {
-    update(
-      {
-        nome: next.name.trim() || null,
-        situacao: next.statuses.length > 0 ? next.statuses.join(',') : null,
-        ...extra,
-      },
-      replace,
-    )
-  }
+function moduleValuesToUrl(values: ModuleFilterValues): Record<string, string | null> {
   return {
-    values,
-    query,
-    setQuery: (value: string) => update({ busca: value === '' ? null : value }, true),
-    applyValues: (next: ModuleFilterValues, extra?: Record<string, string | null>) =>
-      writeFilters(next, false, extra),
-    applyColumn: (_column: ModuleColumnKey, next: ModuleFilterValues) => writeFilters(next),
-    clearFilter: (column: ModuleColumnKey) =>
-      writeFilters(moduleFilterColumns[column].clear(values)),
-    clearAll: () =>
-      update({
-        busca: null,
-        nome: null,
-        situacao: null,
-      }),
+    nome: values.name.trim() || null,
+    situacao: values.statuses.length > 0 ? values.statuses.join(',') : null,
   }
+}
+
+export function useModulesFilter() {
+  return useColumnFilters<ModuleColumnKey, ModuleFilterValues>({
+    rules: moduleFilterColumns,
+    read: moduleValuesFromUrl,
+    write: moduleValuesToUrl,
+    paginated: false,
+  })
 }
 
 export type ModulesFilter = ReturnType<typeof useModulesFilter>

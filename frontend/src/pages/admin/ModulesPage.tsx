@@ -12,6 +12,7 @@ import {
 } from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
 import { ModuleFilterFields } from '@/components/ModuleFilterFields'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -224,7 +225,7 @@ export default function ModulesPage() {
   const sector = sectors.find((s) => s.id === sectorId)
   const filter = useModulesFilter()
   const deferredQuery = useDeferredValue(filter.query)
-  const list = usePagedList(moduleColumns, defaultModuleColumn, 'asc')
+  const list = usePagedList(moduleColumns, defaultModuleColumn, 'asc', { paginated: false })
   const { data: modules, isPending } = useModules(sectorId)
   const visible = modules
     ? filterAndSortModules(modules, deferredQuery, filter.values, list.request.sort, list.direction)
@@ -309,79 +310,69 @@ export default function ModulesPage() {
         )}
         <Card className="gap-0 py-0">
           {modules && modules.length > 0 ? (
-            <>
-              <Table className="table-fixed">
-                <TableHeader>
-                  <TableRow>
-                    {columns.map((column) => {
-                      const active = isModuleFilterActive(column, filter.values)
-                      return (
-                        <ColumnFilterMenu
-                          key={column}
-                          label={moduleColumnLabels[column]}
-                          columnKey={column}
-                          active={active}
-                          sorted={list.column === column}
-                          direction={list.direction}
-                          canClear={active}
-                          className={column === 'situacao' ? 'w-28' : undefined}
-                          initialDraft={() => cloneModuleFilterValues(filter.values)}
-                          onApply={(draft) => filter.applyColumn(column, draft)}
-                          onClear={() => filter.clearFilter(column)}
-                          onSort={(direction) => list.setOrder(column, direction)}
-                          renderContent={(draft, setDraft) => (
-                            <ModuleFilterFields
-                              column={column}
-                              values={draft}
-                              onChange={setDraft}
-                            />
-                          )}
-                        />
-                      )
-                    })}
-                    <TableHead className="w-20">
-                      <span className="sr-only">Ações</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                {visible && visible.length > 0 && (
-                  <TableBody>
-                    {visible.map((module) => (
-                      <TableRow key={module.id}>
-                        <TableCell className="whitespace-normal">
-                          <p className="body-strong">{module.name}</p>
+            <Table className="table-fixed">
+              <TableHeader>
+                <TableRow>
+                  {columns.map((column) => {
+                    const active = isModuleFilterActive(column, filter.values)
+                    return (
+                      <ColumnFilterMenu
+                        key={column}
+                        label={moduleColumnLabels[column]}
+                        columnKey={column}
+                        active={active}
+                        sorted={list.column === column}
+                        direction={list.direction}
+                        canClear={active}
+                        className={column === 'situacao' ? 'w-28' : undefined}
+                        initialDraft={() => cloneModuleFilterValues(filter.values)}
+                        onApply={(draft) => filter.applyColumn(column, draft)}
+                        onClear={() => filter.clearFilter(column)}
+                        onSort={(direction) => list.setOrder(column, direction)}
+                        renderContent={(draft, setDraft) => (
+                          <ModuleFilterFields column={column} values={draft} onChange={setDraft} />
+                        )}
+                      />
+                    )
+                  })}
+                  <TableHead className="w-20">
+                    <span className="sr-only">Ações</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible && visible.length > 0 ? (
+                  visible.map((module) => (
+                    <TableRow key={module.id}>
+                      <TableCell className="whitespace-normal">
+                        <p className="body-strong">{module.name}</p>
 
-                          <ModuleLegacyLine module={module} />
-                        </TableCell>
-                        <TableCell>
-                          <Badge tone={module.active ? 'success' : 'neutral'}>
-                            {module.active ? 'Ativo' : 'Inativo'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Editar ${module.name}`}
-                            onClick={() => openSheet(module)}
-                          >
-                            Editar
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
+                        <ModuleLegacyLine module={module} />
+                      </TableCell>
+                      <TableCell>
+                        <Badge tone={module.active ? 'success' : 'neutral'}>
+                          {module.active ? 'Ativo' : 'Inativo'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Editar ${module.name}`}
+                          onClick={() => openSheet(module)}
+                        >
+                          Editar
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum módulo encontrado.
+                  </TableEmptyRow>
                 )}
-              </Table>
-              {visible && visible.length === 0 && (
-                <Empty>
-                  <EmptyMedia>
-                    <Boxes strokeWidth={1.7} aria-hidden />
-                  </EmptyMedia>
-                  <EmptyDescription>Nenhum módulo encontrado.</EmptyDescription>
-                </Empty>
-              )}
-            </>
+              </TableBody>
+            </Table>
           ) : (
             (sectorId === undefined || !isPending) && (
               <Empty>
