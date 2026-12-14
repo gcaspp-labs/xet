@@ -188,5 +188,4 @@ where t.status = 'closed' and t.subject is not null and t.subject <> ''
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
   and (sqlc.narg(search)::text is null
       or strpos(lower(unaccent(t.subject)), lower(unaccent(sqlc.narg(search)::text))) > 0)
-order by 1
-limit 10;
+order by 1;

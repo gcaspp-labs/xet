@@ -727,3 +727,29 @@ func TestClosedTicketSubjectSuggestions(t *testing.T) {
 		t.Errorf("other sector: status %d", resp.Status)
 	}
 }
+
+func TestClosedTicketSubjectSuggestionsListAll(t *testing.T) {
+	t.Parallel()
+	c := newClosedList(t)
+	for index := 1; index <= 12; index++ {
+		c.e.insertClosed(closedTicket{
+			protocol:     fmt.Sprintf("9001-1000%02d", index),
+			closureType:  "resolved",
+			sector:       c.sector.ID,
+			contact:      c.maria,
+			organization: &c.org,
+			assignee:     c.ana.ID,
+			subject:      fmt.Sprintf("Assunto %02d", index),
+			closedAt:     dayStart(t, 0).Add(time.Hour),
+		})
+	}
+	got := c.e.DoStrings("/api/closed-tickets/subjects", c.supToken)
+	if len(got) != 15 {
+		t.Fatalf("suggestions = %d, want 15 (%v)", len(got), got)
+	}
+	for _, subject := range []string{"Assunto 01", "Assunto 12", "Imposto de renda"} {
+		if !slices.Contains(got, subject) {
+			t.Errorf("suggestions = %v, want %q", got, subject)
+		}
+	}
+}

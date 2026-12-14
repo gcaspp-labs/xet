@@ -1,80 +1,71 @@
-import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Inbox, Plus } from 'lucide-react'
-import { type ReactNode, useDeferredValue, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  CircleAlert,
+  Inbox,
+  ListFilter,
+  Plus,
+  X,
+} from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
+import { ClosedTicketFilterFields } from '@/components/ClosedTicketFilterFields'
+import { ColumnFilterMenu, ColumnFilterTag } from '@/components/ColumnFilter'
 import { LegacyLaunchNotice, LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { Pagination } from '@/components/Pagination'
 import { PhoneRegistrationSheet } from '@/components/PhoneRegistrationSheet'
 import { MatchLine } from '@/components/SearchMatch'
 import { SearchBox } from '@/components/SearchBox'
-import { SortableTableHead } from '@/components/SortableTableHead'
 import { Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import {
-  Autocomplete,
-  AutocompleteContent,
-  AutocompleteInput,
-  AutocompleteItem,
-  AutocompleteList,
-} from '@/components/ui/autocomplete'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  selectTriggerClass,
 } from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSectors } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
 import { PhoneTag } from '@/components/TicketChannel'
 import {
   type ClosedTicket,
-  type ClosedTicketSort,
+  type ClosedTicketColumnKey,
+  type ClosedTicketFilterValues,
   type ClosedTicketsFilter,
+  type ClosedTicketFilterLookups,
+  closedTicketColumnLabels,
   closedTicketColumns,
+  cloneFilterValues,
   defaultClosedTicketColumn,
-  type LegacyLaunchRowState,
-  legacyLaunchRowStates,
-  type PeriodChoice,
+  emptyFilterValues,
+  filterTagText,
+  isFilterActive,
+  sortableClosedTicketColumns,
   useClosedTicketFilterOptions,
-  useClosedTicketSubjects,
   useClosedTickets,
   useClosedTicketsFilter,
+  useOrganizationNames,
 } from '@/lib/closed-tickets'
-import { closureTypeLabels, formatPhone, organizationLabel } from '@/lib/format'
+import { closureTypeLabels, formatPhone } from '@/lib/format'
 import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
-import { type PagedList, usePagedList } from '@/lib/paging'
+import { type PagedList, sortParamsFor, usePagedList } from '@/lib/paging'
 import { cn } from '@/lib/utils'
-
-const periodChoices: { value: PeriodChoice; label: string }[] = [
-  { value: 'all', label: 'Todo o período' },
-  { value: 'today', label: 'Hoje' },
-  { value: '7d', label: '7 dias' },
-  { value: '30d', label: '30 dias' },
-  { value: 'custom', label: 'Datas' },
-]
-
-const all = 'all'
-const lockedHint = 'Escolha um setor'
 
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' })
 const dateFormat = new Intl.DateTimeFormat('pt-BR', {
@@ -96,260 +87,13 @@ function formatClosedAt(value: string) {
   return `${day} ${timeFormat.format(moment)}`
 }
 
-function FilterSelect({
-  id,
-  label,
-  allLabel,
-  options,
-  value,
-  disabled,
-  onChange,
-}: {
-  id: string
-  label: string
-  allLabel: string
-  options: { value: string; label: string }[]
-  value: number | undefined
-  disabled?: boolean
-  onChange: (value: number | undefined) => void
-}) {
-  const items = [{ value: all, label: allLabel }, ...options]
-  const selected = items.some((item) => item.value === value?.toString()) ? value!.toString() : all
-  return (
-    <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select
-        items={items}
-        value={selected}
-        disabled={disabled}
-        onValueChange={(next) => next && onChange(next === all ? undefined : Number(next))}
-      >
-        <SelectTrigger id={id}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </Field>
-  )
-}
-
-function ModuleField({
-  filter,
-  modules,
-  disabled,
-}: {
-  filter: ClosedTicketsFilter
-  modules: { name: string }[]
-  disabled: boolean
-}) {
-  const names = [...new Set(modules.map((module) => module.name))]
-  return (
-    <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
-      <FieldLabel htmlFor="atendimentos-modulo">Módulo</FieldLabel>
-      <Autocomplete
-        items={names}
-        value={filter.module}
-        disabled={disabled}
-        onValueChange={(next) => filter.setModule(next)}
-      >
-        <AutocompleteInput
-          id="atendimentos-modulo"
-          placeholder={disabled ? lockedHint : 'Parte do módulo'}
-        />
-        <AutocompleteContent>
-          <AutocompleteList>
-            {(name: string) => (
-              <AutocompleteItem key={name} value={name}>
-                {name}
-              </AutocompleteItem>
-            )}
-          </AutocompleteList>
-        </AutocompleteContent>
-      </Autocomplete>
-    </Field>
-  )
-}
-
-function withStatus(option: { name: string; active: boolean }) {
-  return option.active ? option.name : `${option.name} (inativo)`
-}
-
-function SubjectField({ filter }: { filter: ClosedTicketsFilter }) {
-  const typed = useDeferredValue(filter.subject)
-  const { data: suggestions = [] } = useClosedTicketSubjects(filter, typed)
-  return (
-    <Field className="w-full sm:w-[calc(220px*var(--text-scale))]">
-      <FieldLabel htmlFor="atendimentos-assunto">Assunto</FieldLabel>
-      <Autocomplete
-        items={suggestions}
-        filteredItems={suggestions}
-        value={filter.subject}
-        onValueChange={(next) => filter.setSubject(next)}
-      >
-        <AutocompleteInput id="atendimentos-assunto" placeholder="Parte do assunto" />
-        <AutocompleteContent>
-          <AutocompleteList>
-            {(name: string) => (
-              <AutocompleteItem key={name} value={name}>
-                {name}
-              </AutocompleteItem>
-            )}
-          </AutocompleteList>
-        </AutocompleteContent>
-      </Autocomplete>
-    </Field>
-  )
-}
-
-function LegacyStatusFilter({ filter }: { filter: ClosedTicketsFilter }) {
-  const selected = filter.legacyStatus
-  const summary =
-    selected.length === 0
-      ? 'Todos'
-      : selected.length === 1
-        ? legacyLaunchStateMeta[selected[0]].label
-        : `${selected.length} status`
-  const toggle = (state: LegacyLaunchRowState, checked: boolean) =>
-    filter.setLegacyStatus(
-      checked ? [...selected, state] : selected.filter((value) => value !== state),
-    )
-  return (
-    <Field className="w-full sm:w-[calc(190px*var(--text-scale))]">
-      <FieldLabel htmlFor="atendimentos-status-legado">Status no legado</FieldLabel>
-      <Popover>
-        <PopoverTrigger
-          id="atendimentos-status-legado"
-          type="button"
-          className={selectTriggerClass}
-          aria-label={`Status no legado: ${summary}`}
-        >
-          <span className="line-clamp-1 text-left">{summary}</span>
-          <ChevronDown strokeWidth={1.7} aria-hidden className="size-4 text-muted-foreground" />
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-60 p-1">
-          {legacyLaunchRowStates.map((state) => (
-            <label
-              key={state}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[calc(13px*var(--text-scale))] outline-none hover:bg-accent"
-            >
-              <Checkbox
-                aria-label={legacyLaunchStateMeta[state].label}
-                checked={selected.includes(state)}
-                onCheckedChange={(checked) => toggle(state, checked === true)}
-              />
-              {legacyLaunchStateMeta[state].label}
-            </label>
-          ))}
-        </PopoverContent>
-      </Popover>
-    </Field>
-  )
-}
-
-function Filters({ filter, onRegister }: { filter: ClosedTicketsFilter; onRegister: () => void }) {
-  const { data: sectors = [] } = useSectors()
-  const { data: options } = useClosedTicketFilterOptions(filter)
-  const locked = !filter.hasSector
-
-  return (
-    <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col gap-(--space-12)">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-(--space-12)">
-        <SearchBox
-          value={filter.query}
-          onChange={filter.setQuery}
-          label="Buscar chamados"
-          placeholder="Protocolo, contato, telefone, órgão ou texto"
-        />
-        <div className="flex flex-wrap items-center gap-(--space-12)">
-          <ToggleGroup
-            aria-label="Período"
-            value={[filter.period]}
-            onValueChange={(values: string[]) => {
-              const [value] = values
-              if (value) {
-                filter.setPeriod(value as PeriodChoice)
-              }
-            }}
-          >
-            {periodChoices.map((choice) => (
-              <ToggleGroupItem key={choice.value} value={choice.value}>
-                {choice.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <Button onClick={onRegister}>
-            <Plus strokeWidth={1.7} aria-hidden />
-            Novo atendimento
-          </Button>
-        </div>
-      </div>
-
-      <div className="-m-1 flex min-h-0 flex-wrap items-end gap-(--space-12) overflow-y-auto p-1">
-        {filter.period === 'custom' && (
-          <>
-            <Field className="w-full sm:w-[calc(160px*var(--text-scale))]">
-              <FieldLabel htmlFor="atendimentos-de">Início</FieldLabel>
-              <Input
-                id="atendimentos-de"
-                type="date"
-                value={filter.from}
-                onChange={(event) => filter.setDate('de', event.target.value)}
-              />
-            </Field>
-            <Field className="w-full sm:w-[calc(160px*var(--text-scale))]">
-              <FieldLabel htmlFor="atendimentos-ate">Fim</FieldLabel>
-              <Input
-                id="atendimentos-ate"
-                type="date"
-                value={filter.to}
-                onChange={(event) => filter.setDate('ate', event.target.value)}
-              />
-            </Field>
-          </>
-        )}
-        {filter.isAdmin && (
-          <FilterSelect
-            id="atendimentos-setor"
-            label="Setor"
-            allLabel="Todos os setores"
-            options={sectors.map((sector) => ({ value: String(sector.id), label: sector.name }))}
-            value={filter.sectorId}
-            onChange={filter.setSector}
-          />
-        )}
-        <FilterSelect
-          id="atendimentos-responsavel"
-          label="Responsável"
-          allLabel={locked ? lockedHint : 'Todos os responsáveis'}
-          options={(options?.assignees ?? []).map((person) => ({
-            value: String(person.id),
-            label: withStatus(person),
-          }))}
-          value={filter.assigneeId}
-          disabled={locked}
-          onChange={filter.setAssignee}
-        />
-        <ModuleField filter={filter} modules={options?.modules ?? []} disabled={locked} />
-        <SubjectField filter={filter} />
-        <LegacyStatusFilter filter={filter} />
-      </div>
-    </div>
-  )
-}
-
 function Faint({ children }: { children: ReactNode }) {
   return <span className="text-ink-faint">{children}</span>
 }
 
 function ticketOrganization(ticket: ClosedTicket) {
   return ticket.organizationName
-    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
+    ? `${ticket.organizationName}${ticket.municipalityName ? ` · ${ticket.municipalityName}` : ''}`
     : undefined
 }
 
@@ -560,74 +304,6 @@ function TicketCard({
   )
 }
 
-const sortLabels: Record<ClosedTicketSort, string> = {
-  protocol: 'Protocolo',
-  date: 'Data',
-  contact: 'Contato',
-  organization: 'Órgão',
-  sector: 'Setor',
-  assignee: 'Responsável',
-  subject: 'Assunto',
-  situation: 'Situação',
-}
-
-const sortChoices = Object.entries(closedTicketColumns).map(([value, column]) => ({
-  value,
-  label: sortLabels[column],
-}))
-
-function MobileSort({
-  list,
-  isAdmin,
-}: {
-  list: Pick<PagedList, 'column' | 'direction' | 'setSort' | 'invertDirection'>
-  isAdmin: boolean
-}) {
-  const items = sortChoices.filter((item) => isAdmin || item.value !== 'setor')
-  const ascending = list.direction === 'asc'
-  return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-line-soft px-4 py-2">
-      <label htmlFor="atendimentos-ordem" className="caption shrink-0 text-ink-faint">
-        Ordenar por
-      </label>
-      <Select
-        items={items}
-        value={list.column}
-        onValueChange={(next) => next && list.setSort(next)}
-      >
-        <SelectTrigger id="atendimentos-ordem" size="sm" className="min-w-0 flex-1">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        onClick={list.invertDirection}
-        aria-label={
-          ascending
-            ? 'Ordem crescente, inverter para decrescente'
-            : 'Ordem decrescente, inverter para crescente'
-        }
-        title={ascending ? 'Ordem crescente' : 'Ordem decrescente'}
-      >
-        {ascending ? (
-          <ArrowUp strokeWidth={1.7} aria-hidden />
-        ) : (
-          <ArrowDown strokeWidth={1.7} aria-hidden />
-        )}
-      </Button>
-    </div>
-  )
-}
-
 function TicketCards({
   tickets,
   term,
@@ -657,34 +333,317 @@ function TicketCards({
   )
 }
 
+function visibleColumns(isAdmin: boolean, showsLegacyLaunch: boolean): ClosedTicketColumnKey[] {
+  const columns: ClosedTicketColumnKey[] = [
+    'protocolo',
+    'data',
+    'contato',
+    'orgao',
+    ...(isAdmin ? (['setor'] as ClosedTicketColumnKey[]) : []),
+    'responsavel',
+    'assunto',
+    'modulos',
+    'situacao',
+    ...(showsLegacyLaunch ? (['legado'] as ClosedTicketColumnKey[]) : []),
+  ]
+  return columns
+}
+
+function isSortable(column: ClosedTicketColumnKey) {
+  return Object.hasOwn(closedTicketColumns, column)
+}
+
+function activeFilterCount(
+  values: ClosedTicketFilterValues,
+  isAdmin: boolean,
+  showsLegacy: boolean,
+) {
+  return visibleColumns(isAdmin, showsLegacy).filter((column) => isFilterActive(column, values))
+    .length
+}
+
+function MobileFilterPanel({
+  filter,
+  list,
+  isAdmin,
+  showsLegacyLaunch,
+  onClose,
+}: {
+  filter: ClosedTicketsFilter
+  list: PagedList
+  isAdmin: boolean
+  showsLegacyLaunch: boolean
+  onClose: () => void
+}) {
+  const columns = visibleColumns(isAdmin, showsLegacyLaunch)
+  const sortableColumns = sortableClosedTicketColumns(isAdmin)
+  const [draft, setDraft] = useState<ClosedTicketFilterValues>(() =>
+    cloneFilterValues(filter.values),
+  )
+  const [order, setOrder] = useState<{ column: ClosedTicketColumnKey; direction: 'asc' | 'desc' }>(
+    () => ({
+      column: sortableColumns.includes(list.column as ClosedTicketColumnKey)
+        ? (list.column as ClosedTicketColumnKey)
+        : 'data',
+      direction: list.direction,
+    }),
+  )
+  const [expanded, setExpanded] = useState<ClosedTicketColumnKey | null>(null)
+  const { data: sectors = [] } = useSectors()
+  const { data: options } = useClosedTicketFilterOptions(draft.sectorIds, isAdmin)
+  const organizationNames = useOrganizationNames(draft.organizationIds)
+  const lookups: ClosedTicketFilterLookups = {
+    sectors,
+    assignees: options?.assignees ?? [],
+    organizationNames,
+  }
+  const activeCount = activeFilterCount(draft, isAdmin, showsLegacyLaunch)
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="w-[min(420px,92vw)] gap-0 p-0">
+        <DialogHeader>
+          <DialogTitle>Filtros</DialogTitle>
+          <p className="caption text-ink-faint">
+            {activeCount === 0
+              ? 'Nenhum filtro ativo'
+              : `${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`}
+          </p>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          <div className="flex flex-col gap-2 pb-3">
+            <p className="overline text-ink-faint">Ordenar por</p>
+            <div className="flex gap-2">
+              <Select
+                items={sortableColumns.map((column) => ({
+                  value: column,
+                  label: closedTicketColumnLabels[column],
+                }))}
+                value={order.column}
+                onValueChange={(value) =>
+                  value &&
+                  setOrder((current) => ({ ...current, column: value as ClosedTicketColumnKey }))
+                }
+              >
+                <SelectTrigger className="min-w-0 flex-1" aria-label="Ordenar por">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {sortableColumns.map((column) => (
+                    <SelectItem key={column} value={column}>
+                      {closedTicketColumnLabels[column]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
+                title={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
+                onClick={() =>
+                  setOrder((current) => ({
+                    ...current,
+                    direction: current.direction === 'asc' ? 'desc' : 'asc',
+                  }))
+                }
+              >
+                {order.direction === 'asc' ? (
+                  <ArrowUp strokeWidth={1.7} aria-hidden />
+                ) : (
+                  <ArrowDown strokeWidth={1.7} aria-hidden />
+                )}
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-col">
+            {columns.map((column) => {
+              const open = expanded === column
+              const summary = isFilterActive(column, draft)
+                ? filterTagText(column, draft, lookups)
+                : ''
+              return (
+                <div key={column} className="border-t border-line-soft">
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setExpanded(open ? null : column)}
+                    className="flex w-full items-center gap-2 py-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                  >
+                    <span className="body-sm min-w-0 flex-1">
+                      <span className={cn('block', summary ? 'text-ink' : 'text-ink-soft')}>
+                        {closedTicketColumnLabels[column]}
+                      </span>
+                      {summary && (
+                        <span className="caption block truncate text-accent-strong">{summary}</span>
+                      )}
+                    </span>
+                    {summary && (
+                      <span className="caption text-ink-faint" aria-hidden>
+                        •
+                      </span>
+                    )}
+                    <ChevronDown
+                      strokeWidth={1.7}
+                      aria-hidden
+                      className={cn(
+                        'size-[15px] text-ink-faint transition-transform',
+                        open && 'rotate-180',
+                      )}
+                    />
+                  </button>
+                  {open && (
+                    <div className="pb-3">
+                      <ClosedTicketFilterFields
+                        column={column}
+                        values={draft}
+                        onChange={setDraft}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setDraft(emptyFilterValues())}>
+            Limpar filtros
+          </Button>
+          <Button
+            onClick={() => {
+              filter.applyValues(
+                draft,
+                sortParamsFor(defaultClosedTicketColumn, 'desc', order.column, order.direction),
+              )
+              onClose()
+            }}
+          >
+            Aplicar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export default function AtendimentosPage() {
   const filter = useClosedTicketsFilter()
-  const list = usePagedList(closedTicketColumns, defaultClosedTicketColumn, 'desc')
+  const list = usePagedList(closedTicketColumns, defaultClosedTicketColumn, 'desc', {
+    pageSize: true,
+  })
   const isMobile = useIsMobile()
   const [registering, setRegistering] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(false)
   const { data: sectors = [] } = useSectors()
   const { data, error } = useClosedTickets(filter, list.request)
   const tickets = data?.items
   const { data: user } = useCurrentUser()
   const showsLegacyLaunch = !!user
   const canManageLegacyLaunch = user?.role === 'admin' || user?.role === 'supervisor'
-  const sector = sectors.find(
-    (item) => item.id === (filter.isAdmin ? filter.sectorId : user?.sectorId),
-  )
+  const filterOptions = useClosedTicketFilterOptions(filter.values.sectorIds, filter.isAdmin)
+  const organizationNames = useOrganizationNames(filter.values.organizationIds)
+  const lookups: ClosedTicketFilterLookups = {
+    sectors,
+    assignees: filterOptions.data?.assignees ?? [],
+    organizationNames,
+  }
+  const columns = visibleColumns(filter.isAdmin, showsLegacyLaunch)
+  const activeCount = activeFilterCount(filter.values, filter.isAdmin, showsLegacyLaunch)
+  const hasAnyFilter = activeCount > 0 || filter.query.trim() !== ''
+
+  const selectedSector =
+    filter.isAdmin && filter.values.sectorIds.length === 1
+      ? sectors.find((item) => item.id === filter.values.sectorIds[0])
+      : filter.isAdmin
+        ? undefined
+        : sectors.find((item) => item.id === user?.sectorId)
+  const breadcrumb = filter.isAdmin
+    ? filter.values.sectorIds.length === 1
+      ? (selectedSector?.name ?? 'Todos os setores')
+      : filter.values.sectorIds.length > 1
+        ? `${filter.values.sectorIds.length} setores`
+        : 'Todos os setores'
+    : selectedSector?.name
 
   return (
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
       <Topbar
-        breadcrumb={sector?.name ?? (filter.isAdmin ? 'Todos os setores' : undefined)}
+        breadcrumb={breadcrumb}
         title="Atendimentos"
+        action={
+          <Button onClick={() => setRegistering(true)}>
+            <Plus strokeWidth={1.7} aria-hidden />
+            Novo atendimento
+          </Button>
+        }
+      />
+      <PhoneRegistrationSheet
+        key={registering ? 'open' : 'closed'}
+        open={registering}
+        onOpenChange={setRegistering}
       />
       <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
-        <Filters filter={filter} onRegister={() => setRegistering(true)} />
-        <PhoneRegistrationSheet
-          key={registering ? 'open' : 'closed'}
-          open={registering}
-          onOpenChange={setRegistering}
-        />
+        <div className="flex shrink-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <div className={cn('flex items-center gap-2', isMobile && 'w-full')}>
+              <SearchBox
+                value={filter.query}
+                onChange={filter.setQuery}
+                label="Buscar chamados"
+                placeholder="Protocolo, contato, telefone, órgão ou texto"
+                className={cn(isMobile && 'min-w-0 flex-1 max-w-none')}
+              />
+              {isMobile && (
+                <Button
+                  variant="outline"
+                  onClick={() => setPanelOpen(true)}
+                  aria-label={
+                    activeCount > 0
+                      ? `Filtros, ${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`
+                      : 'Filtros'
+                  }
+                >
+                  <ListFilter strokeWidth={1.7} aria-hidden />
+                  Filtros
+                  {activeCount > 0 && (
+                    <span
+                      aria-hidden
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                    >
+                      {activeCount}
+                    </span>
+                  )}
+                </Button>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {columns
+                .filter((column) => isFilterActive(column, filter.values))
+                .map((column) => {
+                  const value = filterTagText(column, filter.values, lookups)
+                  if (!value) {
+                    return null
+                  }
+                  return (
+                    <ColumnFilterTag
+                      key={column}
+                      columnKey={column}
+                      label={closedTicketColumnLabels[column]}
+                      value={value}
+                      onRemove={() => filter.clearFilter(column)}
+                    />
+                  )
+                })}
+              {hasAnyFilter && (
+                <Button variant="ghost" size="sm" onClick={filter.clearAll}>
+                  <X strokeWidth={1.7} aria-hidden />
+                  Limpar filtros
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
         {!filter.datesValid && (
           <Alert variant="warning" className="shrink-0">
             <CircleAlert strokeWidth={1.7} aria-hidden />
@@ -702,34 +661,47 @@ export default function AtendimentosPage() {
         <Card className="min-h-0 flex-1 gap-0 py-0">
           {tickets && tickets.length > 0 ? (
             isMobile ? (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <MobileSort list={list} isAdmin={filter.isAdmin} />
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  <TicketCards
-                    tickets={tickets}
-                    term={filter.query}
-                    isAdmin={filter.isAdmin}
-                    showsLegacyLaunch={showsLegacyLaunch}
-                    canManageLegacyLaunch={canManageLegacyLaunch}
-                  />
-                </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <TicketCards
+                  tickets={tickets}
+                  term={filter.query}
+                  isAdmin={filter.isAdmin}
+                  showsLegacyLaunch={showsLegacyLaunch}
+                  canManageLegacyLaunch={canManageLegacyLaunch}
+                />
               </div>
             ) : (
               <Table containerClassName="min-h-0 flex-1 overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 in-data-[contrast=high]:bg-background">
                   <TableRow>
-                    <SortableTableHead label="Protocolo" column="protocolo" list={list} />
-                    <SortableTableHead label="Data" column="data" list={list} />
-                    <SortableTableHead label="Contato" column="contato" list={list} />
-                    <SortableTableHead label="Órgão" column="orgao" list={list} />
-                    {filter.isAdmin && (
-                      <SortableTableHead label="Setor" column="setor" list={list} />
-                    )}
-                    <SortableTableHead label="Responsável" column="responsavel" list={list} />
-                    <SortableTableHead label="Assunto" column="assunto" list={list} />
-                    <TableHead>Módulos</TableHead>
-                    <SortableTableHead label="Situação" column="situacao" list={list} />
-                    {showsLegacyLaunch && <TableHead>Status no legado</TableHead>}
+                    {columns.map((column) => {
+                      const sortable = isSortable(column)
+                      const active = isFilterActive(column, filter.values)
+                      return (
+                        <ColumnFilterMenu
+                          key={column}
+                          label={closedTicketColumnLabels[column]}
+                          columnKey={column}
+                          active={active}
+                          sorted={sortable && list.column === column}
+                          direction={list.direction}
+                          sortable={sortable}
+                          align={column === 'legado' ? 'end' : 'start'}
+                          canClear={active}
+                          initialDraft={() => cloneFilterValues(filter.values)}
+                          onApply={(draft) => filter.applyColumn(column, draft)}
+                          onClear={() => filter.clearFilter(column)}
+                          onSort={(direction) => list.setOrder(column, direction)}
+                          renderContent={(draft, setDraft) => (
+                            <ClosedTicketFilterFields
+                              column={column}
+                              values={draft}
+                              onChange={setDraft}
+                            />
+                          )}
+                        />
+                      )
+                    })}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -759,14 +731,24 @@ export default function AtendimentosPage() {
           {data && (
             <Pagination
               page={data.page}
-              pageSize={data.pageSize}
+              pageSize={list.pageSize ?? data.pageSize}
               total={data.total}
               noun={['chamado', 'chamados']}
               onPage={list.setPage}
+              onPageSize={(size) => list.setPageSize(size)}
             />
           )}
         </Card>
       </div>
+      {panelOpen && (
+        <MobileFilterPanel
+          filter={filter}
+          list={list}
+          isAdmin={filter.isAdmin}
+          showsLegacyLaunch={showsLegacyLaunch}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
     </div>
   )
 }

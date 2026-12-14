@@ -172,8 +172,8 @@ test('supervisor vê e opera os seis estados no computador e no celular', async 
     page.getByRole('table').getByRole('columnheader', { name: 'Status no legado' }),
   ).toBeVisible()
   await expect(
-    page.getByRole('table').getByRole('button', { name: 'Status no legado' }),
-  ).toHaveCount(0)
+    page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true }),
+  ).toBeVisible()
 
   const [notSent, queued, sending, launched, failed, notApplicable] = rows
   await expect(rowOf(page, notSent)).toContainText('Não enviado')
@@ -275,11 +275,17 @@ test('o filtro Status no legado escolhe vários, fica no endereço e recorta a l
   await page.goto('/atendimentos')
   await expect(rowsOf(page)).toHaveCount(rows.length)
 
-  await page.getByRole('button', { name: 'Status no legado: Todos' }).click()
+  const open = () =>
+    page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true }).click()
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+
+  await open()
   await page.getByRole('checkbox', { name: 'Erro' }).click()
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await expect(page).not.toHaveURL(/status-legado/)
+  await apply()
   await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
-  await expect(page.getByRole('button', { name: 'Status no legado: 2 status' })).toBeVisible()
+  await expect(page.getByText('Status no legado: Não enviado, Erro')).toBeVisible()
   await expect(rowsOf(page)).toHaveCount(3)
   await expect(page.getByRole('table')).toContainText('Regina Erro')
   await expect(page.getByRole('table')).toContainText('Rita Não Enviado')
@@ -287,16 +293,16 @@ test('o filtro Status no legado escolhe vários, fica no endereço e recorta a l
 
   await page.reload()
   await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
-  await expect(page.getByRole('button', { name: 'Status no legado: 2 status' })).toBeVisible()
+  await expect(page.getByText('Status no legado: Não enviado, Erro')).toBeVisible()
   await expect(rowsOf(page)).toHaveCount(3)
 
-  await page.getByRole('button', { name: 'Status no legado: 2 status' }).click()
+  await open()
   await expect(page.getByRole('checkbox', { name: 'Erro' })).toBeChecked()
   await expect(page.getByRole('checkbox', { name: 'Não enviado' })).toBeChecked()
   await page.getByRole('checkbox', { name: 'Erro' }).click()
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await apply()
   await expect(page).not.toHaveURL(/status-legado/)
-  await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
   await expect(rowsOf(page)).toHaveCount(rows.length)
 })
 
@@ -327,7 +333,9 @@ test('administrador vê a coluna e as ações', async ({ page, baseURL }) => {
   await expect(
     page.getByRole('table').getByRole('columnheader', { name: 'Status no legado' }),
   ).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
+  await expect(
+    page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true }),
+  ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Colocar na fila' }).first()).toBeVisible()
 })
 
@@ -416,7 +424,9 @@ test('atendente vê a coluna só nos chamados que ele encerrou, com Tentar de no
   await page.goto('/atendimentos')
 
   await expect(page.getByRole('columnheader', { name: 'Status no legado' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Status no legado: Todos' })).toBeVisible()
+  await expect(
+    page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true }),
+  ).toBeVisible()
   const [manual, failed] = rows
   await expect(rowOf(page, manual)).toContainText('Não enviado')
   await rowOf(page, manual).getByRole('button', { name: 'Lançado manualmente' }).click()
