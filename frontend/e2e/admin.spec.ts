@@ -4,6 +4,7 @@ import {
   adminApi,
   json,
   login,
+  openColumnFilter,
   seedSector,
   signIn,
   test,
@@ -793,7 +794,7 @@ test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Lim
 
   await expect(rows).toHaveCount(5)
 
-  await column('Usuário').click()
+  await openColumnFilter(page, 'Usuário')
   await page.getByLabel('Contém', { exact: true }).fill(`apelido ${id}`)
   await apply()
   await expect(page).toHaveURL(/nome=/)
@@ -807,7 +808,7 @@ test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Lim
   await expect(page).not.toHaveURL(/nome=/)
   await expect(rows).toHaveCount(5)
 
-  await column('Usuário').click()
+  await openColumnFilter(page, 'Usuário')
   await page.getByLabel('Contém', { exact: true }).fill(`agenteb.${id}@`)
   await apply()
   await expect(rows).toHaveCount(1)
@@ -815,7 +816,7 @@ test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Lim
   await page.getByRole('button', { name: 'Remover filtro Usuário' }).click()
   await expect(rows).toHaveCount(5)
 
-  await column('Papel').click()
+  await openColumnFilter(page, 'Papel')
   await page.getByRole('checkbox', { name: 'Atendente', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Administrador', exact: true }).click()
   await apply()
@@ -823,7 +824,7 @@ test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Lim
   await expect(rows).toHaveCount(3)
   await expect(page.getByText('Papel: Atendente, Administrador')).toBeVisible()
 
-  await column('Setor').click()
+  await openColumnFilter(page, 'Setor')
   const sectorSearch = page.getByRole('searchbox', { name: 'Buscar valor de Setor' })
   await sectorSearch.fill('beta')
   await expect(page.getByRole('checkbox', { name: sectorA.sector.name, exact: true })).toHaveCount(
@@ -839,7 +840,7 @@ test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Lim
   await expect(rows).toHaveCount(2)
   await expect(page.getByText(`Setor: ${sectorA.sector.name}, Todos`)).toBeVisible()
 
-  await column('Situação').click()
+  await openColumnFilter(page, 'Situação')
   await page.getByRole('checkbox', { name: 'Inativo', exact: true }).click()
   await apply()
   await expect(rows).toHaveCount(0)
@@ -847,7 +848,7 @@ test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Lim
   await expect(page.getByText('Situação: Inativo')).toBeVisible()
   await page.getByRole('button', { name: 'Remover filtro Situação' }).click()
   await expect(rows).toHaveCount(2)
-  await column('Situação').click()
+  await openColumnFilter(page, 'Situação')
   await page.getByRole('checkbox', { name: 'Inativo', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Ativo', exact: true }).click()
   await apply()
@@ -858,18 +859,18 @@ test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Lim
   await expect(page).not.toHaveURL(/papel=/)
   await expect(rows).toHaveCount(3)
 
-  await column('Setor').click()
+  await openColumnFilter(page, 'Setor')
   await page.getByRole('button', { name: 'Limpar', exact: true }).click()
   await expect(page).not.toHaveURL(/setor=/)
   await expect(page).toHaveURL(/situacao=/)
   await expect(rows).toHaveCount(5)
 
-  await column('Situação').click()
+  await openColumnFilter(page, 'Situação')
   await page.getByRole('button', { name: 'Limpar', exact: true }).click()
   await expect(page).not.toHaveURL(/situacao=/)
   await expect(rows).toHaveCount(5)
 
-  await column('Usuário').click()
+  await openColumnFilter(page, 'Usuário')
   await page.getByLabel('Contém', { exact: true }).fill('admin')
   await apply()
   await expect(rows).toHaveCount(1)
