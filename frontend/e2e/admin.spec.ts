@@ -963,6 +963,217 @@ test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Usu�
   await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
 })
 
+test('Módulos filtram por nome e situação, ordenam e limpam os filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const createModule = async (name: string) => {
+    const created = await json<{ id: number }>(
+      await api.post(`/api/sectors/${sector.id}/modules`, { data: { name } }),
+    )
+    return { ...created, name }
+  }
+  const contabilidade = await createModule(`Módulo ${id} Contabilidade`)
+  const folha = await createModule(`Módulo ${id} Folha de pagamento`)
+  const tributos = await createModule(`Módulo ${id} Tributos`)
+  for (const inactive of [folha, tributos]) {
+    const updated = await api.put(`/api/sectors/${sector.id}/modules/${inactive.id}`, {
+      data: { name: inactive.name, active: false },
+    })
+    expect(updated.ok()).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, admin.email, admin.password)
+  const moduleRequests: string[] = []
+  page.on('request', (request) => {
+    if (
+      request.method() === 'GET' &&
+      /\/api\/sectors\/\d+\/modules$/.test(new URL(request.url()).pathname)
+    ) {
+      moduleRequests.push(request.url())
+    }
+  })
+  await page.goto('/modulos')
+  await chooseOption(page, 'Setor', sector.name)
+  const rows = page.getByRole('row').filter({ hasText: `Módulo ${id}` })
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  const sortBy = async (name: string, direction: 'Crescente' | 'Decrescente') => {
+    await page.getByRole('table').getByRole('button', { name, exact: true }).click()
+    await page.getByRole('radio', { name: direction, exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('radio', { name: direction, exact: true })).toHaveCount(0)
+  }
+
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first()).toContainText(contabilidade.name)
+  await expect(page.getByRole('button', { name: 'Limpar filtros' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toHaveCount(0)
+  await expect(page.getByRole('table').getByRole('button', { name: 'Ações' })).toHaveCount(0)
+  const initialRequests = moduleRequests.length
+
+  await openColumnFilter(page, 'Módulo')
+  await page.getByLabel('Contém', { exact: true }).fill('MODULO')
+  await apply()
+  await expect(page).toHaveURL(/nome=MODULO/)
+  await expect(rows).toHaveCount(3)
+  await expect(column('Módulo')).toHaveAttribute('data-filtered', 'true')
+  await expect(column('Módulo')).toHaveClass(/bg-accent-soft/)
+  await expect(page.getByText('Módulo: MODULO')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Módulo' }).click()
+  await expect(page).not.toHaveURL(/nome=/)
+  await expect(rows).toHaveCount(3)
+
+  await openColumnFilter(page, 'Módulo')
+  await page.getByLabel('Contém', { exact: true }).fill('contab')
+  await apply()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(contabilidade.name)
+  await expect(page.getByText('Módulo: contab')).toBeVisible()
+
+  await openColumnFilter(page, 'Situação')
+  await expect(page.getByRole('checkbox', { name: 'Ativo', exact: true })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Inativo', exact: true })).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Inativo', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/situacao=inactive/)
+  await expect(page).toHaveURL(/nome=contab/)
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByText('Nenhum módulo encontrado.')).toBeVisible()
+  await expect(column('Módulo')).toBeVisible()
+  await expect(page.getByText('Situação: Inativo')).toBeVisible()
+  await expect(page.getByText('Módulo: contab')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Situação' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(contabilidade.name)
+
+  await openColumnFilter(page, 'Situação')
+  await page.getByRole('checkbox', { name: 'Ativo', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Inativo', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/situacao=active%2Cinactive/)
+  await expect(page.getByText('Situação: Ativo, Inativo')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Módulo' }).click()
+  await expect(rows).toHaveCount(3)
+
+  await openColumnFilter(page, 'Situação')
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/situacao=/)
+  await expect(rows).toHaveCount(3)
+
+  await openColumnFilter(page, 'Módulo')
+  await page.getByLabel('Contém', { exact: true }).fill('folha')
+  await apply()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(folha.name)
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/nome=|situacao=|busca=/)
+  await expect(rows).toHaveCount(3)
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+  await expect(column('Módulo')).toHaveAttribute('data-filtered', 'false')
+
+  await expect(page.getByRole('columnheader', { name: 'Módulo' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  )
+  await sortBy('Módulo', 'Decrescente')
+  await expect(page).toHaveURL(/direcao=desc/)
+  await expect(rows.first()).toContainText(tributos.name)
+  await expect(page.getByRole('columnheader', { name: 'Módulo' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  )
+
+  await sortBy('Situação', 'Crescente')
+  await expect(page).toHaveURL(/ordem=situacao/)
+  await expect(rows.first()).toContainText(contabilidade.name)
+  await expect(rows.last()).toContainText(tributos.name)
+
+  await sortBy('Situação', 'Decrescente')
+  await expect(page).toHaveURL(/ordem=situacao/)
+  await expect(page).toHaveURL(/direcao=desc/)
+  await expect(rows.first()).toContainText(folha.name)
+  await expect(rows.last()).toContainText(contabilidade.name)
+  expect(moduleRequests.length).toBe(initialRequests)
+})
+
+test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Módulos', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const createModule = async (name: string, active = true) => {
+    const created = await json<{ id: number }>(
+      await api.post(`/api/sectors/${sector.id}/modules`, { data: { name } }),
+    )
+    if (!active) {
+      const updated = await api.put(`/api/sectors/${sector.id}/modules/${created.id}`, {
+        data: { name, active: false },
+      })
+      expect(updated.ok()).toBeTruthy()
+    }
+    return { ...created, name }
+  }
+  const alfa = await createModule(`Módulo móvel ${id} Alfa`)
+  const beta = await createModule(`Módulo móvel ${id} Beta`, false)
+  await api.dispose()
+
+  await signIn(page, admin.email, admin.password)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/modulos')
+  await chooseOption(page, 'Setor', sector.name)
+  const rows = page.getByRole('row').filter({ hasText: `Módulo móvel ${id}` })
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Nenhum filtro ativo')).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Situação', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Ordem crescente' }).click()
+  await dialog.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/ordem=situacao/)
+  await expect(page).toHaveURL(/direcao=desc/)
+  await expect(rows.first()).toContainText(beta.name)
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await panel.getByRole('button', { name: 'Módulo', exact: true }).click()
+  await panel.getByLabel('Contém', { exact: true }).fill('alfa')
+  await panel.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(page).toHaveURL(/nome=alfa/)
+  await expect(page).toHaveURL(/ordem=situacao/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(alfa.name)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName(
+    'Filtros, 1 ativo',
+  )
+  await expect(page.getByText('Módulo: alfa')).toBeVisible()
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const reopened = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(reopened.getByText('1 ativo')).toBeVisible()
+  await reopened.getByRole('button', { name: 'Limpar filtros' }).click()
+  await reopened.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(reopened).toHaveCount(0)
+  await expect(page).not.toHaveURL(/nome=/)
+  await expect(page).toHaveURL(/ordem=situacao/)
+  await expect(rows).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
+})
+
 test('administrador grava, troca e limpa o Usuário no legado', async ({ page, baseURL }) => {
   const { id } = unique()
   const { sector } = await seedSector(baseURL!)

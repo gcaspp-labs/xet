@@ -2,8 +2,15 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/lib/api'
 import type { Role, User } from '@/lib/auth'
 import { commaValues } from '@/lib/filter-helpers'
-import { roleLabels } from '@/lib/format'
-import { type Page, type PageRequest, pageParams, positiveId, useQueryState } from '@/lib/paging'
+import { normalizeSearch, roleLabels } from '@/lib/format'
+import {
+  type Page,
+  type PageRequest,
+  pageParams,
+  positiveId,
+  type SortDirection,
+  useQueryState,
+} from '@/lib/paging'
 
 export type Sector = {
   id: number
@@ -370,6 +377,150 @@ export function useSaveModule(sectorId: number) {
       return saved
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: modulesKey(sectorId) }),
+  })
+}
+
+export type ModuleSort = 'name' | 'status'
+export type ModuleColumnKey = 'modulo' | 'situacao'
+
+export const moduleColumns: Record<string, ModuleSort> = {
+  modulo: 'name',
+  situacao: 'status',
+}
+export const defaultModuleColumn = 'modulo'
+
+export const moduleColumnLabels: Record<ModuleColumnKey, string> = {
+  modulo: 'Módulo',
+  situacao: 'Situação',
+}
+
+export const sortableModuleColumns: ModuleColumnKey[] = ['modulo', 'situacao']
+
+export type ModuleStatus = 'active' | 'inactive'
+export const moduleStatusLabels: Record<ModuleStatus, string> = {
+  active: 'Ativo',
+  inactive: 'Inativo',
+}
+export const moduleStatuses: ModuleStatus[] = ['active', 'inactive']
+
+export type ModuleFilterValues = {
+  name: string
+  statuses: ModuleStatus[]
+}
+
+export function emptyModuleFilterValues(): ModuleFilterValues {
+  return { name: '', statuses: [] }
+}
+
+export function cloneModuleFilterValues(values: ModuleFilterValues): ModuleFilterValues {
+  return { ...values, statuses: [...values.statuses] }
+}
+
+const moduleFilterColumns: Record<
+  ModuleColumnKey,
+  {
+    isActive: (values: ModuleFilterValues) => boolean
+    clear: (values: ModuleFilterValues) => ModuleFilterValues
+    text: (values: ModuleFilterValues) => string
+  }
+> = {
+  modulo: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  situacao: {
+    isActive: (values) => values.statuses.length > 0,
+    clear: (values) => ({ ...values, statuses: [] }),
+    text: (values) => values.statuses.map((status) => moduleStatusLabels[status]).join(', '),
+  },
+}
+
+export function isModuleFilterActive(column: ModuleColumnKey, values: ModuleFilterValues) {
+  return moduleFilterColumns[column].isActive(values)
+}
+
+export function moduleFilterTagText(column: ModuleColumnKey, values: ModuleFilterValues) {
+  return moduleFilterColumns[column].text(values)
+}
+
+function moduleValuesFromUrl(params: URLSearchParams): ModuleFilterValues {
+  const requestedStatuses = commaValues(params, 'situacao')
+  return {
+    name: params.get('nome') ?? '',
+    statuses: moduleStatuses.filter((status) => requestedStatuses.includes(status)),
+  }
+}
+
+export function useModulesFilter() {
+  const { params, update } = useQueryState()
+  const values = moduleValuesFromUrl(params)
+  const query = params.get('busca') ?? ''
+  const writeFilters = (
+    next: ModuleFilterValues,
+    replace = false,
+    extra: Record<string, string | null> = {},
+  ) => {
+    update(
+      {
+        nome: next.name.trim() || null,
+        situacao: next.statuses.length > 0 ? next.statuses.join(',') : null,
+        ...extra,
+      },
+      replace,
+    )
+  }
+  return {
+    values,
+    query,
+    setQuery: (value: string) => update({ busca: value === '' ? null : value }, true),
+    applyValues: (next: ModuleFilterValues, extra?: Record<string, string | null>) =>
+      writeFilters(next, false, extra),
+    applyColumn: (_column: ModuleColumnKey, next: ModuleFilterValues) => writeFilters(next),
+    clearFilter: (column: ModuleColumnKey) =>
+      writeFilters(moduleFilterColumns[column].clear(values)),
+    clearAll: () =>
+      update({
+        busca: null,
+        nome: null,
+        situacao: null,
+      }),
+  }
+}
+
+export type ModulesFilter = ReturnType<typeof useModulesFilter>
+
+export function filterAndSortModules(
+  modules: Module[],
+  query: string,
+  filter: ModuleFilterValues,
+  sort: ModuleSort,
+  direction: SortDirection,
+): Module[] {
+  const name = normalizeSearch(filter.name.trim())
+  const search = normalizeSearch(query.trim())
+  const filtered = modules.filter((module) => {
+    if (name !== '' && !normalizeSearch(module.name).includes(name)) {
+      return false
+    }
+    if (filter.statuses.length > 0) {
+      const status: ModuleStatus = module.active ? 'active' : 'inactive'
+      if (!filter.statuses.includes(status)) {
+        return false
+      }
+    }
+    if (search !== '' && !normalizeSearch(module.name).includes(search)) {
+      return false
+    }
+    return true
+  })
+  const sign = direction === 'desc' ? -1 : 1
+  const compareText = (a: string, b: string) =>
+    normalizeSearch(a).localeCompare(normalizeSearch(b), 'pt-BR')
+  return [...filtered].sort((a, b) => {
+    const result =
+      sort === 'name' ? compareText(a.name, b.name) : Number(!a.active) - Number(!b.active)
+    return result !== 0 ? result * sign : compareText(a.name, b.name)
   })
 }
 

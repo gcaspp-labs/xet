@@ -1,10 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Boxes, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
+import { ModuleFilterFields } from '@/components/ModuleFilterFields'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -34,14 +41,28 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useIsMobile } from '@/hooks/use-mobile'
 import {
+  cloneModuleFilterValues,
+  defaultModuleColumn,
+  emptyModuleFilterValues,
+  filterAndSortModules,
+  isModuleFilterActive,
   type Module,
   ModuleLegacySaveError,
+  type ModuleColumnKey,
+  moduleColumnLabels,
+  moduleColumns,
+  type ModuleFilterValues,
+  moduleFilterTagText,
+  sortableModuleColumns,
   useModules,
+  useModulesFilter,
   useSaveModule,
   useSectors,
 } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
+import { usePagedList } from '@/lib/paging'
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Informe o nome do módulo.'),
@@ -201,11 +222,37 @@ export default function ModulesPage() {
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
   const sector = sectors.find((s) => s.id === sectorId)
+  const filter = useModulesFilter()
+  const deferredQuery = useDeferredValue(filter.query)
+  const list = usePagedList(moduleColumns, defaultModuleColumn, 'asc')
   const { data: modules, isPending } = useModules(sectorId)
+  const visible = modules
+    ? filterAndSortModules(modules, deferredQuery, filter.values, list.request.sort, list.direction)
+    : undefined
+  const isMobile = useIsMobile()
+  const [panelOpen, setPanelOpen] = useState(false)
   const [editing, setEditing] = useState<Module | null>(null)
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
   const sectorItems = sectors.map((s) => ({ value: s.id.toString(), label: s.name }))
+  const columns = sortableModuleColumns
+  const hasAnyFilter =
+    columns.some((column) => isModuleFilterActive(column, filter.values)) ||
+    filter.query.trim() !== ''
+  const filterConfig: ColumnFilterConfig<ModuleColumnKey, ModuleFilterValues, undefined> = {
+    columns,
+    sortableColumns: columns,
+    labels: moduleColumnLabels,
+    isActive: isModuleFilterActive,
+    tagText: (column, values) => moduleFilterTagText(column, values),
+    useLookups: () => undefined,
+    empty: emptyModuleFilterValues,
+    clone: cloneModuleFilterValues,
+    defaultSort: { column: defaultModuleColumn, direction: 'asc' },
+    renderFields: (column, values, onChange) => (
+      <ModuleFilterFields column={column} values={values} onChange={onChange} />
+    ),
+  }
 
   const openSheet = (module: Module | null) => {
     setEditing(module)
@@ -249,45 +296,95 @@ export default function ModulesPage() {
             </Select>
           </Field>
         )}
-        <Card>
+        {sectorId !== undefined && (
+          <ColumnFilterToolbar
+            config={filterConfig}
+            values={filter.values}
+            query={filter.query}
+            onQueryChange={filter.setQuery}
+            searchLabel="Buscar módulos"
+            searchPlaceholder="Nome do módulo"
+            isMobile={isMobile}
+            onOpenPanel={() => setPanelOpen(true)}
+            onClearFilter={filter.clearFilter}
+            onClearAll={filter.clearAll}
+          />
+        )}
+        <Card className="gap-0 py-0">
           {modules && modules.length > 0 ? (
-            <Table className="table-fixed">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Módulo</TableHead>
-                  <TableHead className="w-28">Situação</TableHead>
-                  <TableHead className="w-20">
-                    <span className="sr-only">Ações</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {modules.map((module) => (
-                  <TableRow key={module.id}>
-                    <TableCell className="whitespace-normal">
-                      <p className="body-strong">{module.name}</p>
-
-                      <ModuleLegacyLine module={module} />
-                    </TableCell>
-                    <TableCell>
-                      <Badge tone={module.active ? 'success' : 'neutral'}>
-                        {module.active ? 'Ativo' : 'Inativo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Editar ${module.name}`}
-                        onClick={() => openSheet(module)}
-                      >
-                        Editar
-                      </Button>
-                    </TableCell>
+            <>
+              <Table className="table-fixed">
+                <TableHeader>
+                  <TableRow>
+                    {columns.map((column) => {
+                      const active = isModuleFilterActive(column, filter.values)
+                      return (
+                        <ColumnFilterMenu
+                          key={column}
+                          label={moduleColumnLabels[column]}
+                          columnKey={column}
+                          active={active}
+                          sorted={list.column === column}
+                          direction={list.direction}
+                          canClear={active}
+                          className={column === 'situacao' ? 'w-28' : undefined}
+                          initialDraft={() => cloneModuleFilterValues(filter.values)}
+                          onApply={(draft) => filter.applyColumn(column, draft)}
+                          onClear={() => filter.clearFilter(column)}
+                          onSort={(direction) => list.setOrder(column, direction)}
+                          renderContent={(draft, setDraft) => (
+                            <ModuleFilterFields
+                              column={column}
+                              values={draft}
+                              onChange={setDraft}
+                            />
+                          )}
+                        />
+                      )
+                    })}
+                    <TableHead className="w-20">
+                      <span className="sr-only">Ações</span>
+                    </TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                {visible && visible.length > 0 && (
+                  <TableBody>
+                    {visible.map((module) => (
+                      <TableRow key={module.id}>
+                        <TableCell className="whitespace-normal">
+                          <p className="body-strong">{module.name}</p>
+
+                          <ModuleLegacyLine module={module} />
+                        </TableCell>
+                        <TableCell>
+                          <Badge tone={module.active ? 'success' : 'neutral'}>
+                            {module.active ? 'Ativo' : 'Inativo'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Editar ${module.name}`}
+                            onClick={() => openSheet(module)}
+                          >
+                            Editar
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                )}
+              </Table>
+              {visible && visible.length === 0 && (
+                <Empty>
+                  <EmptyMedia>
+                    <Boxes strokeWidth={1.7} aria-hidden />
+                  </EmptyMedia>
+                  <EmptyDescription>Nenhum módulo encontrado.</EmptyDescription>
+                </Empty>
+              )}
+            </>
           ) : (
             (sectorId === undefined || !isPending) && (
               <Empty>
@@ -297,7 +394,9 @@ export default function ModulesPage() {
                 <EmptyDescription>
                   {sectorId === undefined
                     ? 'Cadastre um setor para gerenciar módulos.'
-                    : 'Nenhum módulo cadastrado.'}
+                    : hasAnyFilter
+                      ? 'Nenhum módulo encontrado.'
+                      : 'Nenhum módulo cadastrado.'}
                 </EmptyDescription>
               </Empty>
             )
@@ -311,6 +410,15 @@ export default function ModulesPage() {
           module={editing}
           open={open}
           onOpenChange={setOpen}
+        />
+      )}
+      {panelOpen && (
+        <MobileColumnFilterPanel
+          config={filterConfig}
+          values={filter.values}
+          list={list}
+          onApply={filter.applyValues}
+          onClose={() => setPanelOpen(false)}
         />
       )}
     </>
