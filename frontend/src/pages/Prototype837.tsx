@@ -1,18 +1,15 @@
 // PROTÓTIPO #837 — descartável, não vai para a main.
-// Três versões da lista de Atendimentos com filtro e ordenação no cabeçalho de cada coluna
-// (spec #835), switcháveis por ?variant=A|B|C:
-//   A — um menu por coluna: filtro em cima, ordenação embaixo, Aplicar no rodapé.
-//   B — um menu por coluna em duas abas: Filtrar e Ordenar.
-//   C — o nome da coluna ordena (como hoje) e o funil abre só o filtro.
-// Em todas: funil destacado na coluna filtrada, etiquetas com ✕ e "Limpar filtros" acima da
-// tabela, 10/20/50/100 por página no rodapé começando em 10, e no celular um botão "Filtros"
-// com a contagem abrindo o painel com as mesmas colunas.
-//   ?prototype=837&variant=A|B|C&tema=claro|escuro&perfil=admin|atendente&captura=1
+// A lista de Atendimentos com filtro e ordenação no cabeçalho de cada coluna (spec #835),
+// na versão A aprovada por Laboratório em 14/12/2026: um menu por coluna, filtro em cima,
+// ordenação embaixo e Limpar/Aplicar no rodapé.
+// Funil destacado na coluna filtrada, etiquetas com ✕ e "Limpar filtros" acima da tabela,
+// 10/20/50/100 por página no rodapé começando em 10, e no celular um botão "Filtros" com a
+// contagem abrindo o painel com as mesmas colunas.
+//   ?prototype=837&tema=claro|escuro&perfil=admin|atendente&captura=1
 // Dados fictícios (o repositório é público).
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpDown,
   Bell,
   BookUser,
   Boxes,
@@ -68,13 +65,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 
 // --- parâmetros -------------------------------------------------------------
 
-type Variante = 'A' | 'B' | 'C'
 type Tema = 'claro' | 'escuro'
 type Perfil = 'admin' | 'atendente'
 
@@ -82,7 +77,6 @@ const params = new URLSearchParams(window.location.search)
 const captura = params.get('captura') === '1'
 const tema = (params.get('tema') ?? 'claro') as Tema
 const perfil = (params.get('perfil') ?? 'admin') as Perfil
-const varianteInicial = (params.get('variant') ?? 'A') as Variante
 
 if (typeof document !== 'undefined') {
   document.documentElement.dataset.theme = tema
@@ -709,17 +703,15 @@ function Ordenacao({
   coluna,
   ordem,
   onOrdenar,
-  variante,
 }: {
   coluna: Coluna
   ordem: { coluna: Chave; direcao: 'asc' | 'desc' }
   onOrdenar: (direcao: 'asc' | 'desc') => void
-  variante: Variante
 }) {
   const ativa = ordem.coluna === coluna.chave
   return (
     <div className="flex flex-col gap-1">
-      {variante === 'A' && <p className="overline mb-1 text-ink-faint">Ordenar</p>}
+      <p className="overline mb-1 text-ink-faint">Ordenar</p>
       {(['asc', 'desc'] as const).map((direcao) => {
         const marcada = ativa && ordem.direcao === direcao
         const Icone = direcao === 'asc' ? ArrowUp : ArrowDown
@@ -759,7 +751,6 @@ type MenuProps = {
   coluna: Coluna
   filtros: Filtros
   ordem: { coluna: Chave; direcao: 'asc' | 'desc' }
-  variante: Variante
   perfil: Perfil
   onAplicar: (mudanca: Partial<Filtros>) => void
   onLimpar: (chave: Chave) => void
@@ -772,7 +763,6 @@ function MenuColuna({
   coluna,
   filtros,
   ordem,
-  variante,
   perfil,
   onAplicar,
   onLimpar,
@@ -785,7 +775,6 @@ function MenuColuna({
   const [direcao, setDirecao] = useState<'asc' | 'desc'>(
     ordem.coluna === coluna.chave ? ordem.direcao : 'asc',
   )
-  const [aba, setAba] = useState<'filtrar' | 'ordenar'>('filtrar')
   const travado = coluna.chave === 'responsavel' && perfil !== 'admin'
   const valores = useMemo(
     () => (travado ? [eu] : valoresDaColuna(coluna.chave)),
@@ -797,7 +786,6 @@ function MenuColuna({
     if (mudou) {
       setRascunho(rascunhoDe(filtros, coluna.chave))
       setDirecao(ordem.coluna === coluna.chave ? ordem.direcao : 'asc')
-      setAba('filtrar')
     }
   }
 
@@ -857,54 +845,20 @@ function MenuColuna({
         align={alinhamento}
         className="w-[calc(300px*var(--text-scale))] gap-0 p-0"
       >
-        {variante === 'B' ? (
-          <Tabs
-            value={aba}
-            onValueChange={(valor) => setAba(valor as 'filtrar' | 'ordenar')}
-            className="gap-0"
-          >
-            <div className="border-b border-line-soft px-3 pt-2.5 pb-0">
-              <PopoverTitle className="mb-1 px-1">{coluna.rotulo}</PopoverTitle>
-              <TabsList>
-                <TabsTrigger value="filtrar">Filtrar</TabsTrigger>
-                {coluna.ordenavel && <TabsTrigger value="ordenar">Ordenar</TabsTrigger>}
-              </TabsList>
-            </div>
-            <TabsContent value="filtrar" className="flex min-h-0 flex-col">
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{conteudo}</div>
-              {rodape}
-            </TabsContent>
-            <TabsContent value="ordenar" className="flex min-h-0 flex-col">
-              <div className="flex-1 px-4 py-3">
-                <Ordenacao
-                  coluna={coluna}
-                  ordem={ordem}
-                  variante={variante}
-                  onOrdenar={(valor) => setDirecao(valor)}
-                />
-              </div>
-              {rodape}
-            </TabsContent>
-          </Tabs>
-        ) : (
-          <>
-            <div className="shrink-0 border-b border-line-soft px-4 pt-3 pb-2">
-              <PopoverTitle>{coluna.rotulo}</PopoverTitle>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{conteudo}</div>
-            {variante === 'A' && coluna.ordenavel && (
-              <div className="shrink-0 border-t border-line-soft px-4 py-2">
-                <Ordenacao
-                  coluna={coluna}
-                  ordem={ordem}
-                  variante={variante}
-                  onOrdenar={(valor) => setDirecao(valor)}
-                />
-              </div>
-            )}
-            {rodape}
-          </>
+        <div className="shrink-0 border-b border-line-soft px-4 pt-3 pb-2">
+          <PopoverTitle>{coluna.rotulo}</PopoverTitle>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{conteudo}</div>
+        {coluna.ordenavel && (
+          <div className="shrink-0 border-t border-line-soft px-4 py-2">
+            <Ordenacao
+              coluna={coluna}
+              ordem={ordem}
+              onOrdenar={(valor) => setDirecao(valor)}
+            />
+          </div>
         )}
+        {rodape}
       </PopoverContent>
     </Popover>
   )
@@ -923,7 +877,6 @@ function CabecalhoColuna({
   coluna,
   filtros,
   ordem,
-  variante,
   perfil,
   onAplicar,
   onLimpar,
@@ -931,7 +884,7 @@ function CabecalhoColuna({
 }: Omit<MenuProps, 'trigger' | 'alinhamento'>) {
   const ordenada = ordem.coluna === coluna.chave
   const ativa = !rascunhoVazio(coluna.chave, filtros)
-  const IconeOrdem = !ordenada ? ArrowUpDown : ordem.direcao === 'asc' ? ArrowUp : ArrowDown
+  const IconeOrdem = ordem.direcao === 'asc' ? ArrowUp : ArrowDown
   const alinhamento = coluna.chave === 'legado' ? 'end' : 'start'
 
   const celula = (conteudo: ReactNode) => (
@@ -955,67 +908,11 @@ function CabecalhoColuna({
     />
   )
 
-  if (variante === 'C') {
-    return celula(
-      <span className="inline-flex items-center gap-0.5">
-        {coluna.ordenavel ? (
-          <button
-            type="button"
-            data-proto={`ordenar-${coluna.chave}`}
-            onClick={() =>
-              onOrdenar(coluna.chave, ordenada && ordem.direcao === 'asc' ? 'desc' : 'asc')
-            }
-            className={cn(estiloPilula, ordenada && 'text-ink')}
-          >
-            {coluna.rotulo}
-            {ordenada && (
-              <IconeOrdem
-                strokeWidth={1.7}
-                aria-hidden
-                className="size-[13px] text-accent-strong"
-              />
-            )}
-          </button>
-        ) : (
-          <span className="table-head inline-flex items-center px-2 py-1 text-ink-soft">
-            {coluna.rotulo}
-          </span>
-        )}
-        <MenuColuna
-          coluna={coluna}
-          filtros={filtros}
-          ordem={ordem}
-          variante={variante}
-          perfil={perfil}
-          onAplicar={onAplicar}
-          onLimpar={onLimpar}
-          onOrdenar={onOrdenar}
-          alinhamento={alinhamento}
-          trigger={
-            <button
-              type="button"
-              data-proto={`menu-${coluna.chave}`}
-              aria-label={`Filtrar ${coluna.rotulo}`}
-              title={`Filtrar ${coluna.rotulo}`}
-              className={cn(
-                'flex size-6 items-center justify-center rounded-(--radius-6) outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
-                ativa && 'bg-accent-soft hover:bg-accent-soft',
-              )}
-            >
-              {funil(ativa)}
-            </button>
-          }
-        />
-      </span>,
-    )
-  }
-
   return celula(
     <MenuColuna
       coluna={coluna}
       filtros={filtros}
       ordem={ordem}
-      variante={variante}
       perfil={perfil}
       onAplicar={onAplicar}
       onLimpar={onLimpar}
@@ -1025,14 +922,7 @@ function CabecalhoColuna({
         <button type="button" data-proto={`menu-${coluna.chave}`} className={estiloPilula}>
           {coluna.rotulo}
           {coluna.ordenavel && ordenada && (
-            <IconeOrdem
-              strokeWidth={1.7}
-              aria-hidden
-              className={cn(
-                'size-[13px]',
-                ordenada ? 'text-accent-strong' : 'text-ink-faint',
-              )}
-            />
+            <IconeOrdem strokeWidth={1.7} aria-hidden className="size-[13px] text-accent-strong" />
           )}
           {funil(ativa)}
         </button>
@@ -1471,70 +1361,9 @@ function PainelFiltros({
   )
 }
 
-// --- seletor de versões -----------------------------------------------------
-
-const versoes: { valor: Variante; rotulo: string }[] = [
-  { valor: 'A', rotulo: 'A (um menu: filtro e ordenação)' },
-  { valor: 'B', rotulo: 'B (menu com abas)' },
-  { valor: 'C', rotulo: 'C (nome ordena, funil filtra)' },
-]
-
-function Seletor({ variante, onTrocar }: { variante: Variante; onTrocar: (v: Variante) => void }) {
-  useEffect(() => {
-    const aoTeclar = (event: KeyboardEvent) => {
-      const alvo = event.target as HTMLElement
-      if (alvo.closest('input, textarea, [contenteditable="true"]')) return
-      if (event.key === 'ArrowLeft') {
-        const i = versoes.findIndex((item) => item.valor === variante)
-        onTrocar(versoes[(i + versoes.length - 1) % versoes.length].valor)
-      }
-      if (event.key === 'ArrowRight') {
-        const i = versoes.findIndex((item) => item.valor === variante)
-        onTrocar(versoes[(i + 1) % versoes.length].valor)
-      }
-    }
-    window.addEventListener('keydown', aoTeclar)
-    return () => window.removeEventListener('keydown', aoTeclar)
-  }, [variante, onTrocar])
-
-  if (captura) return null
-
-  return (
-    <div className="fixed bottom-4 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-2 rounded-(--radius-pill) border border-line bg-card py-1 pr-3 pl-1 shadow-(--shadow)">
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Versão anterior"
-        onClick={() => {
-          const i = versoes.findIndex((item) => item.valor === variante)
-          onTrocar(versoes[(i + versoes.length - 1) % versoes.length].valor)
-        }}
-      >
-        <ChevronLeft strokeWidth={1.7} aria-hidden />
-      </Button>
-      <span className="caption whitespace-nowrap">
-        Versão <span className="body-strong">{variante}</span> ·{' '}
-        {versoes.find((item) => item.valor === variante)?.rotulo.slice(3)}
-      </span>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Próxima versão"
-        onClick={() => {
-          const i = versoes.findIndex((item) => item.valor === variante)
-          onTrocar(versoes[(i + 1) % versoes.length].valor)
-        }}
-      >
-        <ChevronRight strokeWidth={1.7} aria-hidden />
-      </Button>
-    </div>
-  )
-}
-
 // --- tela -------------------------------------------------------------------
 
 export default function Prototype837() {
-  const [variante, setVariante] = useState<Variante>(varianteInicial)
   const [filtros, setFiltros] = useState<Filtros>(filtrosVazios)
   const [busca, setBusca] = useState('')
   const [ordem, setOrdem] = useState<{ coluna: Chave; direcao: 'asc' | 'desc' }>({
@@ -1545,12 +1374,6 @@ export default function Prototype837() {
   const [tamanho, setTamanho] = useState(10)
   const [painel, setPainel] = useState(false)
   const isMobile = useIsMobile()
-
-  useEffect(() => {
-    const url = new URL(window.location.href)
-    url.searchParams.set('variant', variante)
-    window.history.replaceState(null, '', url)
-  }, [variante])
 
   const filtrados = useMemo(() => {
     const lista = atendimentos.filter((atendimento) =>
@@ -1692,7 +1515,6 @@ export default function Prototype837() {
                       coluna={coluna}
                       filtros={filtros}
                       ordem={ordem}
-                      variante={variante}
                       perfil={perfil}
                       onAplicar={aplicar}
                       onLimpar={limparColuna}
@@ -1732,7 +1554,6 @@ export default function Prototype837() {
           setPagina(1)
         }}
       />
-      <Seletor variante={variante} onTrocar={setVariante} />
     </Shell>
   )
 }
