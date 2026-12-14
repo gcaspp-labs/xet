@@ -3,6 +3,7 @@ import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { HistoryMatch } from '@/lib/conversation'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
+import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
 import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
 
@@ -185,32 +186,97 @@ export function cloneFilterValues(values: ClosedTicketFilterValues): ClosedTicke
   }
 }
 
+export type ClosedTicketFilterLookups = {
+  sectors: { id: number; name: string }[]
+  assignees: { id: number; name: string }[]
+  organizationNames: Record<number, string>
+}
+
+const fallbackName = (list: { id: number; name: string }[], id: number) =>
+  list.find((item) => item.id === id)?.name ?? `#${id}`
+
+type FilterColumn = {
+  isActive: (values: ClosedTicketFilterValues) => boolean
+  clear: (values: ClosedTicketFilterValues) => ClosedTicketFilterValues
+  text: (values: ClosedTicketFilterValues, lookups: ClosedTicketFilterLookups) => string
+}
+
+const filterColumns: Record<ClosedTicketColumnKey, FilterColumn> = {
+  protocolo: {
+    isActive: (values) => values.protocol.trim() !== '',
+    clear: (values) => ({ ...values, protocol: '' }),
+    text: (values) => values.protocol.trim(),
+  },
+  contato: {
+    isActive: (values) => values.contact.trim() !== '',
+    clear: (values) => ({ ...values, contact: '' }),
+    text: (values) => values.contact.trim(),
+  },
+  data: {
+    isActive: (values) => values.period.choice !== 'all',
+    clear: (values) => ({ ...values, period: { choice: 'all', from: '', to: '' } }),
+    text: (values) => periodSummary(values.period),
+  },
+  orgao: {
+    isActive: (values) => values.organizationIds.length > 0,
+    clear: (values) => ({ ...values, organizationIds: [] }),
+    text: (values, lookups) =>
+      values.organizationIds.map((id) => lookups.organizationNames[id] ?? `#${id}`).join(', '),
+  },
+  setor: {
+    isActive: (values) => values.sectorIds.length > 0,
+    clear: (values) => ({ ...values, sectorIds: [], assigneeIds: [], modules: [] }),
+    text: (values, lookups) =>
+      values.sectorIds.map((id) => fallbackName(lookups.sectors, id)).join(', '),
+  },
+  responsavel: {
+    isActive: (values) => values.assigneeIds.length > 0,
+    clear: (values) => ({ ...values, assigneeIds: [] }),
+    text: (values, lookups) =>
+      values.assigneeIds.map((id) => fallbackName(lookups.assignees, id)).join(', '),
+  },
+  assunto: {
+    isActive: (values) => values.subjects.length > 0,
+    clear: (values) => ({ ...values, subjects: [] }),
+    text: (values) => values.subjects.join(', '),
+  },
+  modulos: {
+    isActive: (values) => values.modules.length > 0,
+    clear: (values) => ({ ...values, modules: [] }),
+    text: (values) => values.modules.join(', '),
+  },
+  situacao: {
+    isActive: (values) => values.situations.length > 0,
+    clear: (values) => ({ ...values, situations: [] }),
+    text: (values) => values.situations.map(situationLabel).join(', '),
+  },
+  legado: {
+    isActive: (values) => values.legacyStatus.length > 0,
+    clear: (values) => ({ ...values, legacyStatus: [] }),
+    text: (values) =>
+      values.legacyStatus.map((state) => legacyLaunchStateMeta[state].label).join(', '),
+  },
+}
+
 export function isFilterActive(
   column: ClosedTicketColumnKey,
   values: ClosedTicketFilterValues,
 ): boolean {
-  switch (column) {
-    case 'protocolo':
-      return values.protocol.trim() !== ''
-    case 'contato':
-      return values.contact.trim() !== ''
-    case 'data':
-      return values.period.choice !== 'all'
-    case 'orgao':
-      return values.organizationIds.length > 0
-    case 'setor':
-      return values.sectorIds.length > 0
-    case 'responsavel':
-      return values.assigneeIds.length > 0
-    case 'assunto':
-      return values.subjects.length > 0
-    case 'modulos':
-      return values.modules.length > 0
-    case 'situacao':
-      return values.situations.length > 0
-    case 'legado':
-      return values.legacyStatus.length > 0
-  }
+  return filterColumns[column].isActive(values)
+}
+
+export function filterTagText(
+  column: ClosedTicketColumnKey,
+  values: ClosedTicketFilterValues,
+  lookups: ClosedTicketFilterLookups,
+) {
+  return filterColumns[column].text(values, lookups)
+}
+
+export function sortableClosedTicketColumns(isAdmin: boolean): ClosedTicketColumnKey[] {
+  return (Object.keys(closedTicketColumns) as ClosedTicketColumnKey[]).filter(
+    (column) => isAdmin || column !== 'setor',
+  )
 }
 
 export function periodSummary(period: PeriodValue) {
@@ -400,44 +466,8 @@ export function useClosedTicketsFilter() {
         ...values,
         period: { ...values.period, choice: 'custom', [name]: value },
       }),
-    clearFilter: (column: ClosedTicketColumnKey) => {
-      const next: ClosedTicketFilterValues = { ...values }
-      switch (column) {
-        case 'protocolo':
-          next.protocol = ''
-          break
-        case 'contato':
-          next.contact = ''
-          break
-        case 'data':
-          next.period = { choice: 'all', from: '', to: '' }
-          break
-        case 'orgao':
-          next.organizationIds = []
-          break
-        case 'setor':
-          next.sectorIds = []
-          next.assigneeIds = []
-          next.modules = []
-          break
-        case 'responsavel':
-          next.assigneeIds = []
-          break
-        case 'assunto':
-          next.subjects = []
-          break
-        case 'modulos':
-          next.modules = []
-          break
-        case 'situacao':
-          next.situations = []
-          break
-        case 'legado':
-          next.legacyStatus = []
-          break
-      }
-      writeFilters(next)
-    },
+    clearFilter: (column: ClosedTicketColumnKey) =>
+      writeFilters(filterColumns[column].clear(values)),
     clearAll: () =>
       update({
         busca: null,

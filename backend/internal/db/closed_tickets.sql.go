@@ -111,7 +111,6 @@ where t.status = 'closed' and t.subject is not null and t.subject <> ''
   and ($2::text is null
       or strpos(lower(unaccent(t.subject)), lower(unaccent($2::text))) > 0)
 order by 1
-limit 10
 `
 
 type ListClosedTicketSubjectsParams struct {

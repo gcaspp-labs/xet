@@ -48,14 +48,15 @@ import {
   type ClosedTicketColumnKey,
   type ClosedTicketFilterValues,
   type ClosedTicketsFilter,
+  type ClosedTicketFilterLookups,
   closedTicketColumnLabels,
   closedTicketColumns,
   cloneFilterValues,
   defaultClosedTicketColumn,
   emptyFilterValues,
+  filterTagText,
   isFilterActive,
-  periodSummary,
-  situationLabel,
+  sortableClosedTicketColumns,
   useClosedTicketFilterOptions,
   useClosedTickets,
   useClosedTicketsFilter,
@@ -332,17 +333,6 @@ function TicketCards({
   )
 }
 
-const sortedColumns: ClosedTicketColumnKey[] = [
-  'protocolo',
-  'data',
-  'contato',
-  'orgao',
-  'setor',
-  'responsavel',
-  'assunto',
-  'situacao',
-]
-
 function visibleColumns(isAdmin: boolean, showsLegacyLaunch: boolean): ClosedTicketColumnKey[] {
   const columns: ClosedTicketColumnKey[] = [
     'protocolo',
@@ -361,50 +351,6 @@ function visibleColumns(isAdmin: boolean, showsLegacyLaunch: boolean): ClosedTic
 
 function isSortable(column: ClosedTicketColumnKey) {
   return Object.hasOwn(closedTicketColumns, column)
-}
-
-type TagLookups = {
-  sectors: { id: number; name: string }[]
-  assignees: { id: number; name: string }[]
-  organizationNames: Record<number, string>
-}
-
-function filterValueText(
-  column: ClosedTicketColumnKey,
-  values: ClosedTicketFilterValues,
-  lookups: TagLookups,
-) {
-  switch (column) {
-    case 'protocolo':
-      return values.protocol.trim()
-    case 'contato':
-      return values.contact.trim()
-    case 'data':
-      return periodSummary(values.period)
-    case 'orgao':
-      return values.organizationIds
-        .map((id) => lookups.organizationNames[id])
-        .filter(Boolean)
-        .join(', ')
-    case 'setor':
-      return values.sectorIds
-        .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name)
-        .filter(Boolean)
-        .join(', ')
-    case 'responsavel':
-      return values.assigneeIds
-        .map((id) => lookups.assignees.find((person) => person.id === id)?.name)
-        .filter(Boolean)
-        .join(', ')
-    case 'assunto':
-      return values.subjects.join(', ')
-    case 'modulos':
-      return values.modules.join(', ')
-    case 'situacao':
-      return values.situations.map(situationLabel).join(', ')
-    case 'legado':
-      return values.legacyStatus.map((state) => legacyLaunchStateMeta[state].label).join(', ')
-  }
 }
 
 function activeFilterCount(
@@ -430,7 +376,7 @@ function MobileFilterPanel({
   onClose: () => void
 }) {
   const columns = visibleColumns(isAdmin, showsLegacyLaunch)
-  const sortableColumns = sortedColumns.filter((column) => isAdmin || column !== 'setor')
+  const sortableColumns = sortableClosedTicketColumns(isAdmin)
   const [draft, setDraft] = useState<ClosedTicketFilterValues>(() =>
     cloneFilterValues(filter.values),
   )
@@ -446,7 +392,7 @@ function MobileFilterPanel({
   const { data: sectors = [] } = useSectors()
   const { data: options } = useClosedTicketFilterOptions(draft.sectorIds, isAdmin)
   const organizationNames = useOrganizationNames(draft.organizationIds)
-  const lookups: TagLookups = {
+  const lookups: ClosedTicketFilterLookups = {
     sectors,
     assignees: options?.assignees ?? [],
     organizationNames,
@@ -514,7 +460,7 @@ function MobileFilterPanel({
             {columns.map((column) => {
               const open = expanded === column
               const summary = isFilterActive(column, draft)
-                ? filterValueText(column, draft, lookups)
+                ? filterTagText(column, draft, lookups)
                 : ''
               return (
                 <div key={column} className="border-t border-line-soft">
@@ -597,7 +543,7 @@ export default function AtendimentosPage() {
   const canManageLegacyLaunch = user?.role === 'admin' || user?.role === 'supervisor'
   const filterOptions = useClosedTicketFilterOptions(filter.values.sectorIds, filter.isAdmin)
   const organizationNames = useOrganizationNames(filter.values.organizationIds)
-  const lookups: TagLookups = {
+  const lookups: ClosedTicketFilterLookups = {
     sectors,
     assignees: filterOptions.data?.assignees ?? [],
     organizationNames,
@@ -675,7 +621,7 @@ export default function AtendimentosPage() {
               {columns
                 .filter((column) => isFilterActive(column, filter.values))
                 .map((column) => {
-                  const value = filterValueText(column, filter.values, lookups)
+                  const value = filterTagText(column, filter.values, lookups)
                   if (!value) {
                     return null
                   }

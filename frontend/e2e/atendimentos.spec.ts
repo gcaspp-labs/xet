@@ -1464,6 +1464,23 @@ test('filtros de colunas se somam com a busca, com funil, etiquetas e Limpar fil
   await h.secondApi.dispose()
 })
 
+test('órgão inexistente no endereço aparece na etiqueta e pode ser removido', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedHistory(baseURL!)
+  await openList(page, h.origin.supervisor, userPassword)
+  await page.goto('/atendimentos?orgao=999999')
+  const tag = page.locator('[data-filter-tag="orgao"]')
+  await expect(tag).toContainText('Órgão: #999999')
+  await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(page).not.toHaveURL(/orgao=/)
+  await expect(tag).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(4)
+  await h.firstApi.dispose()
+  await h.secondApi.dispose()
+})
+
 test('o menu da coluna abre pelo teclado, aplica com Enter e fecha com Esc', async ({
   page,
   baseURL,

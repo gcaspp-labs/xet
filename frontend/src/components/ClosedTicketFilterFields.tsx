@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from 'react'
+import { type ReactNode, useDeferredValue, useState } from 'react'
 import {
   ListFilterContent,
   PeriodFilterContent,
@@ -33,8 +33,39 @@ function toggleValue<T>(list: T[], value: T) {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
 }
 
-function toggleId(list: number[], value: number) {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
+type FilterFieldProps = {
+  values: ClosedTicketFilterValues
+  onChange: (values: ClosedTicketFilterValues) => void
+}
+
+const columnFields: Record<ClosedTicketColumnKey, (props: FilterFieldProps) => ReactNode> = {
+  protocolo: ({ values, onChange }) => (
+    <TextFilterContent
+      placeholder="Parte do protocolo"
+      value={values.protocol}
+      onChange={(value) => onChange({ ...values, protocol: value })}
+    />
+  ),
+  contato: ({ values, onChange }) => (
+    <TextFilterContent
+      placeholder="Nome ou telefone"
+      value={values.contact}
+      onChange={(value) => onChange({ ...values, contact: value })}
+    />
+  ),
+  data: ({ values, onChange }) => (
+    <PeriodFilterContent
+      value={values.period}
+      onChange={(period) => onChange({ ...values, period })}
+    />
+  ),
+  orgao: (props) => <OrganizationFilter {...props} />,
+  setor: (props) => <SectorFilter {...props} />,
+  responsavel: (props) => <AssigneeFilter {...props} />,
+  modulos: (props) => <ModuleFilter {...props} />,
+  assunto: (props) => <SubjectFilter {...props} />,
+  situacao: (props) => <SituationFilter {...props} />,
+  legado: (props) => <LegacyStatusFilter {...props} />,
 }
 
 export function ClosedTicketFilterFields({
@@ -46,45 +77,7 @@ export function ClosedTicketFilterFields({
   values: ClosedTicketFilterValues
   onChange: (values: ClosedTicketFilterValues) => void
 }) {
-  switch (column) {
-    case 'protocolo':
-      return (
-        <TextFilterContent
-          placeholder="Parte do protocolo"
-          value={values.protocol}
-          onChange={(value) => onChange({ ...values, protocol: value })}
-        />
-      )
-    case 'contato':
-      return (
-        <TextFilterContent
-          placeholder="Nome ou telefone"
-          value={values.contact}
-          onChange={(value) => onChange({ ...values, contact: value })}
-        />
-      )
-    case 'data':
-      return (
-        <PeriodFilterContent
-          value={values.period}
-          onChange={(period) => onChange({ ...values, period })}
-        />
-      )
-    case 'orgao':
-      return <OrganizationFilter values={values} onChange={onChange} />
-    case 'setor':
-      return <SectorFilter values={values} onChange={onChange} />
-    case 'responsavel':
-      return <AssigneeFilter values={values} onChange={onChange} />
-    case 'modulos':
-      return <ModuleFilter values={values} onChange={onChange} />
-    case 'assunto':
-      return <SubjectFilter values={values} onChange={onChange} />
-    case 'situacao':
-      return <SituationFilter values={values} onChange={onChange} />
-    case 'legado':
-      return <LegacyStatusFilter values={values} onChange={onChange} />
-  }
+  return <>{columnFields[column]({ values, onChange })}</>
 }
 
 function SectorFilter({
@@ -109,7 +102,7 @@ function SectorFilter({
       onToggle={(value) =>
         onChange({
           ...values,
-          sectorIds: toggleId(values.sectorIds, Number(value)),
+          sectorIds: toggleValue(values.sectorIds, Number(value)),
           assigneeIds: [],
           modules: [],
         })
@@ -156,7 +149,7 @@ function OrganizationFilter({
       onToggle={(value) =>
         onChange({
           ...values,
-          organizationIds: toggleId(values.organizationIds, Number(value)),
+          organizationIds: toggleValue(values.organizationIds, Number(value)),
         })
       }
     />
@@ -194,7 +187,7 @@ function AssigneeFilter({
       onToggle={(value) =>
         onChange({
           ...values,
-          assigneeIds: toggleId(values.assigneeIds, Number(value)),
+          assigneeIds: toggleValue(values.assigneeIds, Number(value)),
         })
       }
     />
