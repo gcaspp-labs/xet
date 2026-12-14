@@ -180,8 +180,9 @@ func TestOrganizationListPageSizes(t *testing.T) {
 		}
 	}
 	for _, query := range []string{"?pageSize=15", "?pageSize=0", "?pageSize=abc", "?pageSize=-10"} {
-		if resp := e.Do(http.MethodGet, "/api/organizations"+query, admin, nil); resp.Status != http.StatusBadRequest {
-			t.Errorf("organizations%s: status %d, want 400", query, resp.Status)
+		resp := e.Do(http.MethodGet, "/api/organizations"+query, admin, nil)
+		if resp.Status != http.StatusBadRequest || resp.Body["error"] != "Tamanho de página inválido." {
+			t.Errorf("organizations%s: status %d, error %v; want 400 and page size message", query, resp.Status, resp.Body["error"])
 		}
 	}
 }

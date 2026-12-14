@@ -98,7 +98,7 @@ func (h *Handler) listOrganizations(w http.ResponseWriter, r *http.Request) {
 	}
 	page, ok := paging.Parse(r, OrganizationSortColumns, paging.PageSizes, paging.PageSize, SortOrganizationName, false)
 	if !ok {
-		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		httpx.WriteError(w, http.StatusBadRequest, "Tamanho de página inválido.")
 		return
 	}
 	orgs, total, page, err := h.service.SearchOrganizations(r.Context(), OrganizationFilter{
