@@ -589,15 +589,6 @@ export function useContactFilter(): ContactFilterState {
 
 export const allContactSectors = 'todos'
 
-function valuesFrom(params: URLSearchParams, name: string) {
-  const ids = params
-    .getAll(name)
-    .flatMap((value) => value.split(','))
-    .map((value) => positiveId(value.trim()))
-    .filter((id): id is number => id !== undefined)
-  return [...new Set(ids)]
-}
-
 export function emptyContactFilterValues(): ContactFilterValues {
   return { sectorIds: [], moduleIds: [], municipalityIds: [], organizationIds: [] }
 }
@@ -624,12 +615,12 @@ export function useContactListFilter() {
         : []
       : allSectorValues.includes(rawSector)
         ? []
-        : valuesFrom(params, 'setor')
+        : commaIds(params, 'setor')
   const values: ContactFilterValues = {
     sectorIds,
-    moduleIds: valuesFrom(params, 'modulo'),
-    municipalityIds: valuesFrom(params, 'municipio'),
-    organizationIds: valuesFrom(params, 'orgao'),
+    moduleIds: commaIds(params, 'modulo'),
+    municipalityIds: commaIds(params, 'municipio'),
+    organizationIds: commaIds(params, 'orgao'),
   }
   const query = params.get('busca') ?? ''
 
