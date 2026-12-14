@@ -508,6 +508,15 @@ test('filtra contatos por município e órgão, junto com setor, módulo e texto
     `Órgão: Prefeitura ${id} — Ibiúna`,
   )
 
+  await menu('Órgão').click()
+  await page.getByRole('checkbox', { name: 'Ibiúna', exact: true }).click()
+  await apply()
+  await expect(page.locator('[data-filter-tag="municipio"]')).toHaveCount(0)
+  await expect(page.locator('[data-filter-tag="orgao"]')).toContainText(
+    `Órgão: Prefeitura ${id} — Ibiúna`,
+  )
+  await expect(rows).toHaveCount(2)
+
   await menu('Setores e módulos').click()
   await page.getByRole('searchbox', { name: 'Buscar valor de Módulo' }).fill('Folha')
   await page.getByRole('checkbox', { name: `Folha ${id}`, exact: true }).click()

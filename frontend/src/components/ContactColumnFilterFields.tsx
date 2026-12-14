@@ -94,7 +94,11 @@ export function MunicipalityFilterField({ values, onChange }: FilterFieldProps) 
         const municipalityIds = toggleValue(values.municipalityIds, Number(value))
         const organizationIds = values.organizationIds.filter((id) => {
           const organization = organizations[id]
-          return !organization || municipalityIds.includes(organization.municipality.id)
+          return (
+            municipalityIds.length === 0 ||
+            !organization ||
+            municipalityIds.includes(organization.municipality.id)
+          )
         })
         onChange({ ...values, municipalityIds, organizationIds })
       }}
