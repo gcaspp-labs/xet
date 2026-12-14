@@ -14,6 +14,7 @@ import UsersPage from '@/pages/admin/UsersPage'
 import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
+import Prototype861 from '@/pages/Prototype861'
 import TicketPage from '@/pages/ticket/TicketPage'
 
 function RequireAuth() {
@@ -40,6 +41,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #861: cartão de contato na conversa no estilo do WhatsApp.
+  if (new URLSearchParams(window.location.search).get('prototype') === '861') {
+    return <Prototype861 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
