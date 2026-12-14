@@ -193,6 +193,7 @@ export function useSectorsFilter() {
     rules: sectorFilterColumns,
     read: sectorValuesFromUrl,
     write: sectorValuesToUrl,
+    paginated: false,
   })
 }
 

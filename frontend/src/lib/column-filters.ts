@@ -32,31 +32,34 @@ export function useColumnFilters<Column extends string, Values, Lookups = undefi
   rules,
   read,
   write,
+  paginated = true,
 }: {
   rules: ColumnFilterRules<Column, Values, Lookups>
   read: (params: URLSearchParams) => Values
   write: (values: Values) => Record<string, string | null>
+  paginated?: boolean
 }) {
   const { params, update } = useQueryState()
   const values = read(params)
   const query = params.get('busca') ?? ''
+  const pageParam = paginated ? { pagina: null } : {}
   const writeFilters = (
     next: Values,
     replace = false,
     extra: Record<string, string | null> = {},
   ) => {
-    update({ ...write(next), ...extra, pagina: null }, replace)
+    update({ ...write(next), ...extra, ...pageParam }, replace)
   }
   return {
     values,
     query,
-    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
+    setQuery: (value: string) => update({ busca: value === '' ? null : value, ...pageParam }, true),
     applyValues: (next: Values, extra?: Record<string, string | null>) =>
       writeFilters(next, false, extra),
     applyColumn: (_column: Column, next: Values) => writeFilters(next),
     clearFilter: (column: Column) => writeFilters(rules[column].clear(values)),
     clearAll: () => {
-      const cleared: Record<string, string | null> = { busca: null, pagina: null }
+      const cleared: Record<string, string | null> = { busca: null, ...pageParam }
       for (const key of Object.keys(write(values))) {
         cleared[key] = null
       }

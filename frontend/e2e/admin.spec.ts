@@ -1021,6 +1021,7 @@ test('Setores filtram por texto, e-mail, número e conexão, ordenam e limpam os
   await page.getByLabel('Contém', { exact: true }).fill('AGUIAS')
   await apply()
   await expect(page).toHaveURL(/nome=AGUIAS/)
+  await expect(page).not.toHaveURL(/pagina=/)
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(aguias.name)
   await expect(column('Setor')).toHaveAttribute('data-filtered', 'true')
@@ -1102,7 +1103,7 @@ test('Setores filtram por texto, e-mail, número e conexão, ordenam e limpam os
   await apply()
   await expect(rows).toHaveCount(1)
   await page.getByRole('button', { name: 'Limpar filtros' }).click()
-  await expect(page).not.toHaveURL(/nome=|email=|numero=|conexao=|busca=/)
+  await expect(page).not.toHaveURL(/nome=|email=|numero=|conexao=|busca=|pagina=/)
   await expect(rows).toHaveCount(3)
   await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
   await expect(column('Setor')).toHaveAttribute('data-filtered', 'false')
@@ -1113,6 +1114,7 @@ test('Setores filtram por texto, e-mail, número e conexão, ordenam e limpam os
   )
   await sortBy('Setor', 'Decrescente')
   await expect(page).toHaveURL(/direcao=desc/)
+  await expect(page).not.toHaveURL(/pagina=/)
   await expect(rows.first()).toContainText(fazenda.name)
   await expect(page.getByRole('columnheader', { name: 'Setor' })).toHaveAttribute(
     'aria-sort',

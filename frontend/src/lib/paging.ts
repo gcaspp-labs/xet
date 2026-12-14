@@ -86,7 +86,7 @@ export function usePagedList<Sort extends string>(
   columns: Record<string, Sort>,
   defaultColumn: string,
   defaultDirection: SortDirection = 'asc',
-  options: { pageSize?: boolean } = {},
+  options: { pageSize?: boolean; paginate?: boolean } = {},
 ) {
   const { params, update } = useQueryState()
   const chosen = params.get('ordem') ?? defaultColumn
@@ -104,7 +104,7 @@ export function usePagedList<Sort extends string>(
   const pageSize = options.pageSize ? parsePageSize(params.get('tamanho')) : undefined
   const sortParams = (nextColumn: string, nextDirection: SortDirection) => ({
     ...sortParamsFor(defaultColumn, defaultDirection, nextColumn, nextDirection),
-    pagina: null,
+    ...(options.paginate === false ? {} : { pagina: null }),
   })
   return {
     column,
