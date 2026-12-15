@@ -56,7 +56,10 @@ test('atendente busca um contato e inicia o chamado pelo número do setor', asyn
   const firstMessage = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Bom dia, sua guia está pronta.' })
-  await expect(firstMessage).toContainText('Enviada')
+  await expect(firstMessage.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(firstMessage.locator('strong')).toHaveText(/agent \d+:/)
   await expect(firstMessage.locator('p.whitespace-pre-wrap')).toHaveText(
     /agent \d+:\nBom dia, sua guia está pronta\./,
@@ -188,8 +191,9 @@ test('atendente cadastra o contato em "Novo chamado" e envia a primeira mensagem
     page
       .getByRole('region', { name: 'Conversa', exact: true })
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Bom dia, seu cadastro foi feito.' }),
-  ).toContainText('Enviada')
+      .filter({ hasText: 'Bom dia, seu cadastro foi feito.' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
 })
 
 test('a busca de Novo chamado abre no setor de quem usa, com a etiqueta, e remover o filtro mostra todos', async ({
@@ -690,8 +694,9 @@ test('atendente inicia o chamado pela linha da lista de Contatos, com o setor pr
     page
       .getByRole('region', { name: 'Conversa', exact: true })
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Bom dia, seu chamado foi aberto.' }),
-  ).toContainText('Enviada')
+      .filter({ hasText: 'Bom dia, seu chamado foi aberto.' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
   const detail = await page.request.get(`/api/tickets/${page.url().split('/').pop()}`)
   const ticket = (await detail.json()) as { sector: { id: number } }
   expect(ticket.sector.id).toBe(sector.id)

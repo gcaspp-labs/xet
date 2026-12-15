@@ -274,7 +274,10 @@ test('link sem prévia fica só com o texto; citação, lista e enviada nunca t�
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'O edital está' })
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(sent.locator('img')).toHaveCount(0)
   await expect(sent.getByRole('link')).toHaveCount(1)
   await expect(

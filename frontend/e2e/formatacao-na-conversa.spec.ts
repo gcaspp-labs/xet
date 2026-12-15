@@ -165,7 +165,10 @@ test('a formatação do WhatsApp aparece no balão, como no WhatsApp Web', async
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Mensagem importante' })
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   const sentBubble = sent.locator('p.whitespace-pre-wrap')
   await expect(sentBubble).toHaveText(/agent \d+:\nMensagem importante, calma e antiga\./)
   const sentStrong = sentBubble.locator('strong')

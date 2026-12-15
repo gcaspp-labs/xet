@@ -25,7 +25,11 @@ await journey('edit-delete-sent-message', async (t) => {
     await expect(page).toHaveURL(/\/chamados\/\d+$/)
     await composer.fill('Segue o boleto de setembro')
     await composer.press('Enter')
-    await expect(sent.filter({ hasText: 'Segue o boleto de setembro' })).toContainText('Enviada')
+    await expect(
+      sent
+        .filter({ hasText: 'Segue o boleto de setembro' })
+        .locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', 'Enviada')
     await t.shot(page, 'mensagem-enviada')
     return Number(page.url().split('/').pop())
   })
@@ -67,7 +71,9 @@ await journey('edit-delete-sent-message', async (t) => {
   const second = await t.step('Segunda mensagem é excluída só no XET', async () => {
     await composer.fill('Mensagem por engano')
     await composer.press('Enter')
-    await expect(sent.filter({ hasText: 'Mensagem por engano' })).toContainText('Enviada')
+    await expect(
+      sent.filter({ hasText: 'Mensagem por engano' }).locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', 'Enviada')
     const [row] = t.sql(
       `select id from messages where ticket_id = ${ticketId} and origin = 'agent' order by id desc limit 1`,
     )

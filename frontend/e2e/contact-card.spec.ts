@@ -288,7 +288,10 @@ test('cartão enviado mostra só o nome, sem telefone nem órgão, e a situaçã
   await expect(alineCard.getByRole('button', { name: 'Salvar contato' })).toHaveCount(0)
   await expect(alineCard.getByRole('button', { name: 'Copiar número' })).toBeVisible()
   const alineBubble = cardBubble(page, 'Mensagem enviada').filter({ has: alineCard })
-  await expect(alineBubble).toContainText('Enviada')
+  await expect(alineBubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   const messages = (await (await page.request.get(`/api/tickets/${ticketId}/messages`)).json()) as {
     direction: string
     body: string | null
@@ -308,7 +311,10 @@ test('cartão enviado mostra só o nome, sem telefone nem órgão, e a situaçã
     status: 'read',
     externalMessageIds: [`fake-msg-${alineRequest}`],
   })
-  await expect(alineBubble).toContainText('Lida')
+  await expect(alineBubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Lida',
+  )
 
   await phone(request, sector.id, 'drop')
   const failed = await sendCard(baseURL!, agent, ticketId, bruno.id)
@@ -316,15 +322,24 @@ test('cartão enviado mostra só o nome, sem telefone nem órgão, e a situaçã
   const brunoBubble = cardBubble(page, 'Mensagem enviada').filter({
     has: card(page, `Bruno ${id}`),
   })
-  await expect(brunoBubble).toContainText('Falhou')
+  await expect(brunoBubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(brunoBubble.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
     'Reenviar. Número do setor desconectado.',
   )
 
   await connectSector(baseURL!, sector.id)
   await brunoBubble.getByRole('button', { name: 'Reenviar' }).click()
-  await expect(brunoBubble).toContainText('Enviada')
-  await expect(brunoBubble).not.toContainText('Falhou')
+  await expect(brunoBubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
+  await expect(brunoBubble.locator('[data-slot="message-status"]')).not.toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(card(page, `Bruno ${id}`)).toHaveCount(1)
   await expect(page.getByRole('listitem', { name: 'Mensagem enviada' })).toHaveCount(2)
 })

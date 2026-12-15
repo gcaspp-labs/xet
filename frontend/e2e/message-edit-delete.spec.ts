@@ -92,7 +92,10 @@ async function sendText(page: Page, conversation: Locator, text: string) {
   const { clientRequestId } = (await sending).postDataJSON() as { clientRequestId: string }
   const bubble = sentIn(conversation).nth(position)
   await expect(bubble).toContainText(text)
-  await expect(bubble).toContainText('Enviada')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   return { bubble, externalId: `fake-msg-${clientRequestId}` }
 }
 
@@ -218,7 +221,10 @@ test('edição de anexo muda só a legenda e mantém o arquivo e o apelido', asy
   await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Balancete de outubro')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   const file = sentIn(conversation).filter({ hasText: 'balancete.pdf' })
-  await expect(file).toContainText('Enviada')
+  await expect(file.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   const [before] = await agentMessages(page, ticketId)
   expect(before.media).not.toBeNull()
 
@@ -426,7 +432,10 @@ test('indisponibilidade: mensagem do cliente, em envio e com falha não oferecem
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem em envio')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
   const sending = sentIn(conversation).nth(0)
-  await expect(sending).toContainText('Enviando')
+  await expect(sending.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   await openMenu(sending)
   await expect(page.getByRole('menuitem')).toHaveCount(0)
   await expect(page.getByRole('menu')).toContainText(
@@ -434,13 +443,19 @@ test('indisponibilidade: mensagem do cliente, em envio e com falha não oferecem
   )
   await page.keyboard.press('Escape')
   await phone(request, sector.id, 'release')
-  await expect(sending).toContainText('Enviada')
+  await expect(sending.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
 
   await phone(request, sector.id, 'drop')
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem que falha')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
   const failed = sentIn(conversation).nth(1)
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await openMenu(failed)
   await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toHaveCount(0)
   await expect(page.getByRole('menu')).toContainText(
@@ -927,7 +942,10 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
 
   const card = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id}$`) })
   const bubble = sentIn(conversation).filter({ has: card })
-  await expect(bubble).toContainText('Enviada')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await openMenu(bubble)
   await expect(page.getByRole('menuitem')).toHaveText(['Responder', 'Excluir'])
   await expect(page.getByRole('menu')).toContainText('Contato não pode ser editado.')
@@ -1063,7 +1081,10 @@ test('cartão de contato com falha só aceita excluir para mim', async ({
   expect(sent.status).toBe('failed')
   await page.reload()
   const bubble = sentCard(page, `Bruno ${id}`)
-  await expect(bubble).toContainText('Falhou')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await openMenu(bubble)
   await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toHaveCount(0)
   await expect(page.getByRole('menu')).toContainText(

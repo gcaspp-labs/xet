@@ -619,14 +619,19 @@ for (const theme of ['light', 'dark'] as const) {
     // depois. Esperar o estado final do áudio (e dos envios anteriores) evita derrubar o setor
     // com a requisição ainda em andamento, sem sleep fixo. O estado é lido só no elemento de
     // status do balão, nunca no texto da mensagem.
-    await expect(audio.locator('[data-slot="message-status"]')).toHaveText(
-      /Enviada|Entregue|Lida/,
+    await expect(audio.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      /^(Enviada|Entregue|Lida)$/,
       { timeout: 15000 },
     )
     await expect
       .poll(
         async () =>
-          (await statuses.allTextContents()).filter((text) => /Enviando|Falhou/.test(text)).length,
+          (
+            await statuses.evaluateAll((elements) =>
+              elements.map((element) => element.getAttribute('aria-label') ?? ''),
+            )
+          ).filter((label) => /^(Enviando|Falhou)/.test(label)).length,
         { timeout: 15000 },
       )
       .toBe(0)
