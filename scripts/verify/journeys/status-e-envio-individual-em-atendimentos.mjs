@@ -197,10 +197,10 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
   const trigger = (scope) =>
     scope.getByRole('button', { name: 'Erro no lançamento no legado, ver motivo' })
   const menuTrigger = (scope) => scope.getByRole('button', { name: 'Ações do status no legado' })
-  const chooseAction = async (scope, name) => {
+  const chooseAction = async (targetPage, scope, name) => {
     await menuTrigger(scope).click()
-    await page.getByRole('menuitem', { name, exact: true }).click()
-    await expect(page.getByRole('menu')).toHaveCount(0)
+    await targetPage.getByRole('menuitem', { name, exact: true }).click()
+    await expect(targetPage.getByRole('menu')).toHaveCount(0)
   }
 
   const page = await t.signIn(sector.supervisor, { viewport: { width: 1620, height: 1000 } })
@@ -286,7 +286,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
   })
 
   await t.step('Tentar de novo leva o Erro para Na fila com o dado da API', async () => {
-    await chooseAction(rowOf(page, 'failed'), 'Tentar de novo')
+    await chooseAction(page, rowOf(page, 'failed'), 'Tentar de novo')
     await expect(rowOf(page, 'failed')).toContainText('Na fila')
     const [launch] = t.sql(
       `select status from legacy_launches where ticket_id = ${tickets.failed.id}`,
@@ -328,14 +328,14 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
 
     await page.reload()
     await expect(rowOf(page, 'failed')).toContainText('Erro')
-    await chooseAction(rowOf(page, 'failed'), 'Tentar de novo')
+    await chooseAction(page, rowOf(page, 'failed'), 'Tentar de novo')
     await expect(page.getByText(pausa)).toBeVisible()
     await expect(rowOf(page, 'failed')).toContainText('Erro')
     await t.shot(page, 'fila-pausada-aviso')
   })
 
   await t.step('Colocar na fila funciona com a fila pausada', async () => {
-    await chooseAction(rowOf(page, 'notSent'), 'Colocar na fila')
+    await chooseAction(page, rowOf(page, 'notSent'), 'Colocar na fila')
     await expect(rowOf(page, 'notSent')).toContainText('Na fila')
     const [launch] = t.sql(
       `select status, claimed_at from legacy_launches where ticket_id = ${tickets.notSent.id}`,
@@ -375,19 +375,19 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     await expect(cardOf(page, 'failed')).toContainText('O login no legado foi recusado.')
     await t.shot(page, 'toque-no-erro-celular')
 
-    await chooseAction(cardOf(page, 'failed'), 'Tentar de novo')
+    await chooseAction(page, cardOf(page, 'failed'), 'Tentar de novo')
     await expect(cardOf(page, 'failed').getByText(pausa)).toBeVisible()
     await expect(cardOf(page, 'failed')).toContainText('Erro')
     await t.shot(page, 'aviso-da-pausa-celular')
 
-    await chooseAction(cardOf(page, 'extraNotSent2'), 'Colocar na fila')
+    await chooseAction(page, cardOf(page, 'extraNotSent2'), 'Colocar na fila')
     await expect(cardOf(page, 'extraNotSent2')).toContainText('Na fila')
   })
 
   await page.setViewportSize({ width: 1620, height: 1000 })
 
   await t.step('Supervisor marca Lançado manualmente com o número e desfaz', async () => {
-    await chooseAction(rowOf(page, 'extraNotSent'), 'Lançado manualmente')
+    await chooseAction(page, rowOf(page, 'extraNotSent'), 'Lançado manualmente')
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('heading', { name: 'Lançado manualmente' })).toBeVisible()
     await dialog.getByLabel('Número no 4R (opcional)').fill('4788')
@@ -412,7 +412,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     expect(marked).toMatchObject({ status: 'manual', legacy_number: '4788' })
     await t.shot(page, 'lancado-manualmente')
 
-    await chooseAction(rowOf(page, 'extraNotSent'), 'Desfazer')
+    await chooseAction(page, rowOf(page, 'extraNotSent'), 'Desfazer')
     const undo = page.getByRole('dialog')
     await expect(undo.getByRole('heading', { name: 'Desfazer Lançado manualmente' })).toBeVisible()
     await undo.getByRole('button', { name: 'Voltar para Não enviado' }).click()
@@ -422,7 +422,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     ).toEqual([])
     await t.shot(page, 'lancado-manualmente-desfeito')
 
-    await chooseAction(rowOf(page, 'extraNotSent'), 'Lançado manualmente')
+    await chooseAction(page, rowOf(page, 'extraNotSent'), 'Lançado manualmente')
     await page.getByRole('dialog').getByLabel('Número no 4R (opcional)').fill('4788')
     await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
     await expect(rowOf(page, 'extraNotSent')).toContainText('Lançado manualmente')
@@ -490,7 +490,7 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
       await expect(manualRow.getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
       await t.shot(agentPage, 'atendente')
 
-      await chooseAction(failedRow, 'Tentar de novo')
+      await chooseAction(agentPage, failedRow, 'Tentar de novo')
       await expect(agentPage.getByText(pausa)).toBeVisible()
       await expect(failedRow).toContainText('Erro')
       await t.shot(agentPage, 'atendente-tentar-de-novo-pausado')
