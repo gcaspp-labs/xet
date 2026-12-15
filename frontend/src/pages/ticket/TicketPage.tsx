@@ -1733,7 +1733,12 @@ export function ConversationCard({
   const photos = useMemo(() => displayedPhotos(entries, true), [entries])
   const rows = useMemo(
     () =>
-      groupPhotoItems(entries, (entry) => (entry.kind === 'message' ? entry.message : null), true),
+      groupPhotoItems<ChatEntry, MessageEntry>(
+        entries,
+        (entry) => entry.message,
+        (entry): entry is MessageEntry => entry.kind === 'message',
+        true,
+      ),
     [entries],
   )
 
@@ -2550,12 +2555,12 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   const changed = changesId === null ? undefined : byId.get(changesId)
   const entries = useMemo<ChatEntry[]>(
     () =>
-      timeline(messages, logs, []).flatMap((item) => {
-        if (item.kind === 'assignment') return [{ kind: 'assignment' as const, log: item.log }]
+      timeline(messages, logs, []).flatMap((item): ChatEntry[] => {
+        if (item.kind === 'assignment') return [{ kind: 'assignment', log: item.log }]
         if (item.kind === 'outbox') return []
         return [
           {
-            kind: 'message' as const,
+            kind: 'message',
             key: `message-${item.message.id}`,
             message: item.message,
             server: item.message,
@@ -2579,7 +2584,12 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   const photos = useMemo(() => displayedPhotos(entries, false), [entries])
   const rows = useMemo(
     () =>
-      groupPhotoItems(entries, (entry) => (entry.kind === 'message' ? entry.message : null), false),
+      groupPhotoItems<ChatEntry, MessageEntry>(
+        entries,
+        (entry) => entry.message,
+        (entry): entry is MessageEntry => entry.kind === 'message',
+        false,
+      ),
     [entries],
   )
 

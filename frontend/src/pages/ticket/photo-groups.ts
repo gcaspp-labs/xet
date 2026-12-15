@@ -24,16 +24,17 @@ export function isGroupablePhoto(message: Message, hideDeleted: boolean): boolea
   return messageCaption(message) === null
 }
 
-export type GroupedRow<T> =
-  { kind: 'single'; item: T } | { kind: 'group'; items: T[]; side: Message['direction'] }
+export type GroupedRow<T, M extends T = T> =
+  { kind: 'single'; item: T } | { kind: 'group'; items: M[]; side: Message['direction'] }
 
-export function groupPhotoItems<T>(
+export function groupPhotoItems<T, M extends T>(
   items: T[],
-  messageOf: (item: T) => Message | null,
+  messageOf: (item: M) => Message,
+  isMessage: (item: T) => item is M,
   hideDeleted: boolean,
-): GroupedRow<T>[] {
-  const rows: GroupedRow<T>[] = []
-  let run: T[] = []
+): GroupedRow<T, M>[] {
+  const rows: GroupedRow<T, M>[] = []
+  let run: M[] = []
   let runSide: Message['direction'] | null = null
   let runLast: Message | null = null
 
@@ -49,8 +50,8 @@ export function groupPhotoItems<T>(
   }
 
   for (const item of items) {
-    const message = messageOf(item)
-    if (message && isGroupablePhoto(message, hideDeleted)) {
+    if (isMessage(item) && isGroupablePhoto(messageOf(item), hideDeleted)) {
+      const message = messageOf(item)
       const at = Date.parse(message.sentAt)
       const previous = runLast ? Date.parse(runLast.sentAt) : null
       const continues =
