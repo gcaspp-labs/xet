@@ -464,15 +464,10 @@ function lookupName<T extends { id: number; name: string }>(items: T[], id: numb
 }
 
 const contactFilterRules: ColumnFilterRules<
-  ContactFilterColumn,
+  ContactFilterName,
   ContactFilterValues,
   ContactFilterLookups
 > = {
-  nome: {
-    isActive: () => false,
-    clear: (values) => values,
-    text: () => '',
-  },
   setor: {
     isActive: (values) => values.sectorIds.length > 0,
     clear: (values) => ({ ...values, sectorIds: [] }),
@@ -500,6 +495,7 @@ const contactFilterRules: ColumnFilterRules<
 }
 
 export function isContactFilterActive(column: ContactFilterColumn, values: ContactFilterValues) {
+  if (column === 'nome') return false
   return isColumnFilterActive(contactFilterRules, column, values)
 }
 
@@ -508,6 +504,7 @@ export function contactFilterTagText(
   values: ContactFilterValues,
   lookups: ContactFilterLookups,
 ) {
+  if (column === 'nome') return ''
   return columnFilterTagText(contactFilterRules, column, values, lookups)
 }
 
