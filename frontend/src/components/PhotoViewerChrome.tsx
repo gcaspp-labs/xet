@@ -20,10 +20,12 @@ export function PhotoViewerPopup({
   label,
   onClose,
   children,
+  onKeyDown: onPopupKeyDown,
 }: {
   label: string
   onClose: () => void
   children: ReactNode
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void
 }) {
   const closeOutside = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target instanceof HTMLElement && event.target.hasAttribute('data-close-outside')) {
@@ -39,7 +41,9 @@ export function PhotoViewerPopup({
         if (event.key === 'Escape') {
           event.preventDefault()
           onClose()
+          return
         }
+        onPopupKeyDown?.(event)
       }}
     >
       <div

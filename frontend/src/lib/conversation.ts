@@ -416,6 +416,8 @@ export function useRetryMessage(ticketId: number) {
   })
 }
 
+export const senderPrefix = /^\*([^*\n]+:)\*(?:\n|$)/
+
 export function canReactTo(message: Message) {
   return (
     message.direction === 'inbound' ||
