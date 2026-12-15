@@ -21,7 +21,7 @@ function ContactPreview({ contact }: { contact: Contact }) {
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <p className="label text-ink-soft">Como o cliente recebe</p>
-        <ContactCardItem card={cardOf(contact)} outbound />
+        <ContactCardItem card={cardOf(contact)} />
       </div>
       <p className="caption text-ink-soft">
         Sem legenda, como o áudio. O cliente toca para conversar ou salvar.

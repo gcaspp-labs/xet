@@ -190,6 +190,7 @@ test('município fora da lista fica para escolher à mão', async ({ page, baseU
   await chooseMunicipality(page, drawer, 'Itu', 'Itu')
   await drawer.getByRole('button', { name: 'Cadastrar órgão' }).click()
   await expect(drawer).toBeHidden()
+  await page.getByLabel('Buscar órgãos').fill(id)
   await expect(page.getByRole('row', { name: new RegExp(`ORGAO ${id}`) })).toContainText('Itu')
 })
 

@@ -455,7 +455,7 @@ async function openCardConversation(page: Page, request: APIRequestContext, base
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const card = conversation
     .getByRole('listitem', { name: 'Mensagem recebida' })
-    .filter({ has: page.getByRole('group', { name: /^Contato: João Silva,/ }) })
+    .filter({ has: page.getByRole('group', { name: /^Contato: João Silva$/ }) })
   return { ...seed, conversation, card, externalId, phone }
 }
 
@@ -510,7 +510,7 @@ test('reação ao cartão de contato, recebido e enviado, e a do cliente embaixo
   await page.reload()
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
-    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
+    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name}$`) }) })
   await expect(sent).toContainText('Enviada')
   const onSent = await openReactionBar(page, sent)
   const reacted = page.waitForResponse(

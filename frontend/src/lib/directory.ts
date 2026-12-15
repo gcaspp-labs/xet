@@ -376,9 +376,9 @@ export function useContacts(
   })
 }
 
-export function useContactByPhone(phone: string) {
+function contactByPhoneQuery(phone: string) {
   const digits = normalizePhone(phone)
-  return useQuery({
+  return {
     queryKey: [...contactsKey, 'by-phone', digits],
     queryFn: () =>
       api<Page<Contact>>(
@@ -390,10 +390,23 @@ export function useContactByPhone(phone: string) {
         ),
       ),
     enabled: digits.length >= 10,
-    select: (page) =>
+    select: (page: Page<Contact>) =>
       page.items.find(
         (contact) => contact.phone !== null && normalizePhone(contact.phone) === digits,
       ) ?? null,
+  }
+}
+
+export function useContactsByPhone(phones: string[]) {
+  const results = useQueries({ queries: phones.map(contactByPhoneQuery) })
+  return phones.map((phone, index) => {
+    const result = results[index]
+    const contact = result?.data ?? null
+    return {
+      contact,
+      saved: contact?.registered === true,
+      ready: normalizePhone(phone).length < 10 || (result?.isFetched ?? false),
+    }
   })
 }
 

@@ -81,9 +81,9 @@ const cardBubble = (page: Page, direction: 'Mensagem recebida' | 'Mensagem envia
     .filter({ has: page.getByRole('group', { name: /^Contato:/ }) })
 
 const card = (page: Page, name: string) =>
-  page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) })
+  page.getByRole('group', { name: `Contato: ${name}`, exact: true })
 
-test('contato recebido aparece como cartão, com vários no mesmo balão e a prévia "👤 Nome"', async ({
+test('contato recebido aparece como cartão só com o nome, com vários no mesmo balão e a prévia "👤 Nome"', async ({
   page,
   request,
   baseURL,
@@ -135,14 +135,18 @@ test('contato recebido aparece como cartão, com vários no mesmo balão e a pr�
   await expect(received).toHaveCount(1)
   await expect(received).not.toContainText('Tipo de mensagem não suportado')
   await expect(received.getByRole('group', { name: /^Contato:/ })).toHaveCount(3)
-  await expect(card(page, 'Ana Beatriz Nunes')).toContainText('Departamento de Compras — Campinas')
-  await expect(card(page, 'Ana Beatriz Nunes')).toContainText('+55 (19) 99777-4321')
-  await expect(card(page, 'Ana Beatriz Nunes')).toContainText('+55 (19) 3333-4444')
-  await expect(card(page, 'Carlos Eduardo Lima')).toContainText(
-    'Secretaria de Administração — Hortolândia',
-  )
-  await expect(card(page, 'Fernanda Souza')).toContainText('+55 (19) 98555-3344')
-  await expect(card(page, 'Fernanda Souza')).not.toContainText('—')
+  const ana = card(page, 'Ana Beatriz Nunes')
+  await expect(ana).toContainText('Ana Beatriz Nunes')
+  await expect(ana).not.toContainText('Departamento de Compras')
+  await expect(ana).not.toContainText('+55 (19)')
+  await expect(ana.getByTestId('contact-avatar')).toHaveAttribute('data-kind', 'initials')
+  await expect(ana.getByTestId('contact-avatar')).toContainText('AB')
+  const carlos = card(page, 'Carlos Eduardo Lima')
+  await expect(carlos).not.toContainText('Secretaria de Administração')
+  await expect(carlos).not.toContainText('+55 (19)')
+  const fernanda = card(page, 'Fernanda Souza')
+  await expect(fernanda).not.toContainText('+55 (19)')
+  await expect(fernanda).not.toContainText('—')
 
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
@@ -152,7 +156,52 @@ test('contato recebido aparece como cartão, com vários no mesmo balão e a pr�
   await expect(mine).toContainText('👤 Ana Beatriz Nunes')
 })
 
-test('cartão recebido copia o telefone pelo teclado e tem nome acessível', async ({
+test('cartão com nome que é só telefone mostra o ícone de pessoa, e copiar com um número copia direto', async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { id, phone: sender } = unique()
+  const cardPhone = `55119${id.slice(-8)}`
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${id}`,
+    phone: sender,
+    contactName: 'Clara Cliente',
+    type: 'contact',
+    contactCards: [
+      {
+        name: cardPhone,
+        organization: null,
+        phones: [{ phone: cardPhone, whatsAppId: cardPhone }],
+      },
+    ],
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', sender)
+  const cardEl = card(page, cardPhone)
+  await expect(cardEl).toBeVisible()
+  await expect(cardEl.getByTestId('contact-avatar')).toHaveAttribute('data-kind', 'icon')
+
+  const copy = cardEl.getByRole('button', { name: 'Copiar número' })
+  await expect(copy).toHaveAttribute('title', 'Copiar número')
+  await copy.hover()
+  await expect(
+    page.locator('[data-slot="tooltip-content"]', { hasText: 'Copiar número' }),
+  ).toBeVisible()
+  await copy.focus()
+  await expect(copy).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Telefone copiado')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`440${cardPhone.slice(2)}`)
+})
+
+test('cartão com vários números copia pela lista, pelo teclado, com nome acessível', async ({
   page,
   context,
   request,
@@ -181,23 +230,30 @@ test('cartão recebido copia o telefone pelo teclado e tem nome acessível', asy
   await signIn(page, agent, userPassword)
   await openQueued(page, 'Clara Cliente', sender)
 
-  const joao = page.getByRole('group', {
-    name: 'Contato: João Silva, +55 (11) 98888-1234, +55 (11) 3333-4444',
-  })
-  await expect(joao).toContainText('Prefeitura de Itu')
+  const joao = card(page, 'João Silva')
+  await expect(joao).toHaveCount(1)
+  await expect(joao).not.toContainText('Prefeitura de Itu')
+  await expect(joao).not.toContainText('+55 (11) 98888-1234')
 
-  const copy = joao.getByRole('button', { name: 'Copiar telefone +55 (11) 98888-1234' })
+  const copy = joao.getByRole('button', { name: 'Copiar número' })
   await copy.focus()
   await expect(copy).toBeFocused()
+  await page.keyboard.press('Enter')
+  const list = page.getByRole('list', { name: 'Copiar número' })
+  await expect(list).toBeVisible()
+  const first = list.getByRole('button', { name: 'Copiar +55 (11) 98888-1234' })
+  await first.focus()
+  await expect(first).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByText('Telefone copiado')).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('44011988881234')
 
-  await joao.getByRole('button', { name: 'Copiar telefone +55 (11) 3333-4444' }).click()
+  await copy.click()
+  await page.getByRole('button', { name: 'Copiar +55 (11) 3333-4444' }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('4401133334444')
 })
 
-test('cartão enviado mostra a situação de entrega, falha com o número desconectado e reenvia sem duplicar', async ({
+test('cartão enviado mostra só o nome, sem telefone nem órgão, e a situação de entrega, falha com o número desconectado e reenvia sem duplicar', async ({
   page,
   request,
   baseURL,
@@ -224,8 +280,13 @@ test('cartão enviado mostra a situação de entrega, falha com o número descon
   await page.goto(`/chamados/${ticketId}`)
   const alineCard = card(page, `Aline ${id}`)
   await expect(alineCard).toBeVisible()
-  await expect(alineCard).toContainText(aline.organizationName)
-  await expect(alineCard).toContainText('— Itu')
+  await expect(alineCard).toContainText(`Aline ${id}`)
+  await expect(alineCard).not.toContainText(aline.organizationName)
+  await expect(alineCard).not.toContainText('— Itu')
+  await expect(alineCard).not.toContainText('+55 (11)')
+  await expect(alineCard.getByRole('button', { name: 'Conversar' })).toBeVisible()
+  await expect(alineCard.getByRole('button', { name: 'Salvar contato' })).toHaveCount(0)
+  await expect(alineCard.getByRole('button', { name: 'Copiar número' })).toBeVisible()
   const alineBubble = cardBubble(page, 'Mensagem enviada').filter({ has: alineCard })
   await expect(alineBubble).toContainText('Enviada')
   const messages = (await (await page.request.get(`/api/tickets/${ticketId}/messages`)).json()) as {
@@ -264,13 +325,11 @@ test('cartão enviado mostra a situação de entrega, falha com o número descon
   await brunoBubble.getByRole('button', { name: 'Reenviar' }).click()
   await expect(brunoBubble).toContainText('Enviada')
   await expect(brunoBubble).not.toContainText('Falhou')
-  await expect(page.getByRole('group', { name: new RegExp(`^Contato: Bruno ${id},`) })).toHaveCount(
-    1,
-  )
+  await expect(card(page, `Bruno ${id}`)).toHaveCount(1)
   await expect(page.getByRole('listitem', { name: 'Mensagem enviada' })).toHaveCount(2)
 })
 
-test('o detalhe de Atendimentos mostra o cartão, só para leitura', async ({
+test('o detalhe de Atendimentos mostra o cartão só com o nome, com o rodapé sem ação', async ({
   page,
   request,
   baseURL,
@@ -308,8 +367,15 @@ test('o detalhe de Atendimentos mostra o cartão, só para leitura', async ({
 
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
-  await expect(card(page, 'João Silva')).toBeVisible()
-  await expect(card(page, 'João Silva')).toContainText('+55 (11) 98888-1234')
+  const joao = card(page, 'João Silva')
+  await expect(joao).toBeVisible()
+  await expect(joao).not.toContainText('+55 (11) 98888-1234')
+  await expect(joao).not.toContainText('Prefeitura de Itu')
+  await expect(joao.getByText('Conversar', { exact: true })).toBeVisible()
+  await expect(joao.getByText('Salvar contato', { exact: true })).toBeVisible()
+  await expect(joao.getByRole('button', { name: 'Conversar' })).toHaveCount(0)
+  await expect(joao.getByRole('button', { name: 'Salvar contato' })).toHaveCount(0)
+  await expect(joao.getByRole('button', { name: 'Copiar número' })).toBeVisible()
   await expect(page.getByRole('status', { name: 'Só leitura' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reenviar' })).toHaveCount(0)
@@ -390,7 +456,7 @@ async function receivedCardWith(
   })
 }
 
-test('cartão recebido com número não salvo salva o contato e deixa de oferecer Salvar contato', async ({
+test('cartão recebido com número não salvo salva o contato, passa a mostrar o nome do cadastro e deixa de oferecer Salvar contato', async ({
   page,
   request,
   baseURL,
@@ -401,6 +467,7 @@ test('cartão recebido com número não salvo salva o contato e deixa de oferece
   const { id, phone: sender } = unique()
   const cardPhone = `5519${id.slice(-9)}`
   const name = `João ${id}`
+  const savedName = `João Salvo ${id}`
   await seedDirectory(baseURL!, [{ name: `Prefeitura ${id}` }], [])
   await receivedCardWith(request, sector.id, sender, `Clara ${id}`, {
     name,
@@ -411,7 +478,7 @@ test('cartão recebido com número não salvo salva o contato e deixa de oferece
   await signIn(page, agent, userPassword)
   await openQueued(page, `Clara ${id}`, sender)
   const joao = card(page, name)
-  const save = joao.getByRole('button', { name: `Salvar contato ${phoneLabel(cardPhone)}` })
+  const save = joao.getByRole('button', { name: 'Salvar contato', exact: true })
   await expect(save).toBeVisible()
   await save.focus()
   await expect(save).toBeFocused()
@@ -422,23 +489,25 @@ test('cartão recebido com número não salvo salva o contato e deixa de oferece
   await expect(sheet.getByLabel('Nome')).toHaveValue(name)
   await expect(sheet.getByLabel('Telefone (WhatsApp)')).toHaveValue(cardPhone)
   await expect(sheet.getByLabel('Órgão')).toHaveValue(`Prefeitura ${id} — Itu`)
+  await sheet.getByLabel('Nome').fill(savedName)
   await sheet.getByRole('button', { name: 'Cadastrar contato' }).click()
   await expect(page.getByText('Contato salvo')).toBeVisible()
 
-  await expect(joao.getByRole('button', { name: /^Salvar contato / })).toHaveCount(0)
-  await expect(
-    joao.getByRole('button', { name: `Novo chamado para ${phoneLabel(cardPhone)}` }),
-  ).toBeVisible()
+  const savedCard = card(page, savedName)
+  await expect(savedCard).toBeVisible()
+  await expect(savedCard).toContainText(savedName)
+  await expect(savedCard.getByRole('button', { name: 'Salvar contato' })).toHaveCount(0)
+  await expect(savedCard.getByRole('button', { name: 'Conversar' })).toBeVisible()
   const saved = await json<{
     items: { name: string; phone: string | null; registered: boolean }[]
   }>(await page.request.get(`/api/contacts?q=${cardPhone}`))
   expect(saved.items.find((contact) => contact.phone === cardPhone)).toMatchObject({
-    name,
+    name: savedName,
     registered: true,
   })
 })
 
-test('número não salvo no cartão abre o cadastro em Novo chamado e segue para o envio', async ({
+test('Conversar com número não salvo no cartão abre o cadastro e segue para o envio; cancelar não abre nada', async ({
   page,
   request,
   baseURL,
@@ -459,10 +528,10 @@ test('número não salvo no cartão abre o cadastro em Novo chamado e segue para
   await signIn(page, agent, userPassword)
   await openQueued(page, `Clara ${id}`, sender)
   const joao = card(page, name)
-  const novo = joao.getByRole('button', { name: `Novo chamado para ${phoneLabel(cardPhone)}` })
-  await expect(novo).toBeVisible()
+  const conversar = joao.getByRole('button', { name: 'Conversar', exact: true })
+  await expect(conversar).toBeVisible()
 
-  await novo.click()
+  await conversar.click()
   let register = page.getByRole('dialog', { name: 'Novo contato' })
   await expect(register).toBeVisible()
   await expect(register.getByLabel('Nome')).toHaveValue(name)
@@ -475,7 +544,7 @@ test('número não salvo no cartão abre o cadastro em Novo chamado e segue para
   )
   expect(before.items).toHaveLength(0)
 
-  await novo.click()
+  await conversar.click()
   register = page.getByRole('dialog', { name: 'Novo contato' })
   await expect(register).toBeVisible()
   await register.getByRole('button', { name: 'Cadastrar contato' }).click()
@@ -496,7 +565,7 @@ test('número não salvo no cartão abre o cadastro em Novo chamado e segue para
   expect(ticket.sector.id).toBe(sector.id)
 })
 
-test('número já salvo no cartão mostra só Novo chamado e abre a janela com o contato e o setor atuais', async ({
+test('número já salvo no cartão mostra o nome do cadastro e só Conversar, e abre a janela com o contato e o setor atuais', async ({
   page,
   request,
   baseURL,
@@ -509,7 +578,7 @@ test('número já salvo no cartão mostra só Novo chamado e abre a janela com o
   const name = `João ${id}`
   const saved = await seedContact(baseURL!, sector.id, name, cardPhone)
   await receivedCardWith(request, sector.id, sender, `Clara ${id}`, {
-    name,
+    name: `Nome do Cartão ${id}`,
     organization: saved.organizationName,
     phones: [{ phone: cardPhone, whatsAppId: cardPhone }],
   })
@@ -517,8 +586,10 @@ test('número já salvo no cartão mostra só Novo chamado e abre a janela com o
   await signIn(page, agent, userPassword)
   await openQueued(page, `Clara ${id}`, sender)
   const joao = card(page, name)
-  await expect(joao.getByRole('button', { name: /^Salvar contato / })).toHaveCount(0)
-  await joao.getByRole('button', { name: `Novo chamado para ${phoneLabel(cardPhone)}` }).click()
+  await expect(joao).toBeVisible()
+  await expect(joao).not.toContainText(`Nome do Cartão ${id}`)
+  await expect(joao.getByRole('button', { name: 'Salvar contato' })).toHaveCount(0)
+  await joao.getByRole('button', { name: 'Conversar', exact: true }).click()
 
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   await expect(sheet).toBeVisible()
@@ -571,7 +642,9 @@ test('contato existente mas não cadastrado com o telefone do cartão abre o cad
   await signIn(page, agent, userPassword)
   await openQueued(page, `Clara ${id}`, sender)
   const joao = card(page, name)
-  const save = joao.getByRole('button', { name: `Salvar contato ${phoneLabel(cardPhone)}` })
+  await expect(joao).toBeVisible()
+  await expect(joao).not.toContainText(`Fulano ${id}`)
+  const save = joao.getByRole('button', { name: 'Salvar contato', exact: true })
   await expect(save).toBeVisible()
   await save.click()
 
@@ -583,7 +656,7 @@ test('contato existente mas não cadastrado com o telefone do cartão abre o cad
   await sheet.getByRole('button', { name: 'Salvar', exact: true }).click()
   await expect(page.getByText('Contato salvo')).toBeVisible()
 
-  await expect(joao.getByRole('button', { name: /^Salvar contato / })).toHaveCount(0)
+  await expect(joao.getByRole('button', { name: 'Salvar contato' })).toHaveCount(0)
   const updated = await json<{
     items: { name: string; phone: string | null; registered: boolean }[]
   }>(await page.request.get(`/api/contacts?q=${cardPhone}`))
@@ -593,7 +666,7 @@ test('contato existente mas não cadastrado com o telefone do cartão abre o cad
   })
 })
 
-test('usuário sem acesso ao setor vê o cartão sem Novo chamado', async ({
+test('usuário sem acesso ao setor vê o cartão sem Conversar', async ({
   page,
   request,
   baseURL,
@@ -620,8 +693,174 @@ test('usuário sem acesso ao setor vê o cartão sem Novo chamado', async ({
   await page.reload()
 
   const joao = card(page, name)
+  await expect(joao.getByRole('button', { name: 'Salvar contato', exact: true })).toBeVisible()
+  await expect(joao.getByRole('button', { name: 'Conversar' })).toHaveCount(0)
+})
+
+test('sem permissão de abrir chamado e já salvo, o cartão fica sem rodapé', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const origin = await seedSector(baseURL!)
+  const other = await seedSector(baseURL!)
+  await connectSector(baseURL!, origin.sector.id)
+  await phone(request, origin.sector.id, 'pair')
+  const { id, phone: sender } = unique()
+  const cardPhone = `5519${id.slice(-9)}`
+  const name = `João ${id}`
+  await seedContact(baseURL!, origin.sector.id, name, cardPhone)
+  await receivedCardWith(request, origin.sector.id, sender, `Clara ${id}`, {
+    name: `Nome do Cartão ${id}`,
+    organization: null,
+    phones: [{ phone: cardPhone, whatsAppId: cardPhone }],
+  })
+
+  await signIn(page, origin.agent, userPassword)
+  await openQueued(page, `Clara ${id}`, sender)
+  const me = (await (await page.request.get('/api/auth/me')).json()) as { sectorId: number }
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({ json: { ...me, sectorId: other.sector.id } }),
+  )
+  await page.reload()
+
+  const joao = card(page, name)
+  await expect(joao).toBeVisible()
+  await expect(joao.getByText('Conversar', { exact: true })).toHaveCount(0)
+  await expect(joao.getByText('Salvar contato', { exact: true })).toHaveCount(0)
+  await expect(joao.getByRole('button', { name: /Conversar|Salvar contato/ })).toHaveCount(0)
+})
+
+test('cartão com vários números: um cartão só, listas de copiar, Conversar e Salvar, e Salvar some quando todos estão salvos', async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { id, phone: sender } = unique()
+  const savedPhone = `5519${id.slice(-9)}`
+  const otherPhone = `5518${id.slice(-9)}`
+  const savedName = `Nome Salvo ${id}`
+  const cardName = `Nome do Cartão ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: savedName, phone: savedPhone, organization: 0, sector: sector.id }],
+  )
+  await receivedCardWith(request, sector.id, sender, `Clara ${id}`, {
+    name: cardName,
+    organization: `Prefeitura ${id}`,
+    phones: [
+      { phone: savedPhone, whatsAppId: savedPhone },
+      { phone: otherPhone, whatsAppId: otherPhone },
+    ],
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, `Clara ${id}`, sender)
+  const cardEl = card(page, savedName)
+  await expect(cardEl).toBeVisible()
+  await expect(conversation(page).getByTestId('contact-card')).toHaveCount(1)
+  await expect(cardEl).not.toContainText(savedPhone)
+  await expect(cardEl).not.toContainText(phoneLabel(savedPhone))
+
+  await cardEl.getByRole('button', { name: 'Copiar número' }).click()
+  const copyList = page.getByRole('list', { name: 'Copiar número' })
+  await expect(copyList).toBeVisible()
+  await copyList.getByRole('button', { name: `Copiar ${phoneLabel(savedPhone)}` }).click()
+  await expect(page.getByText('Telefone copiado')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `440${savedPhone.slice(2)}`,
+  )
+
+  await cardEl.getByRole('button', { name: 'Conversar', exact: true }).click()
+  const conversarList = page.getByRole('list', { name: 'Conversar' })
+  await expect(conversarList).toBeVisible()
   await expect(
-    joao.getByRole('button', { name: `Salvar contato ${phoneLabel(cardPhone)}` }),
+    conversarList.getByRole('button', { name: `Conversar com ${phoneLabel(savedPhone)}` }),
+  ).toContainText('Salvo')
+  await conversarList
+    .getByRole('button', { name: `Conversar com ${phoneLabel(otherPhone)}` })
+    .click()
+  let register = page.getByRole('dialog', { name: 'Novo contato' })
+  await expect(register).toBeVisible()
+  await expect(register.getByLabel('Nome')).toHaveValue(cardName)
+  await expect(register.getByLabel('Telefone (WhatsApp)')).toHaveValue(otherPhone)
+  await expect(register.getByLabel('Órgão')).toHaveValue(`Prefeitura ${id} — Itu`)
+  await register.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(register).toBeHidden()
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+
+  await cardEl.getByRole('button', { name: 'Salvar contato', exact: true }).click()
+  const salvarList = page.getByRole('list', { name: 'Salvar contato' })
+  await expect(salvarList).toBeVisible()
+  await expect(
+    salvarList.getByRole('button', { name: `Salvar contato ${phoneLabel(savedPhone)}` }),
+  ).toHaveCount(0)
+  await expect(salvarList).toContainText(phoneLabel(savedPhone))
+  await expect(salvarList).toContainText('Salvo')
+  await salvarList.getByRole('button', { name: `Salvar contato ${phoneLabel(otherPhone)}` }).click()
+  register = page.getByRole('dialog', { name: 'Novo contato' })
+  await expect(register).toBeVisible()
+  await expect(register.getByLabel('Telefone (WhatsApp)')).toHaveValue(otherPhone)
+  await expect(register.getByLabel('Órgão')).toHaveValue(`Prefeitura ${id} — Itu`)
+  await register.getByRole('button', { name: 'Cadastrar contato' }).click()
+  await expect(page.getByText('Contato salvo')).toBeVisible()
+
+  await expect(cardEl.getByRole('button', { name: 'Salvar contato' })).toHaveCount(0)
+  await expect(cardEl.getByRole('button', { name: 'Conversar', exact: true })).toBeVisible()
+  await cardEl.getByRole('button', { name: 'Copiar número' }).click()
+  await expect(page.getByRole('list', { name: 'Copiar número' })).toBeVisible()
+  await expect(
+    page
+      .getByRole('list', { name: 'Copiar número' })
+      .getByRole('button', { name: `Copiar ${phoneLabel(otherPhone)}` }),
   ).toBeVisible()
-  await expect(joao.getByRole('button', { name: /^Novo chamado para / })).toHaveCount(0)
+})
+
+test('no celular o cartão cabe na largura do balão e a lista de números abre dentro da tela', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { id, phone: sender } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${id}`,
+    phone: sender,
+    contactName: 'Clara Cliente',
+    type: 'contact',
+    contactCards: [
+      joaoCard({
+        name: `João ${id} da Silva`,
+        phones: [
+          { phone: '5511988881234', whatsAppId: '5511988881234' },
+          { phone: '551133334444', whatsAppId: null },
+        ],
+      }),
+    ],
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', sender)
+  const joao = card(page, `João ${id} da Silva`)
+  await expect(joao).toBeVisible()
+  const column = (await conversation(page).boundingBox())!
+  const cardBox = (await joao.boundingBox())!
+  expect(cardBox.x).toBeGreaterThanOrEqual(column.x - 1)
+  expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(column.x + column.width + 1)
+
+  await joao.getByRole('button', { name: 'Conversar', exact: true }).click()
+  const list = page.getByRole('list', { name: 'Conversar' })
+  await expect(list).toBeVisible()
+  const listBox = (await list.boundingBox())!
+  expect(listBox.x).toBeGreaterThanOrEqual(0)
+  expect(listBox.x + listBox.width).toBeLessThanOrEqual(390)
 })
