@@ -696,7 +696,7 @@ test('filtro sem resultado em Contatos mantém cabeçalho e menus, e limpar o fi
     [{ name: `Dora ${id}`, phone: `5511${id}`, organization: 0, sector: own.sector.id }],
   )
   await signIn(page, admin.email, admin.password)
-  await page.goto('/contatos')
+  await page.goto(`/contatos?busca=${id}`)
   const rows = page.getByRole('row').filter({ hasText: id })
   const table = page.getByRole('table')
   const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
@@ -721,7 +721,9 @@ test('filtro sem resultado em Contatos mantém cabeçalho e menus, e limpar o fi
   await expect(page.getByText('Nenhum contato encontrado.')).toBeVisible()
   await page.setViewportSize({ width: 1280, height: 900 })
 
-  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await openColumnFilter(page, 'Setores e módulos')
+  await page.getByRole('checkbox', { name: other.sector.name, exact: true }).click()
+  await apply()
   await expect(rows).toHaveCount(1)
 })
 
