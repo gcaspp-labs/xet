@@ -21,6 +21,7 @@ import {
 import { ImportContactsSheet } from '@/components/ImportContactsSheet'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { Pagination } from '@/components/Pagination'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { HistorySheet, useHistoryTarget } from '@/components/TicketHistory'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Button } from '@/components/ui/button'
@@ -259,66 +260,66 @@ export default function ContactsPage() {
           onClearAll={filter.clearAll}
         />
         <Card className="gap-0 py-0">
-          {contacts && contacts.length > 0 ? (
-            wide ? (
-              <Table className="table-fixed">
-                <colgroup>
-                  <col className="w-[26%]" />
-                  <col className="w-[26%]" />
-                  <col className="w-[23%]" />
-                  <col className="w-[25%]" />
-                </colgroup>
-                <TableHeader>
-                  <TableRow>
-                    <ColumnFilterMenu
-                      label="Contato"
-                      columnKey="nome"
-                      active={false}
-                      sorted={list.column === 'nome'}
-                      direction={list.direction}
-                      onSort={(direction) => list.setOrder('nome', direction)}
-                    />
-                    <ColumnFilterMenu
-                      label="Órgão"
-                      columnKey="orgao"
-                      active={orgaoActive}
-                      sorted={list.column === 'orgao'}
-                      direction={list.direction}
-                      canClear={orgaoActive}
-                      initialDraft={() => cloneContactFilterValues(filter.values)}
-                      onApply={filter.applyValues}
-                      onClear={() => filter.clearColumn('orgao')}
-                      onSort={(direction) => list.setOrder('orgao', direction)}
-                      renderContent={(draft, setDraft) => (
-                        <ContactColumnFilterFields
-                          column="orgao"
-                          values={draft}
-                          onChange={setDraft}
-                        />
-                      )}
-                    />
-                    <ColumnFilterMenu
-                      label="Setores e módulos"
-                      columnKey="setores"
-                      active={setoresActive}
-                      sortable={false}
-                      canClear={setoresActive}
-                      initialDraft={() => cloneContactFilterValues(filter.values)}
-                      onApply={filter.applyValues}
-                      onClear={() => filter.clearColumn('setores')}
-                      renderContent={(draft, setDraft) => (
-                        <ContactColumnFilterFields
-                          column="setores"
-                          values={draft}
-                          onChange={setDraft}
-                        />
-                      )}
-                    />
-                    <TableHead className="text-right">Ações</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {contacts.map((contact) => (
+          {contacts && wide && (contacts.length > 0 || hasAnyFilter) ? (
+            <Table className="table-fixed">
+              <colgroup>
+                <col className="w-[26%]" />
+                <col className="w-[26%]" />
+                <col className="w-[23%]" />
+                <col className="w-[25%]" />
+              </colgroup>
+              <TableHeader>
+                <TableRow>
+                  <ColumnFilterMenu
+                    label="Contato"
+                    columnKey="nome"
+                    active={false}
+                    sorted={list.column === 'nome'}
+                    direction={list.direction}
+                    onSort={(direction) => list.setOrder('nome', direction)}
+                  />
+                  <ColumnFilterMenu
+                    label="Órgão"
+                    columnKey="orgao"
+                    active={orgaoActive}
+                    sorted={list.column === 'orgao'}
+                    direction={list.direction}
+                    canClear={orgaoActive}
+                    initialDraft={() => cloneContactFilterValues(filter.values)}
+                    onApply={filter.applyValues}
+                    onClear={() => filter.clearColumn('orgao')}
+                    onSort={(direction) => list.setOrder('orgao', direction)}
+                    renderContent={(draft, setDraft) => (
+                      <ContactColumnFilterFields
+                        column="orgao"
+                        values={draft}
+                        onChange={setDraft}
+                      />
+                    )}
+                  />
+                  <ColumnFilterMenu
+                    label="Setores e módulos"
+                    columnKey="setores"
+                    active={setoresActive}
+                    sortable={false}
+                    canClear={setoresActive}
+                    initialDraft={() => cloneContactFilterValues(filter.values)}
+                    onApply={filter.applyValues}
+                    onClear={() => filter.clearColumn('setores')}
+                    renderContent={(draft, setDraft) => (
+                      <ContactColumnFilterFields
+                        column="setores"
+                        values={draft}
+                        onChange={setDraft}
+                      />
+                    )}
+                  />
+                  <TableHead className="text-right">Ações</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {contacts.length > 0 ? (
+                  contacts.map((contact) => (
                     <TableRow key={contact.id}>
                       <TableCell className="whitespace-normal px-3 py-3 align-top">
                         <ContactIdentity contact={contact} />
@@ -333,12 +334,14 @@ export default function ContactsPage() {
                         <ContactActions contact={contact} actions={actions} />
                       </TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <ContactCards contacts={contacts} actions={actions} />
-            )
+                  ))
+                ) : (
+                  <TableEmptyRow colSpan={4}>Nenhum contato encontrado.</TableEmptyRow>
+                )}
+              </TableBody>
+            </Table>
+          ) : contacts && contacts.length > 0 ? (
+            <ContactCards contacts={contacts} actions={actions} />
           ) : (
             !isPending && (
               <Empty>

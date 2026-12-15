@@ -453,6 +453,12 @@ test('a janela de atendimento avulso usa a tabela de contatos com filtro no cabe
 
   await dialog.getByLabel('Buscar contato').fill(otherId)
   await expect(dialog.getByText('Nenhum contato encontrado.')).toBeVisible()
+  for (const name of ['Contato', 'Órgão', 'Setores e módulos']) {
+    await expect(dialog.getByRole('columnheader', { name })).toBeVisible()
+  }
+  await expect(
+    dialog.getByRole('table').getByRole('button', { name: 'Setores e módulos', exact: true }),
+  ).toBeVisible()
   await dialog.getByRole('button', { name: 'Remover filtro Setor' }).click()
   await dialog.getByLabel('Buscar contato').fill(otherId)
   await expect(dialog.getByRole('row', { name: new RegExp(`Outra ${otherId}`) })).toBeVisible()

@@ -18,6 +18,7 @@ import {
   ContactText,
 } from '@/components/ContactTableCells'
 import { Pagination } from '@/components/Pagination'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
@@ -234,8 +235,8 @@ export function ContactSearch({
         }
       />
       <Card className="min-h-0 gap-0 overflow-hidden py-0">
-        {contacts.length > 0 ? (
-          isMobile ? (
+        {isMobile ? (
+          contacts.length > 0 ? (
             <ul aria-label="Contatos" className="max-h-[min(46vh,400px)] overflow-y-auto">
               {contacts.map((contact) => {
                 const disabled = !contact.phone
@@ -266,115 +267,112 @@ export function ContactSearch({
               })}
             </ul>
           ) : (
-            <Table
-              containerClassName="max-h-[min(46vh,400px)] overflow-auto"
-              className="table-fixed"
-            >
-              <colgroup>
-                <col className="w-[35%]" />
-                <col className="w-[31%]" />
-                <col className="w-[34%]" />
-              </colgroup>
-              <TableHeader className="sticky top-0 z-10">
-                <TableRow>
-                  <ColumnFilterMenu
-                    label="Contato"
-                    columnKey="nome"
-                    active={false}
-                    sorted={sort.column === 'nome'}
-                    direction={sort.direction}
-                    onSort={(direction) => changeSort('nome', direction)}
-                  />
-                  <ColumnFilterMenu
-                    label="Órgão"
-                    columnKey="orgao"
-                    active={orgaoActive}
-                    sorted={sort.column === 'orgao'}
-                    direction={sort.direction}
-                    canClear={orgaoActive}
-                    initialDraft={() => cloneContactFilterValues(values)}
-                    onApply={applyValues}
-                    onClear={() => clearColumn('orgao')}
-                    onSort={(direction) => changeSort('orgao', direction)}
-                    renderContent={(draft, setDraft) => (
-                      <ContactColumnFilterFields
-                        column="orgao"
-                        values={draft}
-                        onChange={setDraft}
-                      />
-                    )}
-                  />
-                  <ColumnFilterMenu
-                    label="Setores e módulos"
-                    columnKey="setores"
-                    active={setoresActive}
-                    sortable={false}
-                    canClear={setoresActive}
-                    initialDraft={() => cloneContactFilterValues(values)}
-                    onApply={applyValues}
-                    onClear={() => clearColumn('setores')}
-                    renderContent={(draft, setDraft) => (
-                      <ContactColumnFilterFields
-                        column="setores"
-                        values={draft}
-                        onChange={setDraft}
-                      />
-                    )}
-                  />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {contacts.map((contact) => {
-                  const disabled = !contact.phone
-                  return (
-                    <TableRow
-                      key={contact.id}
-                      ref={
-                        contact.id === selectedId
-                          ? (selectedRow as Ref<HTMLTableRowElement> | undefined)
-                          : undefined
-                      }
-                      tabIndex={disabled ? -1 : 0}
-                      aria-disabled={disabled || undefined}
-                      onClick={() => {
-                        if (!disabled) {
-                          onChoose(contact)
-                        }
-                      }}
-                      onKeyDown={(event) => selectOnKey(event, contact)}
-                      className={cn(
-                        'align-top outline-none',
-                        disabled
-                          ? 'cursor-not-allowed opacity-50 hover:bg-transparent'
-                          : 'cursor-pointer focus-visible:bg-muted',
-                      )}
-                    >
-                      <TableCell className="whitespace-normal px-3 py-2.5 align-top">
-                        <ContactIdentity contact={contact} />
-                      </TableCell>
-                      <TableCell className="whitespace-normal px-3 py-2.5 align-top">
-                        <ContactOrganization organization={contact.organization} />
-                      </TableCell>
-                      <TableCell className="whitespace-normal px-3 py-2.5 align-top">
-                        <ContactSectors contact={contact} />
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
+            !isPending && (
+              <div className="flex flex-col items-center justify-center gap-2 py-10">
+                <BookUser
+                  strokeWidth={1.7}
+                  aria-hidden
+                  className="size-[30px] text-ink-faint opacity-50"
+                />
+                <p className="caption text-ink-faint">Nenhum contato encontrado.</p>
+              </div>
+            )
           )
         ) : (
-          !isPending && (
-            <div className="flex flex-col items-center justify-center gap-2 py-10">
-              <BookUser
-                strokeWidth={1.7}
-                aria-hidden
-                className="size-[30px] text-ink-faint opacity-50"
-              />
-              <p className="caption text-ink-faint">Nenhum contato encontrado.</p>
-            </div>
-          )
+          <Table containerClassName="max-h-[min(46vh,400px)] overflow-auto" className="table-fixed">
+            <colgroup>
+              <col className="w-[35%]" />
+              <col className="w-[31%]" />
+              <col className="w-[34%]" />
+            </colgroup>
+            <TableHeader className="sticky top-0 z-10">
+              <TableRow>
+                <ColumnFilterMenu
+                  label="Contato"
+                  columnKey="nome"
+                  active={false}
+                  sorted={sort.column === 'nome'}
+                  direction={sort.direction}
+                  onSort={(direction) => changeSort('nome', direction)}
+                />
+                <ColumnFilterMenu
+                  label="Órgão"
+                  columnKey="orgao"
+                  active={orgaoActive}
+                  sorted={sort.column === 'orgao'}
+                  direction={sort.direction}
+                  canClear={orgaoActive}
+                  initialDraft={() => cloneContactFilterValues(values)}
+                  onApply={applyValues}
+                  onClear={() => clearColumn('orgao')}
+                  onSort={(direction) => changeSort('orgao', direction)}
+                  renderContent={(draft, setDraft) => (
+                    <ContactColumnFilterFields column="orgao" values={draft} onChange={setDraft} />
+                  )}
+                />
+                <ColumnFilterMenu
+                  label="Setores e módulos"
+                  columnKey="setores"
+                  active={setoresActive}
+                  sortable={false}
+                  canClear={setoresActive}
+                  initialDraft={() => cloneContactFilterValues(values)}
+                  onApply={applyValues}
+                  onClear={() => clearColumn('setores')}
+                  renderContent={(draft, setDraft) => (
+                    <ContactColumnFilterFields
+                      column="setores"
+                      values={draft}
+                      onChange={setDraft}
+                    />
+                  )}
+                />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {contacts.length > 0
+                ? contacts.map((contact) => {
+                    const disabled = !contact.phone
+                    return (
+                      <TableRow
+                        key={contact.id}
+                        ref={
+                          contact.id === selectedId
+                            ? (selectedRow as Ref<HTMLTableRowElement> | undefined)
+                            : undefined
+                        }
+                        tabIndex={disabled ? -1 : 0}
+                        aria-disabled={disabled || undefined}
+                        onClick={() => {
+                          if (!disabled) {
+                            onChoose(contact)
+                          }
+                        }}
+                        onKeyDown={(event) => selectOnKey(event, contact)}
+                        className={cn(
+                          'align-top outline-none',
+                          disabled
+                            ? 'cursor-not-allowed opacity-50 hover:bg-transparent'
+                            : 'cursor-pointer focus-visible:bg-muted',
+                        )}
+                      >
+                        <TableCell className="whitespace-normal px-3 py-2.5 align-top">
+                          <ContactIdentity contact={contact} />
+                        </TableCell>
+                        <TableCell className="whitespace-normal px-3 py-2.5 align-top">
+                          <ContactOrganization organization={contact.organization} />
+                        </TableCell>
+                        <TableCell className="whitespace-normal px-3 py-2.5 align-top">
+                          <ContactSectors contact={contact} />
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                : !isPending && (
+                    <TableEmptyRow colSpan={3}>Nenhum contato encontrado.</TableEmptyRow>
+                  )}
+            </TableBody>
+          </Table>
         )}
         {data && (
           <Pagination
