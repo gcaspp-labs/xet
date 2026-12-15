@@ -119,7 +119,7 @@ const sentCard = (page: Page, name: string) =>
   page
     .getByRole('region', { name: 'Conversa', exact: true })
     .getByRole('listitem', { name: 'Mensagem enviada' })
-    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
+    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name}$`) }) })
 
 test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, órgão e município, confere a prévia e envia', async ({
   page,
@@ -188,11 +188,13 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
 
   await search(page).fill(names.alves)
   await row(page, names.alves).click()
-  const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names.alves},`) })
+  const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names.alves}$`) })
   await expect(card).toBeVisible()
   await expect(card).toContainText(names.alves)
-  await expect(card).toContainText('+55 (11)')
-  await expect(card).toContainText(`${organizations.prefeitura} — Campinas`)
+  await expect(card).not.toContainText('+55 (11)')
+  await expect(card).not.toContainText(`${organizations.prefeitura} — Campinas`)
+  await expect(card.getByText('Conversar', { exact: true })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Conversar' })).toHaveCount(0)
   await expect(dialog(page)).toContainText(
     'Sem legenda, como o áudio. O cliente toca para conversar ou salvar.',
   )
@@ -205,7 +207,10 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
   await expect(dialog(page)).toHaveCount(0)
   const ticketCard = sentCard(page, names.alves)
   await expect(ticketCard).toContainText('Enviada')
-  await expect(ticketCard).toContainText(`${organizations.prefeitura} — Campinas`)
+  await expect(ticketCard.getByRole('group', { name: `Contato: ${names.alves}` })).toContainText(
+    names.alves,
+  )
+  await expect(ticketCard).not.toContainText(`${organizations.prefeitura} — Campinas`)
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeFocused()
 
   const ticketId = (await page.request
@@ -298,7 +303,7 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
   await dialog(page).getByRole('button', { name: 'Remover filtro Setor' }).click()
   await search(page).fill(`Célia ${id}`)
   await row(page, name).click()
-  const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${name},`) })
+  const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${name}$`) })
   await expect(card).toBeVisible()
 
   await dialog(page).getByRole('button', { name: 'Voltar' }).click()
@@ -359,7 +364,7 @@ test('Voltar preserva a página da lista, e reabrir a janela recomeça o estado'
   const last = row(page, names[20])
   await last.click()
   await expect(
-    dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[20]},`) }),
+    dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[20]}$`) }),
   ).toBeVisible()
 
   await dialog(page).getByRole('button', { name: 'Voltar' }).click()
@@ -414,7 +419,7 @@ test('a linha é alcançável por Tab e escolhida com Espaço na lista de contat
   await expect(row(page, names[0])).toBeFocused()
   await page.keyboard.press('Space')
   await expect(
-    dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[0]},`) }),
+    dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[0]}$`) }),
   ).toBeVisible()
 })
 
@@ -448,7 +453,7 @@ test('o fluxo inteiro funciona pelo teclado, com nomes acessíveis', async ({
   await expect(row(page, name)).toBeVisible()
   await tabTo(page, row(page, name))
   await page.keyboard.press('Enter')
-  const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${name},`) })
+  const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${name}$`) })
   await expect(card).toBeVisible()
 
   const preview = dialog(page).locator('[data-slot="contact-preview"]')
