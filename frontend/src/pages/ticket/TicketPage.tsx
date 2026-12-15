@@ -684,7 +684,7 @@ function MessageBubble({
   const failureReason = message.failureReason
   const failedReason = failed && !showRetry ? failureReason : null
   const statusLabel = failedReason ? `Falhou. ${failedReason}` : (status?.label ?? '')
-  const statusTooltip = failedReason ?? status?.label ?? ''
+  const statusTooltip = failedReason || status?.label || ''
   const failureTooltip = useTouchTooltip()
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
