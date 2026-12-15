@@ -3,13 +3,27 @@ import { useQueryState } from '@/lib/paging'
 export type ColumnFilterRule<Values, Lookups = undefined> = {
   isActive: (values: Values) => boolean
   clear: (values: Values) => Values
-  text: (values: Values, lookups: Lookups) => string
+  text: (values: Values, lookups: Lookups) => string | null
 }
 
 export type ColumnFilterRules<Column extends string, Values, Lookups = undefined> = Record<
   Column,
   ColumnFilterRule<Values, Lookups>
 >
+
+export function namesOrLoading<Id extends string | number>(
+  ids: readonly Id[],
+  ready: boolean,
+  lookup: (id: Id) => string | undefined,
+): string | null {
+  if (!ready) {
+    return null
+  }
+  return ids
+    .map((id) => lookup(id) ?? `#${id}`)
+    .filter((name) => name !== '')
+    .join(', ')
+}
 
 export function isColumnFilterActive<Column extends string, Values, Lookups>(
   rules: ColumnFilterRules<Column, Values, Lookups>,

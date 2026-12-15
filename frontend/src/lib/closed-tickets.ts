@@ -1,6 +1,7 @@
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
-import { api } from '@/lib/api'
+import { api, isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
+import { namesOrLoading } from '@/lib/column-filters'
 import type { HistoryMatch } from '@/lib/conversation'
 import { commaValues } from '@/lib/filter-helpers'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
@@ -179,19 +180,27 @@ export function cloneFilterValues(values: ClosedTicketFilterValues): ClosedTicke
   }
 }
 
+export type ClosedTicketFilterScope = {
+  sectorIds: number[]
+  isAdmin: boolean
+}
+
 export type ClosedTicketFilterLookups = {
   sectors: { id: number; name: string }[]
   assignees: { id: number; name: string }[]
   organizationNames: Record<number, string>
+  sectorsReady: boolean
+  assigneesReady: boolean
+  organizationNamesReady: boolean
 }
 
-const fallbackName = (list: { id: number; name: string }[], id: number) =>
-  list.find((item) => item.id === id)?.name ?? `#${id}`
+const lookupName = (list: { id: number; name: string }[], id: number) =>
+  list.find((item) => item.id === id)?.name
 
 type FilterColumn = {
   isActive: (values: ClosedTicketFilterValues) => boolean
   clear: (values: ClosedTicketFilterValues) => ClosedTicketFilterValues
-  text: (values: ClosedTicketFilterValues, lookups: ClosedTicketFilterLookups) => string
+  text: (values: ClosedTicketFilterValues, lookups: ClosedTicketFilterLookups) => string | null
 }
 
 const filterColumns: Record<ClosedTicketColumnKey, FilterColumn> = {
@@ -214,19 +223,27 @@ const filterColumns: Record<ClosedTicketColumnKey, FilterColumn> = {
     isActive: (values) => values.organizationIds.length > 0,
     clear: (values) => ({ ...values, organizationIds: [] }),
     text: (values, lookups) =>
-      values.organizationIds.map((id) => lookups.organizationNames[id] ?? `#${id}`).join(', '),
+      namesOrLoading(
+        values.organizationIds,
+        lookups.organizationNamesReady,
+        (id) => lookups.organizationNames[id],
+      ),
   },
   setor: {
     isActive: (values) => values.sectorIds.length > 0,
     clear: (values) => ({ ...values, sectorIds: [], assigneeIds: [], modules: [] }),
     text: (values, lookups) =>
-      values.sectorIds.map((id) => fallbackName(lookups.sectors, id)).join(', '),
+      namesOrLoading(values.sectorIds, lookups.sectorsReady, (id) =>
+        lookupName(lookups.sectors, id),
+      ),
   },
   responsavel: {
     isActive: (values) => values.assigneeIds.length > 0,
     clear: (values) => ({ ...values, assigneeIds: [] }),
     text: (values, lookups) =>
-      values.assigneeIds.map((id) => fallbackName(lookups.assignees, id)).join(', '),
+      namesOrLoading(values.assigneeIds, lookups.assigneesReady, (id) =>
+        lookupName(lookups.assignees, id),
+      ),
   },
   assunto: {
     isActive: (values) => values.subjects.length > 0,
@@ -516,7 +533,8 @@ function mergeOptions(pages: ClosedTicketFilterOptions[]): ClosedTicketFilterOpt
   }
 }
 
-export function useClosedTicketFilterOptions(sectorIds: number[], isAdmin: boolean) {
+export function useClosedTicketFilterOptions(scope: ClosedTicketFilterScope) {
+  const { sectorIds, isAdmin } = scope
   const ids = isAdmin ? sectorIds : []
   return useQuery({
     queryKey: [...closedTicketsKey, 'filters', isAdmin ? ids.join(',') : 'own'],
@@ -545,7 +563,8 @@ function subjectsPath(sectorId: number | undefined, text: string) {
   return search === '' ? '/closed-tickets/subjects' : `/closed-tickets/subjects?${search}`
 }
 
-export function useClosedTicketSubjects(sectorIds: number[], isAdmin: boolean, text: string) {
+export function useClosedTicketSubjects(scope: ClosedTicketFilterScope, text: string) {
+  const { sectorIds, isAdmin } = scope
   const ids = isAdmin ? sectorIds : []
   const paths =
     isAdmin && ids.length > 0
@@ -570,6 +589,7 @@ export function useOrganizationNames(ids: number[]) {
       queryKey: ['organizations', 'detail', id],
       queryFn: () => api<{ id: number; name: string }>(`/organizations/${id}`),
       staleTime: Infinity,
+      retry: (failureCount, error) => !isNotFound(error) && failureCount < 3,
     })),
   })
   const names: Record<number, string> = {}
@@ -579,5 +599,5 @@ export function useOrganizationNames(ids: number[]) {
       names[id] = data.name
     }
   })
-  return names
+  return { names, ready: !results.some((result) => result.isPending) }
 }

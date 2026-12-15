@@ -4,6 +4,7 @@ import {
   addSolutions,
   admin,
   adminApi,
+  clearSession,
   e2eDbContainer,
   json,
   login,
@@ -2198,4 +2199,78 @@ test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Assu
   await expect(page).not.toHaveURL(/modulo=/)
   await expect(rows).toHaveCount(2)
   await expect(page.getByRole('button', { name: /^Filtros/ })).toHaveAccessibleName('Filtros')
+})
+
+test('etiquetas de Módulo em Assuntos e de Setor em Usuários mostram esqueleto enquanto carregam', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const module = await json<{ id: number }>(
+    await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Folha ${id}` } }),
+  )
+  expect(
+    (
+      await api.post(`/api/sectors/${sector.id}/subjects`, {
+        data: { name: `Assunto ${id}`, moduleId: module.id },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  let releaseModules = () => {}
+  const modulesGate = new Promise<void>((resolve) => {
+    releaseModules = resolve
+  })
+  let requestedModules = () => {}
+  const modulesRequested = new Promise<void>((resolve) => {
+    requestedModules = resolve
+  })
+  await page.route(`**/api/sectors/${sector.id}/modules`, async (route) => {
+    requestedModules()
+    await modulesGate
+    await route.continue()
+  })
+  await page.goto(`/assuntos?busca=${id}&modulo=${module.id}`)
+  await modulesRequested
+  const moduleTag = page.locator('[data-filter-tag="modulo"]')
+  await expect(moduleTag).toBeVisible()
+  await expect(moduleTag).toContainText('Módulo:')
+  await expect(moduleTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(moduleTag).not.toContainText(`#${module.id}`)
+  expect((await moduleTag.textContent())?.trim()).toBe('Módulo:')
+  releaseModules()
+  await expect(moduleTag).toContainText(`Módulo: Folha ${id}`)
+  await expect(moduleTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  await page.unroute(`**/api/sectors/${sector.id}/modules`)
+
+  await clearSession(page)
+  await signIn(page, admin.email, admin.password)
+  let releaseSectors = () => {}
+  const sectorsGate = new Promise<void>((resolve) => {
+    releaseSectors = resolve
+  })
+  let requestedSectors = () => {}
+  const sectorsRequested = new Promise<void>((resolve) => {
+    requestedSectors = resolve
+  })
+  await page.route('**/api/sectors', async (route) => {
+    requestedSectors()
+    await sectorsGate
+    await route.continue()
+  })
+  await page.goto(`/admin/usuarios?setor=${sector.id}`)
+  await sectorsRequested
+  const sectorTag = page.locator('[data-filter-tag="setor"]')
+  await expect(sectorTag).toBeVisible()
+  await expect(sectorTag).toContainText('Setor:')
+  await expect(sectorTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(sectorTag).not.toContainText(`#${sector.id}`)
+  expect((await sectorTag.textContent())?.trim()).toBe('Setor:')
+  releaseSectors()
+  await expect(sectorTag).toContainText(`Setor: ${sector.name}`)
+  await expect(sectorTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
 })

@@ -8,12 +8,13 @@ import {
 } from '@tanstack/react-query'
 import { useId } from 'react'
 import { type Module, useSectors } from '@/lib/admin'
-import { api } from '@/lib/api'
+import { api, isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import {
   columnFilterTagText,
   type ColumnFilterRules,
   isColumnFilterActive,
+  namesOrLoading,
   useColumnFilters,
 } from '@/lib/column-filters'
 import {
@@ -176,11 +177,11 @@ const organizationFilterColumns: ColumnFilterRules<
     isActive: (values) => values.municipalityIds.length > 0,
     clear: (values) => ({ ...values, municipalityIds: [] }),
     text: (values, lookups) =>
-      lookups.ready
-        ? values.municipalityIds
-            .map((id) => lookups.municipalities.find((item) => item.id === id)?.name ?? `#${id}`)
-            .join(', ')
-        : '',
+      namesOrLoading(
+        values.municipalityIds,
+        lookups.ready,
+        (id) => lookups.municipalities.find((item) => item.id === id)?.name,
+      ),
   },
 }
 
@@ -459,10 +460,6 @@ export const contactColumnLabels: Record<ContactFilterColumn, string> = {
 
 export type ContactFilterLookups = ReturnType<typeof useContactFilterLookups>
 
-function lookupName<T extends { id: number; name: string }>(items: T[], id: number) {
-  return items.find((item) => item.id === id)?.name ?? `#${id}`
-}
-
 const contactFilterRules: ColumnFilterRules<
   ContactFilterName,
   ContactFilterValues,
@@ -472,25 +469,41 @@ const contactFilterRules: ColumnFilterRules<
     isActive: (values) => values.sectorIds.length > 0,
     clear: (values) => ({ ...values, sectorIds: [] }),
     text: (values, lookups) =>
-      values.sectorIds.map((id) => lookupName(lookups.sectors, id)).join(', '),
+      namesOrLoading(
+        values.sectorIds,
+        lookups.sectorsReady,
+        (id) => lookups.sectors.find((sector) => sector.id === id)?.name,
+      ),
   },
   modulo: {
     isActive: (values) => values.moduleIds.length > 0,
     clear: (values) => ({ ...values, moduleIds: [] }),
     text: (values, lookups) =>
-      values.moduleIds.map((id) => lookupName(lookups.modules, id)).join(', '),
+      namesOrLoading(
+        values.moduleIds,
+        lookups.modulesReady,
+        (id) => lookups.modules.find((module) => module.id === id)?.name,
+      ),
   },
   municipio: {
     isActive: (values) => values.municipalityIds.length > 0,
     clear: (values) => ({ ...values, municipalityIds: [] }),
     text: (values, lookups) =>
-      values.municipalityIds.map((id) => lookupName(lookups.municipalities, id)).join(', '),
+      namesOrLoading(
+        values.municipalityIds,
+        lookups.municipalitiesReady,
+        (id) => lookups.municipalities.find((municipality) => municipality.id === id)?.name,
+      ),
   },
   orgao: {
     isActive: (values) => values.organizationIds.length > 0,
     clear: (values) => ({ ...values, organizationIds: [] }),
     text: (values, lookups) =>
-      values.organizationIds.map((id) => lookups.organizationLabels[id] ?? `#${id}`).join(', '),
+      namesOrLoading(
+        values.organizationIds,
+        lookups.organizationLabelsReady,
+        (id) => lookups.organizationLabels[id],
+      ),
   },
 }
 
@@ -602,6 +615,7 @@ export function useOrganizationDetails(ids: number[]) {
       queryKey: [...organizationsKey, 'detail', id],
       queryFn: () => api<Organization>(`/organizations/${id}`),
       staleTime: Infinity,
+      retry: (failureCount, error) => !isNotFound(error) && failureCount < 3,
     })),
   })
   const details: Record<number, Organization> = {}
@@ -611,24 +625,36 @@ export function useOrganizationDetails(ids: number[]) {
       details[id] = data
     }
   })
-  return details
+  return { details, ready: !results.some((result) => result.isPending) }
 }
 
 export function useOrganizationLabels(ids: number[]) {
-  const details = useOrganizationDetails(ids)
+  const { details, ready } = useOrganizationDetails(ids)
   const labels: Record<number, string> = {}
   for (const [id, organization] of Object.entries(details)) {
     labels[Number(id)] = organizationLabel(organization.name, organization.municipality.name)
   }
-  return labels
+  return { labels, ready }
 }
 
 export function useContactFilterLookups(values: ContactFilterValues) {
-  const { data: sectors = [] } = useSectors()
-  const modules = useActiveModulesOf(sectors.map((sector) => sector.id))
-  const { data: municipalities = [] } = useOrganizationMunicipalities()
-  const organizationLabels = useOrganizationLabels(values.organizationIds)
-  return { sectors, modules, municipalities, organizationLabels }
+  const { data: sectors = [], isPending: sectorsPending } = useSectors()
+  const { modules, ready: modulesReady } = useActiveModulesOf(sectors.map((sector) => sector.id))
+  const { data: municipalities = [], isPending: municipalitiesPending } =
+    useOrganizationMunicipalities()
+  const { labels: organizationLabels, ready: organizationLabelsReady } = useOrganizationLabels(
+    values.organizationIds,
+  )
+  return {
+    sectors,
+    modules,
+    municipalities,
+    organizationLabels,
+    sectorsReady: !sectorsPending,
+    modulesReady: !sectorsPending && modulesReady,
+    municipalitiesReady: !municipalitiesPending,
+    organizationLabelsReady,
+  }
 }
 
 async function allOrganizationsForMunicipality(query: string, municipalityId: number) {
@@ -690,7 +716,10 @@ export function useActiveModules(sectorId: number | undefined) {
 export function useActiveModulesOf(sectorIds: number[]) {
   return useQueries({
     queries: sectorIds.map(activeModulesQuery),
-    combine: (results) => results.flatMap((result) => result.data ?? []),
+    combine: (results) => ({
+      modules: results.flatMap((result) => result.data ?? []),
+      ready: !results.some((result) => result.isPending),
+    }),
   })
 }
 

@@ -63,7 +63,7 @@ export function SectorFilterField({ values, onChange }: FilterFieldProps) {
 
 export function ModuleFilterField({ values, onChange }: FilterFieldProps) {
   const { data: sectors = [] } = useSectors()
-  const loaded = useActiveModulesOf(sectors.map((sector) => sector.id))
+  const { modules: loaded } = useActiveModulesOf(sectors.map((sector) => sector.id))
   const modules = [...new Map(loaded.map((module) => [module.id, module])).values()]
   const [search, setSearch] = useState('')
   const options = modules
@@ -86,7 +86,7 @@ export function ModuleFilterField({ values, onChange }: FilterFieldProps) {
 
 export function MunicipalityFilterField({ values, onChange }: FilterFieldProps) {
   const { data: municipalities = [] } = useOrganizationMunicipalities()
-  const organizations = useOrganizationDetails(values.organizationIds)
+  const { details: organizations } = useOrganizationDetails(values.organizationIds)
   const [search, setSearch] = useState('')
   const options = municipalities
     .filter((municipality) => matches(municipality.name, search))

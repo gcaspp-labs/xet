@@ -151,7 +151,10 @@ function AssigneeFilter({
 }) {
   const { data: user } = useCurrentUser()
   const isAdmin = user?.role === 'admin'
-  const { data, isFetching } = useClosedTicketFilterOptions(values.sectorIds, isAdmin)
+  const { data, isFetching } = useClosedTicketFilterOptions({
+    sectorIds: values.sectorIds,
+    isAdmin,
+  })
   const locked = isAdmin && values.sectorIds.length === 0
   const [search, setSearch] = useState('')
   const options = (data?.assignees ?? [])
@@ -189,7 +192,10 @@ function ModuleFilter({
 }) {
   const { data: user } = useCurrentUser()
   const isAdmin = user?.role === 'admin'
-  const { data, isFetching } = useClosedTicketFilterOptions(values.sectorIds, isAdmin)
+  const { data, isFetching } = useClosedTicketFilterOptions({
+    sectorIds: values.sectorIds,
+    isAdmin,
+  })
   const locked = isAdmin && values.sectorIds.length === 0
   const [search, setSearch] = useState('')
   const names = [...new Set((data?.modules ?? []).map((module) => module.name))]
@@ -223,8 +229,7 @@ function SubjectFilter({
   const [search, setSearch] = useState('')
   const deferred = useDeferredValue(search)
   const { data: subjects = [], isFetching } = useClosedTicketSubjects(
-    values.sectorIds,
-    isAdmin,
+    { sectorIds: values.sectorIds, isAdmin },
     deferred,
   )
   const options = subjects.map((subject) => ({ value: subject, label: subject }))
