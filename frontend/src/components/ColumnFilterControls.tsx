@@ -48,6 +48,10 @@ type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
   onOpenPanel: () => void
   onClearFilter: (column: Column) => void
   onClearAll: () => void
+  searchAutoFocus?: boolean
+  searchClearable?: boolean
+  stackedTags?: boolean
+  action?: ReactNode
 } & (
   | {
       onQueryChange?: undefined
@@ -64,7 +68,19 @@ type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
 export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
   props: ColumnFilterToolbarProps<Column, Values, Lookups>,
 ) {
-  const { controls, values, query = '', isMobile, onOpenPanel, onClearFilter, onClearAll } = props
+  const {
+    controls,
+    values,
+    query = '',
+    isMobile,
+    onOpenPanel,
+    onClearFilter,
+    onClearAll,
+    searchAutoFocus = false,
+    searchClearable = false,
+    stackedTags = false,
+    action,
+  } = props
   const { config, useLookups } = controls
   const { columns, labels, isActive, tagText } = config
   const lookups = useLookups(values)
@@ -78,6 +94,33 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
           placeholder: props.searchPlaceholder,
         }
       : undefined
+  const tags = (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      {columns
+        .filter((column) => isActive(column, values))
+        .map((column) => {
+          const value = tagText(column, values, lookups)
+          if (value === '') {
+            return null
+          }
+          return (
+            <ColumnFilterTag
+              key={column}
+              columnKey={column}
+              label={labels[column]}
+              value={value}
+              onRemove={() => onClearFilter(column)}
+            />
+          )
+        })}
+      {hasAnyFilter && (
+        <Button variant="ghost" size="sm" onClick={onClearAll}>
+          <X strokeWidth={1.7} aria-hidden />
+          Limpar filtros
+        </Button>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex shrink-0 flex-col gap-2">
@@ -90,6 +133,8 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
                 onChange={search.onChange}
                 label={search.label}
                 placeholder={search.placeholder}
+                autoFocus={searchAutoFocus}
+                onClear={searchClearable && query !== '' ? () => search.onChange('') : undefined}
                 className={cn(isMobile && 'min-w-0 max-w-none flex-1')}
               />
             )}
@@ -108,7 +153,7 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
                 {activeCount > 0 && (
                   <span
                     aria-hidden
-                    className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                    className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                   >
                     {activeCount}
                   </span>
@@ -117,32 +162,14 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
             )}
           </div>
         )}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {columns
-            .filter((column) => isActive(column, values))
-            .map((column) => {
-              const value = tagText(column, values, lookups)
-              if (value === '') {
-                return null
-              }
-              return (
-                <ColumnFilterTag
-                  key={column}
-                  columnKey={column}
-                  label={labels[column]}
-                  value={value}
-                  onRemove={() => onClearFilter(column)}
-                />
-              )
-            })}
-          {hasAnyFilter && (
-            <Button variant="ghost" size="sm" onClick={onClearAll}>
-              <X strokeWidth={1.7} aria-hidden />
-              Limpar filtros
-            </Button>
-          )}
-        </div>
+        {action && (
+          <div className={cn('flex shrink-0 items-center gap-2', !isMobile && 'ml-auto')}>
+            {action}
+          </div>
+        )}
+        {!stackedTags && tags}
       </div>
+      {stackedTags && tags}
     </div>
   )
 }
@@ -156,7 +183,7 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
 }: {
   controls: ColumnFilterControls<Column, Values, Lookups>
   values: Values
-  list?: PagedList
+  list?: Pick<PagedList, 'column' | 'direction'>
   onApply: (values: Values, sort: Record<string, string | null>) => void
   onClose: () => void
 }) {

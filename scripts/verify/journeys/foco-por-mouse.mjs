@@ -106,9 +106,7 @@ await journey('foco-por-mouse', async (t) => {
 
   const dialog = page.getByRole('dialog', { name: 'Enviar contato' })
   const search = dialog.getByRole('searchbox', { name: 'Buscar contato' })
-  const row = dialog.getByRole('list', { name: 'Contatos' }).getByRole('button', {
-    name: new RegExp(contato.name),
-  })
+  const row = dialog.getByRole('row', { name: new RegExp(contato.name) })
 
   await t.step('Abrir o envio de contato pelo mouse deixa a busca focada', async () => {
     await page.getByRole('button', { name: 'Anexar arquivo' }).click()

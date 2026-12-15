@@ -1696,7 +1696,7 @@ export function ConversationCard({
               {missed > 0 && (
                 <span
                   aria-hidden
-                  className="mono-num absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                  className="mono-num absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                 >
                   {missed > 99 ? '99+' : missed}
                 </span>

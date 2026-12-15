@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useId } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -44,6 +45,7 @@ export function Pagination({
   onPage: (page: number) => void
   onPageSize?: (pageSize: PageSize) => void
 }) {
+  const pageSizeId = useId()
   if (!onPageSize && total <= pageSize) {
     return null
   }
@@ -58,7 +60,7 @@ export function Pagination({
         </p>
         {onPageSize && (
           <div className="flex items-center gap-1.5">
-            <label htmlFor="tamanho-pagina" className="caption text-ink-soft">
+            <label htmlFor={pageSizeId} className="caption text-ink-soft">
               Por página
             </label>
             <Select
@@ -67,7 +69,7 @@ export function Pagination({
               onValueChange={(value) => value && onPageSize(Number(value) as PageSize)}
             >
               <SelectTrigger
-                id="tamanho-pagina"
+                id={pageSizeId}
                 size="sm"
                 aria-label="Por página"
                 className="w-[calc(68px*var(--text-scale))]"

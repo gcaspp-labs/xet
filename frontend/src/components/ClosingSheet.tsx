@@ -191,7 +191,7 @@ function ClosingFormSheet({
     <>
       <FormDialog
         locked
-        wide
+        className="w-[min(720px,92vw)]"
         open={open}
         onOpenChange={onOpenChange}
         title="Encerrar chamado"

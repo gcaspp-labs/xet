@@ -93,9 +93,8 @@ async function tabTo(page: Page, target: Locator, steps = 12) {
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Enviar contato' })
 const search = (page: Page) => dialog(page).getByRole('searchbox', { name: 'Buscar contato' })
-const results = (page: Page) => dialog(page).getByRole('list', { name: 'Contatos' })
-const row = (page: Page, name: string) =>
-  results(page).getByRole('button', { name: new RegExp(name) })
+const results = (page: Page) => dialog(page).getByRole('table')
+const row = (page: Page, name: string) => dialog(page).getByRole('row', { name: new RegExp(name) })
 const empty = (page: Page) => dialog(page).getByText('Nenhum contato encontrado.')
 
 async function openSendContact(page: Page) {
@@ -153,17 +152,29 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
   await page.getByRole('menuitem', { name: 'Contato', exact: true }).click()
   await expect(dialog(page)).toBeVisible()
   await expect(search(page)).toBeFocused()
+  await expect(dialog(page).getByRole('button', { name: 'Novo contato' })).toHaveCount(0)
+  await expect(dialog(page).getByRole('columnheader', { name: 'Contato' })).toBeVisible()
+  await expect(dialog(page).getByRole('columnheader', { name: 'Órgão' })).toBeVisible()
+  await expect(dialog(page).getByRole('columnheader', { name: 'Setores e módulos' })).toBeVisible()
+  await expect(dialog(page).getByRole('columnheader', { name: 'Ações' })).toHaveCount(0)
+  const box = await dialog(page).boundingBox()
+  expect(box!.width).toBeCloseTo(880, 0)
 
   await search(page).fill(`Joana ${id}`)
-  await expect(results(page).getByRole('button')).toHaveCount(2)
+  await expect(
+    results(page)
+      .getByRole('row')
+      .filter({ hasText: `Joana ${id}` }),
+  ).toHaveCount(2)
   await expect(row(page, names.alves)).toContainText('+55 (11)')
-  await expect(row(page, names.alves)).toContainText(`${organizations.prefeitura} — Campinas`)
-  await expect(row(page, names.prado)).toContainText(`${organizations.camara} — Itu`)
+  await expect(row(page, names.alves)).toContainText(organizations.prefeitura)
+  await expect(row(page, names.alves)).toContainText('Campinas')
+  await expect(row(page, names.prado)).toContainText(organizations.camara)
+  await expect(row(page, names.prado)).toContainText('Itu')
 
-  const [nameLine, phoneLine] = await row(page, names.alves).locator(':scope > span').all()
-  const nameBox = (await nameLine.boundingBox())!
-  const phoneBox = (await phoneLine.boundingBox())!
-  expect(phoneBox.y - (nameBox.y + nameBox.height)).toBeCloseTo(2, 0)
+  const identityCell = row(page, names.alves).locator('td').first()
+  await expect(identityCell).toContainText(names.alves)
+  await expect(identityCell).toContainText('+55 (11)')
 
   await search(page).fill(phones.alves)
   await expect(row(page, names.alves)).toBeVisible()
@@ -245,16 +256,15 @@ test('a busca abre em Meu setor, mostra todos com a opção e deixa de fora cont
   })
 
   await openSendContact(page)
-  await expect(dialog(page).getByRole('combobox', { name: 'Filtrar por setor' })).toContainText(
-    'Meu setor',
+  await expect(dialog(page).locator('[data-filter-tag="setor"]')).toContainText(
+    `Setor: ${sector.name}`,
   )
   await search(page).fill(names.own)
   await expect(row(page, names.own)).toBeVisible()
   await search(page).fill(names.other)
   await expect(empty(page)).toBeVisible()
 
-  await dialog(page).getByRole('combobox', { name: 'Filtrar por setor' }).click()
-  await page.getByRole('option', { name: 'Todos os setores' }).click()
+  await dialog(page).getByRole('button', { name: 'Remover filtro Setor' }).click()
   await search(page).fill(names.other)
   await expect(row(page, names.other)).toBeVisible()
 
@@ -284,11 +294,8 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
     }[]
   ).find((item) => item.contact.name === 'Paula Cliente')!.id
   const before = await messages(page, ticket)
-  const sectorFilter = dialog(page).getByRole('combobox', { name: 'Filtrar por setor' })
-
   await openSendContact(page)
-  await sectorFilter.click()
-  await page.getByRole('option', { name: 'Todos os setores' }).click()
+  await dialog(page).getByRole('button', { name: 'Remover filtro Setor' }).click()
   await search(page).fill(`Célia ${id}`)
   await row(page, name).click()
   const card = dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${name},`) })
@@ -296,7 +303,7 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
 
   await dialog(page).getByRole('button', { name: 'Voltar' }).click()
   await expect(search(page)).toHaveValue(`Célia ${id}`)
-  await expect(sectorFilter).toContainText('Todos os setores')
+  await expect(dialog(page).locator('[data-filter-tag="setor"]')).toHaveCount(0)
   await expect(row(page, name)).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(card).toBeVisible()
@@ -307,7 +314,11 @@ test('Voltar na prévia devolve à mesma lista, com a busca, os filtros e o foco
   expect(await messages(page, ticket)).toEqual(before)
 })
 
-test('Voltar preserva a página já carregada da lista', async ({ page, request, baseURL }) => {
+test('Voltar preserva a página da lista, e reabrir a janela recomeça o estado', async ({
+  page,
+  request,
+  baseURL,
+}) => {
   const { sector } = await openOwnTicket(page, request, baseURL!)
   const { id } = unique()
   const marker = Array.from(
@@ -331,23 +342,48 @@ test('Voltar preserva a página já carregada da lista', async ({ page, request,
 
   await openSendContact(page)
   await search(page).fill(`Volta ${marker}`)
+  const rows = results(page)
+    .getByRole('row')
+    .filter({ hasText: `Volta ${marker}` })
+  await expect(rows).toHaveCount(10)
+  await dialog(page).getByRole('combobox', { name: 'Por página' }).click()
+  await page.getByRole('option', { name: '20', exact: true }).click()
+  await expect(rows).toHaveCount(20)
+  await dialog(page)
+    .getByRole('navigation', { name: 'Paginação' })
+    .getByRole('button', { name: 'Próxima' })
+    .click()
+  await expect(rows).toHaveCount(1)
+  await expect(dialog(page).getByText('Página 2 de 2 · 21 contatos')).toBeVisible()
 
   const last = row(page, names[20])
-  await results(page).getByRole('button').last().scrollIntoViewIfNeeded()
-  await expect(last).toBeVisible()
-  await expect(results(page).getByRole('button')).toHaveCount(21)
   await last.click()
   await expect(
     dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[20]},`) }),
   ).toBeVisible()
 
   await dialog(page).getByRole('button', { name: 'Voltar' }).click()
-  await expect(results(page).getByRole('button')).toHaveCount(21)
+  await expect(rows).toHaveCount(1)
+  await expect(dialog(page).getByText('Página 2 de 2 · 21 contatos')).toBeVisible()
   await expect(last).toBeFocused()
   await expect(last).toBeVisible()
+
+  await dialog(page).getByRole('button', { name: 'Cancelar' }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await openSendContact(page)
+  await expect(search(page)).toHaveValue('')
+  await expect(dialog(page).locator('[data-filter-tag="setor"]')).toContainText(
+    `Setor: ${sector.name}`,
+  )
+  await expect(dialog(page).getByRole('combobox', { name: 'Por página' })).toContainText('10')
+  await expect(dialog(page).getByText(/Página 1 de 3 · 21 contatos/)).toBeVisible()
 })
 
-test('as setas do teclado percorrem a lista de contatos', async ({ page, request, baseURL }) => {
+test('a linha é alcançável por Tab e escolhida com Espaço na lista de contatos', async ({
+  page,
+  request,
+  baseURL,
+}) => {
   const { sector } = await openOwnTicket(page, request, baseURL!)
   const { id } = unique()
   const marker = Array.from(
@@ -368,55 +404,18 @@ test('as setas do teclado percorrem a lista de contatos', async ({ page, request
 
   await openSendContact(page)
   await search(page).fill(`Seta ${marker}`)
-  await expect(results(page).getByRole('button')).toHaveCount(3)
+  await expect(
+    results(page)
+      .getByRole('row')
+      .filter({ hasText: `Seta ${marker}` }),
+  ).toHaveCount(3)
 
   await tabTo(page, row(page, names[0]))
   await expect(row(page, names[0])).toBeFocused()
-  await page.keyboard.press('ArrowDown')
-  await expect(row(page, names[1])).toBeFocused()
-  await page.keyboard.press('ArrowDown')
-  await expect(row(page, names[2])).toBeFocused()
-  await page.keyboard.press('ArrowUp')
-  await expect(row(page, names[1])).toBeFocused()
-  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
   await expect(
-    dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[1]},`) }),
+    dialog(page).getByRole('group', { name: new RegExp(`^Contato: ${names[0]},`) }),
   ).toBeVisible()
-})
-
-test('focar o último contato carregado traz a próxima página', async ({
-  page,
-  request,
-  baseURL,
-}) => {
-  const { sector } = await openOwnTicket(page, request, baseURL!)
-  const { id } = unique()
-  const marker = Array.from(
-    { length: 4 },
-    () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)],
-  ).join('')
-  const names = Array.from(
-    { length: 21 },
-    (_, index) => `Fim ${marker} ${String(index + 1).padStart(2, '0')}`,
-  )
-  await seedContacts(
-    baseURL!,
-    sector.id,
-    [{ name: `Órgão ${marker}`, municipality: 'Itu' }],
-    names.map((name, index) => ({
-      name,
-      phone: `5511${id.slice(0, 5)}${String(index).padStart(4, '0')}`,
-      organization: 0,
-    })),
-  )
-
-  await openSendContact(page)
-  await search(page).fill(`Fim ${marker}`)
-  await expect(results(page).getByRole('button')).toHaveCount(20)
-  await row(page, names[19]).focus()
-  await expect(results(page).getByRole('button')).toHaveCount(21)
-  await page.keyboard.press('ArrowDown')
-  await expect(row(page, names[20])).toBeFocused()
 })
 
 test('o fluxo inteiro funciona pelo teclado, com nomes acessíveis', async ({

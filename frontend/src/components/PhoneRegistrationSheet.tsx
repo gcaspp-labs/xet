@@ -90,7 +90,13 @@ export function PhoneRegistrationSheet({
   }
 
   const header = (
-    <div className="grid gap-[15px] sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+    <div
+      className={
+        contact && !choosing
+          ? 'grid gap-[15px] sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
+          : 'grid gap-[15px]'
+      }
+    >
       <Field>
         <FieldLabel htmlFor={isAdmin ? 'phone-sector' : undefined}>Setor</FieldLabel>
         {isAdmin ? (
@@ -176,7 +182,7 @@ export function PhoneRegistrationSheet({
       {loading ? (
         <FormDialog
           locked
-          wide
+          className="w-[min(720px,92vw)]"
           open={open}
           onOpenChange={onOpenChange}
           title="Registrar atendimento avulso"
@@ -314,7 +320,7 @@ function PhoneFormDialog({
   return (
     <FormDialog
       locked
-      wide
+      className="w-[min(720px,92vw)]"
       open={open}
       onOpenChange={onOpenChange}
       title="Registrar atendimento avulso"

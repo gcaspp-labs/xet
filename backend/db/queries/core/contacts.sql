@@ -41,6 +41,7 @@ where (@name_pattern::text = ''
        select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any(@module_ids::bigint[])))
   and (cardinality(@municipality_ids::bigint[]) = 0 or o.municipality_id = any(@municipality_ids::bigint[]))
   and (cardinality(@organization_ids::bigint[]) = 0 or c.organization_id = any(@organization_ids::bigint[]))
+  and (not @reachable_only::bool or (c.registered and c.phone is not null))
 order by
   case when @sort_column::text = 'organization' and not @descending::bool
        then lower(immutable_unaccent(o.name)) end asc nulls last,
@@ -68,7 +69,8 @@ where (@name_pattern::text = ''
   and (cardinality(@module_ids::bigint[]) = 0 or exists (
        select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any(@module_ids::bigint[])))
   and (cardinality(@municipality_ids::bigint[]) = 0 or o.municipality_id = any(@municipality_ids::bigint[]))
-  and (cardinality(@organization_ids::bigint[]) = 0 or c.organization_id = any(@organization_ids::bigint[]));
+  and (cardinality(@organization_ids::bigint[]) = 0 or c.organization_id = any(@organization_ids::bigint[]))
+  and (not @reachable_only::bool or (c.registered and c.phone is not null));
 
 -- name: ListSectorsOfContacts :many
 select cs.contact_id, s.id, s.name

@@ -66,7 +66,7 @@ async function openWindow(page: Page) {
 
 async function chooseContact(dialog: Locator, name: string) {
   await dialog.getByLabel('Buscar contato').fill(name)
-  await dialog.getByRole('button', { name: new RegExp(name) }).click()
+  await dialog.getByRole('row', { name: new RegExp(name) }).click()
   await expect(modulesField(dialog)).toContainText('Tributos')
 }
 
@@ -171,7 +171,7 @@ test('o atendimento avulso troca os dados do contato e preserva a digitação na
   const dialog = await openWindow(page)
 
   await dialog.getByLabel('Buscar contato').fill(seed.contactName)
-  await dialog.getByRole('button', { name: new RegExp(seed.contactName) }).click()
+  await dialog.getByRole('row', { name: new RegExp(seed.contactName) }).click()
   await expect(dialog.getByLabel('Órgão')).toHaveValue(
     `${seed.organization.name} — ${seed.organization.municipality.name}`,
   )
@@ -194,7 +194,7 @@ test('o atendimento avulso troca os dados do contato e preserva a digitação na
 
   await dialog.getByRole('button', { name: 'Trocar' }).click()
   await dialog.getByLabel('Buscar contato').fill(otherContactName)
-  await dialog.getByRole('button', { name: new RegExp(otherContactName) }).click()
+  await dialog.getByRole('row', { name: new RegExp(otherContactName) }).click()
   await expect(dialog.getByLabel('Órgão')).toHaveValue(
     `${otherOrganization.name} — ${otherOrganization.municipality.name}`,
   )
@@ -408,4 +408,121 @@ test('o supervisor registra no próprio setor, e o duplo clique cria um único r
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('row', { name: new RegExp(seed.contactName) })).toHaveCount(1)
   expect(await phoneRecords(baseURL!, seed.contact.id)).toHaveLength(1)
+})
+
+test('a janela de atendimento avulso usa a tabela de contatos com filtro no cabeçalho e largura de 720px', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  const other = await seedSector(baseURL!)
+  const { id: otherId, phone: otherPhone } = unique()
+  const api = await adminApi(baseURL!)
+  const otherOrganization = await json<Organization>(
+    await api.post('/api/organizations', {
+      data: { name: `Câmara ${otherId}`, municipalityId: await municipalityId(api) },
+    }),
+  )
+  ok(
+    await api.post('/api/contacts', {
+      data: {
+        name: `Outra ${otherId}`,
+        phone: otherPhone,
+        organizationId: otherOrganization.id,
+        sectorIds: [other.sector.id],
+      },
+    }),
+  )
+  await api.dispose()
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  const box = await dialog.boundingBox()
+  expect(box!.width).toBeCloseTo(720, 0)
+  await expect(dialog.getByRole('table')).toBeVisible()
+  await expect(dialog.getByRole('columnheader', { name: 'Setores e módulos' })).toBeVisible()
+  await expect(dialog.getByRole('columnheader', { name: 'Ações' })).toHaveCount(0)
+  await expect(dialog.locator('[data-filter-tag="setor"]')).toContainText(
+    `Setor: ${seed.sector.name}`,
+  )
+  await expect(dialog.getByRole('button', { name: 'Novo contato' })).toBeVisible()
+  await expect(dialog.getByRole('navigation', { name: 'Paginação' })).toBeVisible()
+
+  await dialog.getByLabel('Buscar contato').fill(otherId)
+  await expect(dialog.getByText('Nenhum contato encontrado.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await dialog.getByLabel('Buscar contato').fill(otherId)
+  await expect(dialog.getByRole('row', { name: new RegExp(`Outra ${otherId}`) })).toBeVisible()
+})
+
+test('contato sem telefone fica desabilitado na tabela do atendimento avulso', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  const { id } = unique()
+  const name = `Sem telefone ${id}`
+  const api = await adminApi(baseURL!)
+  const organization = await json<Organization>(
+    await api.post('/api/organizations', {
+      data: { name: `Prefeitura ${id}`, municipalityId: await municipalityId(api) },
+    }),
+  )
+  ok(
+    await api.post('/api/contacts', {
+      data: {
+        name,
+        phone: `5511${id}`,
+        organizationId: organization.id,
+        sectorIds: [seed.sector.id],
+      },
+    }),
+  )
+  await api.dispose()
+  await page.route('**/api/contacts?**', async (route) => {
+    try {
+      const response = await route.fetch()
+      const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+        },
+      })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  await dialog.getByLabel('Buscar contato').fill(name)
+  const row = dialog.getByRole('row').filter({ hasText: name })
+  await expect(row).toHaveAttribute('aria-disabled', 'true')
+  await row.click({ force: true })
+  await expect(dialog.getByRole('button', { name: 'Trocar' })).toHaveCount(0)
+})
+
+test('no celular o atendimento avulso mostra cartões e o painel Filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  await expect(dialog.getByRole('table')).toHaveCount(0)
+  const cards = dialog.getByRole('list', { name: 'Contatos' })
+  await expect(cards.getByRole('button')).toHaveCount(1)
+  await expect(cards.getByTestId('contact-avatar')).toBeVisible()
+  await dialog.getByRole('button', { name: /^Filtros/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(panel.getByRole('combobox', { name: 'Ordenar por' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Aplicar' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Limpar filtros' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
 })

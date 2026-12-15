@@ -135,6 +135,7 @@ export function NewConversationSheet({
     return (
       <FormDialog
         locked
+        className="w-[min(880px,92vw)]"
         open={open}
         onOpenChange={onOpenChange}
         title="Novo chamado"
@@ -159,6 +160,7 @@ export function NewConversationSheet({
     <>
       <FormDialog
         locked
+        className="w-[min(880px,92vw)]"
         open={open}
         onOpenChange={onOpenChange}
         title="Novo chamado"
@@ -204,7 +206,7 @@ export function NewConversationSheet({
           <>
             <Field>
               <FieldLabel>Contato</FieldLabel>
-              <div className="flex items-center gap-2">
+              <div className="flex items-start gap-2.5 rounded-(--radius-7) border border-line bg-card px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <ContactSummary contact={contact} />
                 </div>

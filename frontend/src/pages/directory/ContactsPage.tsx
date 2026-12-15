@@ -2,10 +2,7 @@ import { BookUser, Download, Plus } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import {
   ContactColumnFilterFields,
-  ModuleFilterField,
-  MunicipalityFilterField,
-  OrganizationFilterField,
-  SectorFilterField,
+  ContactFilterField,
 } from '@/components/ContactColumnFilterFields'
 import { ColumnFilterMenu } from '@/components/ColumnFilter'
 import {
@@ -13,14 +10,19 @@ import {
   ColumnFilterToolbar,
   MobileColumnFilterPanel,
 } from '@/components/ColumnFilterControls'
-import { ContactAvatar } from '@/components/ContactAvatar'
 import { ContactSheet } from '@/components/ContactSheet'
+import { ContactAvatar } from '@/components/ContactAvatar'
+import {
+  ContactIdentity,
+  ContactOrganization,
+  ContactSectors,
+  ContactText,
+} from '@/components/ContactTableCells'
 import { ImportContactsSheet } from '@/components/ImportContactsSheet'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { Pagination } from '@/components/Pagination'
 import { HistorySheet, useHistoryTarget } from '@/components/TicketHistory'
 import { PageContent, Topbar } from '@/components/Topbar'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
@@ -34,164 +36,27 @@ import {
 } from '@/components/ui/table'
 import { useMinWidth } from '@/hooks/use-mobile'
 import { useCurrentUser } from '@/lib/auth'
-import { namesOrLoading } from '@/lib/column-filters'
 import {
   type Contact,
+  type ContactFilterColumn,
+  type ContactFilterLookups,
   type ContactFilterValues,
   cloneContactFilterValues,
+  contactColumnLabels,
   contactColumns,
+  contactFilterColumns,
+  contactFilterTagText,
+  contactSortableColumns,
   defaultContactColumn,
   emptyContactFilterValues,
+  isContactFilterActive,
   useContactFilterLookups,
   useContactListFilter,
   useContacts,
 } from '@/lib/directory'
-import { formatCnpj, formatPhone } from '@/lib/format'
 import { usePagedList } from '@/lib/paging'
 
 const TABLE_BREAKPOINT = 1080
-
-type ContactFilterName = 'setor' | 'modulo' | 'municipio' | 'orgao'
-type ContactFilterColumn = ContactFilterName | 'nome'
-
-const contactFilterColumns: ContactFilterName[] = ['setor', 'modulo', 'municipio', 'orgao']
-const contactSortableColumns: ContactFilterColumn[] = ['nome', 'orgao']
-
-const contactColumnLabels: Record<ContactFilterColumn, string> = {
-  nome: 'Contato',
-  setor: 'Setor',
-  modulo: 'Módulo',
-  municipio: 'Município',
-  orgao: 'Órgão',
-}
-
-type ContactLookups = ReturnType<typeof useContactFilterLookups>
-
-function isContactFilterActive(column: ContactFilterColumn, values: ContactFilterValues) {
-  switch (column) {
-    case 'setor':
-      return values.sectorIds.length > 0
-    case 'modulo':
-      return values.moduleIds.length > 0
-    case 'municipio':
-      return values.municipalityIds.length > 0
-    case 'orgao':
-      return values.organizationIds.length > 0
-    case 'nome':
-      return false
-  }
-}
-
-function contactFilterTagText(
-  column: ContactFilterColumn,
-  values: ContactFilterValues,
-  lookups: ContactLookups,
-) {
-  switch (column) {
-    case 'setor':
-      return namesOrLoading(
-        values.sectorIds,
-        lookups.sectorsReady,
-        (id) => lookups.sectors.find((sector) => sector.id === id)?.name,
-      )
-    case 'modulo':
-      return namesOrLoading(
-        values.moduleIds,
-        lookups.modulesReady,
-        (id) => lookups.modules.find((module) => module.id === id)?.name,
-      )
-    case 'municipio':
-      return namesOrLoading(
-        values.municipalityIds,
-        lookups.municipalitiesReady,
-        (id) => lookups.municipalities.find((municipality) => municipality.id === id)?.name,
-      )
-    case 'orgao':
-      return namesOrLoading(
-        values.organizationIds,
-        lookups.organizationLabelsReady,
-        (id) => lookups.organizationLabels[id],
-      )
-    case 'nome':
-      return ''
-  }
-}
-
-function ContactFilterField({
-  column,
-  values,
-  onChange,
-}: {
-  column: ContactFilterColumn
-  values: ContactFilterValues
-  onChange: (values: ContactFilterValues) => void
-}) {
-  switch (column) {
-    case 'setor':
-      return <SectorFilterField values={values} onChange={onChange} />
-    case 'modulo':
-      return <ModuleFilterField values={values} onChange={onChange} />
-    case 'municipio':
-      return <MunicipalityFilterField values={values} onChange={onChange} />
-    case 'orgao':
-      return <OrganizationFilterField values={values} onChange={onChange} />
-    case 'nome':
-      return null
-  }
-}
-
-function ContactIdentity({ contact }: { contact: Contact }) {
-  return (
-    <div className="flex items-start gap-2.5">
-      <ContactAvatar contact={contact} />
-      <div className="min-w-0">
-        <p className="body-strong break-words">{contact.name}</p>
-        <p className="mono-num caption text-ink-faint">
-          {contact.phone ? formatPhone(contact.phone) : 'Sem telefone'}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-function ContactOrganization({ organization }: { organization: Contact['organization'] }) {
-  if (!organization) {
-    return <span className="text-ink-faint">Sem órgão</span>
-  }
-  return (
-    <>
-      <p className="break-words">{organization.name}</p>
-      <p className="caption break-words text-ink-faint">
-        {organization.municipality.name}
-        {organization.cnpj && (
-          <>
-            {' · '}
-            <span className="mono-num whitespace-nowrap">{formatCnpj(organization.cnpj)}</span>
-          </>
-        )}
-      </p>
-    </>
-  )
-}
-
-function ContactSectors({ contact }: { contact: Contact }) {
-  if (contact.sectors.length === 0) {
-    return <span className="text-ink-faint">Sem setor</span>
-  }
-  return (
-    <ul className="flex flex-col gap-1">
-      {contact.sectors.map((sector) => {
-        const module = contact.modules.find((item) => item.sectorId === sector.id)
-        return (
-          <li key={sector.id} className="flex flex-wrap items-center gap-2">
-            {sector.name}
-            {module && <Badge variant="tag">{module.name}</Badge>}
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
 
 type ContactActionHandlers = {
   onNew?: (contact: Contact) => void
@@ -250,16 +115,19 @@ function ContactCard({
   actions: ContactActionHandlers | null
 }) {
   return (
-    <li className="flex flex-col gap-2 border-b border-line-soft px-4 py-3 last:border-0">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-        <div className="min-w-[10rem] flex-1">
-          <ContactIdentity contact={contact} />
+    <li className="flex min-w-0 items-start gap-2.5 border-b border-line-soft px-4 py-3 last:border-0">
+      <ContactAvatar contact={contact} />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+          <div className="min-w-[10rem] flex-1">
+            <ContactText contact={contact} />
+          </div>
+          <ContactActions contact={contact} actions={actions} />
         </div>
-        <ContactActions contact={contact} actions={actions} />
-      </div>
-      <div className="flex min-w-0 flex-col gap-1 pl-[42px]">
-        <ContactOrganization organization={contact.organization} />
-        <ContactSectors contact={contact} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <ContactOrganization organization={contact.organization} />
+          <ContactSectors contact={contact} />
+        </div>
       </div>
     </li>
   )
@@ -302,20 +170,23 @@ export default function ContactsPage() {
   const hasAnyFilter =
     contactFilterColumns.some((column) => isContactFilterActive(column, filter.values)) ||
     filter.query.trim() !== ''
-  const filterConfig: ColumnFilterConfig<ContactFilterColumn, ContactFilterValues, ContactLookups> =
-    {
-      columns: contactFilterColumns,
-      sortableColumns: contactSortableColumns,
-      labels: contactColumnLabels,
-      isActive: isContactFilterActive,
-      tagText: contactFilterTagText,
-      empty: emptyContactFilterValues,
-      clone: cloneContactFilterValues,
-      defaultSort: { column: defaultContactColumn, direction: 'asc' },
-      renderFields: (column, values, onChange) => (
-        <ContactFilterField column={column} values={values} onChange={onChange} />
-      ),
-    }
+  const filterConfig: ColumnFilterConfig<
+    ContactFilterColumn,
+    ContactFilterValues,
+    ContactFilterLookups
+  > = {
+    columns: contactFilterColumns,
+    sortableColumns: contactSortableColumns,
+    labels: contactColumnLabels,
+    isActive: isContactFilterActive,
+    tagText: contactFilterTagText,
+    empty: emptyContactFilterValues,
+    clone: cloneContactFilterValues,
+    defaultSort: { column: defaultContactColumn, direction: 'asc' },
+    renderFields: (column, values, onChange) => (
+      <ContactFilterField column={column} values={values} onChange={onChange} />
+    ),
+  }
   const orgaoActive =
     filter.values.municipalityIds.length > 0 || filter.values.organizationIds.length > 0
   const setoresActive = filter.values.sectorIds.length > 0 || filter.values.moduleIds.length > 0
