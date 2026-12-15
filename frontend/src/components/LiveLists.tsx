@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type User, useCurrentUser } from '@/lib/auth'
-import type { ClosedTicketFilterValues } from '@/lib/closed-tickets'
+import { type ClosedTicketFilterValues, liveSearch } from '@/lib/closed-tickets'
 import {
   type DashboardLiveTicket as LiveTicket,
   useDashboardPending,
@@ -418,24 +418,6 @@ function useLiveCollapsed() {
     setCollapsed(next)
   }, [])
   return [collapsed, toggle] as const
-}
-
-function liveSearch(values: ClosedTicketFilterValues) {
-  const tickets = new URLSearchParams()
-  for (const id of values.sectorIds) {
-    tickets.append('sectorId', String(id))
-  }
-  for (const id of values.assigneeIds) {
-    tickets.append('assigneeId', String(id))
-  }
-  for (const id of values.organizationIds) {
-    tickets.append('organizationId', String(id))
-  }
-  const pending = new URLSearchParams()
-  for (const id of values.sectorIds) {
-    pending.append('sectorId', String(id))
-  }
-  return { tickets: tickets.toString(), pending: pending.toString() }
 }
 
 export function LiveBlock({ values }: { values: ClosedTicketFilterValues }) {

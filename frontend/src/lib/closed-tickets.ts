@@ -329,6 +329,43 @@ function periodUpdates(period: PeriodValue) {
   return { periodo: periodParams[period.choice], de: null, ate: null }
 }
 
+function appendIds(search: URLSearchParams, key: string, ids: number[]) {
+  for (const id of ids) {
+    search.append(key, String(id))
+  }
+}
+
+export function liveSearch(values: ClosedTicketFilterValues) {
+  const tickets = new URLSearchParams()
+  appendIds(tickets, 'sectorId', values.sectorIds)
+  appendIds(tickets, 'assigneeId', values.assigneeIds)
+  appendIds(tickets, 'organizationId', values.organizationIds)
+  const pending = new URLSearchParams()
+  appendIds(pending, 'sectorId', values.sectorIds)
+  return { tickets: tickets.toString(), pending: pending.toString() }
+}
+
+type LiveFilterIds = Pick<ClosedTicketFilterValues, 'sectorIds' | 'assigneeIds' | 'organizationIds'>
+
+const noLiveFilters: LiveFilterIds = { sectorIds: [], assigneeIds: [], organizationIds: [] }
+
+function sameIds(a: number[], b: number[]) {
+  if (a.length !== b.length) {
+    return false
+  }
+  const sortedA = [...a].sort((x, y) => x - y)
+  const sortedB = [...b].sort((x, y) => x - y)
+  return sortedA.every((id, index) => id === sortedB[index])
+}
+
+function liveFiltersChanged(current: LiveFilterIds, next: LiveFilterIds) {
+  return (
+    !sameIds(current.sectorIds, next.sectorIds) ||
+    !sameIds(current.assigneeIds, next.assigneeIds) ||
+    !sameIds(current.organizationIds, next.organizationIds)
+  )
+}
+
 export function useClosedTicketsFilter() {
   const { data: user } = useCurrentUser()
   const { params, update } = useQueryState()
@@ -387,15 +424,9 @@ export function useClosedTicketsFilter() {
   } else if (values.period.choice !== 'all') {
     search.set('period', values.period.choice)
   }
-  for (const id of values.organizationIds) {
-    search.append('organizationId', String(id))
-  }
-  for (const id of values.sectorIds) {
-    search.append('sectorId', String(id))
-  }
-  for (const id of values.assigneeIds) {
-    search.append('assigneeId', String(id))
-  }
+  appendIds(search, 'organizationId', values.organizationIds)
+  appendIds(search, 'sectorId', values.sectorIds)
+  appendIds(search, 'assigneeId', values.assigneeIds)
   for (const name of values.modules) {
     search.append('module', name)
   }
@@ -409,15 +440,6 @@ export function useClosedTicketsFilter() {
     search.append('legacyStatus', state)
   }
 
-  const sameIds = (a: number[], b: number[]) => {
-    if (a.length !== b.length) {
-      return false
-    }
-    const sortedA = [...a].sort((x, y) => x - y)
-    const sortedB = [...b].sort((x, y) => x - y)
-    return sortedA.every((id, index) => id === sortedB[index])
-  }
-
   const writeFilters = (
     next: ClosedTicketFilterValues,
     replace = false,
@@ -427,10 +449,11 @@ export function useClosedTicketsFilter() {
     const hasSector = isAdmin ? sectorIds.length > 0 : user !== undefined
     const assigneeIds = hasSector ? next.assigneeIds : []
     const modules = hasSector ? next.modules : []
-    const livePagesReset =
-      !sameIds(values.sectorIds, sectorIds) ||
-      !sameIds(values.assigneeIds, assigneeIds) ||
-      !sameIds(values.organizationIds, next.organizationIds)
+    const livePagesReset = liveFiltersChanged(values, {
+      sectorIds,
+      assigneeIds,
+      organizationIds: next.organizationIds,
+    })
     update(
       {
         protocolo: next.protocol.trim() || null,
@@ -493,10 +516,7 @@ export function useClosedTicketsFilter() {
     clearFilter: (column: ClosedTicketColumnKey) =>
       writeFilters(filterColumns[column].clear(values)),
     clearAll: () => {
-      const livePagesReset =
-        values.sectorIds.length > 0 ||
-        values.assigneeIds.length > 0 ||
-        values.organizationIds.length > 0
+      const livePagesReset = liveFiltersChanged(values, noLiveFilters)
       update({
         busca: null,
         protocolo: null,
