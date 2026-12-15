@@ -1,6 +1,6 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { Download, ExternalLink, Maximize, Minus, Plus } from 'lucide-react'
-import { type MouseEvent, type PointerEvent, type WheelEvent, useRef, useState } from 'react'
+import { type PointerEvent, type WheelEvent, useRef, useState } from 'react'
 
 import {
   overlayButton,
@@ -10,7 +10,7 @@ import {
   PhotoViewerPopup,
 } from '@/components/PhotoViewerChrome'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { usePhotoViewerHistory } from '@/lib/use-photo-viewer-history'
+import { usePhotoViewerHistory } from '@/hooks/use-photo-viewer-history'
 import { cn } from '@/lib/utils'
 
 const MIN_ZOOM = 1
@@ -28,13 +28,9 @@ type ImageDownload = { href: string; name: string }
 export function ImageViewer({ src, download }: { src: string; download?: ImageDownload }) {
   const isPhone = useIsMobile()
   const [open, setOpen] = useState(false)
-  const onOpenChange = usePhotoViewerHistory(open, setOpen)
   const [view, setView] = useState<View>(initialView)
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null)
-
-  const zoomBy = (delta: number) => setView((current) => zoomTo(current, current.scale + delta))
-  const fit = () => setView(initialView)
 
   const reset = () => {
     drag.current = null
@@ -42,10 +38,12 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
     setView(initialView)
   }
 
-  const changeOpen = (next: boolean) => {
-    onOpenChange(next)
-    if (!next) reset()
-  }
+  const onOpenChange = usePhotoViewerHistory(open, setOpen, reset)
+
+  const zoomBy = (delta: number) => setView((current) => zoomTo(current, current.scale + delta))
+  const fit = () => setView(initialView)
+
+  const changeOpen = (next: boolean) => onOpenChange(next)
 
   const onWheel = (event: WheelEvent) => zoomBy(event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP)
   const onPointerDown = (event: PointerEvent) => {
@@ -66,10 +64,6 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
   const onPointerUp = () => {
     drag.current = null
     setDragging(false)
-  }
-
-  const closeOutside = (event: MouseEvent) => {
-    if (event.target === event.currentTarget) changeOpen(false)
   }
 
   const toolClass = cn(overlayButton, 'rounded-full', isPhone ? 'size-10' : 'size-9')
@@ -109,19 +103,18 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
       <DialogPrimitive.Portal>
         <PhotoViewerBackdrop />
         <PhotoViewerPopup label="Imagem ampliada" onClose={() => changeOpen(false)}>
-          <div className="relative flex min-h-0 flex-1 flex-col" onClick={closeOutside}>
+          <div className="relative flex min-h-0 flex-1 flex-col" data-close-outside>
             {isPhone ? (
               <div
                 className="flex flex-col gap-2 border-b border-on-overlay/10 px-3 py-2.5"
-                onClick={closeOutside}
+                data-close-outside
               >
                 <div className="flex items-center justify-between gap-2">
                   <PhotoViewerBackButton onClose={() => changeOpen(false)} isPhone />
                   <PhotoViewerCloseButton onClose={() => changeOpen(false)} isPhone />
                 </div>
-                <div className="flex items-center justify-end gap-0.5" onClick={closeOutside}>
+                <div className="flex items-center justify-end gap-0.5" data-close-outside>
                   <ToolbarTools
-                    isPhone
                     toolClass={toolClass}
                     src={src}
                     view={view}
@@ -133,12 +126,11 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
             ) : (
               <div
                 className="flex items-center justify-between gap-2 px-4 py-2.5"
-                onClick={closeOutside}
+                data-close-outside
               >
                 <PhotoViewerBackButton onClose={() => changeOpen(false)} isPhone={false} />
-                <div className="flex items-center gap-0.5" onClick={closeOutside}>
+                <div className="flex items-center gap-0.5" data-close-outside>
                   <ToolbarTools
-                    isPhone={false}
                     toolClass={toolClass}
                     src={src}
                     view={view}
@@ -155,7 +147,7 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
                 'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden',
                 isPhone ? 'px-4 pt-3 pb-20' : 'px-20 pt-4 pb-20',
               )}
-              onClick={closeOutside}
+              data-close-outside
               onWheel={onWheel}
             >
               <img
@@ -187,14 +179,12 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
 }
 
 function ToolbarTools({
-  isPhone,
   toolClass,
   src,
   view,
   zoomBy,
   fit,
 }: {
-  isPhone: boolean
   toolClass: string
   src: string
   view: View
@@ -233,7 +223,7 @@ function ToolbarTools({
         target="_blank"
         rel="noopener"
         aria-label="Abrir original em nova guia"
-        className={cn(toolClass, isPhone && 'size-10')}
+        className={toolClass}
       >
         <ExternalLink strokeWidth={1.7} className={iconClass} aria-hidden />
       </a>

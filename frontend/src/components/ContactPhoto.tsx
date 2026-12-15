@@ -1,6 +1,6 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { ZoomIn } from 'lucide-react'
-import { type MouseEvent, useState } from 'react'
+import { useState } from 'react'
 
 import { type AvatarContact, ContactAvatar } from '@/components/ContactAvatar'
 import {
@@ -11,7 +11,7 @@ import {
 } from '@/components/PhotoViewerChrome'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { formatPhone } from '@/lib/format'
-import { usePhotoViewerHistory } from '@/lib/use-photo-viewer-history'
+import { usePhotoViewerHistory } from '@/hooks/use-photo-viewer-history'
 import { cn } from '@/lib/utils'
 
 export function ContactPhotoButton({
@@ -32,10 +32,6 @@ export function ContactPhotoButton({
   const src = `/api/contacts/${contact.id}/photo?v=${encodeURIComponent(photo)}`
   const label = `Foto de ${contact.name}`
   const seal = size >= 56 ? 24 : 20
-
-  const closeOutside = (event: MouseEvent) => {
-    if (event.target === event.currentTarget) onOpenChange(false)
-  }
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -61,14 +57,14 @@ export function ContactPhotoButton({
       <DialogPrimitive.Portal>
         <PhotoViewerBackdrop />
         <PhotoViewerPopup label={label} onClose={() => onOpenChange(false)}>
-          <div className="flex min-h-0 flex-1 flex-col" onClick={closeOutside}>
-            <div className="flex items-center justify-between gap-2 p-3" onClick={closeOutside}>
+          <div className="flex min-h-0 flex-1 flex-col" data-close-outside>
+            <div className="flex items-center justify-between gap-2 p-3" data-close-outside>
               <PhotoViewerBackButton onClose={() => onOpenChange(false)} isPhone={isPhone} />
               <PhotoViewerCloseButton onClose={() => onOpenChange(false)} isPhone={isPhone} />
             </div>
             <div
               className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden px-6 pb-10"
-              onClick={closeOutside}
+              data-close-outside
             >
               <img
                 src={src}

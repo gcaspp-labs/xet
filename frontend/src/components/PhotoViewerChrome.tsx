@@ -1,6 +1,6 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { ArrowLeft, X } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode } from 'react'
+import { type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 export const overlayButton =
@@ -25,10 +25,16 @@ export function PhotoViewerPopup({
   onClose: () => void
   children: ReactNode
 }) {
+  const closeOutside = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target instanceof HTMLElement && event.target.hasAttribute('data-close-outside')) {
+      onClose()
+    }
+  }
+
   return (
     <DialogPrimitive.Popup
       aria-label={label}
-      className="fixed inset-0 z-50 flex flex-col bg-(--overlay) text-on-overlay backdrop-blur-sm outline-none"
+      className="fixed inset-0 z-50 flex flex-col text-on-overlay outline-none"
       onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -36,8 +42,9 @@ export function PhotoViewerPopup({
         }
       }}
     >
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-(--overlay)" />
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col">{children}</div>
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col" onClick={closeOutside}>
+        {children}
+      </div>
     </DialogPrimitive.Popup>
   )
 }

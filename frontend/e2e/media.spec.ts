@@ -642,10 +642,17 @@ test('no celular a foto ampliada fecha pelo Voltar, X, área escura e voltar do 
   await expect(conversation).toBeVisible()
 
   await open()
+  await viewer.getByRole('button', { name: 'Aumentar zoom' }).click()
+  await expect(viewer.getByLabel('Zoom atual')).toHaveText('150%')
   await page.goBack()
   await expect(viewer).toBeHidden()
   await expect(page).toHaveURL(chamado)
   await expect(conversation).toBeVisible()
+
+  await open()
+  await expect(viewer.getByLabel('Zoom atual')).toHaveText('100%')
+  await voltar.click()
+  await expect(viewer).toBeHidden()
 })
 
 test('na ficha de Atendimentos, a foto ampliada fecha sem sair da ficha', async ({
