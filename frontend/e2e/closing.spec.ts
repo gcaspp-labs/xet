@@ -10,9 +10,12 @@ import {
   unique,
   userPassword,
   chooseAction,
+  modulesField,
+  modulesTrigger,
   openQueued,
   login,
   recordToasts,
+  toggleModules,
 } from './fixtures'
 
 async function prepare(baseURL: string, sectorId: number) {
@@ -80,8 +83,7 @@ test('encerramento exige o formulário completo e o cadastro do contato', async 
 
   await sheet.getByLabel('Assunto').fill('Contracheque')
   await sheet.getByLabel('Resolução').fill('Enviada a segunda via.')
-  await sheet.getByRole('checkbox', { name: 'Folha' }).click()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).click()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Órgão').fill(organization)
   await page.getByRole('option', { name: organization }).click()
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -307,11 +309,10 @@ test('os módulos do contato vêm marcados no encerramento e podem ser alterados
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
-  await expect(sheet.getByRole('checkbox', { name: 'Patrimônio' })).not.toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Folha')
+  await expect(modulesField(sheet)).not.toContainText('Patrimônio')
 
-  await sheet.getByRole('checkbox', { name: 'Folha' }).click()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).click()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Assunto').fill('Consulta')
   await sheet.getByLabel('Resolução').fill('Respondida.')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -380,8 +381,8 @@ test('o encerramento espera a consulta, preserva a digitação na recarga e abre
   await expect(sheet.getByLabel('Órgão')).toHaveValue(
     `${organizationA.name} — ${organizationA.municipality.name}`,
   )
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
-  await expect(sheet.getByRole('checkbox', { name: 'Patrimônio' })).not.toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Folha')
+  await expect(modulesField(sheet)).not.toContainText('Patrimônio')
 
   await sheet.getByLabel('Assunto').fill('Segunda via')
   await sheet.getByLabel('Resolução').fill('Enviada.')
@@ -395,7 +396,7 @@ test('o encerramento espera a consulta, preserva a digitação na recarga e abre
   await expect(sheet.getByLabel('Órgão')).toHaveValue(
     `${organizationA.name} — ${organizationA.municipality.name}`,
   )
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Folha')
   await sheet.getByRole('button', { name: 'Cancelar', exact: true }).click()
   await expect(sheet).toBeHidden()
 
@@ -406,8 +407,8 @@ test('o encerramento espera a consulta, preserva a digitação na recarga e abre
   await expect(sheet.getByLabel('Órgão')).toHaveValue(
     `${organizationB.name} — ${organizationB.municipality.name}`,
   )
-  await expect(sheet.getByRole('checkbox', { name: 'Patrimônio' })).toBeChecked()
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).not.toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Patrimônio')
+  await expect(modulesField(sheet)).not.toContainText('Folha')
   await expect(sheet.getByLabel('Assunto')).toHaveValue('')
 })
 
@@ -454,7 +455,7 @@ test('o cadastro do contato no encerramento preenche órgão e módulos sem perd
   await expect(page.getByText('Contato salvo')).toBeVisible()
 
   await expect(sheet.getByLabel('Órgão')).toHaveValue(new RegExp(organization))
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Folha')
   await expect(sheet.getByLabel('Assunto')).toHaveValue('Segunda via')
   await expect(sheet.getByLabel('Resolução')).toHaveValue('Enviada.')
 })
@@ -556,7 +557,7 @@ test('o aviso sobre o botão não bloqueia o clique nem espera o cursor sair', a
   request,
   baseURL,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 560 })
+  await page.setViewportSize({ width: 420, height: 560 })
   const { sector, agent } = await seedSector(baseURL!)
   const { organization } = await prepare(baseURL!, sector.id)
   const { id, phone } = unique()
@@ -576,7 +577,7 @@ test('o aviso sobre o botão não bloqueia o clique nem espera o cursor sair', a
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await sheet.getByLabel('Assunto').fill('Contracheque')
   await sheet.getByLabel('Resolução').fill('Enviada a segunda via.')
-  await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+  await toggleModules(page, sheet, ['Folha'])
   await sheet.getByLabel('Órgão').fill(organization)
   await page.getByRole('option', { name: organization }).click()
 
@@ -617,7 +618,7 @@ test('o link do aviso não troca de chamado com a janela aberta', async ({
   request,
   baseURL,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 560 })
+  await page.setViewportSize({ width: 420, height: 560 })
   const toasts = await recordToasts(page)
   const { sector, agent } = await seedSector(baseURL!)
   await prepare(baseURL!, sector.id)
@@ -771,4 +772,82 @@ test('a janela de cancelamento mostra o erro do servidor quando o chamado já fo
   await expect(sheet).toContainText('Este chamado já foi encerrado.')
   await expect(page).toHaveURL(url)
   await sheet.getByRole('button', { name: 'Voltar' }).click()
+})
+
+test('a janela de encerramento usa 720px, Resolução alta, combo de Módulos e sem as frases de dica', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await prepare(baseURL!, sector.id)
+  const api = await apiRequest.newContext({ baseURL })
+  expect(
+    (
+      await api.post('/api/auth/login', { data: { email: admin.email, password: admin.password } })
+    ).ok(),
+  ).toBeTruthy()
+  for (let index = 3; index <= 12; index += 1) {
+    expect(
+      (
+        await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Módulo ${index}` } })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+  const { id, phone } = unique()
+  const name = `Layout ${id}`
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: { externalMessageId: `E2E-${id}`, phone, contactName: name, body: 'Bom dia' },
+      })
+    ).ok(),
+  ).toBeTruthy()
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, name, phone)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await page.getByRole('button', { name: 'Encerrar' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
+  await expect(sheet).toBeVisible()
+
+  const box = await sheet.boundingBox()
+  expect(Math.round(box!.width)).toBe(720)
+  await expect(sheet).not.toContainText('Trocar o órgão vale só para este chamado.')
+  await expect(sheet).not.toContainText(
+    'Alterações de horário ficam registradas no histórico de auditoria.',
+  )
+  const resolution = await sheet.getByLabel('Resolução').boundingBox()
+  expect(resolution!.height).toBeGreaterThanOrEqual(160)
+  await expect(sheet.locator('dl')).toContainText(name)
+  await expect(sheet.locator('dl')).toContainText(phone.slice(-4))
+  await expect(modulesTrigger(sheet)).toHaveJSProperty('tagName', 'BUTTON')
+  await expect(modulesTrigger(sheet).locator('button')).toHaveCount(0)
+
+  await modulesTrigger(sheet).click()
+  await expect(page.getByText('0 de 12 selecionados')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Folha', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Patrimônio', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Módulo 12', exact: true }).scrollIntoViewIfNeeded()
+  await page.getByRole('checkbox', { name: 'Módulo 12', exact: true }).click()
+  await expect(page.getByText('3 de 12 selecionados')).toBeVisible()
+  await modulesTrigger(sheet).click()
+  await expect(modulesField(sheet)).toContainText('Folha')
+  await expect(modulesField(sheet)).toContainText('Patrimônio')
+  await expect(modulesField(sheet)).toContainText('Módulo 12')
+
+  await sheet.getByRole('button', { name: 'Remover Folha' }).click()
+  await expect(modulesField(sheet)).not.toContainText('Folha')
+  await modulesTrigger(sheet).click()
+  await expect(page.getByText('2 de 12 selecionados')).toBeVisible()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page.getByText('0 de 12 selecionados')).toBeVisible()
+  await modulesTrigger(sheet).click()
+  await expect(modulesField(sheet)).toContainText('Escolha os módulos')
+
+  await page.setViewportSize({ width: 420, height: 800 })
+  const contactSummary = await sheet.locator('dl > div').nth(0).boundingBox()
+  const sectorSummary = await sheet.locator('dl > div').nth(1).boundingBox()
+  expect(sectorSummary!.y).toBeGreaterThan(contactSummary!.y)
 })

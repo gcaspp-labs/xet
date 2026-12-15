@@ -20,6 +20,7 @@ import {
   unique,
   userPassword,
   chooseAction,
+  toggleModules,
 } from './fixtures'
 
 async function receiveText(
@@ -565,7 +566,7 @@ for (const action of ['Encerrar', 'Outro setor', 'Transferir'] as const) {
       } else {
         await sheet.getByLabel('Assunto').fill('Folha de março')
         await sheet.getByLabel('Resolução').fill('Solicitação atendida.')
-        await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+        await toggleModules(page, sheet, ['Folha'])
         await sheet.getByRole('button', { name: 'Encerrar' }).click()
         await sheet.getByRole('button', { name: 'Não adicionar' }).click()
       }

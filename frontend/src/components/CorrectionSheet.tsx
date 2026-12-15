@@ -155,6 +155,7 @@ export function CorrectionSheet({
   return (
     <FormDialog
       locked
+      className="w-[min(720px,92vw)]"
       open
       onOpenChange={onOpenChange}
       title="Corrigir atendimento"

@@ -126,7 +126,7 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
     <div className="flex shrink-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         {(search || isMobile) && (
-          <div className={cn('flex items-center gap-2', isMobile && 'w-full')}>
+          <div className={cn('flex items-center gap-2', isMobile ? 'w-full' : 'min-w-0 flex-1')}>
             {search && (
               <SearchBox
                 value={query}

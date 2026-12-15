@@ -1,3 +1,4 @@
+import { ChevronDown, X } from 'lucide-react'
 import { useState } from 'react'
 import { Controller, useController, useFormContext, useWatch } from 'react-hook-form'
 import { z } from 'zod'
@@ -9,16 +10,12 @@ import {
   AutocompleteItem,
   AutocompleteList,
 } from '@/components/ui/autocomplete'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -31,6 +28,7 @@ import { closingSchema, type FormSubject, sameText } from '@/lib/closing'
 import type { Organization } from '@/lib/directory'
 import { normalizeSearch } from '@/lib/format'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
+import { cn } from '@/lib/utils'
 
 type ClosingValues = z.input<typeof closingSchema>
 
@@ -80,8 +78,35 @@ export function ClosingFields({
           />
         )}
       />
-      <FieldDescription>Trocar o órgão vale só para este chamado.</FieldDescription>
       <FieldError errors={[errors.organization]} />
+    </Field>
+  )
+
+  const startedAtField = (
+    <Field data-invalid={!!errors.startedAt}>
+      <FieldLabel htmlFor={`${idPrefix}-started-at`}>Início</FieldLabel>
+      <Input
+        id={`${idPrefix}-started-at`}
+        type="datetime-local"
+        className="mono-num"
+        aria-invalid={!!errors.startedAt}
+        {...register('startedAt')}
+      />
+      <FieldError errors={[errors.startedAt]} />
+    </Field>
+  )
+
+  const endedAtField = (
+    <Field data-invalid={!!errors.endedAt}>
+      <FieldLabel htmlFor={`${idPrefix}-ended-at`}>Fim</FieldLabel>
+      <Input
+        id={`${idPrefix}-ended-at`}
+        type="datetime-local"
+        className="mono-num"
+        aria-invalid={!!errors.endedAt}
+        {...register('endedAt')}
+      />
+      <FieldError errors={[errors.endedAt]} />
     </Field>
   )
 
@@ -92,108 +117,185 @@ export function ClosingFields({
         control={control}
         name="moduleIds"
         render={({ field }) => (
-          <FieldSet data-invalid={!!errors.moduleIds}>
-            <FieldLegend variant="label">Módulos</FieldLegend>
-            {emptyModules && modules.length === 0 && (
-              <FieldDescription>{emptyModules}</FieldDescription>
-            )}
-            <div className="flex flex-col gap-2">
-              {modules.map((module) => (
-                <label key={module.id} className="flex items-center gap-2">
-                  <Checkbox
-                    checked={field.value.includes(module.id)}
-                    onCheckedChange={(checked) =>
-                      field.onChange(
-                        checked
-                          ? [...field.value, module.id]
-                          : field.value.filter((id) => id !== module.id),
-                      )
-                    }
-                  />
-                  {module.name}
-                </label>
-              ))}
-            </div>
-            <FieldError errors={[errors.moduleIds]} />
-          </FieldSet>
+          <ModulePicker
+            id={`${idPrefix}-modules`}
+            modules={modules}
+            value={field.value}
+            onChange={field.onChange}
+            error={errors.moduleIds}
+            empty={modules.length === 0 ? emptyModules : undefined}
+          />
         )}
       />
-      <Field data-invalid={!!errors.subject}>
-        <FieldLabel htmlFor={`${idPrefix}-subject`}>Assunto</FieldLabel>
-        <SubjectInput
-          id={`${idPrefix}-subject`}
-          subjects={selectedSubjects}
-          invalid={!!errors.subject}
-        />
-        {moduleIds.length === 0 && (
-          <FieldDescription>Marque um módulo para ver os assuntos.</FieldDescription>
-        )}
-        <FieldError errors={[errors.subject]} />
-      </Field>
-      {solutions.length > 0 && (
-        <Field>
-          <FieldLabel htmlFor={`${idPrefix}-solutions`}>Soluções sugeridas</FieldLabel>
-
-          <Select
-            items={solutions.map((solution) => ({ value: solution.body, label: solution.body }))}
-            value={null}
-            onValueChange={(body) => {
-              if (body) {
-                setValue('resolution', body as string, { shouldDirty: true, shouldValidate: true })
-              }
-            }}
-          >
-            <SelectTrigger id={`${idPrefix}-solutions`} className="w-full">
-              <SelectValue placeholder="Escolha para preencher a resolução" />
-            </SelectTrigger>
-            <SelectContent>
-              {solutions.map((solution) => (
-                <SelectItem key={solution.id} value={solution.body}>
-                  <span className="line-clamp-3 min-w-0 flex-1 break-words whitespace-normal">
-                    {solution.body}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <div className={cn('grid gap-[15px]', solutions.length > 0 && 'sm:grid-cols-2')}>
+        <Field data-invalid={!!errors.subject}>
+          <FieldLabel htmlFor={`${idPrefix}-subject`}>Assunto</FieldLabel>
+          <SubjectInput
+            id={`${idPrefix}-subject`}
+            subjects={selectedSubjects}
+            invalid={!!errors.subject}
+          />
+          {moduleIds.length === 0 && (
+            <FieldDescription>Marque um módulo para ver os assuntos.</FieldDescription>
+          )}
+          <FieldError errors={[errors.subject]} />
         </Field>
-      )}
+        {solutions.length > 0 && (
+          <Field>
+            <FieldLabel htmlFor={`${idPrefix}-solutions`}>Soluções sugeridas</FieldLabel>
+
+            <Select
+              items={solutions.map((solution) => ({ value: solution.body, label: solution.body }))}
+              value={null}
+              onValueChange={(body) => {
+                if (body) {
+                  setValue('resolution', body as string, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  })
+                }
+              }}
+            >
+              <SelectTrigger id={`${idPrefix}-solutions`} className="w-full">
+                <SelectValue placeholder="Escolha para preencher a resolução" />
+              </SelectTrigger>
+              <SelectContent>
+                {solutions.map((solution) => (
+                  <SelectItem key={solution.id} value={solution.body}>
+                    <span className="line-clamp-3 min-w-0 flex-1 break-words whitespace-normal">
+                      {solution.body}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
+      </div>
       <Field data-invalid={!!errors.resolution}>
         <FieldLabel htmlFor={`${idPrefix}-resolution`}>Resolução</FieldLabel>
         <Textarea
           id={`${idPrefix}-resolution`}
+          className="min-h-40"
           maxLength={MAX_TEXT_LENGTH}
           aria-invalid={!!errors.resolution}
           {...register('resolution')}
         />
         <FieldError errors={[errors.resolution]} />
       </Field>
-      {!organizationFirst && organizationField}
-      <div className="grid gap-[15px] sm:grid-cols-2">
-        <Field data-invalid={!!errors.startedAt}>
-          <FieldLabel htmlFor={`${idPrefix}-started-at`}>Início</FieldLabel>
-          <Input
-            id={`${idPrefix}-started-at`}
-            type="datetime-local"
-            className="mono-num"
-            aria-invalid={!!errors.startedAt}
-            {...register('startedAt')}
-          />
-          <FieldError errors={[errors.startedAt]} />
-        </Field>
-        <Field data-invalid={!!errors.endedAt}>
-          <FieldLabel htmlFor={`${idPrefix}-ended-at`}>Fim</FieldLabel>
-          <Input
-            id={`${idPrefix}-ended-at`}
-            type="datetime-local"
-            className="mono-num"
-            aria-invalid={!!errors.endedAt}
-            {...register('endedAt')}
-          />
-          <FieldError errors={[errors.endedAt]} />
-        </Field>
-      </div>
+      {organizationFirst ? (
+        <div className="grid gap-[15px] sm:grid-cols-2">
+          {startedAtField}
+          {endedAtField}
+        </div>
+      ) : (
+        <div className="grid gap-[15px] sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          {organizationField}
+          {startedAtField}
+          {endedAtField}
+        </div>
+      )}
     </>
+  )
+}
+
+function ModulePicker({
+  id,
+  modules,
+  value,
+  onChange,
+  error,
+  empty,
+}: {
+  id: string
+  modules: { id: number; name: string }[]
+  value: number[]
+  onChange: (value: number[]) => void
+  error?: { message?: string }
+  empty?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const toggle = (moduleId: number, checked: boolean) =>
+    onChange(checked ? [...value, moduleId] : value.filter((item) => item !== moduleId))
+
+  return (
+    <Field data-invalid={!!error} aria-label="Módulos">
+      <FieldLabel htmlFor={id}>Módulos</FieldLabel>
+      {empty && <FieldDescription>{empty}</FieldDescription>}
+      <Popover open={open} onOpenChange={setOpen}>
+        <div className="flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-(--radius-7) border border-input bg-card px-[11px] py-1.5 text-left transition-colors has-[:focus-visible]:border-ring has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50">
+          {value.map((moduleId) => {
+            const module = modules.find((item) => item.id === moduleId)
+            if (!module) {
+              return null
+            }
+            return (
+              <Badge key={moduleId} variant="tag" className="gap-1 pr-1">
+                {module.name}
+                <button
+                  type="button"
+                  aria-label={`Remover ${module.name}`}
+                  className="cursor-pointer rounded-(--radius-pill) p-0.5 hover:bg-accent-strong/15"
+                  onClick={() => toggle(moduleId, false)}
+                >
+                  <X strokeWidth={1.7} className="size-3" aria-hidden />
+                </button>
+              </Badge>
+            )
+          })}
+          <PopoverTrigger
+            id={id}
+            aria-label="Módulos"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none"
+          >
+            {value.length === 0 && (
+              <span className="text-[calc(13px*var(--text-scale))] text-ink-faint">
+                Escolha os módulos
+              </span>
+            )}
+            <ChevronDown
+              strokeWidth={1.7}
+              className="ml-auto size-4 shrink-0 text-ink-faint"
+              aria-hidden
+            />
+          </PopoverTrigger>
+        </div>
+        <PopoverContent
+          align="start"
+          className="w-(--anchor-width) max-w-[calc(100vw-2rem)] gap-0 p-0"
+        >
+          <div className="max-h-72 overflow-y-auto p-1">
+            {modules.map((module) => (
+              <label
+                key={module.id}
+                className="flex cursor-pointer items-center gap-2 rounded-(--radius-7) px-2 py-1.5 text-[calc(13px*var(--text-scale))] hover:bg-muted"
+              >
+                <Checkbox
+                  checked={value.includes(module.id)}
+                  onCheckedChange={(checked) => toggle(module.id, checked === true)}
+                />
+                {module.name}
+              </label>
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-line-soft px-2 py-1.5">
+            <span className="caption text-ink-faint">
+              {value.length} de {modules.length} selecionados
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={value.length === 0}
+              onClick={() => onChange([])}
+            >
+              Limpar
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+      <FieldError errors={[error]} />
+    </Field>
   )
 }
 

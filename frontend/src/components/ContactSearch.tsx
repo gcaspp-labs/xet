@@ -46,13 +46,13 @@ import { formatPhone, organizationLabel } from '@/lib/format'
 import { type PageSize, type PageRequest, type SortDirection } from '@/lib/paging'
 import { cn } from '@/lib/utils'
 
-export function ContactSummary({ contact }: { contact: Contact }) {
+export function ContactSummary({ contact, soft = false }: { contact: Contact; soft?: boolean }) {
   return (
     <div className="flex min-w-0 items-start gap-2.5">
       <ContactAvatar contact={contact} />
       <div className="min-w-0 flex-1">
         <span className="body-strong block truncate">{contact.name}</span>
-        <span className="caption block truncate text-ink-faint">
+        <span className={`caption block truncate ${soft ? 'text-ink-soft' : 'text-ink-faint'}`}>
           {contact.phone ? (
             <span className="mono-num">{formatPhone(contact.phone)}</span>
           ) : (
