@@ -14,6 +14,7 @@ import UsersPage from '@/pages/admin/UsersPage'
 import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
+import Prototype886 from '@/pages/Prototype886'
 import TicketPage from '@/pages/ticket/TicketPage'
 
 function RequireAuth() {
@@ -40,6 +41,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #886: Status no legado na lista de Atendimentos.
+  if (new URLSearchParams(window.location.search).get('prototype') === '886') {
+    return <Prototype886 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
