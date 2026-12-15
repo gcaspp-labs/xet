@@ -12,17 +12,12 @@ await journey('final-routes', async (t) => {
         `select id from modules where sector_id = ${seeded.id} and name = 'Folha'`,
       )
       const rita = t.customer('Rita Encerrada')
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: rita.name,
-            phone: rita.phone,
-            organizationId: Number(orgId),
-            sectorIds: [seeded.id],
-          },
-        }),
-        'cadastrar contato',
-      )
+      await t.seedContact({
+        name: rita.name,
+        phone: rita.phone,
+        organizationId: Number(orgId),
+        sectorIds: [seeded.id],
+      })
       await t.phone(seeded.id).receive(rita, 'Preciso do contracheque')
       const agentApi = await t.apiAs(seeded.agents[0])
       const [ticket] = await (await agentApi.get(`/api/sectors/${seeded.id}/tickets`)).json()

@@ -14,31 +14,19 @@ await journey('historico-do-contato-na-tela-chamados', async (t) => {
         t.sql(`select id from modules where sector_id = ${seeded.id} and name = 'Folha'`)[0].id,
       )
       const customer = t.customer('Rita Histórico')
-      const created = await (
-        await t.apiOk(
-          t.admin.post('/api/contacts', {
-            data: {
-              name: customer.name,
-              phone: customer.phone,
-              organizationId,
-              sectorIds: [seeded.id],
-            },
-          }),
-          'cadastrar o contato do histórico',
-        )
-      ).json()
+      const created = await t.seedContact({
+        name: customer.name,
+        phone: customer.phone,
+        organizationId,
+        sectorIds: [seeded.id],
+      })
       const otherCustomer = t.customer('Bruno Primeiro Chamado')
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: otherCustomer.name,
-            phone: otherCustomer.phone,
-            organizationId,
-            sectorIds: [seeded.id],
-          },
-        }),
-        'cadastrar o outro contato',
-      )
+      await t.seedContact({
+        name: otherCustomer.name,
+        phone: otherCustomer.phone,
+        organizationId,
+        sectorIds: [seeded.id],
+      })
       const agentApi = await t.apiAs(seeded.agents[0])
       const ticketOf = async (name) => {
         const tickets = await (

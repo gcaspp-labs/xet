@@ -1,7 +1,22 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Role, User } from '@/lib/auth'
-import { type Page, type PageRequest, pageParams } from '@/lib/paging'
+import {
+  columnFilterTagText,
+  type ColumnFilterRules,
+  isColumnFilterActive,
+  namesOrLoading,
+  useColumnFilters,
+} from '@/lib/column-filters'
+import { commaValues } from '@/lib/filter-helpers'
+import { connectionLabels, normalizeSearch, roleLabels } from '@/lib/format'
+import {
+  type Page,
+  type PageRequest,
+  pageParams,
+  positiveId,
+  type SortDirection,
+} from '@/lib/paging'
 
 export type Sector = {
   id: number
@@ -22,6 +37,10 @@ export type Module = {
   active: boolean
   legacySystem: string | null
   legacySector: string | null
+}
+
+export function moduleLabel(module: Pick<Module, 'name' | 'active'>) {
+  return `${module.name}${module.active ? '' : ' (desativado)'}`
 }
 
 export type AdminUser = User & { nickname: string; active: boolean; legacyUser: string | null }
@@ -75,7 +94,184 @@ export function useSaveSectorLegacy() {
   })
 }
 
+export type SectorSort = 'name' | 'email' | 'phone' | 'connection'
+export type SectorColumnKey = 'setor' | 'email' | 'numero' | 'conexao'
+
+export const sectorColumns: Record<string, SectorSort> = {
+  setor: 'name',
+  email: 'email',
+  numero: 'phone',
+  conexao: 'connection',
+}
+export const defaultSectorColumn = 'setor'
+
+export const sectorColumnLabels: Record<SectorColumnKey, string> = {
+  setor: 'Setor',
+  email: 'E-mail',
+  numero: 'Número',
+  conexao: 'Conexão',
+}
+
+export const sortableSectorColumns: SectorColumnKey[] = ['setor', 'email', 'numero', 'conexao']
+
+export const sectorConnectionStatuses: Sector['connectionStatus'][] = [
+  'connected',
+  'connecting',
+  'disconnected',
+  'logged_out',
+]
+
+const connectionOrder: Record<Sector['connectionStatus'], number> = {
+  connected: 0,
+  connecting: 1,
+  disconnected: 2,
+  logged_out: 3,
+}
+
+export type SectorFilterValues = {
+  name: string
+  email: string
+  phone: string
+  connections: Sector['connectionStatus'][]
+}
+
+export function emptySectorFilterValues(): SectorFilterValues {
+  return { name: '', email: '', phone: '', connections: [] }
+}
+
+export function cloneSectorFilterValues(values: SectorFilterValues): SectorFilterValues {
+  return { ...values, connections: [...values.connections] }
+}
+
+const sectorFilterColumns: ColumnFilterRules<SectorColumnKey, SectorFilterValues> = {
+  setor: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  email: {
+    isActive: (values) => values.email.trim() !== '',
+    clear: (values) => ({ ...values, email: '' }),
+    text: (values) => values.email.trim(),
+  },
+  numero: {
+    isActive: (values) => values.phone.trim() !== '',
+    clear: (values) => ({ ...values, phone: '' }),
+    text: (values) => values.phone.trim(),
+  },
+  conexao: {
+    isActive: (values) => values.connections.length > 0,
+    clear: (values) => ({ ...values, connections: [] }),
+    text: (values) => values.connections.map((status) => connectionLabels[status].label).join(', '),
+  },
+}
+
+export function isSectorFilterActive(column: SectorColumnKey, values: SectorFilterValues) {
+  return isColumnFilterActive(sectorFilterColumns, column, values)
+}
+
+export function sectorFilterTagText(column: SectorColumnKey, values: SectorFilterValues) {
+  return columnFilterTagText(sectorFilterColumns, column, values, undefined)
+}
+
+function sectorValuesFromUrl(params: URLSearchParams): SectorFilterValues {
+  const requestedConnections = commaValues(params, 'conexao')
+  return {
+    name: params.get('nome') ?? '',
+    email: params.get('email') ?? '',
+    phone: params.get('numero') ?? '',
+    connections: sectorConnectionStatuses.filter((status) => requestedConnections.includes(status)),
+  }
+}
+
+function sectorValuesToUrl(values: SectorFilterValues): Record<string, string | null> {
+  return {
+    nome: values.name.trim() || null,
+    email: values.email.trim() || null,
+    numero: values.phone.trim() || null,
+    conexao: values.connections.length > 0 ? values.connections.join(',') : null,
+  }
+}
+
+export function useSectorsFilter() {
+  return useColumnFilters<SectorColumnKey, SectorFilterValues>({
+    rules: sectorFilterColumns,
+    read: sectorValuesFromUrl,
+    write: sectorValuesToUrl,
+    paginated: false,
+  })
+}
+
+export type SectorsFilter = ReturnType<typeof useSectorsFilter>
+
+export function filterAndSortSectors(
+  sectors: Sector[],
+  query: string,
+  filter: SectorFilterValues,
+  sort: SectorSort,
+  direction: SortDirection,
+): Sector[] {
+  const name = normalizeSearch(filter.name.trim())
+  const email = normalizeSearch(filter.email.trim())
+  const phoneQuery = filter.phone.trim()
+  const phoneDigits = phoneQuery.replace(/\D/g, '')
+  const search = normalizeSearch(query.trim())
+  const searchDigits = query.replace(/\D/g, '')
+  const filtered = sectors.filter((sector) => {
+    if (name !== '' && !normalizeSearch(sector.name).includes(name)) {
+      return false
+    }
+    if (email !== '' && !normalizeSearch(sector.email ?? '').includes(email)) {
+      return false
+    }
+    if (phoneQuery !== '' && (phoneDigits === '' || !(sector.phone ?? '').includes(phoneDigits))) {
+      return false
+    }
+    if (filter.connections.length > 0 && !filter.connections.includes(sector.connectionStatus)) {
+      return false
+    }
+    if (search !== '') {
+      const matchesText =
+        normalizeSearch(sector.name).includes(search) ||
+        normalizeSearch(sector.email ?? '').includes(search)
+      const matchesPhone = searchDigits !== '' && (sector.phone ?? '').includes(searchDigits)
+      if (!matchesText && !matchesPhone) {
+        return false
+      }
+    }
+    return true
+  })
+  const sign = direction === 'desc' ? -1 : 1
+  const compareText = (a: string, b: string) =>
+    normalizeSearch(a).localeCompare(normalizeSearch(b), 'pt-BR')
+  const isEmpty = (value: string | null): value is null | '' => value === null || value === ''
+  const sorted = [...filtered].sort((a, b) => {
+    if (sort === 'email' || sort === 'phone') {
+      const aValue = sort === 'email' ? a.email : a.phone
+      const bValue = sort === 'email' ? b.email : b.phone
+      if (isEmpty(aValue) && isEmpty(bValue)) {
+        return compareText(a.name, b.name)
+      }
+      if (isEmpty(aValue)) {
+        return 1
+      }
+      if (isEmpty(bValue)) {
+        return -1
+      }
+      const result = compareText(aValue, bValue)
+      return result !== 0 ? result * sign : compareText(a.name, b.name)
+    }
+    const result =
+      sort === 'name'
+        ? compareText(a.name, b.name)
+        : connectionOrder[a.connectionStatus] - connectionOrder[b.connectionStatus]
+    return result !== 0 ? result * sign : compareText(a.name, b.name)
+  })
+  return sorted
+}
+
 export type UserSort = 'name' | 'role' | 'sector' | 'status'
+export type UserColumnKey = 'usuario' | 'papel' | 'setor' | 'situacao'
 
 export const userColumns: Record<string, UserSort> = {
   usuario: 'name',
@@ -85,13 +281,177 @@ export const userColumns: Record<string, UserSort> = {
 }
 export const defaultUserColumn = 'usuario'
 
-export function useUsers(query: string, request: PageRequest<UserSort>) {
+export const userColumnLabels: Record<UserColumnKey, string> = {
+  usuario: 'Usuário',
+  papel: 'Papel',
+  setor: 'Setor',
+  situacao: 'Situação',
+}
+
+export const sortableUserColumns: UserColumnKey[] = ['usuario', 'papel', 'setor', 'situacao']
+
+export type UserStatus = 'active' | 'inactive'
+export const userStatusLabels: Record<UserStatus, string> = {
+  active: 'Ativo',
+  inactive: 'Inativo',
+}
+export const userStatuses: UserStatus[] = ['active', 'inactive']
+export const userRoles: Role[] = ['agent', 'supervisor', 'admin']
+
+export type UserFilterValues = {
+  name: string
+  roles: Role[]
+  sectors: string[]
+  statuses: UserStatus[]
+}
+
+export type UserFilterLookups = {
+  sectors: Sector[]
+  ready: boolean
+}
+
+export function useUserFilterLookups(_values: UserFilterValues): UserFilterLookups {
+  const { data: sectors, isPending } = useSectors()
+  return { sectors: sectors ?? [], ready: !isPending }
+}
+
+export function emptyUserFilterValues(): UserFilterValues {
+  return { name: '', roles: [], sectors: [], statuses: [] }
+}
+
+export function cloneUserFilterValues(values: UserFilterValues): UserFilterValues {
+  return {
+    ...values,
+    roles: [...values.roles],
+    sectors: [...values.sectors],
+    statuses: [...values.statuses],
+  }
+}
+
+const sectorFilterLabel = (sector: string, lookups: UserFilterLookups) =>
+  sector === 'none'
+    ? 'Todos'
+    : (lookups.sectors.find((item) => String(item.id) === sector)?.name ?? `#${sector}`)
+
+const userFilterColumns: ColumnFilterRules<UserColumnKey, UserFilterValues, UserFilterLookups> = {
+  usuario: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  papel: {
+    isActive: (values) => values.roles.length > 0,
+    clear: (values) => ({ ...values, roles: [] }),
+    text: (values) => values.roles.map((role) => roleLabels[role]).join(', '),
+  },
+  setor: {
+    isActive: (values) => values.sectors.length > 0,
+    clear: (values) => ({ ...values, sectors: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.sectors,
+        lookups.ready || values.sectors.every((sector) => sector === 'none'),
+        (sector) => sectorFilterLabel(sector, lookups),
+      ),
+  },
+  situacao: {
+    isActive: (values) => values.statuses.length > 0,
+    clear: (values) => ({ ...values, statuses: [] }),
+    text: (values) => values.statuses.map((status) => userStatusLabels[status]).join(', '),
+  },
+}
+
+export function isUserFilterActive(column: UserColumnKey, values: UserFilterValues) {
+  return isColumnFilterActive(userFilterColumns, column, values)
+}
+
+export function userFilterTagText(
+  column: UserColumnKey,
+  values: UserFilterValues,
+  lookups: UserFilterLookups,
+) {
+  return columnFilterTagText(userFilterColumns, column, values, lookups)
+}
+
+function userValuesFromUrl(params: URLSearchParams): UserFilterValues {
+  const requestedRoles = commaValues(params, 'papel')
+  const requestedStatuses = commaValues(params, 'situacao')
+  const sectors = [
+    ...new Set(
+      commaValues(params, 'setor')
+        .map((value) =>
+          value === 'none'
+            ? 'none'
+            : positiveId(value) !== undefined
+              ? String(positiveId(value))
+              : null,
+        )
+        .filter((value): value is string => value !== null),
+    ),
+  ]
+  return {
+    name: params.get('nome') ?? '',
+    roles: userRoles.filter((role) => requestedRoles.includes(role)),
+    sectors,
+    statuses: userStatuses.filter((status) => requestedStatuses.includes(status)),
+  }
+}
+
+function userValuesToUrl(values: UserFilterValues): Record<string, string | null> {
+  return {
+    nome: values.name.trim() || null,
+    papel: values.roles.length > 0 ? values.roles.join(',') : null,
+    setor: values.sectors.length > 0 ? values.sectors.join(',') : null,
+    situacao: values.statuses.length > 0 ? values.statuses.join(',') : null,
+  }
+}
+
+export function useUsersFilter() {
+  return useColumnFilters<UserColumnKey, UserFilterValues, UserFilterLookups>({
+    rules: userFilterColumns,
+    read: userValuesFromUrl,
+    write: userValuesToUrl,
+  })
+}
+
+export type UsersFilter = ReturnType<typeof useUsersFilter>
+
+export function useUsers(
+  query: string,
+  filter: UserFilterValues = emptyUserFilterValues(),
+  request: PageRequest<UserSort> = { page: 1, sort: 'name', direction: 'asc' },
+) {
+  const name = filter.name.trim()
   return useQuery({
-    queryKey: [...usersKey, 'page', query.trim(), request.page, request.sort, request.direction],
+    queryKey: [
+      ...usersKey,
+      'page',
+      query.trim(),
+      name,
+      filter.roles.join(','),
+      filter.sectors.join(','),
+      filter.statuses.join(','),
+      request.page,
+      request.sort,
+      request.direction,
+      request.pageSize,
+    ],
     queryFn: () => {
       const search = new URLSearchParams(pageParams(request))
       if (query.trim()) {
         search.set('q', query.trim())
+      }
+      if (name !== '') {
+        search.set('name', name)
+      }
+      for (const role of filter.roles) {
+        search.append('role', role)
+      }
+      for (const sector of filter.sectors) {
+        search.append('sectorId', sector)
+      }
+      for (const status of filter.statuses) {
+        search.append('status', status)
       }
       return api<Page<AdminUser>>(`/users?${search}`)
     },
@@ -177,6 +537,126 @@ export function useSaveModule(sectorId: number) {
   })
 }
 
+export type ModuleSort = 'name' | 'status'
+export type ModuleColumnKey = 'modulo' | 'situacao'
+
+export const moduleColumns: Record<string, ModuleSort> = {
+  modulo: 'name',
+  situacao: 'status',
+}
+export const defaultModuleColumn = 'modulo'
+
+export const moduleColumnLabels: Record<ModuleColumnKey, string> = {
+  modulo: 'Módulo',
+  situacao: 'Situação',
+}
+
+export const sortableModuleColumns: ModuleColumnKey[] = ['modulo', 'situacao']
+
+export type ModuleStatus = 'active' | 'inactive'
+export const moduleStatusLabels: Record<ModuleStatus, string> = {
+  active: 'Ativo',
+  inactive: 'Inativo',
+}
+export const moduleStatuses: ModuleStatus[] = ['active', 'inactive']
+
+export type ModuleFilterValues = {
+  name: string
+  statuses: ModuleStatus[]
+}
+
+export function emptyModuleFilterValues(): ModuleFilterValues {
+  return { name: '', statuses: [] }
+}
+
+export function cloneModuleFilterValues(values: ModuleFilterValues): ModuleFilterValues {
+  return { ...values, statuses: [...values.statuses] }
+}
+
+const moduleFilterColumns: ColumnFilterRules<ModuleColumnKey, ModuleFilterValues> = {
+  modulo: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  situacao: {
+    isActive: (values) => values.statuses.length > 0,
+    clear: (values) => ({ ...values, statuses: [] }),
+    text: (values) => values.statuses.map((status) => moduleStatusLabels[status]).join(', '),
+  },
+}
+
+export function isModuleFilterActive(column: ModuleColumnKey, values: ModuleFilterValues) {
+  return isColumnFilterActive(moduleFilterColumns, column, values)
+}
+
+export function moduleFilterTagText(column: ModuleColumnKey, values: ModuleFilterValues) {
+  return columnFilterTagText(moduleFilterColumns, column, values, undefined)
+}
+
+function moduleValuesFromUrl(params: URLSearchParams): ModuleFilterValues {
+  const requestedStatuses = commaValues(params, 'situacao')
+  return {
+    name: params.get('nome') ?? '',
+    statuses: moduleStatuses.filter((status) => requestedStatuses.includes(status)),
+  }
+}
+
+function moduleValuesToUrl(values: ModuleFilterValues): Record<string, string | null> {
+  return {
+    nome: values.name.trim() || null,
+    situacao: values.statuses.length > 0 ? values.statuses.join(',') : null,
+  }
+}
+
+export function useModulesFilter() {
+  return useColumnFilters<ModuleColumnKey, ModuleFilterValues>({
+    rules: moduleFilterColumns,
+    read: moduleValuesFromUrl,
+    write: moduleValuesToUrl,
+    paginated: false,
+  })
+}
+
+export type ModulesFilter = ReturnType<typeof useModulesFilter>
+
+export function filterAndSortModules(
+  modules: Module[],
+  query: string,
+  filter: ModuleFilterValues,
+  sort: ModuleSort,
+  direction: SortDirection,
+): Module[] {
+  const name = normalizeSearch(filter.name.trim())
+  const search = normalizeSearch(query.trim())
+  const filtered = modules.filter((module) => {
+    if (name !== '' && !normalizeSearch(module.name).includes(name)) {
+      return false
+    }
+    if (filter.statuses.length > 0) {
+      const status: ModuleStatus = module.active ? 'active' : 'inactive'
+      if (!filter.statuses.includes(status)) {
+        return false
+      }
+    }
+    if (search !== '') {
+      const legacy = normalizeSearch(`${module.legacySystem ?? ''} ${module.legacySector ?? ''}`)
+      if (!legacy.includes(search)) {
+        return false
+      }
+    }
+    return true
+  })
+  const sign = direction === 'desc' ? -1 : 1
+  const compareText = (a: string, b: string) =>
+    normalizeSearch(a).localeCompare(normalizeSearch(b), 'pt-BR')
+  return [...filtered].sort((a, b) => {
+    const result =
+      sort === 'name' ? compareText(a.name, b.name) : Number(!a.active) - Number(!b.active)
+    return result !== 0 ? result * sign : compareText(a.name, b.name)
+  })
+}
+
 export type Subject = {
   id: number
   sectorId: number
@@ -189,32 +669,143 @@ export type Subject = {
 const subjectsKey = (sectorId: number) => ['sectors', sectorId, 'subjects']
 
 export type SubjectSort = 'name' | 'module'
+export type SubjectColumnKey = 'assunto' | 'modulo'
 
 export const subjectColumns: Record<string, SubjectSort> = { assunto: 'name', modulo: 'module' }
 export const defaultSubjectColumn = 'assunto'
 
+export const subjectColumnLabels: Record<SubjectColumnKey, string> = {
+  assunto: 'Assunto',
+  modulo: 'Módulo',
+}
+
+export const sortableSubjectColumns: SubjectColumnKey[] = ['assunto', 'modulo']
+
+export type SubjectFilterValues = {
+  name: string
+  modules: string[]
+}
+
+export type SubjectFilterLookups = {
+  modules: Module[]
+  ready: boolean
+}
+
+export function emptySubjectFilterValues(): SubjectFilterValues {
+  return { name: '', modules: [] }
+}
+
+export function cloneSubjectFilterValues(values: SubjectFilterValues): SubjectFilterValues {
+  return { ...values, modules: [...values.modules] }
+}
+
+const subjectModuleLabel = (value: string, lookups: SubjectFilterLookups) => {
+  if (value === 'none') {
+    return 'Sem módulo'
+  }
+  const module = lookups.modules.find((item) => String(item.id) === value)
+  return module ? moduleLabel(module) : ''
+}
+
+const subjectFilterColumns: ColumnFilterRules<
+  SubjectColumnKey,
+  SubjectFilterValues,
+  SubjectFilterLookups
+> = {
+  assunto: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  modulo: {
+    isActive: (values) => values.modules.length > 0,
+    clear: (values) => ({ ...values, modules: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.modules,
+        lookups.ready || values.modules.every((value) => value === 'none'),
+        (value) => subjectModuleLabel(value, lookups),
+      ),
+  },
+}
+
+export function isSubjectFilterActive(column: SubjectColumnKey, values: SubjectFilterValues) {
+  return isColumnFilterActive(subjectFilterColumns, column, values)
+}
+
+export function subjectFilterTagText(
+  column: SubjectColumnKey,
+  values: SubjectFilterValues,
+  lookups: SubjectFilterLookups,
+) {
+  return columnFilterTagText(subjectFilterColumns, column, values, lookups)
+}
+
+function subjectValuesFromUrl(params: URLSearchParams): SubjectFilterValues {
+  const modules = [
+    ...new Set(
+      commaValues(params, 'modulo')
+        .map((value) => {
+          if (value === 'none') {
+            return 'none'
+          }
+          const id = positiveId(value)
+          return id !== undefined ? String(id) : null
+        })
+        .filter((value): value is string => value !== null),
+    ),
+  ]
+  return {
+    name: params.get('assunto') ?? '',
+    modules,
+  }
+}
+
+function subjectValuesToUrl(values: SubjectFilterValues): Record<string, string | null> {
+  return {
+    assunto: values.name.trim() || null,
+    modulo: values.modules.length > 0 ? values.modules.join(',') : null,
+  }
+}
+
+export function useSubjectsFilter() {
+  return useColumnFilters<SubjectColumnKey, SubjectFilterValues, SubjectFilterLookups>({
+    rules: subjectFilterColumns,
+    read: subjectValuesFromUrl,
+    write: subjectValuesToUrl,
+  })
+}
+
+export type SubjectsFilter = ReturnType<typeof useSubjectsFilter>
+
 export function useSubjects(
   sectorId: number | undefined,
-  filter: { query: string; module: string },
+  filter: { query: string } & SubjectFilterValues,
   request: PageRequest<SubjectSort>,
 ) {
+  const name = filter.name.trim()
   return useQuery({
     queryKey: [
       ...subjectsKey(sectorId ?? 0),
       'page',
       filter.query.trim(),
-      filter.module,
+      name,
+      filter.modules.join(','),
       request.page,
       request.sort,
       request.direction,
+      request.pageSize,
     ],
     queryFn: () => {
       const search = new URLSearchParams(pageParams(request))
       if (filter.query.trim()) {
         search.set('q', filter.query.trim())
       }
-      if (filter.module !== 'all') {
-        search.set('moduleId', filter.module)
+      if (name !== '') {
+        search.set('name', name)
+      }
+      for (const module of filter.modules) {
+        search.append('moduleId', module)
       }
       return api<Page<Subject>>(`/sectors/${sectorId}/subjects?${search}`)
     },

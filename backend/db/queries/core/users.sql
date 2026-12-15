@@ -20,19 +20,39 @@ where id = @id;
 -- name: CountUsers :one
 select count(*)
 from users u
-where (@search_pattern::text = ''
-       or immutable_unaccent(u.name) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.nickname) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.email) ilike immutable_unaccent(@search_pattern));
+where not exists (
+        select 1
+        from unnest(@name_patterns::text[]) as w(name_pattern)
+        where not (immutable_unaccent(u.name) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.nickname) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.email) ilike immutable_unaccent(w.name_pattern))
+      )
+  and (coalesce(cardinality(@roles::text[]), 0) = 0
+       or u.role::text = any(@roles::text[]))
+  and ((coalesce(cardinality(@sector_ids::bigint[]), 0) = 0 and (not @no_sector::bool))
+       or coalesce(u.sector_id = any(@sector_ids::bigint[]), false)
+       or (@no_sector::bool and u.sector_id is null))
+  and (coalesce(cardinality(@active_flags::boolean[]), 0) = 0
+       or u.active = any(@active_flags::boolean[]));
 
 -- name: SearchUsers :many
 select sqlc.embed(u)
 from users u
 left join sectors s on s.id = u.sector_id
-where (@search_pattern::text = ''
-       or immutable_unaccent(u.name) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.nickname) ilike immutable_unaccent(@search_pattern)
-       or immutable_unaccent(u.email) ilike immutable_unaccent(@search_pattern))
+where not exists (
+        select 1
+        from unnest(@name_patterns::text[]) as w(name_pattern)
+        where not (immutable_unaccent(u.name) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.nickname) ilike immutable_unaccent(w.name_pattern)
+                   or immutable_unaccent(u.email) ilike immutable_unaccent(w.name_pattern))
+      )
+  and (coalesce(cardinality(@roles::text[]), 0) = 0
+       or u.role::text = any(@roles::text[]))
+  and ((coalesce(cardinality(@sector_ids::bigint[]), 0) = 0 and (not @no_sector::bool))
+       or coalesce(u.sector_id = any(@sector_ids::bigint[]), false)
+       or (@no_sector::bool and u.sector_id is null))
+  and (coalesce(cardinality(@active_flags::boolean[]), 0) = 0
+       or u.active = any(@active_flags::boolean[]))
 order by
   case when @sort_column::text = 'role' and not @descending::bool
        then case u.role when 'admin' then 0 when 'agent' then 1 else 2 end end asc,

@@ -287,8 +287,189 @@ test('a lista de erros pagina de 10 em 10 e recua quando a última página esvaz
   await page.getByRole('button', { name: 'Tentar de novo o protocolo 2026120300011' }).click()
   await expect(page.getByText('Contato 11', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Contato 10', { exact: true })).toBeVisible()
-  await expect(page.getByText(/Página \d+ de \d+/)).toHaveCount(0)
+  await expect(page.getByText('Página 1 de 1 · 10 lançamentos')).toBeVisible()
+  await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
+
+  await page.getByLabel('Encerrados desde').fill('2026-12-01')
   await expect(page).not.toHaveURL(/[?&]pagina=/)
+})
+
+test('a lista de erros filtra por protocolo e contato, escolhe o tamanho e mantém o estado no endereço', async ({
+  page,
+}) => {
+  const base = Array.from({ length: 25 }, (_, index) => fakeLaunchError(index + 1))
+  base[0] = { ...base[0], protocol: '2026-ABC-0001', contact: 'José da Silva' }
+  base[1] = { ...base[1], protocol: '2026-ABC-0002', contact: 'MARIA Souza' }
+  base[2] = { ...base[2], protocol: '2026-XYZ-0003', contact: 'joão pereira' }
+  const errors = base
+  let statusCalls = 0
+  const statusRequests: string[] = []
+  await page.route('**/api/legacy-launch/status', (route) => {
+    statusCalls++
+    statusRequests.push(route.request().url())
+    return route.fulfill({
+      json: {
+        launched: 0,
+        failed: errors.length,
+        pending: 0,
+        waitingRetry: 0,
+        waitingRetryAttempt: 0,
+        errors,
+        paused: null,
+      },
+    })
+  })
+  const rows = () => page.locator('tbody tr')
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  const sizeSelect = () => page.getByRole('combobox', { name: 'Por página' })
+  const chooseSize = async (size: number) => {
+    await sizeSelect().click()
+    await page.getByRole('option', { name: String(size), exact: true }).click()
+  }
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/admin/legado')
+
+  await expect(column('Protocolo')).toBeVisible()
+  await expect(column('Contato')).toBeVisible()
+  await expect(page.getByRole('table').getByRole('button', { name: 'Ações' })).toHaveCount(0)
+  await expect(rows()).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 25 lançamentos')).toBeVisible()
+  await expect(sizeSelect()).toContainText('10')
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Limpar filtros' })).toHaveCount(0)
+
+  // Espera a atualização automática para medir logo depois se o filtro não dispara consulta nova.
+  const callsAtStart = statusCalls
+  await expect.poll(() => statusCalls, { timeout: 10_000 }).toBeGreaterThan(callsAtStart)
+  const callsBeforeFilter = statusCalls
+
+  await column('Protocolo').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByLabel('Contém', { exact: true }).fill('abc')
+  await apply()
+  expect(statusCalls).toBe(callsBeforeFilter)
+  await expect(page).toHaveURL(/[?&]protocolo=abc(&|$)/)
+  await expect(rows()).toHaveCount(2)
+  await expect(rows().first()).toContainText('2026-ABC-0001')
+  await expect(rows().last()).toContainText('2026-ABC-0002')
+  await expect(column('Protocolo')).toHaveAttribute('data-filtered', 'true')
+  await expect(column('Protocolo')).toHaveClass(/bg-accent-soft/)
+  await expect(page.getByText('Protocolo: abc')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Limpar filtros' })).toBeVisible()
+
+  // Contato sem diferenciar maiúsculas nem acentos, somando com o filtro de Protocolo.
+  await column('Contato').click()
+  await page.getByLabel('Contém', { exact: true }).fill('JOSE')
+  await apply()
+  await expect(page).toHaveURL(/[?&]contato=JOSE(&|$)/)
+  await expect(rows()).toHaveCount(1)
+  await expect(rows().first()).toContainText('José da Silva')
+  await expect(column('Contato')).toHaveAttribute('data-filtered', 'true')
+  await expect(page.getByText('Contato: JOSE')).toBeVisible()
+  await expect(page.getByText('Protocolo: abc')).toBeVisible()
+
+  // Remover só Contato pela etiqueta.
+  await page.getByRole('button', { name: 'Remover filtro Contato' }).click()
+  await expect(page).not.toHaveURL(/[?&]contato=/)
+  await expect(rows()).toHaveCount(2)
+  await expect(column('Contato')).toHaveAttribute('data-filtered', 'false')
+  await expect(page.getByText('Contato: JOSE')).toHaveCount(0)
+  await expect(page.getByText('Protocolo: abc')).toBeVisible()
+
+  // Limpar dentro do menu da coluna.
+  await column('Protocolo').click()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/[?&]protocolo=/)
+  await expect(rows()).toHaveCount(10)
+  await expect(column('Protocolo')).toHaveAttribute('data-filtered', 'false')
+  await expect(page.getByText('Página 1 de 3 · 25 lançamentos')).toBeVisible()
+
+  // Tamanho de página no rodapé e no endereço.
+  await chooseSize(20)
+  await expect(page).toHaveURL(/[?&]tamanho=20(&|$)/)
+  await expect(rows()).toHaveCount(20)
+  await expect(page.getByText('Página 1 de 2 · 25 lançamentos')).toBeVisible()
+  await page.getByRole('button', { name: 'Página 2' }).click()
+  await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
+  await expect(rows()).toHaveCount(5)
+
+  // Trocar filtro estando na página 2 volta à página 1 e mantém o tamanho.
+  await column('Contato').click()
+  await page.getByLabel('Contém', { exact: true }).fill('contato 2')
+  await apply()
+  await expect(page).not.toHaveURL(/[?&]pagina=/)
+  await expect(page).toHaveURL(/[?&]tamanho=20(&|$)/)
+  await expect(page).toHaveURL(/[?&]contato=contato/)
+  await expect(rows()).toHaveCount(6)
+  await expect(page.getByText('Página 1 de 1 · 6 lançamentos')).toBeVisible()
+
+  // Recarregar mantém filtro e tamanho.
+  await page.reload()
+  await expect(rows()).toHaveCount(6)
+  await expect(page).toHaveURL(/[?&]contato=contato/)
+  await expect(page).toHaveURL(/[?&]tamanho=20(&|$)/)
+  await expect(page.getByText('Página 1 de 1 · 6 lançamentos')).toBeVisible()
+  await expect(page.getByText('Contato: contato 2')).toBeVisible()
+  await expect(sizeSelect()).toContainText('20')
+
+  // A atualização de 5 s mantém filtro, tamanho e a página visível.
+  const callsBeforeReload = statusCalls
+  await expect.poll(() => statusCalls, { timeout: 12_000 }).toBeGreaterThan(callsBeforeReload)
+  await expect(rows()).toHaveCount(6)
+  await expect(page.getByText('Página 1 de 1 · 6 lançamentos')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/[?&]contato=/)
+  await expect(page).not.toHaveURL(/[?&]protocolo=/)
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+  await expect(rows()).toHaveCount(20)
+  await expect(page.getByText('Página 1 de 2 · 25 lançamentos')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Página 2' }).click()
+  await expect(rows()).toHaveCount(5)
+  const callsOnPage2 = statusCalls
+  await expect.poll(() => statusCalls, { timeout: 12_000 }).toBeGreaterThan(callsOnPage2)
+  await expect(rows()).toHaveCount(5)
+  await expect(page).toHaveURL(/[?&]pagina=2(&|$)/)
+  await expect(page).toHaveURL(/[?&]tamanho=20(&|$)/)
+  await expect(page.getByText('Página 2 de 2 · 25 lançamentos')).toBeVisible()
+
+  await chooseSize(10)
+  await expect(page).not.toHaveURL(/[?&]tamanho=/)
+  await expect(page).not.toHaveURL(/[?&]pagina=/)
+  await expect(rows()).toHaveCount(10)
+
+  // Página além da última mostra a última válida e o endereço só muda na próxima navegação.
+  await page.goto('/admin/legado?protocolo=abc&tamanho=10&pagina=9')
+  await expect(page).toHaveURL(/[?&]pagina=9(&|$)/)
+  await expect(page).toHaveURL(/[?&]protocolo=abc(&|$)/)
+  await expect(rows()).toHaveCount(2)
+  await expect(page.getByText('Página 1 de 1 · 2 lançamentos')).toBeVisible()
+  await page.getByRole('button', { name: 'Página 1' }).click()
+  await expect(page).not.toHaveURL(/[?&]pagina=/)
+
+  // Nenhuma consulta ao servidor leva filtro: o recorte é local e a API não mudou.
+  expect(statusRequests.length).toBeGreaterThan(0)
+  expect(statusRequests.every((url) => new URL(url).search === '')).toBe(true)
+
+  // No celular, o botão Filtros abre o painel com as mesmas colunas, sem ordenação.
+  await page.goto('/admin/legado')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Filtros' }).click()
+  const panel = page.getByRole('dialog')
+  await expect(panel).toBeVisible()
+  await expect(panel.getByText('Ordenar por')).toHaveCount(0)
+  await panel.getByRole('button', { name: /Protocolo/ }).click()
+  await panel.getByLabel('Contém', { exact: true }).fill('xyz')
+  await panel.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(page).toHaveURL(/[?&]protocolo=xyz(&|$)/)
+  await expect(page.getByText('2026-XYZ-0003')).toBeVisible()
+  await expect(page.getByText('Encerrado por Ana Paula Souza')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Filtros, 1 ativo' })).toBeVisible()
 })
 
 test('o aviso de recusa some quando o chamado sai da lista ou outra ação dá certo', async ({

@@ -58,23 +58,26 @@ export function useVoiceRecorder() {
     }
   }
 
-  const stop = () =>
-    new Promise<Recording | null>((resolve) => {
-      const media = recorder.current
-      if (!media) {
-        resolve(null)
-        return
-      }
-      const chunks: Blob[] = []
-      media.ondataavailable = (event) => chunks.push(event.data)
-      media.onstop = () => {
-        const blob = new Blob(chunks, { type: media.mimeType })
-        const seconds = (Date.now() - startedAt.current) / 1000
-        release()
-        resolve(blob.size > 0 ? { blob, url: URL.createObjectURL(blob), seconds } : null)
-      }
-      media.stop()
-    })
+  const stop = useCallback(
+    () =>
+      new Promise<Recording | null>((resolve) => {
+        const media = recorder.current
+        if (!media) {
+          resolve(null)
+          return
+        }
+        const chunks: Blob[] = []
+        media.ondataavailable = (event) => chunks.push(event.data)
+        media.onstop = () => {
+          const blob = new Blob(chunks, { type: media.mimeType })
+          const seconds = (Date.now() - startedAt.current) / 1000
+          release()
+          resolve(blob.size > 0 ? { blob, url: URL.createObjectURL(blob), seconds } : null)
+        }
+        media.stop()
+      }),
+    [release],
+  )
 
   const cancel = useCallback(() => {
     const media = recorder.current

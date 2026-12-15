@@ -276,3 +276,55 @@ func TestOrganizationNameIsUniqueInMunicipality(t *testing.T) {
 		t.Errorf("concurrent create: %d created, want 1", created)
 	}
 }
+
+func TestOrganizationListFilters(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
+	admin := e.Login("admin@exemplo.com", testPassword)
+	itu, salto, peruibe := e.Municipality("Itu"), e.Municipality("Salto"), e.Municipality("Peruíbe")
+	create := func(name, cnpj string, municipality int64) {
+		t.Helper()
+		resp := e.Do(http.MethodPost, "/api/organizations", admin, map[string]any{
+			"name": name, "cnpj": cnpj, "municipalityId": municipality,
+		})
+		if resp.Status != http.StatusCreated {
+			t.Fatalf("create %s: status %d, body %v", name, resp.Status, resp.Body)
+		}
+	}
+	create("Câmara Municipal", numericCNPJ, itu)
+	create("Prefeitura de Itu", alphanumericCNPJ, itu)
+	create("Escola Técnica", "05000000000105", salto)
+	create("Fundo de Previdência", "", peruibe)
+	create("Conselho Municipal", "", salto)
+
+	for _, tc := range []struct {
+		query string
+		want  []string
+		total float64
+	}{
+		{"?name=CAMARA", []string{"Câmara Municipal"}, 1},
+		{"?name=prefeitura", []string{"Prefeitura de Itu"}, 1},
+		{"?name=escola", []string{"Escola Técnica"}, 1},
+		{"?cnpj=112223", []string{"Câmara Municipal"}, 1},
+		{"?cnpj=11.222.333", []string{"Câmara Municipal"}, 1},
+		{"?cnpj=abc", []string{"Prefeitura de Itu"}, 1},
+		{"?cnpj=000", []string{"Câmara Municipal", "Escola Técnica"}, 2},
+		{fmt.Sprintf("?municipalityId=%d&municipalityId=%d", itu, salto), []string{"Câmara Municipal", "Conselho Municipal", "Escola Técnica", "Prefeitura de Itu"}, 4},
+		{fmt.Sprintf("?municipalityId=%d,%d", itu, peruibe), []string{"Câmara Municipal", "Fundo de Previdência", "Prefeitura de Itu"}, 3},
+		{"?name=municipal&cnpj=1122", []string{"Câmara Municipal"}, 1},
+		{fmt.Sprintf("?name=municipal&municipalityId=%d", salto), []string{"Conselho Municipal"}, 1},
+		{fmt.Sprintf("?name=municipal&municipalityId=%d&municipalityId=%d", itu, salto), []string{"Câmara Municipal", "Conselho Municipal"}, 2},
+		{fmt.Sprintf("?name=municipal&municipalityId=%d&q=itu", itu), []string{"Câmara Municipal"}, 1},
+		{fmt.Sprintf("?name=municipal&municipalityId=%d&q=itu", salto), nil, 0},
+		{"?cnpj=inexistente", nil, 0},
+	} {
+		items, resp := e.DoPage("/api/organizations"+tc.query, admin)
+		if got := names(items); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+			t.Errorf("organizations%s: got %v, want %v", tc.query, got, tc.want)
+		}
+		if resp.Body["total"] != tc.total {
+			t.Errorf("organizations%s: total %v, want %v", tc.query, resp.Body["total"], tc.total)
+		}
+	}
+}

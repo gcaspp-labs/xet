@@ -34,17 +34,12 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
         { key: 'extraNotSent2', name: 'Diego Não Enviado' },
       ].map((person) => ({ ...person, customer: t.customer(person.name) }))
       for (const person of people) {
-        await t.apiOk(
-          t.admin.post('/api/contacts', {
-            data: {
-              name: person.customer.name,
-              phone: person.customer.phone,
-              organizationId: Number(org.id),
-              sectorIds: [sector.id],
-            },
-          }),
-          `cadastrar ${person.customer.name}`,
-        )
+        await t.seedContact({
+          name: person.customer.name,
+          phone: person.customer.phone,
+          organizationId: Number(org.id),
+          sectorIds: [sector.id],
+        })
         await t.phone(sector.id).receive(person.customer, 'Bom dia')
       }
 
@@ -210,9 +205,12 @@ await journey('status-e-envio-individual-em-atendimentos', async (t) => {
     await expect(
       page.getByRole('table').getByRole('columnheader', { name: 'Status no legado' }),
     ).toBeVisible()
-    await expect(
-      page.getByRole('table').getByRole('button', { name: 'Status no legado' }),
-    ).toHaveCount(0)
+    await page
+      .getByRole('table')
+      .getByRole('button', { name: 'Status no legado', exact: true })
+      .click()
+    await expect(page.getByText('Ordenar')).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await expect(rowOf(page, 'notSent')).toContainText('Não enviado')
     await expect(rowOf(page, 'queued')).toContainText('Na fila')
     await expect(rowOf(page, 'sending')).toContainText('Enviando')

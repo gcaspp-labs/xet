@@ -272,7 +272,10 @@ test('o responsável reage, troca e remove a reação, com a barra de 6 emojis e
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Já estou vendo' })
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   const onSent = await openReactionBar(page, sent)
   await onSent.getByRole('button', { name: 'Reagir com 🙏' }).click()
   await expect(sectorChip(sent, '🙏')).toContainText(/agent \d+/)
@@ -356,7 +359,10 @@ test('quem não é o responsável e o chamado encerrado veem as reações sem po
   const failed = page
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Esta vai falhar' })
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await failed.hover()
   await expect(failed.getByRole('button', { name: 'Reagir', exact: true })).toHaveCount(0)
   await expect(message.getByRole('button', { name: 'Reagir', exact: true })).toBeAttached()
@@ -455,7 +461,7 @@ async function openCardConversation(page: Page, request: APIRequestContext, base
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const card = conversation
     .getByRole('listitem', { name: 'Mensagem recebida' })
-    .filter({ has: page.getByRole('group', { name: /^Contato: João Silva,/ }) })
+    .filter({ has: page.getByRole('group', { name: /^Contato: João Silva$/ }) })
   return { ...seed, conversation, card, externalId, phone }
 }
 
@@ -510,8 +516,11 @@ test('reação ao cartão de contato, recebido e enviado, e a do cliente embaixo
   await page.reload()
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
-    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
-  await expect(sent).toContainText('Enviada')
+    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name}$`) }) })
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   const onSent = await openReactionBar(page, sent)
   const reacted = page.waitForResponse(
     (response) =>

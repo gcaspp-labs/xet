@@ -1,14 +1,20 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Users } from 'lucide-react'
-import { type ChangeEvent, useDeferredValue, useEffect, useState } from 'react'
+import { type ChangeEvent, useDeferredValue, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
+import { UserFilterFields } from '@/components/UserFilterFields'
 import { FormDialog } from '@/components/FormDialog'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { Pagination } from '@/components/Pagination'
 import { PasswordInput } from '@/components/PasswordInput'
-import { SearchBox } from '@/components/SearchBox'
-import { SortableTableHead } from '@/components/SortableTableHead'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -39,20 +45,32 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useIsMobile } from '@/hooks/use-mobile'
 import {
   type AdminUser,
+  cloneUserFilterValues,
   defaultUserColumn,
+  emptyUserFilterValues,
+  isUserFilterActive,
   type Sector,
+  sortableUserColumns,
   useCreateUser,
   useResetPassword,
   useSectors,
   useUpdateUser,
+  useUserFilterLookups,
+  type UserColumnKey,
+  userColumnLabels,
   userColumns,
+  type UserFilterLookups,
+  type UserFilterValues,
   useUsers,
+  useUsersFilter,
+  userFilterTagText,
 } from '@/lib/admin'
 import { type Role, passwordSchema, useCurrentUser } from '@/lib/auth'
 import { roleLabels } from '@/lib/format'
-import { usePagedList, useQueryState } from '@/lib/paging'
+import { usePagedList } from '@/lib/paging'
 
 const roleItems = (Object.keys(roleLabels) as Role[]).map((value) => ({
   value,
@@ -362,23 +380,34 @@ function UserSheet({
 }
 
 export default function UsersPage() {
-  const { params, update } = useQueryState()
-  const query = params.get('busca') ?? ''
-  const deferredQuery = useDeferredValue(query)
-  const list = usePagedList(userColumns, defaultUserColumn)
-  const { data, isPending, isPlaceholderData } = useUsers(deferredQuery, list.request)
+  const filter = useUsersFilter()
+  const deferredQuery = useDeferredValue(filter.query)
+  const list = usePagedList(userColumns, defaultUserColumn, 'asc', { pageSize: true })
+  const { data, isPending } = useUsers(deferredQuery, filter.values, list.request)
   const { data: sectors = [] } = useSectors()
   const users = data?.items ?? []
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
+  const isMobile = useIsMobile()
+  const [panelOpen, setPanelOpen] = useState(false)
   const [editing, setEditing] = useState<AdminUser | null>(null)
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
+  const columns = sortableUserColumns
+  const hasAnyFilter =
+    columns.some((column) => isUserFilterActive(column, filter.values)) ||
+    filter.query.trim() !== ''
+  const filterConfig: ColumnFilterConfig<UserColumnKey, UserFilterValues, UserFilterLookups> = {
+    columns,
+    sortableColumns: columns,
+    labels: userColumnLabels,
+    isActive: isUserFilterActive,
+    tagText: userFilterTagText,
+    empty: emptyUserFilterValues,
+    clone: cloneUserFilterValues,
+    defaultSort: { column: defaultUserColumn, direction: 'asc' },
+    renderFields: (column, values, onChange) => (
+      <UserFilterFields column={column} values={values} onChange={onChange} />
+    ),
+  }
   const sectorNames = new Map(sectors.map((s) => [s.id, s.name]))
   const sectorLabel = (user: AdminUser) =>
     user.sectorId === null ? 'Todos' : (sectorNames.get(user.sectorId) ?? '')
@@ -402,68 +431,94 @@ export default function UsersPage() {
         }
       />
       <PageContent>
-        <SearchBox
-          value={query}
-          onChange={(value) => update({ busca: value || null, pagina: null }, true)}
-          label="Buscar usuários"
-          placeholder="Nome, apelido ou e-mail"
+        <ColumnFilterToolbar
+          controls={{ config: filterConfig, useLookups: useUserFilterLookups }}
+          values={filter.values}
+          query={filter.query}
+          onQueryChange={filter.setQuery}
+          searchLabel="Buscar usuários"
+          searchPlaceholder="Nome, apelido ou e-mail"
+          isMobile={isMobile}
+          onOpenPanel={() => setPanelOpen(true)}
+          onClearFilter={filter.clearFilter}
+          onClearAll={filter.clearAll}
         />
         <Card className="gap-0 py-0">
-          {users.length > 0 ? (
+          {users.length > 0 || (hasAnyFilter && !isPending) ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <SortableTableHead label="Usuário" column="usuario" list={list} />
-                  <SortableTableHead
-                    label="Papel"
-                    column="papel"
-                    list={list}
-                    className="hidden sm:table-cell"
-                  />
-                  <SortableTableHead
-                    label="Setor"
-                    column="setor"
-                    list={list}
-                    className="hidden sm:table-cell"
-                  />
-                  <SortableTableHead label="Situação" column="situacao" list={list} />
+                  {columns.map((column) => {
+                    const active = isUserFilterActive(column, filter.values)
+                    return (
+                      <ColumnFilterMenu
+                        key={column}
+                        label={userColumnLabels[column]}
+                        columnKey={column}
+                        active={active}
+                        sorted={list.column === column}
+                        direction={list.direction}
+                        canClear={active}
+                        className={
+                          column === 'papel' || column === 'setor'
+                            ? 'hidden sm:table-cell'
+                            : undefined
+                        }
+                        initialDraft={() => cloneUserFilterValues(filter.values)}
+                        onApply={(draft) => filter.applyColumn(column, draft)}
+                        onClear={() => filter.clearFilter(column)}
+                        onSort={(direction) => list.setOrder(column, direction)}
+                        renderContent={(draft, setDraft) => (
+                          <UserFilterFields column={column} values={draft} onChange={setDraft} />
+                        )}
+                      />
+                    )
+                  })}
                   <TableHead className="w-0">
                     <span className="sr-only">Ações</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {users.map((user) => (
-                  <TableRow key={user.id}>
-                    <TableCell className="w-full max-w-0 whitespace-normal [overflow-wrap:anywhere] sm:w-auto sm:max-w-none">
-                      <p className="body-strong">{user.name}</p>
-                      <p className="caption text-ink-faint">{user.email}</p>
-                      {user.legacyUser && (
-                        <p className="caption text-ink-soft">No legado: {user.legacyUser}</p>
-                      )}
-                      <p className="caption text-ink-soft sm:hidden">
-                        {roleLabels[user.role]} · {sectorLabel(user)}
-                      </p>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">{roleLabels[user.role]}</TableCell>
-                    <TableCell className="hidden sm:table-cell">{sectorLabel(user)}</TableCell>
-                    <TableCell>
-                      <Badge tone={user.active ? 'success' : 'neutral'}>
-                        {user.active ? 'Ativo' : 'Inativo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Editar ${user.name}`}
-                        onClick={() => openSheet(user)}
-                      >
-                        Editar
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {users.length > 0 ? (
+                  users.map((user) => (
+                    <TableRow key={user.id}>
+                      <TableCell className="w-full max-w-0 whitespace-normal [overflow-wrap:anywhere] sm:w-auto sm:max-w-none">
+                        <p className="body-strong">{user.name}</p>
+                        <p className="caption text-ink-faint">{user.email}</p>
+                        {user.legacyUser && (
+                          <p className="caption text-ink-soft">No legado: {user.legacyUser}</p>
+                        )}
+                        <p className="caption text-ink-soft sm:hidden">
+                          {roleLabels[user.role]} · {sectorLabel(user)}
+                        </p>
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">
+                        {roleLabels[user.role]}
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">{sectorLabel(user)}</TableCell>
+                      <TableCell>
+                        <Badge tone={user.active ? 'success' : 'neutral'}>
+                          {user.active ? 'Ativo' : 'Inativo'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Editar ${user.name}`}
+                          onClick={() => openSheet(user)}
+                        >
+                          Editar
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum usuário encontrado.
+                  </TableEmptyRow>
+                )}
               </TableBody>
             </Table>
           ) : (
@@ -472,21 +527,18 @@ export default function UsersPage() {
                 <EmptyMedia>
                   <Users strokeWidth={1.7} aria-hidden />
                 </EmptyMedia>
-                <EmptyDescription>
-                  {deferredQuery.trim()
-                    ? 'Nenhum usuário encontrado.'
-                    : 'Nenhum usuário cadastrado.'}
-                </EmptyDescription>
+                <EmptyDescription>Nenhum usuário cadastrado.</EmptyDescription>
               </Empty>
             )
           )}
           {data && (
             <Pagination
               page={data.page}
-              pageSize={data.pageSize}
+              pageSize={list.pageSize ?? data.pageSize}
               total={data.total}
               noun={['usuário', 'usuários']}
               onPage={list.setPage}
+              onPageSize={(size) => list.setPageSize(size)}
             />
           )}
         </Card>
@@ -498,6 +550,15 @@ export default function UsersPage() {
         open={open}
         onOpenChange={setOpen}
       />
+      {panelOpen && (
+        <MobileColumnFilterPanel
+          controls={{ config: filterConfig, useLookups: useUserFilterLookups }}
+          values={filter.values}
+          list={list}
+          onApply={filter.applyValues}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
     </>
   )
 }

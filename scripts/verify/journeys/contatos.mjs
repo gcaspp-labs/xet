@@ -66,17 +66,12 @@ await journey('contatos', async (t) => {
     const longContact = t.customer(`Maria Aparecida Oliveira de Souza ${id}`)
     const plainContact = t.customer(`João Pereira da Silva ${id}`)
     const createContact = (contact, organizationId) =>
-      t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: contact.name,
-            phone: contact.phone,
-            organizationId,
-            sectorIds: [sector.id],
-          },
-        }),
-        `criar contato ${contact.name}`,
-      )
+      t.seedContact({
+        name: contact.name,
+        phone: contact.phone,
+        organizationId,
+        sectorIds: [sector.id],
+      })
     await createContact(longContact, withCnpj.id)
     await createContact(plainContact, withoutCnpj.id)
     return { ...sector, testId: id, cnpj, withCnpj, withoutCnpj, longContact, plainContact }
@@ -135,10 +130,16 @@ await journey('contatos', async (t) => {
 
   await t.step('Nos cartões, a ordem vai para o endereço e inverte', async () => {
     await page.setViewportSize({ width: 1000, height: 900 })
-    await page.getByRole('combobox', { name: 'Ordenar por' }).click()
+    await page.getByRole('button', { name: /^Filtros/ }).click()
+    const filters = page.getByRole('dialog', { name: 'Filtros' })
+    await expect(filters).toBeVisible()
+    await t.shot(page, 'cartoes-painel-filtros')
+    await filters.getByRole('combobox', { name: 'Ordenar por' }).click()
     await page.getByRole('option', { name: 'Órgão' }).click()
+    await filters.getByRole('button', { name: 'Ordem crescente' }).click()
+    await filters.getByRole('button', { name: 'Aplicar' }).click()
+    await expect(filters).toHaveCount(0)
     await expect(page).toHaveURL(/ordem=orgao/)
-    await page.getByRole('button', { name: 'Ordem crescente, inverter para decrescente' }).click()
     await expect(page).toHaveURL(/direcao=desc/)
     await t.shot(page, 'cartoes-ordenacao')
   })
@@ -167,8 +168,9 @@ await journey('contatos', async (t) => {
         page
           .getByRole('region', { name: 'Conversa', exact: true })
           .getByRole('listitem', { name: 'Mensagem enviada' })
-          .filter({ hasText: body }),
-      ).toContainText('Enviada')
+          .filter({ hasText: body })
+          .locator('[data-slot="message-status"]'),
+      ).toHaveAttribute('aria-label', 'Enviada')
       await t.shot(page, 'chamado-apos-envio')
       return { body, url: page.url() }
     },

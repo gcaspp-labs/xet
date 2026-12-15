@@ -3,7 +3,7 @@ import { seedSector, signIn, test, unique, userPassword } from './fixtures'
 
 type Ticket = { id: number; contact: { name: string } }
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 const CLOSED = PAGE_SIZE + 3
 
 async function receive(page: Page, sectorId: number, phone: string, name: string, body: string) {
@@ -60,12 +60,6 @@ async function pageScrolls(page: Page) {
       Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) >
       window.innerHeight,
   )
-}
-
-async function expectBelowHeader(page: Page, locator: Locator) {
-  const header = (await page.getByRole('banner').first().boundingBox())!
-  const box = (await locator.boundingBox())!
-  expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1)
 }
 
 async function expectInViewport(page: Page, locator: Locator) {
@@ -201,7 +195,7 @@ test.describe('celular 390×844', () => {
   }
 
   for (const size of ['', 'large', 'larger']) {
-    test(`com Datas aberto, busca e paginação ficam à vista, com o texto ${size || 'padrão'}`, async ({
+    test(`no painel de filtros, com Datas aberto, o rodapé fica à vista, com o texto ${size || 'padrão'}`, async ({
       page,
       baseURL,
     }) => {
@@ -211,26 +205,21 @@ test.describe('celular 390×844', () => {
       await prepare(page, baseURL!)
       await page.goto('/atendimentos')
       await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
-      await page.getByRole('button', { name: 'Datas' }).click()
-      await expect(page.getByLabel('Início')).toBeVisible()
-      const cards = page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
-      await expect(cards).toHaveCount(PAGE_SIZE)
-      const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
-      const pagination = page.getByRole('navigation', { name: 'Paginação' })
-      const searchBefore = (await search.boundingBox())!
-      const paginationBefore = (await pagination.boundingBox())!
-      await expectInViewport(page, search)
-      await expectBelowHeader(page, search)
-      await expectInViewport(page, pagination)
-      expect(await pageScrolls(page)).toBe(false)
-
-      const scroller = await scrollerOf(cards.first())
+      await page.getByRole('button', { name: /^Filtros/ }).click()
+      const dialog = page.getByRole('dialog', { name: 'Filtros' })
+      await expect(dialog).toBeVisible()
+      const box = (await dialog.boundingBox())!
+      const viewport = page.viewportSize()!
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+      await dialog.getByRole('button', { name: 'Data', exact: true }).click()
+      await dialog.getByRole('radio', { name: 'Datas' }).click()
+      await expect(dialog.getByLabel('De', { exact: true })).toBeVisible()
+      const footer = dialog.getByRole('button', { name: 'Aplicar' })
+      await expectInViewport(page, footer)
+      const scroller = await scrollerOf(dialog.getByLabel('De', { exact: true }))
       await scroller.evaluate((element) => element.scrollTo({ top: element.scrollHeight }))
-      await expectInViewport(page, search)
-      await expectBelowHeader(page, search)
-      await expectInViewport(page, pagination)
-      expect((await search.boundingBox())!.y).toBeCloseTo(searchBefore.y, 0)
-      expect((await pagination.boundingBox())!.y).toBeCloseTo(paginationBefore.y, 0)
+      await expectInViewport(page, footer)
       expect(await pageScrolls(page)).toBe(false)
     })
   }

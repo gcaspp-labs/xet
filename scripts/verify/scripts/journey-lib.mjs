@@ -86,6 +86,33 @@ function pathMatches(filter, url) {
   return typeof filter === 'string' ? pathname.includes(filter) : filter.test(pathname)
 }
 
+function psqlArgs(params, { readOnly = false } = {}) {
+  const variables = Object.entries(params).flatMap(([name, value]) => ['-v', `${name}=${value}`])
+  return [
+    'exec',
+    '-i',
+    ...(readOnly ? ['-e', 'PGOPTIONS=-c default_transaction_read_only=on'] : []),
+    container,
+    'psql',
+    '-U',
+    'xet',
+    '-d',
+    'xet',
+    '-At',
+    '-v',
+    'ON_ERROR_STOP=1',
+    ...variables,
+  ]
+}
+
+// Escreve no banco da execução, para preparação que ainda não tem rota (a pausa do lançamento
+// automático, um setor inativo). Separado do `t.sql`, que é só de leitura. Os valores vão como
+// variáveis do psql, escritas `:'nome'` no texto, como em `sql`: o psql cita o valor como literal,
+// então um nome com apóstrofo não quebra a consulta.
+export function writeDb(query, params = {}) {
+  execFileSync('docker', psqlArgs(params), { encoding: 'utf8', input: `${query}\n` })
+}
+
 // Sufixo único: uma jornada pode ser repetida no mesmo banco.
 export function uniqueId() {
   counter += 1
@@ -310,7 +337,7 @@ class Journey {
         }),
         `criar usuário ${key}`,
       )
-      const created = await this.sql(`select id from users where email = '${email}'`)
+      const created = await this.sql("select id from users where email = :'email'", { email })
       return { key, id: Number(created[0].id), name, email }
     }
     const supervisor = await createUser('supervisor', 'supervisor', `Supervisor ${id}`)
@@ -344,6 +371,18 @@ class Journey {
       'criar órgão',
     )
     return { name, municipality }
+  }
+
+  // Cadastra um contato num órgão e nos setores dados, como o administrador faria: é
+  // pré-condição, não o que se prova. Devolve o contato criado pela API.
+  async seedContact({ name, phone, organizationId, sectorIds }) {
+    const response = await this.apiOk(
+      this.admin.post('/api/contacts', {
+        data: { name, phone, organizationId, sectorIds },
+      }),
+      `criar contato ${name}`,
+    )
+    return response.json()
   }
 
   customer(name) {
@@ -423,30 +462,10 @@ class Journey {
   // não troca as variáveis de um comando passado por `-c`. ON_ERROR_STOP=1 faz o psql sair com erro
   // e mostrar a mensagem do banco, em vez de devolver saída vazia e esconder a causa.
   sql(query, params = {}) {
-    const variables = Object.entries(params).flatMap(([name, value]) => ['-v', `${name}=${value}`])
-    const output = execFileSync(
-      'docker',
-      [
-        'exec',
-        '-i',
-        '-e',
-        'PGOPTIONS=-c default_transaction_read_only=on',
-        container,
-        'psql',
-        '-U',
-        'xet',
-        '-d',
-        'xet',
-        '-At',
-        '-v',
-        'ON_ERROR_STOP=1',
-        ...variables,
-      ],
-      {
-        encoding: 'utf8',
-        input: `select coalesce(json_agg(t), '[]') from (${query}) t;\n`,
-      },
-    )
+    const output = execFileSync('docker', psqlArgs(params, { readOnly: true }), {
+      encoding: 'utf8',
+      input: `select coalesce(json_agg(t), '[]') from (${query}) t;\n`,
+    })
     return JSON.parse(output)
   }
 

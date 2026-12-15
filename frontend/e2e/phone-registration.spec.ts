@@ -4,6 +4,7 @@ import {
   admin,
   adminApi,
   json,
+  modulesField,
   municipalityId,
   ok,
   recordToasts,
@@ -12,6 +13,7 @@ import {
   unique,
   userPassword,
   test,
+  toggleModules,
 } from './fixtures'
 
 type Organization = { id: number; name: string; municipality: { name: string } }
@@ -64,8 +66,8 @@ async function openWindow(page: Page) {
 
 async function chooseContact(dialog: Locator, name: string) {
   await dialog.getByLabel('Buscar contato').fill(name)
-  await dialog.getByRole('button', { name: new RegExp(name) }).click()
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await dialog.getByRole('row', { name: new RegExp(name) }).click()
+  await expect(modulesField(dialog)).toContainText('Tributos')
 }
 
 async function fillService(page: Page, dialog: Locator, solution: string) {
@@ -96,6 +98,11 @@ test('o atendente registra um atendimento avulso e vê o protocolo e a marca na 
   const dialog = await openWindow(page)
   await expect(dialog).toContainText(seed.sector.name)
   await expect(dialog).toContainText('só o administrador troca.')
+  await expect(dialog).not.toContainText(
+    'Alterações de horário ficam registradas no histórico de auditoria.',
+  )
+  const box = await dialog.boundingBox()
+  expect(Math.round(box!.width)).toBe(720)
   await expect(dialog.getByRole('combobox', { name: 'Setor' })).toHaveCount(0)
   await chooseContact(dialog, seed.contactName)
   await expect(dialog.getByLabel('Órgão')).toHaveValue(
@@ -122,6 +129,79 @@ test('o atendente registra um atendimento avulso e vê o protocolo e a marca na 
   await expect(page.getByRole('region', { name: 'Atendimento avulso' })).toContainText(
     'Atendimento avulso, sem conversa',
   )
+})
+
+test('o atendimento avulso troca os dados do contato e preserva a digitação na recarga', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  const api = await adminApi(baseURL!)
+  const otherOrganization = await json<Organization>(
+    await api.post('/api/organizations', {
+      data: { name: `Prefeitura ${unique().id}`, municipalityId: await municipalityId(api) },
+    }),
+  )
+  const otherModule = await json<{ id: number }>(
+    await api.post(`/api/sectors/${seed.sector.id}/modules`, { data: { name: 'Saúde' } }),
+  )
+  const { id, phone } = unique()
+  const otherContactName = `Joana ${id}`
+  ok(
+    await api.post('/api/contacts', {
+      data: {
+        name: otherContactName,
+        phone,
+        organizationId: otherOrganization.id,
+        sectorIds: [seed.sector.id],
+        moduleIds: [otherModule.id],
+      },
+    }),
+  )
+  await api.dispose()
+
+  await page.route('**/api/sectors/*/phone-tickets/form*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    await route.continue()
+  })
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+  const dialog = await openWindow(page)
+
+  await dialog.getByLabel('Buscar contato').fill(seed.contactName)
+  await dialog.getByRole('row', { name: new RegExp(seed.contactName) }).click()
+  await expect(dialog.getByLabel('Órgão')).toHaveValue(
+    `${seed.organization.name} — ${seed.organization.municipality.name}`,
+  )
+  await expect(modulesField(dialog)).toContainText('Tributos')
+  await expect(modulesField(dialog)).not.toContainText('Saúde')
+
+  await dialog.getByLabel('Assunto').fill('Certidão negativa')
+  await dialog.getByLabel('Resolução').fill('Emitida.')
+  const refetch = page.waitForResponse((response) => response.url().includes('/phone-tickets/form'))
+  await page.context().setOffline(true)
+  await page.context().setOffline(false)
+  await (await refetch).finished()
+
+  await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
+  await expect(dialog.getByLabel('Resolução')).toHaveValue('Emitida.')
+  await expect(dialog.getByLabel('Órgão')).toHaveValue(
+    `${seed.organization.name} — ${seed.organization.municipality.name}`,
+  )
+  await expect(modulesField(dialog)).toContainText('Tributos')
+
+  await dialog.getByRole('button', { name: 'Trocar' }).click()
+  await dialog.getByLabel('Buscar contato').fill(otherContactName)
+  await dialog.getByRole('row', { name: new RegExp(otherContactName) }).click()
+  await expect(dialog.getByLabel('Órgão')).toHaveValue(
+    `${otherOrganization.name} — ${otherOrganization.municipality.name}`,
+  )
+  await expect(modulesField(dialog)).toContainText('Saúde')
+  await expect(modulesField(dialog)).not.toContainText('Tributos')
+  await expect(dialog.getByLabel('Assunto')).toHaveValue('')
+  await expect(dialog.getByLabel('Resolução')).toHaveValue('')
 })
 
 test('cadastrar o contato pela janela deixa o contato escolhido', async ({ page, baseURL }) => {
@@ -214,19 +294,19 @@ test('cada campo obrigatório que falta é avisado sem perder o resto preenchido
   await fillService(page, dialog, seed.solution)
   const organization = `${seed.organization.name} — ${seed.organization.municipality.name}`
 
-  await dialog.getByRole('checkbox', { name: 'Tributos' }).click()
+  await toggleModules(page, dialog, ['Tributos'])
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Selecione ao menos um módulo.')
   await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
   await expect(dialog.getByLabel('Resolução')).toHaveValue(seed.solution)
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
-  await dialog.getByRole('checkbox', { name: 'Tributos' }).click()
+  await toggleModules(page, dialog, ['Tributos'])
 
   await dialog.getByLabel('Assunto').fill('')
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Informe o assunto.')
   await expect(dialog.getByLabel('Resolução')).toHaveValue(seed.solution)
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
   await dialog.getByLabel('Assunto').fill('Certidão negativa')
 
@@ -234,14 +314,14 @@ test('cada campo obrigatório que falta é avisado sem perder o resto preenchido
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Informe a resolução.')
   await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
 
   await dialog.getByLabel('Resolução').fill(seed.solution)
   await dialog.getByRole('button', { name: 'Trocar' }).click()
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Escolha o contato de quem ligou.')
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
   await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
   await expect(dialog.getByLabel('Resolução')).toHaveValue(seed.solution)
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
@@ -292,6 +372,11 @@ test('o administrador escolhe o setor na janela, e o supervisor registra no pró
   await page.goto('/atendimentos')
   const dialog = await openWindow(page)
   await expect(dialog).toContainText('só o administrador troca.')
+  await expect(dialog).not.toContainText(
+    'Alterações de horário ficam registradas no histórico de auditoria.',
+  )
+  const box = await dialog.boundingBox()
+  expect(Math.round(box!.width)).toBe(720)
   await dialog.getByRole('combobox', { name: 'Setor' }).click()
   await page.getByRole('option', { name: other.sector.name }).click()
   await dialog.getByRole('combobox', { name: 'Setor' }).click()
@@ -323,4 +408,129 @@ test('o supervisor registra no próprio setor, e o duplo clique cria um único r
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('row', { name: new RegExp(seed.contactName) })).toHaveCount(1)
   expect(await phoneRecords(baseURL!, seed.contact.id)).toHaveLength(1)
+})
+
+test('a janela de atendimento avulso usa a tabela de contatos com filtro no cabeçalho e largura de 720px', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  const other = await seedSector(baseURL!)
+  const { id: otherId, phone: otherPhone } = unique()
+  const api = await adminApi(baseURL!)
+  const otherOrganization = await json<Organization>(
+    await api.post('/api/organizations', {
+      data: { name: `Câmara ${otherId}`, municipalityId: await municipalityId(api) },
+    }),
+  )
+  ok(
+    await api.post('/api/contacts', {
+      data: {
+        name: `Outra ${otherId}`,
+        phone: otherPhone,
+        organizationId: otherOrganization.id,
+        sectorIds: [other.sector.id],
+      },
+    }),
+  )
+  await api.dispose()
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  const box = await dialog.boundingBox()
+  expect(box!.width).toBeCloseTo(720, 0)
+  await expect(dialog.getByRole('table')).toBeVisible()
+  await expect(dialog.getByRole('columnheader', { name: 'Setores e módulos' })).toBeVisible()
+  await expect(dialog.getByRole('columnheader', { name: 'Ações' })).toHaveCount(0)
+  await expect(dialog.locator('[data-filter-tag="setor"]')).toContainText(
+    `Setor: ${seed.sector.name}`,
+  )
+  await expect(dialog.getByRole('button', { name: 'Novo contato' })).toBeVisible()
+  const searchBox = await dialog.getByLabel('Buscar contato').boundingBox()
+  expect(Math.round(searchBox!.width)).toBe(260)
+  await expect(dialog.getByRole('navigation', { name: 'Paginação' })).toBeVisible()
+
+  await dialog.getByLabel('Buscar contato').fill(otherId)
+  await expect(dialog.getByText('Nenhum contato encontrado.')).toBeVisible()
+  for (const name of ['Contato', 'Órgão', 'Setores e módulos']) {
+    await expect(dialog.getByRole('columnheader', { name })).toBeVisible()
+  }
+  await expect(
+    dialog.getByRole('table').getByRole('button', { name: 'Setores e módulos', exact: true }),
+  ).toBeVisible()
+  await dialog.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await dialog.getByLabel('Buscar contato').fill(otherId)
+  await expect(dialog.getByRole('row', { name: new RegExp(`Outra ${otherId}`) })).toBeVisible()
+})
+
+test('contato sem telefone fica desabilitado na tabela do atendimento avulso', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  const { id } = unique()
+  const name = `Sem telefone ${id}`
+  const api = await adminApi(baseURL!)
+  const organization = await json<Organization>(
+    await api.post('/api/organizations', {
+      data: { name: `Prefeitura ${id}`, municipalityId: await municipalityId(api) },
+    }),
+  )
+  ok(
+    await api.post('/api/contacts', {
+      data: {
+        name,
+        phone: `5511${id}`,
+        organizationId: organization.id,
+        sectorIds: [seed.sector.id],
+      },
+    }),
+  )
+  await api.dispose()
+  await page.route('**/api/contacts?**', async (route) => {
+    try {
+      const response = await route.fetch()
+      const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+        },
+      })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  await dialog.getByLabel('Buscar contato').fill(name)
+  const row = dialog.getByRole('row').filter({ hasText: name })
+  await expect(row).toHaveAttribute('aria-disabled', 'true')
+  await row.click({ force: true })
+  await expect(dialog.getByRole('button', { name: 'Trocar' })).toHaveCount(0)
+})
+
+test('no celular o atendimento avulso mostra cartões e o painel Filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  await expect(dialog.getByRole('table')).toHaveCount(0)
+  const cards = dialog.getByRole('list', { name: 'Contatos' })
+  await expect(cards.getByRole('button')).toHaveCount(1)
+  await expect(cards.getByTestId('contact-avatar')).toBeVisible()
+  await dialog.getByRole('button', { name: /^Filtros/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(panel.getByRole('combobox', { name: 'Ordenar por' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Aplicar' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Limpar filtros' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
 })

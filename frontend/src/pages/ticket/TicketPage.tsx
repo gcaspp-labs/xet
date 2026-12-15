@@ -4,6 +4,7 @@ import {
   AudioLines,
   Ban,
   Check,
+  CheckCheck,
   CircleAlert,
   CircleCheck,
   CirclePause,
@@ -37,12 +38,12 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
-  type MutableRefObject,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
   type TouchEvent,
   type WheelEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -157,6 +158,22 @@ const messageStatusLabels: Record<
   delivered: { label: 'Entregue', tone: 'success' },
   read: { label: 'Lida', tone: 'success' },
   failed: { label: 'Falhou', tone: 'danger' },
+}
+
+const messageStatusIcons: Record<MessageStatus, LucideIcon> = {
+  pending: Clock,
+  sent: Check,
+  delivered: CheckCheck,
+  read: CheckCheck,
+  failed: CircleAlert,
+}
+
+const messageStatusTones: Record<MessageStatus, string> = {
+  pending: 'text-primary-foreground/70',
+  sent: 'text-primary-foreground/70',
+  delivered: 'text-primary-foreground/70',
+  read: 'text-success-soft',
+  failed: 'text-danger',
 }
 
 const backToList = { to: '/atendimentos', label: 'Voltar à lista' }
@@ -527,28 +544,6 @@ const outboxStates: Record<MessageStatus, OutboxState> = {
   failed: 'failed',
 }
 
-function StatusFooter({ state, label }: { state: OutboxState; label: string }) {
-  return (
-    <span className="grid caption font-medium">
-      <span aria-hidden className="invisible col-start-1 row-start-1">
-        · Enviando
-      </span>
-      <span aria-hidden className="invisible col-start-1 row-start-1">
-        · Entregue
-      </span>
-      <span
-        data-slot="message-status"
-        className={cn(
-          'col-start-1 row-start-1',
-          state === 'failed' ? 'text-danger' : 'text-primary-foreground',
-        )}
-      >
-        · {label}
-      </span>
-    </span>
-  )
-}
-
 function RetryIconSlot() {
   return <span aria-hidden className="-my-2 size-8 shrink-0" />
 }
@@ -566,15 +561,54 @@ function useTouchTooltip() {
   return { open, setOpen, onPointerDown }
 }
 
-function FailureIcon({
+function StatusMark({
+  status,
+  label,
+  tooltipText,
+}: {
+  status: MessageStatus
+  label: string
+  tooltipText: string
+}) {
+  const tooltip = useTouchTooltip()
+  const Icon = messageStatusIcons[status]
+  return (
+    <Tooltip open={tooltip.open} onOpenChange={tooltip.setOpen}>
+      <TooltipTrigger
+        delay={0}
+        closeOnClick={false}
+        render={
+          <span
+            role="img"
+            tabIndex={0}
+            aria-label={label}
+            data-slot="message-status"
+            data-status={status}
+            onPointerDown={tooltip.onPointerDown}
+            className={cn(
+              'inline-grid size-[15px] shrink-0 place-items-center leading-none focus-visible:outline-2 focus-visible:outline-offset-2',
+              status === 'failed' ? 'outline-focus' : 'outline-primary-foreground',
+              messageStatusTones[status],
+            )}
+          />
+        }
+      >
+        <Icon strokeWidth={1.7} className="size-[15px]" aria-hidden />
+      </TooltipTrigger>
+      <TooltipContent>{tooltipText}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function RetryButton({
   reason,
   onRetry,
-  retrying = false,
+  retrying,
   tooltip,
 }: {
   reason: string | null
-  onRetry?: () => void
-  retrying?: boolean
+  onRetry: () => void
+  retrying: boolean
   tooltip: ReturnType<typeof useTouchTooltip>
 }) {
   return (
@@ -583,37 +617,21 @@ function FailureIcon({
         delay={0}
         closeOnClick={false}
         render={
-          onRetry ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={reason ? `Reenviar. ${reason}` : 'Reenviar'}
-              disabled={retrying}
-              onClick={onRetry}
-              onPointerDown={tooltip.onPointerDown}
-              className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
-            >
-              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
-            </Button>
-          ) : (
-            <span
-              role="img"
-              tabIndex={0}
-              aria-label={reason ? `Falhou. ${reason}` : 'Falhou'}
-              onPointerDown={tooltip.onPointerDown}
-              className="-my-2 grid size-8 shrink-0 place-items-center rounded-(--radius-7) text-danger outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            >
-              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
-            </span>
-          )
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={reason ? `Reenviar. ${reason}` : 'Reenviar'}
+            disabled={retrying}
+            onClick={onRetry}
+            onPointerDown={tooltip.onPointerDown}
+            className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
+          >
+            <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+          </Button>
         }
       />
       <TooltipContent>
-        {onRetry
-          ? reason
-            ? `${reason} Toque para reenviar.`
-            : 'Toque para reenviar.'
-          : (reason ?? 'Falhou')}
+        {reason ? `${reason} Toque para reenviar.` : 'Toque para reenviar.'}
       </TooltipContent>
     </Tooltip>
   )
@@ -661,8 +679,12 @@ function MessageBubble({
   const state = outbound && message.status ? outboxStates[message.status] : null
   const modernOutbound = modern && outbound && state !== null
   const onPrimary = modernOutbound && state !== 'failed'
-  const retryable =
-    modernOutbound && state === 'failed' && !message.deletion && message.origin === 'agent'
+  const failed = modernOutbound && state === 'failed'
+  const showRetry = failed && !message.deletion && message.origin === 'agent' && canRetry
+  const failureReason = message.failureReason
+  const failedReason = failed && !showRetry ? failureReason : null
+  const statusLabel = failedReason ? `Falhou. ${failedReason}` : (status?.label ?? '')
+  const statusTooltip = failedReason || status?.label || ''
   const failureTooltip = useTouchTooltip()
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
@@ -756,11 +778,7 @@ function MessageBubble({
             <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
           ) : message.type === 'contact' ? (
             message.contactCards && message.contactCards.length > 0 ? (
-              <ContactCards
-                cards={message.contactCards}
-                outbound={outbound}
-                actions={contactCardActions}
-              />
+              <ContactCards cards={message.contactCards} actions={contactCardActions} />
             ) : (
               <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
             )
@@ -796,19 +814,39 @@ function MessageBubble({
                 {changesLabel(message)}
               </Button>
             )}
-            <span
-              className={cn(
-                'mono-num caption',
-                modern && outbound
-                  ? onPrimary
-                    ? 'text-primary-foreground'
-                    : 'text-ink-soft'
-                  : modern
-                    ? 'text-ink-soft'
-                    : 'text-ink-faint',
-              )}
-            >
-              {formatMessageTime(message.sentAt)}
+            {modernOutbound &&
+              (showRetry ? (
+                <RetryButton
+                  reason={failureReason}
+                  onRetry={onRetry}
+                  retrying={retrying}
+                  tooltip={failureTooltip}
+                />
+              ) : (
+                <RetryIconSlot />
+              ))}
+            <span className="inline-flex items-center gap-1">
+              <span
+                className={cn(
+                  'mono-num caption',
+                  modern && outbound
+                    ? onPrimary
+                      ? 'text-primary-foreground'
+                      : 'text-ink-soft'
+                    : modern
+                      ? 'text-ink-soft'
+                      : 'text-ink-faint',
+                )}
+              >
+                {formatMessageTime(message.sentAt)}
+              </span>
+              {modernOutbound && message.status ? (
+                <StatusMark
+                  status={message.status}
+                  label={statusLabel}
+                  tooltipText={statusTooltip}
+                />
+              ) : null}
             </span>
             {message.editedAt && !hidden && (
               <span className={cn('caption font-medium', mutedTone)}>· Editada</span>
@@ -816,24 +854,11 @@ function MessageBubble({
             {message.deletion && !hidden && (
               <span className={cn('caption font-medium', mutedTone)}>· Excluída</span>
             )}
-            {status && modernOutbound && state ? (
-              <StatusFooter state={state} label={status.label} />
-            ) : status ? (
+            {status && !modernOutbound ? (
               <Badge data-slot="message-status" tone={status.tone}>
                 {status.label}
               </Badge>
             ) : null}
-            {modernOutbound &&
-              (retryable ? (
-                <FailureIcon
-                  reason={message.failureReason}
-                  onRetry={canRetry ? onRetry : undefined}
-                  retrying={retrying}
-                  tooltip={failureTooltip}
-                />
-              ) : (
-                <RetryIconSlot />
-              ))}
           </div>
           {!modernOutbound && message.status === 'failed' && !message.deletion && (
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -868,15 +893,102 @@ function MessageBubble({
   )
 }
 
+type Attachments = ReturnType<typeof useAttachments>
+
+function useAttachments(ticketId: number, enabled: boolean) {
+  const recorder = useVoiceRecorder()
+  const { recording, cancel, setError, stop } = recorder
+  const [file, setFile] = useState<File | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [voice, setVoice] = useState<Recording | null>(null)
+  const voiceRef = useRef<Recording | null>(null)
+  const shownTicketId = useRef(ticketId)
+  useLayoutEffect(() => {
+    shownTicketId.current = ticketId
+  }, [ticketId])
+
+  const changeVoice = useCallback((recording: Recording | null) => {
+    if (voiceRef.current) {
+      URL.revokeObjectURL(voiceRef.current.url)
+    }
+    voiceRef.current = recording
+    setVoice(recording)
+  }, [])
+
+  const reset = useCallback(() => {
+    setFile(null)
+    setFileError(null)
+    setError(null)
+    changeVoice(null)
+  }, [changeVoice, setError])
+
+  const attachedTicketId = useRef(ticketId)
+  useLayoutEffect(() => {
+    if (attachedTicketId.current === ticketId) return
+    attachedTicketId.current = ticketId
+    reset()
+    if (recording) cancel()
+  }, [ticketId, recording, cancel, reset])
+
+  const lastEnabled = useRef(enabled)
+  useLayoutEffect(() => {
+    if (lastEnabled.current === enabled) return
+    lastEnabled.current = enabled
+    if (enabled) return
+    reset()
+    cancel()
+  }, [enabled, cancel, reset])
+
+  const attach = useCallback((chosen: File) => {
+    if (chosen.size > maxFileSize) {
+      setFileError('O arquivo passa de 16 MB. Escolha um arquivo menor.')
+      return
+    }
+    setFileError(null)
+    setFile(chosen)
+  }, [])
+
+  const clearFile = useCallback(() => setFile(null), [])
+
+  const clearError = useCallback(() => setFileError(null), [])
+
+  const finishRecording = useCallback(async () => {
+    const at = ticketId
+    const stopped = await stop()
+    if (shownTicketId.current !== at) {
+      if (stopped) URL.revokeObjectURL(stopped.url)
+      return
+    }
+    if (stopped && stopped.blob.size > maxFileSize) {
+      URL.revokeObjectURL(stopped.url)
+      setError('O áudio passa de 16 MB. Grave um áudio mais curto.')
+      return
+    }
+    changeVoice(stopped)
+  }, [ticketId, stop, setError, changeVoice])
+
+  return {
+    file,
+    fileError,
+    voice,
+    recorder,
+    recording,
+    attach,
+    clearFile,
+    clearError,
+    changeVoice,
+    finishRecording,
+    accepting: !recording && voice === null,
+  }
+}
+
 function Composer({
   ticketId,
   userId,
   quoted,
   onCancelQuote,
-  attachRef,
+  attachments,
   editing,
-  beginEditRef,
-  onStartEditing,
   onStopEditing,
   onSent,
 }: {
@@ -884,44 +996,18 @@ function Composer({
   userId: number
   onSent: () => void
   editing: Message | null
-  beginEditRef: MutableRefObject<((messageId: number) => void) | null>
-  onStartEditing: (messageId: number) => void
   onStopEditing: () => void
-  attachRef: MutableRefObject<((file: File) => void) | null>
+  attachments: Attachments
   quoted: Message | null
   onCancelQuote: () => void
 }) {
   const queryClient = useQueryClient()
-  const recorder = useVoiceRecorder()
-  const clearRecorderError = recorder.setError
+  const { file, fileError, voice, recorder } = attachments
   const [text, setText] = useState(() => readDraft(userId, ticketId))
   const [textTicketId, setTextTicketId] = useState(ticketId)
-  const [file, setFile] = useState<File | null>(null)
-  const [voice, setVoice] = useState<Recording | null>(null)
-  const voiceRef = useRef<Recording | null>(null)
-  const [fileError, setFileError] = useState<string | null>(null)
   const [contactOpen, setContactOpen] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const messageInput = useRef<HTMLTextAreaElement>(null)
-  const shownTicketId = useRef(ticketId)
-  useLayoutEffect(() => {
-    shownTicketId.current = ticketId
-  }, [ticketId])
-
-  const attachedTicketId = useRef(ticketId)
-  useLayoutEffect(() => {
-    if (attachedTicketId.current === ticketId) return
-    attachedTicketId.current = ticketId
-    setFile(null)
-    setFileError(null)
-    clearRecorderError(null)
-    if (voiceRef.current) {
-      URL.revokeObjectURL(voiceRef.current.url)
-      voiceRef.current = null
-    }
-    setVoice(null)
-    if (recorder.recording) recorder.cancel()
-  }, [ticketId, recorder.recording, recorder.cancel, clearRecorderError])
 
   if (textTicketId !== ticketId) {
     setTextTicketId(ticketId)
@@ -948,54 +1034,17 @@ function Composer({
     saveDraft(userId, ticketId, value)
   }
 
-  const attachFile = (chosen: File) => {
-    if (chosen.size > maxFileSize) {
-      setFileError('O arquivo passa de 16 MB. Escolha um arquivo menor.')
-      return
-    }
-    setFileError(null)
-    setFile(chosen)
-  }
-
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
     const chosen = event.target.files?.[0] ?? null
     event.target.value = ''
-    if (chosen) attachFile(chosen)
+    if (chosen) attachments.attach(chosen)
   }
-
-  const accepts = !editing && !recorder.recording && !voice
-  useEffect(() => {
-    attachRef.current = accepts ? attachFile : null
-  })
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = event.clipboardData.files[0]
     if (!pasted) return
     event.preventDefault()
-    attachFile(pasted)
-  }
-
-  const changeVoice = (recording: Recording | null) => {
-    if (voiceRef.current) {
-      URL.revokeObjectURL(voiceRef.current.url)
-    }
-    voiceRef.current = recording
-    setVoice(recording)
-  }
-
-  const finishRecording = async () => {
-    const at = ticketId
-    const recording = await recorder.stop()
-    if (shownTicketId.current !== at) {
-      if (recording) URL.revokeObjectURL(recording.url)
-      return
-    }
-    if (recording && recording.blob.size > maxFileSize) {
-      URL.revokeObjectURL(recording.url)
-      recorder.setError('O áudio passa de 16 MB. Grave um áudio mais curto.')
-      return
-    }
-    changeVoice(recording)
+    attachments.attach(pasted)
   }
 
   const editingId = editing?.id
@@ -1023,13 +1072,6 @@ function Composer({
     return () => cancelAnimationFrame(frame)
   }, [contactOpen])
 
-  useEffect(() => {
-    beginEditRef.current = (messageId) => {
-      if (recorder.recording) void finishRecording()
-      onStartEditing(messageId)
-    }
-  })
-
   const submit = () => {
     const body = text.trim()
     if (!body && !file && !voice) {
@@ -1047,8 +1089,8 @@ function Composer({
       queryClient,
     })
     changeText('')
-    setFile(null)
-    changeVoice(null)
+    attachments.clearFile()
+    attachments.changeVoice(null)
     onCancelQuote()
     onSent()
   }
@@ -1089,7 +1131,7 @@ function Composer({
             size="icon"
             variant="ghost"
             aria-label="Remover arquivo"
-            onClick={() => setFile(null)}
+            onClick={attachments.clearFile}
           >
             <X strokeWidth={1.7} aria-hidden />
           </Button>
@@ -1110,7 +1152,7 @@ function Composer({
           >
             <Trash2 strokeWidth={1.7} aria-hidden />
           </Button>
-          <Button size="icon" aria-label="Concluir gravação" onClick={finishRecording}>
+          <Button size="icon" aria-label="Concluir gravação" onClick={attachments.finishRecording}>
             <Check strokeWidth={1.7} aria-hidden />
           </Button>
         </div>
@@ -1126,7 +1168,7 @@ function Composer({
             variant="ghost"
             size="icon"
             aria-label="Descartar áudio"
-            onClick={() => changeVoice(null)}
+            onClick={() => attachments.changeVoice(null)}
           >
             <Trash2 strokeWidth={1.7} aria-hidden />
           </Button>
@@ -1178,7 +1220,7 @@ function Composer({
               size="icon"
               aria-label="Gravar áudio"
               onClick={() => {
-                setFileError(null)
+                attachments.clearError()
                 void recorder.start()
               }}
             >
@@ -1294,7 +1336,6 @@ export function ConversationCard({
   const quotedDraft = canReply && quoting !== null ? (byId.get(quoting) ?? null) : null
   if (quotedDraft && isHiddenByXet(quotedDraft)) setQuoting(null)
   const [editingId, setEditingId] = useState<number | null>(null)
-  const beginEdit = useRef<((messageId: number) => void) | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [changingTicketId, setChangingTicketId] = useState(ticket.id)
   if (changingTicketId !== ticket.id) {
@@ -1311,11 +1352,20 @@ export function ConversationCard({
   if (editingId !== null && !editing && messages.length > 0) setEditingId(null)
   if (deletingId !== null && !deleting && messages.length > 0) setDeletingId(null)
 
-  const attach = useRef<((file: File) => void) | null>(null)
+  const attachments = useAttachments(ticket.id, canReply)
+  const { recording, finishRecording } = attachments
+  const beginEdit = useCallback(
+    (messageId: number) => {
+      if (recording) void finishRecording()
+      setEditingId(messageId)
+    },
+    [recording, finishRecording],
+  )
+
   const depth = useRef(0)
   const [dragging, setDragging] = useState(false)
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
-  const accepting = () => canReply && attach.current !== null
+  const accepting = () => canReply && editing === null && attachments.accepting
   const dropProps = {
     onDragEnter: (event: DragEvent) => {
       if (!hasFiles(event) || !accepting()) return
@@ -1338,7 +1388,7 @@ export function ConversationCard({
       depth.current = 0
       setDragging(false)
       const dropped = event.dataTransfer.files[0]
-      if (dropped && accepting()) attach.current?.(dropped)
+      if (dropped && accepting()) attachments.attach(dropped)
     },
   }
 
@@ -1585,7 +1635,7 @@ export function ConversationCard({
                       onEdit={
                         server
                           ? canReply
-                            ? () => (beginEdit.current ?? setEditingId)(message.id)
+                            ? () => beginEdit(message.id)
                             : undefined
                           : local.status === 'confirmed'
                             ? undefined
@@ -1629,11 +1679,7 @@ export function ConversationCard({
                         : undefined
                     }
                     onReply={canReply ? () => setQuoting(item.message.id) : undefined}
-                    onEdit={
-                      canReply
-                        ? () => (beginEdit.current ?? setEditingId)(item.message.id)
-                        : undefined
-                    }
+                    onEdit={canReply ? () => beginEdit(item.message.id) : undefined}
                     onDelete={canReply ? () => setDeletingId(item.message.id) : undefined}
                     onTranscribe={() => transcribe.mutate(item.message.id)}
                     transcribing={transcribe.isPending && transcribe.variables === item.message.id}
@@ -1675,7 +1721,7 @@ export function ConversationCard({
               {missed > 0 && (
                 <span
                   aria-hidden
-                  className="mono-num absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                  className="mono-num absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                 >
                   {missed > 99 ? '99+' : missed}
                 </span>
@@ -1717,12 +1763,10 @@ export function ConversationCard({
         <Composer
           ticketId={ticket.id}
           userId={user.id}
-          attachRef={attach}
+          attachments={attachments}
           quoted={quotedDraft && !isHiddenByXet(quotedDraft) ? quotedDraft : null}
           onCancelQuote={() => setQuoting(null)}
           editing={editing}
-          beginEditRef={beginEdit}
-          onStartEditing={setEditingId}
           onStopEditing={() => setEditingId(null)}
           onSent={() => {
             manualUp.current = false
@@ -2188,6 +2232,7 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
                     key={`message-${item.message.id}`}
                     message={item.message}
                     quoted={quotedOf(item.message, byId)}
+                    modern
                     canRetry={false}
                     retrying={false}
                     onRetry={() => {}}

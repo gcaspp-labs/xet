@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ContactCardItem } from '@/components/ContactCards'
 import { ContactSearch } from '@/components/ContactSearch'
 import { FormDialog } from '@/components/FormDialog'
@@ -21,7 +21,7 @@ function ContactPreview({ contact }: { contact: Contact }) {
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <p className="label text-ink-soft">Como o cliente recebe</p>
-        <ContactCardItem card={cardOf(contact)} outbound />
+        <ContactCardItem card={cardOf(contact)} />
       </div>
       <p className="caption text-ink-soft">
         Sem legenda, como o áudio. O cliente toca para conversar ou salvar.
@@ -45,19 +45,16 @@ export function SendContactDialog({
   const [step, setStep] = useState<'search' | 'preview'>('search')
   const [contact, setContact] = useState<Contact | null>(null)
   const requestId = useRef<string | null>(null)
-  const chosenRow = useRef<HTMLButtonElement>(null)
-  const preview = useRef<HTMLDivElement>(null)
+  const chosenRow = useRef<HTMLElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const bodyScroll = useRef(0)
   const returning = useRef(false)
 
   const dialogBody = () => root.current?.closest<HTMLDivElement>('[data-slot="dialog-body"]')
 
-  useEffect(() => {
-    if (step === 'preview') {
-      preview.current?.focus()
-    }
-  }, [step])
+  const focusPreview = useCallback((element: HTMLDivElement | null) => {
+    element?.focus()
+  }, [])
 
   useEffect(() => {
     if (step !== 'search' || !returning.current) {
@@ -104,6 +101,7 @@ export function SendContactDialog({
   return (
     <FormDialog
       open
+      className="w-[min(880px,92vw)]"
       onOpenChange={(next) => {
         if (!next && !send.isPending) onClose()
       }}
@@ -129,7 +127,7 @@ export function SendContactDialog({
       </div>
       {step === 'preview' && contact && (
         <div
-          ref={preview}
+          ref={focusPreview}
           tabIndex={-1}
           data-slot="contact-preview"
           className="flex flex-col gap-3"

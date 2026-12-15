@@ -9,7 +9,7 @@ As regras de produto estão em `docs/features/directory.md` (regras 32 e 33), `d
 - [jornada] No computador, a lista é uma tabela com Contato, Órgão, Setores e módulos e as ações Novo chamado, Histórico e Editar, sem rolagem horizontal.
 - [jornada] Abaixo de 1080px de janela a lista vira cartões, com os mesmos dados e as três ações; no celular, nada passa da largura da tela.
 - [jornada] O órgão na lista de Contatos mostra o nome em cima e "município · CNPJ" abaixo; sem CNPJ, só o município.
-- [jornada] Nos cartões, "Ordenar por" e a inversão da ordem continuam no endereço.
+- [jornada] Nos cartões, o painel "Filtros" ordena e a ordem continua no endereço.
 - [jornada] Atendente abre o Novo chamado pela linha, com o contato já escolhido, envia pelo setor próprio e o chamado abre em Chamados com a mensagem.
 - [jornada] Administrador vê o seletor de setor obrigatório, sem herdar o filtro de Contatos, e trocar o setor mantém o contato escolhido.
 - [não coberto] Contato sem telefone, contato sem órgão, contato sem setor e órgão sem CNPJ na lista (`directory.spec.ts`, `start-conversation.spec.ts`).
@@ -34,6 +34,7 @@ scripts/verify/scripts/drive.sh contatos
 - O atendente entra por `t.signIn` com 1440px; a mesma sessão muda de tamanho para 1080, 1079, 390 e 1000px.
 - Tabela: linhas por `getByRole('row')`; a rolagem horizontal é medida no `[data-slot="table-container"]`. Cartões: `ul[aria-label="Contatos"] > li`, porque os setores dentro do cartão também são uma lista.
 - A janela é o `dialog` "Novo chamado"; a mensagem entra pelo textbox "Mensagem" e o envio termina na rota `/chamados/<id>`.
+- Nos cartões, o painel "Filtros" (botão com a contagem de ativos) reúne a ordenação e os filtros de Setor, Módulo, Município e Órgão; a ordem só vale depois de Aplicar.
 - Para o administrador, a jornada cria uma pessoa com papel `admin` pela API e entra pela tela de login.
 
 ## Gotchas

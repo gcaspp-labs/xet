@@ -55,10 +55,9 @@ export function NotificationBell({ user }: { user: User }) {
     return () => {
       window.removeEventListener('pagehide', clearBadge)
       window.removeEventListener('pageshow', onPageShow)
+      clearBadge()
     }
   }, [titleCount])
-
-  useEffect(() => clearBadge, [])
 
   return (
     <Popover
@@ -78,7 +77,7 @@ export function NotificationBell({ user }: { user: User }) {
             data-alert={down.length > 0 || paused || legacyFailed > 0}
             aria-hidden
             className={cn(
-              'mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium',
+              'mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs leading-none font-medium',
               down.length > 0 || paused || legacyFailed > 0
                 ? 'bg-warning-soft text-warning-ink ring-1 ring-warning'
                 : 'bg-primary text-primary-foreground',

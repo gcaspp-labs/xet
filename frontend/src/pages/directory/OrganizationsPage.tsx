@@ -1,14 +1,20 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { CircleAlert, Landmark, Plus } from 'lucide-react'
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { MunicipalityPicker } from '@/components/MunicipalityPicker'
+import { OrganizationFilterFields } from '@/components/OrganizationFilterFields'
 import { Pagination } from '@/components/Pagination'
-import { SearchBox } from '@/components/SearchBox'
-import { SortableTableHead } from '@/components/SortableTableHead'
 import { HistorySheet, useHistoryTarget } from '@/components/TicketHistory'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -25,18 +31,30 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { useCurrentUser } from '@/lib/auth'
 import {
+  cloneOrganizationFilterValues,
   defaultOrganizationColumn,
+  emptyOrganizationFilterValues,
+  isOrganizationFilterActive,
   type Organization,
+  type OrganizationColumnKey,
+  organizationColumnLabels,
   organizationColumns,
+  organizationFilterTagText,
+  type OrganizationFilterLookups,
+  type OrganizationFilterValues,
+  sortableOrganizationColumns,
   useLookupCnpj,
   useMunicipalities,
+  useOrganizationFilterLookups,
   useOrganizations,
+  useOrganizationsFilter,
   useSaveOrganization,
 } from '@/lib/directory'
 import { formatCnpj, isValidCnpj, normalizeCnpj, organizationLabel } from '@/lib/format'
-import { usePagedList, useQueryState } from '@/lib/paging'
+import { usePagedList } from '@/lib/paging'
 
 const invalidCnpjMessage = 'CNPJ inválido. Confira os 14 caracteres.'
 
@@ -207,29 +225,40 @@ function OrganizationSheet({
 export default function OrganizationsPage() {
   const { data: user } = useCurrentUser()
   const canEdit = user?.role === 'supervisor' || user?.role === 'admin'
-  const { params, update } = useQueryState()
-  const query = params.get('busca') ?? ''
-  const setQuery = (value: string) =>
-    update({ busca: value === '' ? null : value, pagina: null }, true)
-  const deferredQuery = useDeferredValue(query)
-  const list = usePagedList(organizationColumns, defaultOrganizationColumn)
-  const { data, isPending, isPlaceholderData } = useOrganizations(
-    deferredQuery,
-    undefined,
-    list.request,
-  )
+  const filter = useOrganizationsFilter()
+  const deferredQuery = useDeferredValue(filter.query)
+  const list = usePagedList(organizationColumns, defaultOrganizationColumn, 'asc', {
+    pageSize: true,
+  })
+  const { data, isPending } = useOrganizations(deferredQuery, filter.values, list.request)
   const organizations = data?.items
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
+  const isMobile = useIsMobile()
+  const [panelOpen, setPanelOpen] = useState(false)
   const [editing, setEditing] = useState<Organization | null>(null)
   const [open, setOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
   const history = useHistoryTarget()
+  const columns = sortableOrganizationColumns
+  const hasAnyFilter =
+    columns.some((column) => isOrganizationFilterActive(column, filter.values)) ||
+    filter.query.trim() !== ''
+  const filterConfig: ColumnFilterConfig<
+    OrganizationColumnKey,
+    OrganizationFilterValues,
+    OrganizationFilterLookups
+  > = {
+    columns,
+    sortableColumns: columns,
+    labels: organizationColumnLabels,
+    isActive: isOrganizationFilterActive,
+    tagText: organizationFilterTagText,
+    empty: emptyOrganizationFilterValues,
+    clone: cloneOrganizationFilterValues,
+    defaultSort: { column: defaultOrganizationColumn, direction: 'asc' },
+    renderFields: (column, values, onChange) => (
+      <OrganizationFilterFields column={column} values={values} onChange={onChange} />
+    ),
+  }
 
   const openSheet = (organization: Organization | null) => {
     setEditing(organization)
@@ -252,71 +281,105 @@ export default function OrganizationsPage() {
         }
       />
       <PageContent>
-        <SearchBox
-          value={query}
-          onChange={setQuery}
-          label="Buscar órgãos"
-          placeholder="Nome, município ou CNPJ"
+        <ColumnFilterToolbar
+          controls={{ config: filterConfig, useLookups: useOrganizationFilterLookups }}
+          values={filter.values}
+          query={filter.query}
+          onQueryChange={filter.setQuery}
+          searchLabel="Buscar órgãos"
+          searchPlaceholder="Nome, município ou CNPJ"
+          isMobile={isMobile}
+          onOpenPanel={() => setPanelOpen(true)}
+          onClearFilter={filter.clearFilter}
+          onClearAll={filter.clearAll}
         />
         <Card className="gap-0 py-0">
-          {organizations && organizations.length > 0 ? (
+          {organizations && (organizations.length > 0 || hasAnyFilter) ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <SortableTableHead label="Órgão" column="nome" list={list} />
-                  <SortableTableHead label="Município" column="municipio" list={list} />
-                  <SortableTableHead label="CNPJ" column="cnpj" list={list} />
+                  {columns.map((column) => {
+                    const active = isOrganizationFilterActive(column, filter.values)
+                    return (
+                      <ColumnFilterMenu
+                        key={column}
+                        label={organizationColumnLabels[column]}
+                        columnKey={column}
+                        active={active}
+                        sorted={list.column === column}
+                        direction={list.direction}
+                        canClear={active}
+                        initialDraft={() => cloneOrganizationFilterValues(filter.values)}
+                        onApply={(draft) => filter.applyColumn(column, draft)}
+                        onClear={() => filter.clearFilter(column)}
+                        onSort={(direction) => list.setOrder(column, direction)}
+                        renderContent={(draft, setDraft) => (
+                          <OrganizationFilterFields
+                            column={column}
+                            values={draft}
+                            onChange={setDraft}
+                          />
+                        )}
+                      />
+                    )
+                  })}
                   <TableHead className="w-0">
                     <span className="sr-only">Ações</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {organizations.map((organization) => (
-                  <TableRow key={organization.id}>
-                    <TableCell>
-                      <p className="body-strong">{organization.name}</p>
-                      {organization.legacyCode && (
-                        <p className="caption text-ink-soft mono-num">
-                          No legado: {organization.legacyCode}
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell>{organization.municipality.name}</TableCell>
-                    <TableCell className="mono-num">
-                      {organization.cnpj ? formatCnpj(organization.cnpj) : '—'}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Histórico de ${organization.name}`}
-                        onClick={() =>
-                          history.open({
-                            kind: 'organization',
-                            id: organization.id,
-                            name: organizationLabel(
-                              organization.name,
-                              organization.municipality.name,
-                            ),
-                          })
-                        }
-                      >
-                        Histórico
-                      </Button>
-                      {canEdit && (
+                {organizations.length > 0 ? (
+                  organizations.map((organization) => (
+                    <TableRow key={organization.id}>
+                      <TableCell>
+                        <p className="body-strong">{organization.name}</p>
+                        {organization.legacyCode && (
+                          <p className="caption text-ink-soft mono-num">
+                            No legado: {organization.legacyCode}
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell>{organization.municipality.name}</TableCell>
+                      <TableCell className="mono-num">
+                        {organization.cnpj ? formatCnpj(organization.cnpj) : '—'}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <Button
                           variant="ghost"
                           size="sm"
-                          aria-label={`Editar ${organization.name}`}
-                          onClick={() => openSheet(organization)}
+                          aria-label={`Histórico de ${organization.name}`}
+                          onClick={() =>
+                            history.open({
+                              kind: 'organization',
+                              id: organization.id,
+                              name: organizationLabel(
+                                organization.name,
+                                organization.municipality.name,
+                              ),
+                            })
+                          }
                         >
-                          Editar
+                          Histórico
                         </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                        {canEdit && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Editar ${organization.name}`}
+                            onClick={() => openSheet(organization)}
+                          >
+                            Editar
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum órgão encontrado.
+                  </TableEmptyRow>
+                )}
               </TableBody>
             </Table>
           ) : (
@@ -325,25 +388,33 @@ export default function OrganizationsPage() {
                 <EmptyMedia>
                   <Landmark strokeWidth={1.7} aria-hidden />
                 </EmptyMedia>
-                <EmptyDescription>
-                  {deferredQuery.trim() ? 'Nenhum órgão encontrado.' : 'Nenhum órgão cadastrado.'}
-                </EmptyDescription>
+                <EmptyDescription>Nenhum órgão cadastrado.</EmptyDescription>
               </Empty>
             )
           )}
           {data && (
             <Pagination
               page={data.page}
-              pageSize={data.pageSize}
+              pageSize={list.pageSize ?? data.pageSize}
               total={data.total}
               noun={['órgão', 'órgãos']}
               onPage={list.setPage}
+              onPageSize={(size) => list.setPageSize(size)}
             />
           )}
         </Card>
       </PageContent>
       <OrganizationSheet key={sheetKey} organization={editing} open={open} onOpenChange={setOpen} />
       <HistorySheet target={history.target} onClose={history.close} />
+      {panelOpen && (
+        <MobileColumnFilterPanel
+          controls={{ config: filterConfig, useLookups: useOrganizationFilterLookups }}
+          values={filter.values}
+          list={list}
+          onApply={filter.applyValues}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
     </>
   )
 }

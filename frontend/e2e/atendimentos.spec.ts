@@ -161,13 +161,7 @@ async function openList(page: Page, email: string, password: string) {
   await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
 }
 
-const rows = (page: Page) => page.getByRole('table').getByRole('row')
 const bodyRows = (page: Page) => page.getByRole('table').locator('tbody').getByRole('row')
-
-async function choose(page: Page, label: string, option: string | RegExp) {
-  await page.getByRole('combobox', { name: label }).click()
-  await page.getByRole('option', { name: option }).click()
-}
 
 async function contactIdOf(baseURL: string, name: string) {
   const api = await adminApi(baseURL)
@@ -282,10 +276,7 @@ async function seedSearchMatch(
   return { sector, agent, contactName, closed }
 }
 
-test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta a lista', async ({
-  page,
-  baseURL,
-}) => {
+test('o atendimento avulso aparece com a marca Avulso na linha', async ({ page, baseURL }) => {
   const h = await seedPhoneRecord(baseURL!)
   await openList(page, h.origin.agent, userPassword)
   await expect(bodyRows(page)).toHaveCount(2)
@@ -295,37 +286,7 @@ test('o atendimento avulso aparece com a marca Avulso, e o filtro Canal recorta 
   const whatsappRow = bodyRows(page).filter({ hasText: h.whatsapp.protocol })
   await expect(whatsappRow.getByText('Avulso', { exact: true })).toHaveCount(0)
 
-  await choose(page, 'Canal', 'Avulso')
-  await expect(page).toHaveURL(/canal=avulso/)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
-  await page.reload()
-  await expect(page).toHaveURL(/canal=avulso/)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
-  await page.goto(`${baseURL}/atendimentos?canal=telefone`)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.phone.protocol)
-
-  await choose(page, 'Canal', 'WhatsApp')
-  await expect(page).toHaveURL(/canal=whatsapp/)
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(bodyRows(page).first()).toContainText(h.whatsapp.protocol)
-
-  await choose(page, 'Canal', 'Todos')
-  await expect(page).not.toHaveURL(/canal=/)
-  await expect(bodyRows(page)).toHaveCount(2)
-
-  const channelQueries: string[] = []
-  page.on('request', (request) => {
-    const url = new URL(request.url())
-    if (url.pathname.endsWith('/api/closed-tickets') && url.searchParams.has('channel')) {
-      channelQueries.push(url.search)
-    }
-  })
-  await page.goto(`${baseURL}/atendimentos?canal=constructor`)
-  await expect(bodyRows(page)).toHaveCount(2)
-  expect(channelQueries).toEqual([])
+  await expect(page.getByLabel('Canal')).toHaveCount(0)
 })
 
 test('o filtro Status no legado recorta a lista e fica no endereço', async ({ page, baseURL }) => {
@@ -333,24 +294,42 @@ test('o filtro Status no legado recorta a lista e fica no endereço', async ({ p
   await openList(page, h.agent, userPassword)
   await expect(bodyRows(page)).toHaveCount(1)
 
-  const filter = page.getByRole('button', { name: 'Status no legado: Todos' })
-  await filter.click()
-  await page.getByRole('checkbox', { name: 'Erro' }).click()
-  await expect(page).toHaveURL(/status-legado=failed/)
-  await expect(bodyRows(page)).toHaveCount(0)
+  const menu = () =>
+    page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
+  await menu().click()
+  await page.getByRole('checkbox', { name: 'Erro' }).click()
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await expect(page).not.toHaveURL(/status-legado/)
+  await apply()
   await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
-  await expect(page.getByRole('button', { name: 'Status no legado: 2 status' })).toBeVisible()
+  await expect(page.getByText('Status no legado: Não enviado, Erro')).toBeVisible()
   await expect(bodyRows(page)).toHaveCount(1)
 
   await page.reload()
   await expect(page).toHaveURL(/status-legado=notSent%2Cfailed/)
   await expect(bodyRows(page)).toHaveCount(1)
 
-  await page.getByRole('button', { name: 'Status no legado: 2 status' }).click()
+  await menu().click()
+  await expect(page.getByRole('checkbox', { name: 'Erro' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Não enviado' })).toBeChecked()
   await page.getByRole('checkbox', { name: 'Erro' }).click()
+  await apply()
+  await expect(page).toHaveURL(/status-legado=notSent$/)
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await menu().click()
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('checkbox', { name: 'Erro' }).click()
+  await apply()
+  await expect(page).toHaveURL(/status-legado=failed/)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
+  await expect(menu()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Remover filtro Status no legado' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Remover filtro Status no legado' }).click()
   await expect(page).not.toHaveURL(/status-legado/)
   await expect(bodyRows(page)).toHaveCount(1)
 })
@@ -421,7 +400,7 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   await expect(bodyRows(page).nth(2)).toContainText(names[1])
   await expect(bodyRows(page).nth(3)).toContainText(names[0])
   await expect(page.getByText(h.openPerson.name)).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'Paginação' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Paginação' })).toBeVisible()
 
   const rita = bodyRows(page).nth(3)
   await expect(rita).toContainText(h.tickets[0].protocol)
@@ -446,12 +425,12 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
     'Órgão',
     'Responsável',
     'Assunto',
+    'Módulos',
     'Situação',
   ]) {
-    await expect(header.getByRole('button', { name })).toBeVisible()
+    await expect(header.getByRole('button', { name, exact: true })).toBeVisible()
   }
   await expect(header.getByRole('columnheader', { name: 'Módulos' })).toBeVisible()
-  await expect(header.getByRole('button', { name: 'Módulos' })).toHaveCount(0)
 
   await expect(page.getByRole('combobox', { name: 'Situação' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Novo chamado|Nova conversa/ })).toHaveCount(0)
@@ -463,10 +442,7 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   ]) {
     await expect(page.getByRole('region', { name: title })).toHaveCount(0)
   }
-  await expect(page.getByRole('button', { name: 'Todo o período' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toContainText('10')
 
   await page.goto(`/atendimentos?setor=${h.destination.sector.id}`)
   await expect(bodyRows(page)).toHaveCount(4)
@@ -479,7 +455,8 @@ test('atendente de outro setor não vê o histórico deste', async ({ page, base
   const h = await seedHistory(baseURL!)
   await openList(page, h.destination.agent, userPassword)
   await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
-  await expect(rows(page)).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(page.getByRole('columnheader', { name: 'Protocolo' })).toBeVisible()
   const response = await page.request.get(`/api/closed-tickets?sectorId=${h.origin.sector.id}`)
   expect(response.status()).toBe(403)
   await h.firstApi.dispose()
@@ -494,6 +471,9 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await openList(page, h.origin.supervisor, userPassword)
   const [rita, paulo, lucia] = h.people
   const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
   await search.fill(h.tickets[1].protocol)
   await expect(bodyRows(page)).toHaveCount(1)
@@ -511,75 +491,135 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(bodyRows(page)).toHaveCount(4)
   await expect(page).not.toHaveURL(/busca/)
 
-  await choose(page, 'Responsável', h.secondName)
+  await column('Protocolo').click()
+  await page.getByLabel('Contém', { exact: true }).fill(h.tickets[1].protocol.slice(-4))
+  await apply()
+  await expect(page).toHaveURL(/protocolo=/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(paulo.name)
-  await choose(page, 'Responsável', 'Todos os responsáveis')
+  await expect(page.getByText(`Protocolo: ${h.tickets[1].protocol.slice(-4)}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Protocolo' }).click()
   await expect(bodyRows(page)).toHaveCount(4)
 
-  const module = page.getByRole('combobox', { name: 'Módulo' })
-  await module.fill('FOL')
-  await expect(page.getByRole('option', { name: 'Folha' })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'Patrimônio' })).toHaveCount(0)
-  await page.getByRole('option', { name: 'Folha' }).click()
+  await column('Contato').click()
+  await page.getByLabel('Contém', { exact: true }).fill('lucia')
+  await apply()
+  await expect(page).toHaveURL(/contato=lucia/)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(bodyRows(page).first()).toContainText(lucia.name)
+  await page.getByRole('button', { name: 'Remover filtro Contato' }).click()
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await column('Responsável').click()
+  await page.getByRole('checkbox', { name: h.secondName }).click()
+  await expect(page).not.toHaveURL(/responsavel/)
+  await expect(bodyRows(page)).toHaveCount(4)
+  await apply()
+  await expect(page).toHaveURL(/responsavel=\d+/)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(bodyRows(page).first()).toContainText(paulo.name)
+  await expect(page.getByText(`Responsável: ${h.secondName}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Responsável' }).click()
+  await expect(page).not.toHaveURL(/responsavel/)
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await column('Módulos').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('FOL')
+  await expect(page.getByRole('checkbox', { name: 'Folha' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Patrimônio' })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Folha' }).click()
+  await expect(bodyRows(page)).toHaveCount(4)
+  await apply()
   await expect(page).toHaveURL(/modulo=Folha/)
   await expect(bodyRows(page)).toHaveCount(2)
-  await module.fill('patrimonio')
-  await expect(page.getByRole('option', { name: 'Patrimônio' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(page.getByText('Módulos: Folha')).toBeVisible()
+
+  await column('Módulos').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('')
+  await page.getByRole('checkbox', { name: 'Folha' }).click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('patrimonio')
+  await expect(page.getByRole('checkbox', { name: 'Folha' })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Patrimônio' }).click()
+  await apply()
+  await expect(page).toHaveURL(/modulo=Patrim/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(paulo.name)
-  await module.fill('o')
-  await page.keyboard.press('Escape')
-  await expect(bodyRows(page)).toHaveCount(2)
-  await module.fill('')
-  await page.keyboard.press('Escape')
-  await expect(bodyRows(page)).toHaveCount(4)
-  await expect(page).not.toHaveURL(/modulo/)
 
-  const subject = page.getByRole('combobox', { name: 'Assunto' })
-  await subject.fill('FERIAS')
-  await expect(page.getByRole('option', { name: 'Férias do servidor' })).toBeVisible()
-  await page.getByRole('option', { name: 'Férias do servidor' }).click()
+  await column('Módulos').click()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/modulo/)
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await column('Assunto').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Assunto' }).fill('FERIAS')
+  await expect(page.getByRole('checkbox', { name: 'Férias do servidor' })).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Férias do servidor' }).click()
+  await apply()
   await expect(page).toHaveURL(/assunto=F%C3%A9rias/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(paulo.name)
-  await subject.fill('')
-  await page.keyboard.press('Escape')
+  await expect(page.getByText('Assunto: Férias do servidor')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Assunto' }).click()
   await expect(bodyRows(page)).toHaveCount(4)
 
-  await page.getByRole('button', { name: 'Hoje', exact: true }).click()
+  await column('Data').click()
+  await page.getByRole('radio', { name: 'Hoje', exact: true }).click()
+  await expect(page).not.toHaveURL(/periodo/)
+  await apply()
   await expect(page).toHaveURL(/periodo=hoje/)
   await expect(bodyRows(page)).toHaveCount(4)
-  await page.getByRole('button', { name: '7 dias' }).click()
-  await expect(bodyRows(page)).toHaveCount(4)
-  await page.getByRole('button', { name: '30 dias' }).click()
-  await expect(bodyRows(page)).toHaveCount(4)
-  await page.getByRole('button', { name: 'Datas' }).click()
-  await page.getByLabel('Início').fill('2020-01-01')
-  await expect(page.getByLabel('Início')).toHaveValue('2020-01-01')
-  await page.getByLabel('Fim').fill('2020-01-31')
+  await expect(page.getByText('Data: Hoje')).toBeVisible()
+
+  for (const [label, url] of [
+    ['7 dias', '7d'],
+    ['30 dias', '30d'],
+  ] as const) {
+    await column('Data').click()
+    await page.getByRole('radio', { name: label }).click()
+    await apply()
+    await expect(page).toHaveURL(new RegExp(`periodo=${url}`))
+    await expect(bodyRows(page)).toHaveCount(4)
+  }
+
+  await column('Data').click()
+  await page.getByRole('radio', { name: 'Datas', exact: true }).click()
+  await page.getByLabel('De', { exact: true }).fill('2020-01-01')
+  await page.getByLabel('Até', { exact: true }).fill('2020-01-31')
+  await apply()
   await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
   await expect(page).toHaveURL(/periodo=datas/)
   await expect(page).toHaveURL(/de=2020-01-01/)
   await expect(page).toHaveURL(/ate=2020-01-31/)
-  await page.getByLabel('Início').fill('2020-02-01')
-  await expect(page.getByText('Período invertido')).toBeVisible()
-  await page.getByLabel('Início').fill('2020-01-01')
-  await expect(page.getByLabel('Início')).toHaveValue('2020-01-01')
-  await page.getByLabel('Fim').fill('')
-  await expect(page.getByLabel('Fim')).toHaveValue('')
+  await expect(page.getByText('Data: 01/01/2020 a 31/01/2020')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Data' }).click()
   await expect(bodyRows(page)).toHaveCount(4)
 
-  await page.getByRole('button', { name: '7 dias' }).click()
-  await expect(page.getByRole('button', { name: '7 dias' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('combobox', { name: 'Módulo' }).fill('folha')
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('combobox', { name: 'Módulo' })).toHaveValue('folha')
-  await choose(page, 'Responsável', h.firstName)
-  await expect(page.getByRole('combobox', { name: 'Responsável' })).toHaveText(
-    new RegExp(h.firstName),
-  )
+  await column('Data').click()
+  await page.getByRole('radio', { name: 'Datas', exact: true }).click()
+  await page.getByLabel('De', { exact: true }).fill('2020-02-01')
+  await page.getByLabel('Até', { exact: true }).fill('2020-01-31')
+  await apply()
+  await expect(page.getByText('Período invertido')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Data' }).click()
+  await expect(page.getByText('Período invertido')).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await column('Data').click()
+  await page.getByRole('radio', { name: 'Datas', exact: true }).click()
+  await page.getByLabel('De', { exact: true }).fill('2020-01-01')
+  await apply()
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await column('Data').click()
+  await page.getByRole('radio', { name: '7 dias', exact: true }).click()
+  await apply()
+  await column('Módulos').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('Folha')
+  await page.getByRole('checkbox', { name: 'Folha' }).click()
+  await apply()
+  await column('Responsável').click()
+  await page.getByRole('checkbox', { name: h.firstName }).click()
+  await apply()
   await search.fill(`prefeitura de itu ${h.id}`)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(rita.name)
@@ -587,11 +627,19 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(rita.name)
   await expect(search).toHaveValue(`prefeitura de itu ${h.id}`)
-  await expect(page.getByRole('combobox', { name: 'Módulo' })).toHaveValue('folha')
-  await expect(page.getByRole('combobox', { name: 'Responsável' })).toHaveText(
-    new RegExp(h.firstName),
+  await expect(page.getByText('Módulos: Folha')).toBeVisible()
+  await expect(page.getByText(`Responsável: ${h.firstName}`)).toBeVisible()
+  await expect(page.getByText('Data: Últimos 7 dias')).toBeVisible()
+
+  await column('Módulos').click()
+  await expect(page.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await page.keyboard.press('Escape')
+  await column('Data').click()
+  await expect(page.getByRole('radio', { name: '7 dias', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
   )
-  await expect(page.getByRole('button', { name: '7 dias' })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
   await h.firstApi.dispose()
   await h.secondApi.dispose()
 })
@@ -715,30 +763,80 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
       await expect(bodyRows(page).nth(index)).toContainText(name)
     }
   }
-  const header = (name: string) => page.getByRole('table').getByRole('button', { name })
+  const header = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const sortBy = async (column: string, direction: 'Crescente' | 'Decrescente') => {
+    await header(column).click()
+    await page.getByRole('radio', { name: direction, exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('radio', { name: direction, exact: true })).toHaveCount(0)
+  }
 
   await expect(page.getByRole('columnheader', { name: 'Data' })).toHaveAttribute(
     'aria-sort',
     'descending',
   )
   await header('Data').click()
+  await expect(page.getByRole('radio', { name: 'Decrescente', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  )
+  await expect(page.getByRole('radio', { name: 'Crescente', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  )
+  await page.getByRole('radio', { name: 'Crescente', exact: true }).click()
   await expect(page).toHaveURL(/direcao=asc/)
+  await expect(page.getByRole('columnheader', { name: 'Data' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  )
   await order(rita, paulo, lucia, marcos)
-  await header('Data').click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('radio', { name: 'Crescente', exact: true })).toHaveCount(0)
+
+  await sortBy('Data', 'Decrescente')
   await expect(page).not.toHaveURL(/direcao/)
   await order(marcos, lucia, paulo, rita)
 
   await header('Contato').click()
+  await expect(page.getByRole('radio', { name: 'Crescente', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  )
+  await expect(page.getByRole('radio', { name: 'Decrescente', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  )
+  await page.getByRole('radio', { name: 'Crescente', exact: true }).click()
   await expect(page).toHaveURL(/ordem=contato/)
   await expect(page.getByRole('columnheader', { name: 'Contato' })).toHaveAttribute(
     'aria-sort',
     'ascending',
   )
   await order(lucia, marcos, paulo, rita)
-  await header('Contato').click()
+  await page.keyboard.press('Escape')
+
+  await header('Situação').click()
+  await page.getByRole('checkbox', { name: 'Cancelado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page).toHaveURL(/ordem=contato/)
+  await expect(page).toHaveURL(/situacao=cancelled/)
+  await expect(page.getByRole('columnheader', { name: 'Contato' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  )
+  await expect(bodyRows(page)).toHaveCount(1)
+  await page.getByRole('button', { name: 'Remover filtro Situação' }).click()
+  await expect(page).toHaveURL(/ordem=contato/)
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await sortBy('Contato', 'Decrescente')
+  await expect(page).toHaveURL(/ordem=contato/)
   await expect(page).toHaveURL(/direcao=desc/)
   await order(rita, paulo, marcos, lucia)
-  await header('Data').click()
+
+  await sortBy('Data', 'Crescente')
   await expect(page).not.toHaveURL(/ordem=/)
   await expect(page).toHaveURL(/direcao=asc/)
   await expect(page.getByRole('columnheader', { name: 'Data' })).toHaveAttribute(
@@ -747,22 +845,22 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
   )
   await order(rita, paulo, lucia, marcos)
 
-  await header('Situação').click()
+  await sortBy('Situação', 'Crescente')
   await expect(bodyRows(page).first()).toContainText('Cancelado')
   await expect(bodyRows(page).last()).toContainText('Transferido')
-  await header('Assunto').click()
+  await sortBy('Assunto', 'Crescente')
   await order(rita, paulo, lucia, marcos)
-  await header('Órgão').click()
+  await sortBy('Órgão', 'Crescente')
   await expect(bodyRows(page).first()).toContainText(`Prefeitura de Itu ${h.id}`)
-  await header('Órgão').click()
+  await sortBy('Órgão', 'Decrescente')
   await expect(bodyRows(page).first()).toContainText(`Prefeitura de Salto ${h.id}`)
-  await header('Responsável').click()
+  await sortBy('Responsável', 'Crescente')
   await expect(page).toHaveURL(/ordem=responsavel/)
   await h.firstApi.dispose()
   await h.secondApi.dispose()
 })
 
-test('no celular os cartões ordenam pelo controle acima da lista', async ({ page, baseURL }) => {
+test('no celular os cartões ordenam pelo painel Filtros', async ({ page, baseURL }) => {
   const h = await seedHistory(baseURL!)
   await openList(page, h.origin.agent, userPassword)
   const [rita, paulo, lucia, marcos] = h.people.map((person) => person.name)
@@ -773,38 +871,58 @@ test('no celular os cartões ordenam pelo controle acima da lista', async ({ pag
       await expect(cards.getByRole('listitem').nth(index)).toContainText(name)
     }
   }
-  const sorter = page.getByRole('combobox', { name: 'Ordenar por' })
-  const invert = (direction: 'crescente' | 'decrescente') =>
-    page.getByRole('button', { name: new RegExp(`^Ordem ${direction}, inverter`) })
+  const openPanel = async () => {
+    await page.getByRole('button', { name: /^Filtros/ }).click()
+    await expect(page.getByRole('dialog', { name: 'Filtros' })).toBeVisible()
+  }
+  const applyPanel = async () => {
+    await page.getByRole('dialog').getByRole('button', { name: 'Aplicar' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
 
-  await expect(sorter).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('table')).toHaveCount(0)
-
-  await expect(sorter).toContainText('Data')
+  await expect(page.getByRole('combobox', { name: 'Ordenar por' })).toHaveCount(0)
   await order(marcos, lucia, paulo, rita)
-  await invert('decrescente').click()
+
+  await openPanel()
+  await expect(page.getByRole('combobox', { name: 'Ordenar por' })).toContainText('Data')
+  await page.getByRole('button', { name: 'Ordem decrescente' }).click()
+  await applyPanel()
   await expect(page).toHaveURL(/direcao=asc/)
   await order(rita, paulo, lucia, marcos)
 
-  await choose(page, 'Ordenar por', 'Contato')
+  await openPanel()
+  await page.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Contato' }).click()
+  await applyPanel()
   await expect(page).toHaveURL(/ordem=contato/)
   await expect(page).not.toHaveURL(/direcao=/)
   await order(lucia, marcos, paulo, rita)
-  await invert('crescente').click()
+
+  await openPanel()
+  await page.getByRole('button', { name: 'Ordem crescente' }).click()
+  await applyPanel()
+  await expect(page).toHaveURL(/ordem=contato/)
   await expect(page).toHaveURL(/direcao=desc/)
   await order(rita, paulo, marcos, lucia)
 
-  await choose(page, 'Ordenar por', 'Data')
+  await openPanel()
+  await page.getByRole('combobox', { name: 'Ordenar por' }).click()
+  await page.getByRole('option', { name: 'Data' }).click()
+  await applyPanel()
   await expect(page).not.toHaveURL(/ordem=/)
-  await expect(page).toHaveURL(/direcao=asc/)
-  await order(rita, paulo, lucia, marcos)
+  await expect(page).not.toHaveURL(/direcao=/)
+  await order(marcos, lucia, paulo, rita)
 
   await page.reload()
-  await order(rita, paulo, lucia, marcos)
+  await order(marcos, lucia, paulo, rita)
 })
 
-test('20 por página, e página e filtro sobrevivem ao recarregar', async ({ page, baseURL }) => {
+test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recarregar', async ({
+  page,
+  baseURL,
+}) => {
   const origin = await seedSector(baseURL!)
   const { id } = unique()
   const admins = await adminApi(baseURL!)
@@ -847,35 +965,115 @@ test('20 por página, e página e filtro sobrevivem ao recarregar', async ({ pag
   }
   await api.dispose()
 
+  const sizeSelect = () => page.getByRole('combobox', { name: 'Por página' })
+  const chooseSize = async (size: number) => {
+    await sizeSelect().click()
+    await page.getByRole('option', { name: String(size), exact: true }).click()
+  }
+
   await openList(page, origin.agent, userPassword)
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(sizeSelect()).toContainText('10')
+  await expect(bodyRows(page).first()).toContainText(people[20].name)
+
+  await chooseSize(20)
+  await expect(page).toHaveURL(/tamanho=20/)
   await expect(bodyRows(page)).toHaveCount(20)
   await expect(page.getByText('Página 1 de 2 · 21 chamados')).toBeVisible()
-  await expect(bodyRows(page).first()).toContainText(people[20].name)
   await page.getByRole('button', { name: 'Próxima' }).click()
   await expect(page).toHaveURL(/pagina=2/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(bodyRows(page).first()).toContainText(people[0].name)
   await page.reload()
   await expect(page).toHaveURL(/pagina=2/)
+  await expect(page).toHaveURL(/tamanho=20/)
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(page.getByText('Página 2 de 2 · 21 chamados')).toBeVisible()
+
+  await bodyRows(page).first().getByRole('link').click()
+  await expect(page).toHaveURL(/\/atendimentos\/\d+$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/tamanho=20/)
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await chooseSize(10)
+  await expect(page).not.toHaveURL(/pagina/)
+  await expect(page).not.toHaveURL(/tamanho=/)
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+
+  await chooseSize(50)
+  await expect(page).toHaveURL(/tamanho=50/)
+  await expect(bodyRows(page)).toHaveCount(21)
+  await expect(page.getByText('Página 1 de 1 · 21 chamados')).toBeVisible()
+  await chooseSize(100)
+  await expect(page).toHaveURL(/tamanho=100/)
+  await expect(bodyRows(page)).toHaveCount(21)
+  await chooseSize(20)
 
   await page.getByRole('searchbox', { name: 'Buscar chamados' }).fill('Contato 0')
   await expect(page).not.toHaveURL(/pagina/)
   await expect(bodyRows(page)).toHaveCount(9)
   await page.goto('/atendimentos?pagina=99')
-  await expect(page).toHaveURL(/pagina=2$/)
+  await expect(page).toHaveURL(/pagina=99$/)
+  await expect(page.getByText('Página 3 de 3 · 21 chamados')).toBeVisible()
   await expect(bodyRows(page)).toHaveCount(1)
-  await page.getByRole('table').getByRole('button', { name: 'Contato' }).click()
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  await page.getByRole('table').getByRole('button', { name: 'Contato', exact: true }).click()
+  await page.getByRole('radio', { name: 'Crescente', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(page).not.toHaveURL(/pagina=/)
-  await expect(bodyRows(page)).toHaveCount(20)
+  await expect(bodyRows(page)).toHaveCount(10)
 
   await page.goto('/atendimentos?pagina=2')
   await expect(page).toHaveURL(/pagina=2$/)
-  await page.getByRole('button', { name: 'Status no legado: Todos' }).click()
+  await page
+    .getByRole('table')
+    .getByRole('button', { name: 'Status no legado', exact: true })
+    .click()
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
   await expect(page).not.toHaveURL(/pagina=/)
-  await expect(bodyRows(page)).toHaveCount(20)
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  await page.getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(bodyRows(page)).toHaveCount(10)
+  await page.getByRole('button', { name: 'Remover filtro Status no legado' }).click()
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).not.toHaveURL(/status-legado/)
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  await page.goto('/atendimentos?pagina=2&status-legado=notSent')
+  await expect(bodyRows(page)).toHaveCount(10)
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).not.toHaveURL(/status-legado/)
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  await page.goto('/atendimentos?pagina=2&modulo=Folha')
+  await expect(bodyRows(page)).toHaveCount(10)
+  await page.getByRole('table').getByRole('button', { name: 'Módulos', exact: true }).click()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).not.toHaveURL(/modulo=/)
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  await page.goto('/atendimentos?tamanho=50&modulo=Folha&status-legado=notSent')
+  await expect(bodyRows(page)).toHaveCount(21)
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await expect(page).toHaveURL(/\/chamados/)
+  await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
+  await expect(page).toHaveURL(/\/atendimentos$/)
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(page.getByRole('searchbox', { name: 'Buscar chamados' })).toHaveValue('')
+  await expect(sizeSelect()).toContainText('10')
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
 })
 
 test('administrador vê o setor, e responsável e módulo só abrem depois de escolher um setor', async ({
@@ -885,47 +1083,68 @@ test('administrador vê o setor, e responsável e módulo só abrem depois de es
   const h = await seedHistory(baseURL!)
   await openList(page, admin.email, admin.password)
   await page.goto('/atendimentos')
-  const sector = page.getByRole('combobox', { name: 'Setor' })
-  const assignee = page.getByRole('combobox', { name: 'Responsável' })
-  const module = page.getByRole('combobox', { name: 'Módulo' })
+  const menu = (name: string) => page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
-  await expect(sector).toHaveText(/Todos os setores/)
-  await expect(assignee).toBeDisabled()
-  await expect(assignee).toHaveText(/Escolha um setor/)
-  await expect(module).toBeDisabled()
-  await expect(module).toHaveAttribute('placeholder', 'Escolha um setor')
   await expect(page.getByRole('table').getByRole('columnheader', { name: 'Setor' })).toBeVisible()
+  await expect(menu('Setor')).toBeVisible()
 
-  await choose(page, 'Setor', h.origin.sector.name)
+  await menu('Responsável').click()
+  await expect(page.getByText('Escolha um setor')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('searchbox', { name: 'Buscar valor de Responsável' })).toHaveCount(0)
+  await menu('Módulos').click()
+  await expect(page.getByText('Escolha um setor')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('searchbox', { name: 'Buscar valor de Módulos' })).toHaveCount(0)
+
+  await menu('Setor').click()
+  await page.getByRole('checkbox', { name: h.origin.sector.name }).click()
+  await expect(page).not.toHaveURL(/setor=/)
+  await apply()
   await expect(page).toHaveURL(new RegExp(`setor=${h.origin.sector.id}`))
   await expect(bodyRows(page)).toHaveCount(4)
   await expect(bodyRows(page).first()).toContainText(h.origin.sector.name)
-  await expect(assignee).toBeEnabled()
-  await expect(module).toBeEnabled()
-  await choose(page, 'Responsável', h.secondName)
-  await expect(assignee).toHaveText(new RegExp(h.secondName))
-  await module.fill('folha')
-  await page.keyboard.press('Escape')
-  await expect(bodyRows(page)).toHaveCount(1)
-  await expect(page).toHaveURL(/responsavel=\d+/)
-  await expect(page).toHaveURL(/modulo=folha/)
+  await expect(page.getByText(`Setor: ${h.origin.sector.name}`)).toBeVisible()
 
-  await choose(page, 'Setor', h.destination.sector.name)
-  await expect(assignee).toHaveText(/Todos os responsáveis/)
-  await expect(module).toHaveValue('')
+  await menu('Responsável').click()
+  await page.getByRole('checkbox', { name: h.secondName }).click()
+  await apply()
+  await expect(page).toHaveURL(/responsavel=\d+/)
+  await expect(page.getByText(`Responsável: ${h.secondName}`)).toBeVisible()
+
+  await menu('Módulos').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('folha')
+  await page.getByRole('checkbox', { name: 'Folha' }).click()
+  await apply()
+  await expect(page).toHaveURL(/modulo=Folha/)
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await menu('Setor').click()
+  await page.getByRole('checkbox', { name: h.origin.sector.name }).click()
+  await page.getByRole('checkbox', { name: h.destination.sector.name }).click()
+  await apply()
+  await expect(page).toHaveURL(new RegExp(`setor=${h.destination.sector.id}`))
   await expect(page).not.toHaveURL(/responsavel|modulo/)
   await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Remover filtro Responsável' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Remover filtro Módulos' })).toHaveCount(0)
 
-  await choose(page, 'Setor', 'Todos os setores')
-  await expect(assignee).toBeDisabled()
-  await expect(module).toBeDisabled()
+  await page.getByRole('button', { name: 'Remover filtro Setor' }).click()
   await expect(page).not.toHaveURL(/setor=/)
+  await expect(page.getByRole('button', { name: 'Remover filtro Setor' })).toHaveCount(0)
+
+  await menu('Responsável').click()
+  await expect(page.getByText('Escolha um setor')).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await page.goto('/atendimentos?responsavel=1&modulo=folha')
-  await expect(assignee).toBeDisabled()
-  await expect(module).toBeDisabled()
-  await expect(module).toHaveValue('')
   await expect(page.getByRole('alert').filter({ hasText: 'Filtro inválido' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Remover filtro Responsável' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Remover filtro Módulos' })).toHaveCount(0)
+  await menu('Responsável').click()
+  await expect(page.getByText('Escolha um setor')).toBeVisible()
+  await page.keyboard.press('Escape')
   await h.firstApi.dispose()
   await h.secondApi.dispose()
 })
@@ -1161,15 +1380,15 @@ test('etapa transferida sem formulário aparece com Transferido e o destino, sem
   await expect(cells.nth(5)).toHaveText('—')
   await expect(cells.nth(6)).toHaveText('—')
 
-  await page.getByRole('combobox', { name: 'Assunto' }).fill('folha')
+  await page.getByRole('table').getByRole('button', { name: 'Assunto', exact: true }).click()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByText('Nenhum valor encontrado.')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(bodyRows(page).filter({ hasText: contact })).toHaveCount(0)
-  await page.getByRole('combobox', { name: 'Assunto' }).fill('')
+  await expect(page.getByRole('searchbox', { name: 'Buscar valor de Assunto' })).toHaveCount(0)
+  await page.getByRole('table').getByRole('button', { name: 'Módulos', exact: true }).click()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByText('Nenhum valor encontrado.')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(bodyRows(page).filter({ hasText: contact })).toHaveCount(1)
-  await page.getByRole('combobox', { name: 'Módulo' }).fill('folha')
-  await page.keyboard.press('Escape')
-  await expect(bodyRows(page).filter({ hasText: contact })).toHaveCount(0)
 })
 
 test('o mesclado aparece com a situação Mesclado, e o link abre o chamado original', async ({
@@ -1189,4 +1408,240 @@ test('o mesclado aparece com a situação Mesclado, e o link abre o chamado orig
   await expect(link).toBeVisible()
   await link.click()
   await expect(page).toHaveURL(new RegExp(`/chamados/${m.original.id}$`))
+})
+
+test('filtros de colunas se somam com a busca, com funil, etiquetas e Limpar filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedHistory(baseURL!)
+  await openList(page, h.origin.supervisor, userPassword)
+  const [rita] = h.people
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+  const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+
+  await column('Módulos').click()
+  await page.getByRole('checkbox', { name: 'Folha' }).click()
+  await expect(bodyRows(page)).toHaveCount(4)
+  await expect(page).not.toHaveURL(/modulo/)
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page).toHaveURL(/modulo=Folha/)
+  await expect(bodyRows(page)).toHaveCount(2)
+  await expect(column('Módulos')).toHaveAttribute('data-filtered', 'true')
+  await expect(column('Módulos')).toHaveClass(/bg-accent-soft/)
+  await expect(page.getByText('Módulos: Folha')).toBeVisible()
+
+  await column('Responsável').click()
+  await page.getByRole('checkbox', { name: h.firstName }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page).toHaveURL(/responsavel=\d+/)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(bodyRows(page).first()).toContainText(rita.name)
+  await expect(page.getByText(`Responsável: ${h.firstName}`)).toBeVisible()
+
+  await column('Assunto').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Assunto' }).fill('contracheque')
+  await page.getByRole('checkbox', { name: 'Contracheque' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page).toHaveURL(/assunto=Contracheque/)
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await search.fill('NAO EXISTE')
+  await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
+  await search.fill('')
+
+  await page.getByRole('button', { name: 'Remover filtro Assunto' }).click()
+  await expect(page).not.toHaveURL(/assunto=/)
+  await expect(page).toHaveURL(/modulo=Folha/)
+  await expect(page).toHaveURL(/responsavel=\d+/)
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/modulo|responsavel/)
+  await expect(bodyRows(page)).toHaveCount(4)
+  await expect(column('Módulos')).toHaveAttribute('data-filtered', 'false')
+  await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+  await h.firstApi.dispose()
+  await h.secondApi.dispose()
+})
+
+test('órgão inexistente no endereço aparece na etiqueta e pode ser removido', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedHistory(baseURL!)
+  await openList(page, h.origin.supervisor, userPassword)
+  await page.goto('/atendimentos?orgao=999999')
+  const tag = page.locator('[data-filter-tag="orgao"]')
+  await expect(tag).toContainText('Órgão: #999999')
+  await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(page).not.toHaveURL(/orgao=/)
+  await expect(tag).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(4)
+  await h.firstApi.dispose()
+  await h.secondApi.dispose()
+})
+
+test('etiquetas de Atendimentos mostram esqueleto enquanto o nome carrega', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedHistory(baseURL!)
+  const organization = h.organizations[0]
+  const organizationName = `Prefeitura de Itu ${h.id}`
+  const admins = await adminApi(baseURL!)
+  const users = await json<{ items: { id: number; email: string; name: string }[] }>(
+    await admins.get(`/api/users?q=${encodeURIComponent(h.origin.agent)}`),
+  )
+  await admins.dispose()
+  const assignee = users.items.find((item) => item.email === h.origin.agent)!
+  const holdRoute = async (pattern: string) => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let requested = () => {}
+    const waiting = new Promise<void>((resolve) => {
+      requested = resolve
+    })
+    await page.route(pattern, async (route) => {
+      requested()
+      await gate
+      await route.continue()
+    })
+    return { release, waiting }
+  }
+  await login(page, h.origin.supervisor, userPassword)
+  await expect(page).not.toHaveURL(/\/login$/)
+
+  const organizationRoute = `**/api/organizations/${organization.id}`
+  const organizationHold = await holdRoute(organizationRoute)
+  await page.goto(`/atendimentos?orgao=${organization.id}`)
+  await organizationHold.waiting
+  const organizationTag = page.locator('[data-filter-tag="orgao"]')
+  await expect(organizationTag).toBeVisible()
+  await expect(organizationTag).toContainText('Órgão:')
+  await expect(organizationTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(organizationTag).not.toContainText(`#${organization.id}`)
+  expect((await organizationTag.textContent())?.trim()).toBe('Órgão:')
+  await expect(page.getByRole('button', { name: 'Remover filtro Órgão' })).toBeVisible()
+  const loadingBox = await organizationTag.boundingBox()
+  organizationHold.release()
+  await expect(organizationTag).toContainText(`Órgão: ${organizationName}`)
+  await expect(organizationTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  const loadedBox = await organizationTag.boundingBox()
+  expect(Math.abs(loadedBox!.height - loadingBox!.height)).toBeLessThan(0.5)
+  await page.unroute(organizationRoute)
+
+  const filtersHold = await holdRoute('**/api/closed-tickets/filters**')
+  await page.goto(`/atendimentos?responsavel=${assignee.id}`)
+  await filtersHold.waiting
+  const assigneeTag = page.locator('[data-filter-tag="responsavel"]')
+  await expect(assigneeTag).toBeVisible()
+  await expect(assigneeTag).toContainText('Responsável:')
+  await expect(assigneeTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(assigneeTag).not.toContainText(`#${assignee.id}`)
+  expect((await assigneeTag.textContent())?.trim()).toBe('Responsável:')
+  await expect(page.getByRole('button', { name: 'Remover filtro Responsável' })).toBeVisible()
+  filtersHold.release()
+  await expect(assigneeTag).toContainText(`Responsável: ${assignee.name}`)
+  await expect(assigneeTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  await page.unroute('**/api/closed-tickets/filters**')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileHold = await holdRoute(organizationRoute)
+  await page.goto(`/atendimentos?orgao=${organization.id}`)
+  await mobileHold.waiting
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Filtros' })
+  const row = dialog.getByRole('button', { name: /Órgão/ })
+  await expect(row).toBeVisible()
+  await expect(row).toContainText('Órgão')
+  await expect(row.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(row).not.toContainText(`#${organization.id}`)
+  const mobileLoadingBox = await row.boundingBox()
+  mobileHold.release()
+  await expect(row).toContainText(organizationName)
+  await expect(row.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  const mobileLoadedBox = await row.boundingBox()
+  expect(Math.abs(mobileLoadedBox!.height - mobileLoadingBox!.height)).toBeLessThan(0.5)
+})
+
+test('remover pelo ✕ a etiqueta de Setor funciona durante o carregamento', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedHistory(baseURL!)
+  await login(page, admin.email, admin.password)
+  await expect(page).not.toHaveURL(/\/login$/)
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let requested = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    requested = resolve
+  })
+  await page.route('**/api/sectors', async (route) => {
+    requested()
+    await gate
+    await route.continue()
+  })
+  await page.goto(`/atendimentos?setor=${h.origin.sector.id}`)
+  await waiting
+  const tag = page.locator('[data-filter-tag="setor"]')
+  await expect(tag).toBeVisible()
+  await expect(tag).toContainText('Setor:')
+  await expect(tag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(tag).not.toContainText(`#${h.origin.sector.id}`)
+  expect((await tag.textContent())?.trim()).toBe('Setor:')
+  await page.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await expect(tag).toHaveCount(0)
+  await expect(page).not.toHaveURL(/setor=/)
+  release()
+})
+
+test('o menu da coluna abre pelo teclado, aplica com Enter e fecha com Esc', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedClosedTicket(baseURL!)
+  await openList(page, h.agent, userPassword)
+  const column = (name: string) =>
+    page.getByRole('table').getByRole('button', { name, exact: true })
+
+  const protocol = column('Protocolo')
+  await protocol.focus()
+  await page.keyboard.press('Enter')
+  const input = page.getByLabel('Contém')
+  await expect(input).toBeVisible()
+  await input.fill('nao-existe')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/protocolo=nao-existe/)
+  await expect(input).toHaveCount(0)
+  await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Protocolo' }).click()
+  await expect(bodyRows(page)).toHaveCount(1)
+
+  await protocol.focus()
+  await page.keyboard.press('Enter')
+  await input.fill('outro')
+  await page.keyboard.press('Escape')
+  await expect(input).toHaveCount(0)
+  await expect(page).not.toHaveURL(/protocolo=outro/)
+
+  const modules = column('Módulos')
+  await modules.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('searchbox', { name: 'Buscar valor de Módulos' })).toBeVisible()
+  const folha = page.getByRole('checkbox', { name: 'Folha' })
+  await folha.focus()
+  await page.keyboard.press('Space')
+  await expect(folha).toBeChecked()
+  await expect(page).not.toHaveURL(/modulo=/)
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/modulo=Folha/)
+  await expect(bodyRows(page)).toHaveCount(1)
 })

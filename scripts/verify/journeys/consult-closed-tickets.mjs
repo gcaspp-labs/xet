@@ -22,17 +22,12 @@ await journey('consult-closed-tickets', async (t) => {
         { customer: t.customer('Marcos Lima'), org: orgB },
       ]
       for (const person of people) {
-        await t.apiOk(
-          t.admin.post('/api/contacts', {
-            data: {
-              name: person.customer.name,
-              phone: person.customer.phone,
-              organizationId: orgId(person.org),
-              sectorIds: [origin.id],
-            },
-          }),
-          `cadastrar ${person.customer.name}`,
-        )
+        await t.seedContact({
+          name: person.customer.name,
+          phone: person.customer.phone,
+          organizationId: orgId(person.org),
+          sectorIds: [origin.id],
+        })
         await t.phone(origin.id).receive(person.customer, 'Bom dia')
       }
       const first = await t.apiAs(origin.agents[0])
@@ -83,10 +78,8 @@ await journey('consult-closed-tickets', async (t) => {
   )
   const { origin, destination, tickets } = data
   const rows = (page) => page.getByRole('table').locator('tbody').getByRole('row')
-  const choose = async (page, label, option) => {
-    await page.getByRole('combobox', { name: label }).click()
-    await page.getByRole('option', { name: option }).click()
-  }
+  const column = (page, name) => page.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = (page) => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
   const agentPage = await t.signIn(origin.agents[0], { viewport: { width: 1440, height: 900 } })
 
@@ -105,6 +98,7 @@ await journey('consult-closed-tickets', async (t) => {
       await expect(rows(agentPage).nth(3)).toContainText('Rita Souza')
       await expect(agentPage.getByText('Aberto Pereira')).toHaveCount(0)
       await expect(agentPage.getByRole('combobox', { name: 'Situação' })).toHaveCount(0)
+      await expect(agentPage.getByRole('combobox', { name: 'Canal' })).toHaveCount(0)
       await expect(
         agentPage.getByRole('button', { name: /Novo chamado|Nova conversa/ }),
       ).toHaveCount(0)
@@ -113,53 +107,74 @@ await journey('consult-closed-tickets', async (t) => {
   )
 
   await t.step(
-    'Busca e filtros: texto sem acento, responsável, módulo, assunto e período',
+    'Busca e filtros no cabeçalho: texto sem acento, responsável, módulo, assunto e período',
     async () => {
       const search = agentPage.getByRole('searchbox', { name: 'Buscar chamados' })
       await search.fill('LUCIA')
       await expect(rows(agentPage)).toHaveCount(1)
       await search.fill('')
-      await choose(agentPage, 'Responsável', origin.agents[1].name)
+
+      await column(agentPage, 'Responsável').click()
+      await agentPage.getByRole('checkbox', { name: origin.agents[1].name }).click()
+      await apply(agentPage)
       await expect(rows(agentPage)).toHaveCount(1)
       await expect(rows(agentPage).first()).toContainText('Paulo Dias')
-      await choose(agentPage, 'Responsável', 'Todos os responsáveis')
-      // Módulo é texto contido, com sugestões, sem acentos nem maiúsculas; basta um dos módulos do chamado.
-      const module = agentPage.getByRole('combobox', { name: 'Módulo' })
-      await module.fill('patrimonio')
-      await expect(agentPage.getByRole('option', { name: 'Patrimônio' })).toBeVisible()
-      await agentPage.keyboard.press('Escape')
-      // O transferido (Marcos) não tem módulos: só Paulo atendeu Patrimônio.
+      await expect(agentPage.getByText(`Responsável: ${origin.agents[1].name}`)).toBeVisible()
+      await agentPage.getByRole('button', { name: 'Remover filtro Responsável' }).click()
+      await expect(rows(agentPage)).toHaveCount(4)
+
+      await column(agentPage, 'Módulos').click()
+      await agentPage.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('patrimonio')
+      await expect(agentPage.getByRole('checkbox', { name: 'Patrimônio' })).toBeVisible()
+      await agentPage.getByRole('checkbox', { name: 'Patrimônio' }).click()
+      await apply(agentPage)
       await expect(rows(agentPage)).toHaveCount(1)
-      // Um texto que está no nome dos dois módulos traz os chamados de qualquer um, uma vez só.
-      await module.fill('o')
-      await agentPage.keyboard.press('Escape')
+      await expect(agentPage.getByText('Módulos: Patrimônio')).toBeVisible()
+      await t.shot(agentPage, 'filtro-modulo-e-etiqueta')
+
+      await column(agentPage, 'Módulos').click()
+      await agentPage.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('')
+      await agentPage.getByRole('checkbox', { name: 'Patrimônio' }).click()
+      await agentPage.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('Folha')
+      await agentPage.getByRole('checkbox', { name: 'Folha' }).click()
+      await apply(agentPage)
       await expect(rows(agentPage)).toHaveCount(2)
-      await module.fill('')
-      await agentPage.keyboard.press('Escape')
+      await column(agentPage, 'Módulos').click()
+      await agentPage.getByRole('button', { name: 'Limpar', exact: true }).click()
       await expect(rows(agentPage)).toHaveCount(4)
-      await agentPage.getByRole('combobox', { name: 'Assunto' }).fill('FERIAS')
-      await expect(agentPage.getByRole('option', { name: 'Férias do servidor' })).toBeVisible()
+
+      await column(agentPage, 'Assunto').click()
+      await agentPage.getByRole('searchbox', { name: 'Buscar valor de Assunto' }).fill('FERIAS')
+      await expect(agentPage.getByRole('checkbox', { name: 'Férias do servidor' })).toBeVisible()
       await t.shot(agentPage, 'assunto-com-sugestao')
-      await agentPage.getByRole('option', { name: 'Férias do servidor' }).click()
+      await agentPage.getByRole('checkbox', { name: 'Férias do servidor' }).click()
+      await apply(agentPage)
       await expect(rows(agentPage)).toHaveCount(1)
-      await agentPage.getByRole('combobox', { name: 'Assunto' }).fill('')
-      await agentPage.keyboard.press('Escape')
-      await agentPage.getByRole('button', { name: 'Hoje', exact: true }).click()
+      await agentPage.getByRole('button', { name: 'Remover filtro Assunto' }).click()
       await expect(rows(agentPage)).toHaveCount(4)
-      await agentPage.getByRole('button', { name: 'Datas' }).click()
-      await agentPage.getByLabel('Início').fill('2020-01-01')
-      await agentPage.getByLabel('Fim').fill('2020-01-31')
+
+      await column(agentPage, 'Data').click()
+      await agentPage.getByRole('radio', { name: 'Hoje', exact: true }).click()
+      await apply(agentPage)
+      await expect(rows(agentPage)).toHaveCount(4)
+      await column(agentPage, 'Data').click()
+      await agentPage.getByRole('radio', { name: 'Datas', exact: true }).click()
+      await agentPage.getByLabel('De', { exact: true }).fill('2020-01-01')
+      await agentPage.getByLabel('Até', { exact: true }).fill('2020-01-31')
+      await apply(agentPage)
       await expect(agentPage.getByText('Nenhum chamado encontrado.')).toBeVisible()
       await t.shot(agentPage, 'periodo-sem-resultado')
-      await agentPage.getByRole('button', { name: 'Todo o período' }).click()
+      await agentPage.getByRole('button', { name: 'Remover filtro Data' }).click()
       await expect(rows(agentPage)).toHaveCount(4)
     },
   )
 
   await t.step(
-    'Ordem e endereço: clicar em Contato ordena e guarda; recarregar mantém',
+    'Ordem e endereço: escolher Contato crescente ordena e guarda; recarregar mantém',
     async () => {
-      await agentPage.getByRole('table').getByRole('button', { name: 'Contato' }).click()
+      await column(agentPage, 'Contato').click()
+      await agentPage.getByRole('radio', { name: 'Crescente', exact: true }).click()
+      await agentPage.keyboard.press('Escape')
       await expect(agentPage).toHaveURL(/ordem=contato/)
       await expect(rows(agentPage).first()).toContainText('Lúcia Alves')
       await agentPage.getByRole('searchbox', { name: 'Buscar chamados' }).fill('prefeitura')
@@ -188,6 +203,25 @@ await journey('consult-closed-tickets', async (t) => {
     await expect(rows(agentPage)).toHaveCount(4)
   })
 
+  await t.step('No celular, o botão Filtros mostra a contagem e filtra pelo painel', async () => {
+    await agentPage.setViewportSize({ width: 390, height: 844 })
+    await expect(agentPage.getByRole('table')).toHaveCount(0)
+    await agentPage.getByRole('button', { name: /^Filtros/ }).click()
+    const panel = agentPage.getByRole('dialog', { name: 'Filtros' })
+    await expect(panel).toBeVisible()
+    await panel.getByRole('button', { name: 'Módulos', exact: true }).click()
+    await panel.getByRole('checkbox', { name: 'Folha' }).click()
+    await panel.getByRole('button', { name: 'Aplicar' }).click()
+    await expect(panel).toHaveCount(0)
+    await expect(agentPage.getByText('Módulos: Folha')).toBeVisible()
+    await expect(agentPage.getByRole('button', { name: 'Filtros, 1 ativo' })).toBeVisible()
+    await expect(agentPage.getByRole('list', { name: 'Atendimentos' }).locator('li')).toHaveCount(2)
+    await t.shot(agentPage, 'celular-painel-filtros')
+    await agentPage.getByRole('button', { name: 'Remover filtro Módulos' }).click()
+    await expect(agentPage.getByRole('list', { name: 'Atendimentos' }).locator('li')).toHaveCount(4)
+    await agentPage.setViewportSize({ width: 1440, height: 900 })
+  })
+
   const adminPage = await t.signIn(
     {
       key: 'admin',
@@ -197,29 +231,50 @@ await journey('consult-closed-tickets', async (t) => {
     { viewport: { width: 1440, height: 900 } },
   )
   await t.step(
-    'Administrador: coluna Setor, Responsável e Módulo travados até escolher o setor',
+    'Administrador: coluna Setor, Responsável e Módulos travados até escolher o setor',
     async () => {
       await adminPage.goto('/atendimentos')
-      await expect(adminPage.getByRole('combobox', { name: 'Responsável' })).toBeDisabled()
-      await expect(adminPage.getByRole('combobox', { name: 'Módulo' })).toBeDisabled()
       await expect(
         adminPage.getByRole('table').getByRole('columnheader', { name: 'Setor' }),
       ).toBeVisible()
-      await t.shot(adminPage, 'admin-travado')
-      await choose(adminPage, 'Setor', origin.name)
-      await expect(adminPage.getByRole('combobox', { name: 'Responsável' })).toBeEnabled()
-      await expect(rows(adminPage)).toHaveCount(4)
-      await choose(adminPage, 'Responsável', origin.agents[1].name)
-      await adminPage.getByRole('combobox', { name: 'Módulo' }).fill('folha')
+      await column(adminPage, 'Responsável').click()
+      await expect(adminPage.getByText('Escolha um setor')).toBeVisible()
       await adminPage.keyboard.press('Escape')
+      await expect(
+        adminPage.getByRole('searchbox', { name: 'Buscar valor de Responsável' }),
+      ).toHaveCount(0)
+      await column(adminPage, 'Módulos').click()
+      await expect(adminPage.getByText('Escolha um setor')).toBeVisible()
+      await t.shot(adminPage, 'admin-travado')
+      await adminPage.keyboard.press('Escape')
+      await expect(
+        adminPage.getByRole('searchbox', { name: 'Buscar valor de Módulos' }),
+      ).toHaveCount(0)
+
+      await column(adminPage, 'Setor').click()
+      await adminPage.getByRole('checkbox', { name: origin.name }).click()
+      await apply(adminPage)
+      await expect(adminPage).toHaveURL(new RegExp(`setor=${origin.id}`))
+      await expect(rows(adminPage)).toHaveCount(4)
+      await expect(adminPage.getByText(`Setor: ${origin.name}`)).toBeVisible()
+
+      await column(adminPage, 'Responsável').click()
+      await adminPage.getByRole('checkbox', { name: origin.agents[1].name }).click()
+      await apply(adminPage)
+      await column(adminPage, 'Módulos').click()
+      await adminPage.getByRole('searchbox', { name: 'Buscar valor de Módulos' }).fill('folha')
+      await adminPage.getByRole('checkbox', { name: 'Folha' }).click()
+      await apply(adminPage)
       await expect(rows(adminPage)).toHaveCount(1)
       await t.shot(adminPage, 'admin-filtrado')
-      await choose(adminPage, 'Setor', destination.name)
-      await expect(adminPage.getByRole('combobox', { name: 'Responsável' })).toHaveText(
-        /Todos os responsáveis/,
-      )
-      await expect(adminPage.getByRole('combobox', { name: 'Módulo' })).toHaveValue('')
+
+      await column(adminPage, 'Setor').click()
+      await adminPage.getByRole('checkbox', { name: origin.name }).click()
+      await adminPage.getByRole('checkbox', { name: destination.name }).click()
+      await apply(adminPage)
       await expect(adminPage).not.toHaveURL(/responsavel|modulo/)
+      await expect(adminPage.getByText('Nenhum chamado encontrado.')).toBeVisible()
+      await expect(adminPage.getByRole('button', { name: 'Remover filtro Setor' })).toBeVisible()
     },
   )
 
@@ -233,9 +288,15 @@ await journey('consult-closed-tickets', async (t) => {
       `select count(*)::int as n from tickets where sector_id = ${origin.id} and status <> 'closed'`,
     )
     t.observe('Chamados abertos do setor, fora da lista (banco)', JSON.stringify(open))
-    const response = await agentPage.request.get('/api/closed-tickets?status=queued')
+    const response = await agentPage.request.get('/api/closed-tickets?situation=cancelled')
     t.observe('Filtro de situação na API', `HTTP ${response.status()}`)
-    expect(response.status()).toBe(400)
+    expect(response.status()).toBe(200)
+    const situations = await response.json()
+    expect(situations.total).toBe(1)
+    expect(situations.items[0].protocol).toBe(tickets[2].protocol)
+    const unknown = await agentPage.request.get('/api/closed-tickets?status=queued')
+    t.observe('Filtro desconhecido na API', `HTTP ${unknown.status()}`)
+    expect(unknown.status()).toBe(400)
     const other = await agentPage.request.get(`/api/closed-tickets?sectorId=${destination.id}`)
     t.observe('Setor de outro, para atendente', `HTTP ${other.status()}`)
     expect(other.status()).toBe(403)

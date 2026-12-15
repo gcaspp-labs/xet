@@ -797,6 +797,12 @@ export async function chooseAction(page: Page, name: string) {
   await page.getByRole('menuitem', { name, exact: true }).click()
 }
 
+export async function openColumnFilter(page: Page, name: string) {
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('table').getByRole('button', { name, exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+}
+
 export async function openMenuAndWait(trigger: Locator) {
   await trigger.click()
   await expect(trigger.page().getByRole('menu')).toBeVisible()
@@ -821,6 +827,23 @@ export async function queuedTicketId(page: Page, phone: string, sectorId?: numbe
     }
   }
   throw new Error(`o chamado do telefone ${phone} não está na fila`)
+}
+
+export function modulesField(dialog: Locator) {
+  return dialog.getByRole('group', { name: 'Módulos' })
+}
+
+export function modulesTrigger(dialog: Locator) {
+  return dialog.locator('button[aria-label="Módulos"]')
+}
+
+export async function toggleModules(page: Page, dialog: Locator, names: string[]) {
+  await modulesTrigger(dialog).click()
+  for (const name of names) {
+    await page.getByRole('checkbox', { name, exact: true }).click()
+  }
+  await modulesTrigger(dialog).click()
+  await expect(page.getByRole('checkbox', { name: names[0], exact: true })).toHaveCount(0)
 }
 
 export async function openQueued(

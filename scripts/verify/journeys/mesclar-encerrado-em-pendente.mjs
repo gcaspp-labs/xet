@@ -22,17 +22,12 @@ await journey('mesclar-encerrado-em-pendente', async (t) => {
       const contact = t.customer('Marina Cliente')
       const orgId = Number(t.sql(`select id from organizations where name = '${org.name}'`)[0].id)
       // O encerramento exige o contato cadastrado num órgão; o cadastro é preparação, não o que se prova.
-      await t.apiOk(
-        t.admin.post('/api/contacts', {
-          data: {
-            name: contact.name,
-            phone: contact.phone,
-            organizationId: orgId,
-            sectorIds: [seeded.id],
-          },
-        }),
-        `cadastrar ${contact.name}`,
-      )
+      await t.seedContact({
+        name: contact.name,
+        phone: contact.phone,
+        organizationId: orgId,
+        sectorIds: [seeded.id],
+      })
       await t.phone(seeded.id).receive(contact, 'Preciso da segunda via do contracheque de março')
       return { sector: seeded, customer: contact, organization: org }
     },
@@ -88,7 +83,9 @@ await journey('mesclar-encerrado-em-pendente', async (t) => {
     const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
     await sheet.getByLabel('Assunto').fill(subject)
     await sheet.getByLabel('Resolução').fill(resolution)
-    await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+    await sheet.getByRole('button', { name: 'Módulos', exact: true }).click()
+    await page.getByRole('checkbox', { name: 'Folha', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Módulos', exact: true }).click()
     await sheet.getByLabel('Órgão').fill(organization.name)
     await page.getByRole('option', { name: organization.name }).click()
     await t.shot(page, 'b-formulario-de-encerramento')

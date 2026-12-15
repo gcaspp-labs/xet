@@ -92,7 +92,10 @@ async function sendText(page: Page, conversation: Locator, text: string) {
   const { clientRequestId } = (await sending).postDataJSON() as { clientRequestId: string }
   const bubble = sentIn(conversation).nth(position)
   await expect(bubble).toContainText(text)
-  await expect(bubble).toContainText('Enviada')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   return { bubble, externalId: `fake-msg-${clientRequestId}` }
 }
 
@@ -218,7 +221,10 @@ test('edição de anexo muda só a legenda e mantém o arquivo e o apelido', asy
   await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Balancete de outubro')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   const file = sentIn(conversation).filter({ hasText: 'balancete.pdf' })
-  await expect(file).toContainText('Enviada')
+  await expect(file.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   const [before] = await agentMessages(page, ticketId)
   expect(before.media).not.toBeNull()
 
@@ -426,7 +432,10 @@ test('indisponibilidade: mensagem do cliente, em envio e com falha não oferecem
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem em envio')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
   const sending = sentIn(conversation).nth(0)
-  await expect(sending).toContainText('Enviando')
+  await expect(sending.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   await openMenu(sending)
   await expect(page.getByRole('menuitem')).toHaveCount(0)
   await expect(page.getByRole('menu')).toContainText(
@@ -434,13 +443,19 @@ test('indisponibilidade: mensagem do cliente, em envio e com falha não oferecem
   )
   await page.keyboard.press('Escape')
   await phone(request, sector.id, 'release')
-  await expect(sending).toContainText('Enviada')
+  await expect(sending.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
 
   await phone(request, sector.id, 'drop')
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem que falha')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
   const failed = sentIn(conversation).nth(1)
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await openMenu(failed)
   await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toHaveCount(0)
   await expect(page.getByRole('menu')).toContainText(
@@ -714,6 +729,14 @@ test('teclado e foco: menu, edição e janela de exclusão funcionam sem o mouse
   await page.keyboard.press('Enter')
   const field = page.getByRole('textbox', { name: 'Editar mensagem' })
   await expect(field).toBeFocused()
+  expect(
+    await field.evaluate((element) => {
+      const input = element as HTMLTextAreaElement
+      return (
+        input.selectionStart === input.value.length && input.selectionEnd === input.value.length
+      )
+    }),
+  ).toBe(true)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('textbox', { name: 'Mensagem', exact: true })).toBeFocused()
 
@@ -884,7 +907,7 @@ const sentCard = (page: Page, name: string) =>
   page
     .getByRole('region', { name: 'Conversa', exact: true })
     .getByRole('listitem', { name: 'Mensagem enviada' })
-    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
+    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name}$`) }) })
 
 async function sendCard(page: Page, ticketId: number, contactId: number) {
   const response = await page.request.post(`/api/tickets/${ticketId}/messages/contact`, {
@@ -917,9 +940,12 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
   expect(sent.status).toBe('sent')
   await page.reload()
 
-  const card = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id},`) })
+  const card = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id}$`) })
   const bubble = sentIn(conversation).filter({ has: card })
-  await expect(bubble).toContainText('Enviada')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await openMenu(bubble)
   await expect(page.getByRole('menuitem')).toHaveText(['Responder', 'Excluir'])
   await expect(page.getByRole('menu')).toContainText('Contato não pode ser editado.')
@@ -951,7 +977,7 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
     }),
   )
   await page.goto(`/atendimentos/${ticketId}`)
-  const atendimentoCard = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id},`) })
+  const atendimentoCard = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id}$`) })
   await expect(atendimentoCard).toBeVisible()
   const closed = page
     .getByRole('listitem', { name: 'Mensagem enviada' })
@@ -962,7 +988,7 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
   await expect(changes).toContainText('Para todos (também no WhatsApp)')
   await expect(changes.getByTestId('message-preserved-contact')).toContainText(`Carla ${id}`)
   await expect(
-    changes.getByRole('group', { name: new RegExp(`^Contato: Carla ${id},`) }),
+    changes.getByRole('group', { name: new RegExp(`^Contato: Carla ${id}$`) }),
   ).toBeVisible()
   await expect(
     changes.getByRole('button', { name: /Editar|Excluir|Reenviar|Restaurar/ }),
@@ -1026,7 +1052,7 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
   await page.goto(`/atendimentos/${ticketId}`)
   const received = page
     .getByRole('listitem', { name: 'Mensagem recebida' })
-    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: Diego ${id},`) }) })
+    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: Diego ${id}$`) }) })
   await expect(received).toContainText('Excluída')
   await received.getByRole('button', { name: 'Ver exclusão' }).click()
   const changes = page.getByRole('dialog', { name: 'Mensagem excluída' })
@@ -1034,9 +1060,9 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
   const preserved = changes.getByTestId('message-preserved-contact')
   await expect(preserved).toContainText(`Diego ${id}`)
   await expect(
-    preserved.getByRole('group', { name: new RegExp(`^Contato: Diego ${id},`) }),
+    preserved.getByRole('group', { name: new RegExp(`^Contato: Diego ${id}$`) }),
   ).toBeVisible()
-  await expect(preserved.getByRole('button', { name: /^Copiar telefone / })).toBeVisible()
+  await expect(preserved.getByRole('button', { name: 'Copiar número' })).toBeVisible()
 })
 
 test('cartão de contato com falha só aceita excluir para mim', async ({
@@ -1055,7 +1081,10 @@ test('cartão de contato com falha só aceita excluir para mim', async ({
   expect(sent.status).toBe('failed')
   await page.reload()
   const bubble = sentCard(page, `Bruno ${id}`)
-  await expect(bubble).toContainText('Falhou')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await openMenu(bubble)
   await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toHaveCount(0)
   await expect(page.getByRole('menu')).toContainText(

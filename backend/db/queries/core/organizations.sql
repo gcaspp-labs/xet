@@ -26,7 +26,12 @@ where not exists (
                    or immutable_unaccent(m.name) ilike immutable_unaccent(w.name_pattern)
                    or coalesce(o.cnpj like (@cnpj_patterns::text[])[w.position], false))
       )
-  and (@municipality_id::bigint = 0 or o.municipality_id = @municipality_id)
+  and (sqlc.narg(name_filter)::text is null
+       or strpos(lower(immutable_unaccent(o.name)), lower(unaccent(sqlc.narg(name_filter)::text))) > 0)
+  and (sqlc.narg(cnpj_filter)::text is null
+       or (o.cnpj is not null and strpos(lower(o.cnpj), lower(unaccent(sqlc.narg(cnpj_filter)::text))) > 0))
+  and (coalesce(cardinality(sqlc.narg(municipality_ids)::bigint[]), 0) = 0
+       or o.municipality_id = any(sqlc.narg(municipality_ids)::bigint[]))
 order by
   case when @sort_column::text = 'municipality' and not @descending::bool
        then lower(immutable_unaccent(m.name)) end asc,
@@ -55,7 +60,12 @@ where not exists (
                    or immutable_unaccent(m.name) ilike immutable_unaccent(w.name_pattern)
                    or coalesce(o.cnpj like (@cnpj_patterns::text[])[w.position], false))
       )
-  and (@municipality_id::bigint = 0 or o.municipality_id = @municipality_id);
+  and (sqlc.narg(name_filter)::text is null
+       or strpos(lower(immutable_unaccent(o.name)), lower(unaccent(sqlc.narg(name_filter)::text))) > 0)
+  and (sqlc.narg(cnpj_filter)::text is null
+       or (o.cnpj is not null and strpos(lower(o.cnpj), lower(unaccent(sqlc.narg(cnpj_filter)::text))) > 0))
+  and (coalesce(cardinality(sqlc.narg(municipality_ids)::bigint[]), 0) = 0
+       or o.municipality_id = any(sqlc.narg(municipality_ids)::bigint[]));
 
 -- name: GetOrganization :one
 select sqlc.embed(o), m.name as municipality_name

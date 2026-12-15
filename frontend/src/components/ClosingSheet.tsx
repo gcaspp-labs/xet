@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { FormProvider, useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -12,10 +12,15 @@ import { FormDialog } from '@/components/FormDialog'
 import { LastMessageWarning } from '@/components/LastMessageWarning'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { FieldDescription } from '@/components/ui/field'
 import { useClosingQuestions } from '@/hooks/use-closing-questions'
 import { checkPeriod, closingShape, localInput } from '@/lib/closing'
-import { type TicketDetail, ticketKey, useCloseTicket, useClosingForm } from '@/lib/conversation'
+import {
+  type ClosingForm,
+  type TicketDetail,
+  ticketKey,
+  useCloseTicket,
+  useClosingForm,
+} from '@/lib/conversation'
 import { formatPhone } from '@/lib/format'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
@@ -35,9 +40,38 @@ export function ClosingSheet({
   onOpenChange: (open: boolean) => void
   successTo?: string
 }) {
+  const { data: form } = useClosingForm(ticket.id, open)
+  if (!form) {
+    return null
+  }
+  return (
+    <ClosingFormSheet
+      key={ticket.id}
+      ticket={ticket}
+      form={form}
+      open={open}
+      onOpenChange={onOpenChange}
+      successTo={successTo}
+    />
+  )
+}
+
+function ClosingFormSheet({
+  ticket,
+  form,
+  open,
+  onOpenChange,
+  successTo,
+}: {
+  ticket: TicketDetail
+  form: ClosingForm
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  successTo: string
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { data: form, refetch: refetchForm } = useClosingForm(ticket.id, open)
+  const { refetch: refetchForm } = useClosingForm(ticket.id, open)
   const close = useCloseTicket(ticket.id, ticket.sector.id)
   const [registering, setRegistering] = useState(false)
   const [suggested] = useState(() => ({
@@ -50,29 +84,12 @@ export function ClosingSheet({
     defaultValues: {
       subject: '',
       resolution: '',
-      moduleIds: [],
-      organization: null,
+      moduleIds: form.contactModuleIds,
+      organization: form.organization ? { ...form.organization, cnpj: null } : null,
       ...suggested,
     },
   })
   const { handleSubmit, getValues, setValue, setError } = methods
-
-  useEffect(() => {
-    if (form?.organization && getValues('organization') === null) {
-      setValue('organization', { ...form.organization, cnpj: null })
-    }
-  }, [form?.organization, getValues, setValue])
-
-  const contactModules = useRef('')
-  useEffect(() => {
-    const ids = form?.contactModuleIds ?? []
-    if (ids.join() !== contactModules.current) {
-      contactModules.current = ids.join()
-      if (getValues('moduleIds').length === 0) {
-        setValue('moduleIds', ids)
-      }
-    }
-  }, [form?.contactModuleIds, getValues, setValue])
 
   const saveForm = (
     values: Values,
@@ -135,8 +152,8 @@ export function ClosingSheet({
   }
 
   const questions = useClosingQuestions<Values>({
-    subjects: form?.subjects ?? [],
-    modules: form?.modules ?? [],
+    subjects: form.subjects,
+    modules: form.modules,
     save: saveForm,
   })
 
@@ -156,11 +173,25 @@ export function ClosingSheet({
       <dd>{value}</dd>
     </div>
   )
+  const contactRow = (
+    <div>
+      <dt className="label text-ink-soft">Contato</dt>
+      <dd>
+        <span className="block">{ticket.contact.name}</span>
+        {ticket.contact.phone && (
+          <span className="caption mono-num block text-ink-soft">
+            {formatPhone(ticket.contact.phone)}
+          </span>
+        )}
+      </dd>
+    </div>
+  )
 
   return (
     <>
       <FormDialog
         locked
+        className="w-[min(720px,92vw)]"
         open={open}
         onOpenChange={onOpenChange}
         title="Encerrar chamado"
@@ -188,37 +219,42 @@ export function ClosingSheet({
             </AlertDescription>
           </Alert>
         )}
-        <dl className="grid grid-cols-2 gap-3">
-          {row(
-            'Contato',
-            ticket.contact.phone
-              ? `${ticket.contact.name} · ${formatPhone(ticket.contact.phone)}`
-              : ticket.contact.name,
-          )}
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {contactRow}
           {row('Setor', ticket.sector.name)}
           {row('Atendente', ticket.assignee?.name ?? '')}
         </dl>
         <FormProvider {...methods}>
           <ClosingFields
             idPrefix="closing"
-            modules={form?.modules ?? []}
-            subjects={form?.subjects ?? []}
+            modules={form.modules}
+            subjects={form.subjects}
             emptyModules={
-              form
+              form.modules.length === 0
                 ? 'O setor não tem módulos ativos. Peça a um supervisor para cadastrá-los.'
                 : undefined
             }
           />
         </FormProvider>
-        <FieldDescription>
-          Alterações de horário ficam registradas no histórico de auditoria.
-        </FieldDescription>
       </FormDialog>
       {registering && (
         <RegisterContactSheet
           contactId={ticket.contact.id}
           onOpenChange={setRegistering}
-          onSaved={() => queryClient.invalidateQueries({ queryKey: ticketKey(ticket.id) })}
+          onSaved={() => {
+            void queryClient.invalidateQueries({ queryKey: ticketKey(ticket.id) })
+            void refetchForm().then(({ data: refreshed }) => {
+              if (!refreshed) {
+                return
+              }
+              if (getValues('organization') == null && refreshed.organization) {
+                setValue('organization', { ...refreshed.organization, cnpj: null })
+              }
+              if (getValues('moduleIds').length === 0 && refreshed.contactModuleIds.length > 0) {
+                setValue('moduleIds', refreshed.contactModuleIds)
+              }
+            })
+          }}
         />
       )}
     </>

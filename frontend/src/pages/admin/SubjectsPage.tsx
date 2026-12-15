@@ -1,13 +1,19 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Tags } from 'lucide-react'
-import { type FormEvent, Fragment, useDeferredValue, useEffect, useState } from 'react'
+import { type FormEvent, Fragment, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
 import { Pagination } from '@/components/Pagination'
-import { SearchBox } from '@/components/SearchBox'
-import { SortableTableHead } from '@/components/SortableTableHead'
+import { SubjectFilterFields } from '@/components/SubjectFilterFields'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -30,11 +36,23 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import { useIsMobile } from '@/hooks/use-mobile'
 import {
+  cloneSubjectFilterValues,
   defaultSubjectColumn,
+  emptySubjectFilterValues,
+  isSubjectFilterActive,
+  type Module,
+  moduleLabel,
   type Solution,
   type Subject,
+  type SubjectColumnKey,
+  subjectColumnLabels,
   subjectColumns,
+  type SubjectFilterLookups,
+  type SubjectFilterValues,
+  subjectFilterTagText,
+  sortableSubjectColumns,
   useDeleteSolution,
   useDeleteSubject,
   useModules,
@@ -42,10 +60,13 @@ import {
   useSaveSubject,
   useSectors,
   useSubjects,
+  useSubjectsFilter,
 } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
 import { usePagedList, useQueryState } from '@/lib/paging'
+
+const emptyModules: Module[] = []
 
 const schema = z.object({
   moduleId: z.string().min(1, 'Escolha o módulo.'),
@@ -66,7 +87,7 @@ function SubjectSheet({
   onOpenChange: (open: boolean) => void
 }) {
   const save = useSaveSubject(sectorId)
-  const { data: modules = [], refetch: refetchModules } = useModules(sectorId)
+  const { data: modules = emptyModules, refetch: refetchModules } = useModules(sectorId)
   const availableModules = modules.filter(
     (module) => module.active || module.id === subject?.moduleId,
   )
@@ -132,8 +153,7 @@ function SubjectSheet({
               <SelectContent>
                 {availableModules.map((module) => (
                   <SelectItem key={module.id} value={String(module.id)}>
-                    {module.name}
-                    {!module.active && ' (desativado)'}
+                    {moduleLabel(module)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -345,35 +365,64 @@ function DeleteSolutionSheet({
 export default function SubjectsPage() {
   const { data: user } = useCurrentUser()
   const { data: sectors = [] } = useSectors()
-  const { params, update } = useQueryState()
+  const { update } = useQueryState()
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
   const sector = sectors.find((s) => s.id === sectorId)
-  const query = params.get('busca') ?? ''
-  const moduleFilter = params.get('modulo') ?? 'all'
-  const deferredQuery = useDeferredValue(query)
-  const list = usePagedList(subjectColumns, defaultSubjectColumn)
-  const { data, isPending, isPlaceholderData } = useSubjects(
+  const filter = useSubjectsFilter()
+  const deferredQuery = useDeferredValue(filter.query)
+  const list = usePagedList(subjectColumns, defaultSubjectColumn, 'asc', { pageSize: true })
+  const { data, isPending } = useSubjects(
     sectorId,
-    { query: deferredQuery, module: moduleFilter },
+    { query: deferredQuery, name: filter.values.name, modules: filter.values.modules },
     list.request,
   )
-  const { data: modules = [] } = useModules(sectorId)
+  const { data: modules = emptyModules, isPending: modulesPending } = useModules(sectorId)
   const subjects = data?.items ?? []
-  const filtered = deferredQuery.trim() !== '' || moduleFilter !== 'all'
-  const served = data && !isPlaceholderData ? data.page : undefined
-  const { correctPage } = list
-  useEffect(() => {
-    if (served !== undefined) {
-      correctPage(served)
-    }
-  }, [served, correctPage])
+  const isMobile = useIsMobile()
+  const [panelOpen, setPanelOpen] = useState(false)
+  const columns = sortableSubjectColumns
+  const subjectLookups = useMemo<SubjectFilterLookups>(
+    () => ({ modules, ready: !modulesPending }),
+    [modules, modulesPending],
+  )
+  const subjectLookupsHook = useCallback(() => subjectLookups, [subjectLookups])
+  const hasAnyFilter =
+    columns.some((column) => isSubjectFilterActive(column, filter.values)) ||
+    filter.query.trim() !== ''
+  const renderFilterFields = (
+    column: SubjectColumnKey,
+    values: SubjectFilterValues,
+    onChange: (values: SubjectFilterValues) => void,
+  ) => (
+    <SubjectFilterFields
+      sectorId={sectorId ?? 0}
+      column={column}
+      values={values}
+      onChange={onChange}
+    />
+  )
+  const filterConfig: ColumnFilterConfig<
+    SubjectColumnKey,
+    SubjectFilterValues,
+    SubjectFilterLookups
+  > = {
+    columns,
+    sortableColumns: columns,
+    labels: subjectColumnLabels,
+    isActive: isSubjectFilterActive,
+    tagText: subjectFilterTagText,
+    empty: emptySubjectFilterValues,
+    clone: cloneSubjectFilterValues,
+    defaultSort: { column: defaultSubjectColumn, direction: 'asc' },
+    renderFields: renderFilterFields,
+  }
   const moduleName = (id: number | null) => {
     if (id === null) {
       return 'Sem módulo'
     }
     const module = modules.find((item) => item.id === id)
-    return module ? `${module.name}${module.active ? '' : ' (desativado)'}` : ''
+    return module ? moduleLabel(module) : ''
   }
   const [editing, setEditing] = useState<Subject | null>(null)
   const [open, setOpen] = useState(false)
@@ -438,7 +487,7 @@ export default function SubjectsPage() {
               onValueChange={(value) => {
                 if (value) {
                   setChosen(Number(value))
-                  update({ pagina: null, busca: null, modulo: null })
+                  update({ pagina: null, busca: null, modulo: null, assunto: null })
                 }
               }}
             >
@@ -456,139 +505,137 @@ export default function SubjectsPage() {
           </Field>
         )}
         {sectorId !== undefined && (
-          <div className="flex flex-wrap items-end gap-3">
-            <SearchBox
-              value={query}
-              onChange={(value) => update({ busca: value || null, pagina: null }, true)}
-              label="Buscar assuntos"
-              placeholder="Assunto ou solução"
-            />
-            <Field className="max-w-[260px]">
-              <FieldLabel htmlFor="subjects-module-filter">Filtrar por módulo</FieldLabel>
-              <Select
-                value={moduleFilter}
-                onValueChange={(value) =>
-                  update({ modulo: value === 'all' ? null : value, pagina: null })
-                }
-                items={[
-                  { value: 'all', label: 'Todos os módulos' },
-                  ...modules.map((module) => ({ value: String(module.id), label: module.name })),
-                  { value: 'none', label: 'Sem módulo' },
-                ]}
-              >
-                <SelectTrigger id="subjects-module-filter">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todos os módulos</SelectItem>
-                  {modules.map((module) => (
-                    <SelectItem key={module.id} value={String(module.id)}>
-                      {module.name}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value="none">Sem módulo</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
+          <ColumnFilterToolbar
+            controls={{ config: filterConfig, useLookups: subjectLookupsHook }}
+            values={filter.values}
+            query={filter.query}
+            onQueryChange={filter.setQuery}
+            searchLabel="Buscar assuntos"
+            searchPlaceholder="Assunto ou solução"
+            isMobile={isMobile}
+            onOpenPanel={() => setPanelOpen(true)}
+            onClearFilter={filter.clearFilter}
+            onClearAll={filter.clearAll}
+          />
         )}
         <Card className="gap-0 py-0">
-          {subjects.length > 0 ? (
+          {subjects.length > 0 || (hasAnyFilter && !isPending) ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <SortableTableHead label="Assunto" column="assunto" list={list} />
-                  <SortableTableHead
-                    label="Módulo"
-                    column="modulo"
-                    list={list}
-                    className="hidden sm:table-cell"
-                  />
+                  {columns.map((column) => {
+                    const active = isSubjectFilterActive(column, filter.values)
+                    return (
+                      <ColumnFilterMenu
+                        key={column}
+                        label={subjectColumnLabels[column]}
+                        columnKey={column}
+                        active={active}
+                        sorted={list.column === column}
+                        direction={list.direction}
+                        canClear={active}
+                        className={column === 'modulo' ? 'hidden sm:table-cell' : undefined}
+                        initialDraft={() => cloneSubjectFilterValues(filter.values)}
+                        onApply={(draft) => filter.applyColumn(column, draft)}
+                        onClear={() => filter.clearFilter(column)}
+                        onSort={(direction) => list.setOrder(column, direction)}
+                        renderContent={(draft, setDraft) =>
+                          renderFilterFields(column, draft, setDraft)
+                        }
+                      />
+                    )
+                  })}
                   <TableHead className="w-0">
                     <span className="sr-only">Ações</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {subjects.map((subject) => (
-                  <Fragment key={subject.id}>
-                    <TableRow data-subject={subject.name}>
-                      <TableCell className="w-full max-w-0 whitespace-normal">
-                        <div className="body-strong [overflow-wrap:anywhere]">{subject.name}</div>
-                        <div className="caption text-ink-soft sm:hidden">
-                          {moduleName(subject.moduleId)}
-                        </div>
-                        <div className="caption text-ink-soft">
-                          {solutionCount(subject.solutionCount)}
-                        </div>
-                      </TableCell>
-                      <TableCell className="hidden sm:table-cell">
-                        {moduleName(subject.moduleId)}
-                      </TableCell>
-                      <TableCell className="whitespace-normal sm:whitespace-nowrap">
-                        <div className="flex flex-wrap justify-end gap-1 sm:flex-nowrap">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Nova solução para ${subject.name}`}
-                            onClick={() => openSolution(subject, null)}
-                          >
-                            Nova solução
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Editar ${subject.name}`}
-                            onClick={() => openSheet(subject)}
-                          >
-                            Editar
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Excluir ${subject.name}`}
-                            onClick={() => openDelete(subject)}
-                          >
-                            Excluir
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                    {subject.solutions.map((solution) => (
-                      <TableRow key={`solution-${solution.id}`} data-solution-of={subject.name}>
+                {subjects.length > 0 ? (
+                  subjects.map((subject) => (
+                    <Fragment key={subject.id}>
+                      <TableRow data-subject={subject.name}>
                         <TableCell className="w-full max-w-0 whitespace-normal">
-                          <p
-                            className="line-clamp-3 border-l-2 border-line pl-3 text-ink-soft [overflow-wrap:anywhere]"
-                            title={solution.body}
-                          >
-                            {solution.body}
-                          </p>
+                          <div className="body-strong [overflow-wrap:anywhere]">{subject.name}</div>
+                          <div className="caption text-ink-soft sm:hidden">
+                            {moduleName(subject.moduleId)}
+                          </div>
+                          <div className="caption text-ink-soft">
+                            {solutionCount(subject.solutionCount)}
+                          </div>
                         </TableCell>
-                        <TableCell className="hidden sm:table-cell" />
+                        <TableCell className="hidden sm:table-cell">
+                          {moduleName(subject.moduleId)}
+                        </TableCell>
                         <TableCell className="whitespace-normal sm:whitespace-nowrap">
                           <div className="flex flex-wrap justify-end gap-1 sm:flex-nowrap">
                             <Button
                               variant="ghost"
                               size="sm"
-                              aria-label={`Editar solução: ${preview(solution.body)}`}
-                              onClick={() => openSolution(subject, solution)}
+                              aria-label={`Nova solução para ${subject.name}`}
+                              onClick={() => openSolution(subject, null)}
+                            >
+                              Nova solução
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Editar ${subject.name}`}
+                              onClick={() => openSheet(subject)}
                             >
                               Editar
                             </Button>
                             <Button
                               variant="ghost"
                               size="sm"
-                              aria-label={`Excluir solução: ${preview(solution.body)}`}
-                              onClick={() => openSolutionDelete(subject, solution)}
+                              aria-label={`Excluir ${subject.name}`}
+                              onClick={() => openDelete(subject)}
                             >
                               Excluir
                             </Button>
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))}
-                  </Fragment>
-                ))}
+                      {subject.solutions.map((solution) => (
+                        <TableRow key={`solution-${solution.id}`} data-solution-of={subject.name}>
+                          <TableCell className="w-full max-w-0 whitespace-normal">
+                            <p
+                              className="line-clamp-3 border-l-2 border-line pl-3 text-ink-soft [overflow-wrap:anywhere]"
+                              title={solution.body}
+                            >
+                              {solution.body}
+                            </p>
+                          </TableCell>
+                          <TableCell className="hidden sm:table-cell" />
+                          <TableCell className="whitespace-normal sm:whitespace-nowrap">
+                            <div className="flex flex-wrap justify-end gap-1 sm:flex-nowrap">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Editar solução: ${preview(solution.body)}`}
+                                onClick={() => openSolution(subject, solution)}
+                              >
+                                Editar
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Excluir solução: ${preview(solution.body)}`}
+                                onClick={() => openSolutionDelete(subject, solution)}
+                              >
+                                Excluir
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </Fragment>
+                  ))
+                ) : (
+                  <TableEmptyRow colSpan={columns.length + 1}>
+                    Nenhum assunto encontrado.
+                  </TableEmptyRow>
+                )}
               </TableBody>
             </Table>
           ) : (
@@ -600,9 +647,7 @@ export default function SubjectsPage() {
                 <EmptyDescription>
                   {sectorId === undefined
                     ? 'Cadastre um setor para gerenciar assuntos.'
-                    : filtered
-                      ? 'Nenhum assunto encontrado.'
-                      : 'Nenhum assunto cadastrado.'}
+                    : 'Nenhum assunto cadastrado.'}
                 </EmptyDescription>
               </Empty>
             )
@@ -610,14 +655,24 @@ export default function SubjectsPage() {
           {data && (
             <Pagination
               page={data.page}
-              pageSize={data.pageSize}
+              pageSize={list.pageSize ?? data.pageSize}
               total={data.total}
               noun={['assunto', 'assuntos']}
               onPage={list.setPage}
+              onPageSize={(size) => list.setPageSize(size)}
             />
           )}
         </Card>
       </PageContent>
+      {panelOpen && (
+        <MobileColumnFilterPanel
+          controls={{ config: filterConfig, useLookups: subjectLookupsHook }}
+          values={filter.values}
+          list={list}
+          onApply={filter.applyValues}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
       {sectorId !== undefined && (
         <SubjectSheet
           key={sheetKey}

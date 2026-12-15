@@ -24,17 +24,20 @@ import { openTicketOf, useStartConversation } from '@/lib/tickets'
 const existingNotice = 'O contato já tem um chamado aberto no setor.'
 const noPhoneNotice =
   'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.'
+const defaultTicketPath = (ticketId: number) => `/chamados/${ticketId}`
 
 export function NewConversationSheet({
   sectorId: fixedSectorId,
   initialContact,
   open,
   onOpenChange,
+  ticketPath = defaultTicketPath,
 }: {
   sectorId?: number
   initialContact?: Contact | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  ticketPath?: (ticketId: number) => string
 }) {
   const navigate = useNavigate()
   const { data: sectors = [] } = useSectors()
@@ -55,9 +58,9 @@ export function NewConversationSheet({
   const goTo = useCallback(
     (ticketId: number) => {
       onOpenChange(false)
-      void navigate(`/chamados/${ticketId}`)
+      void navigate(ticketPath(ticketId))
     },
-    [navigate, onOpenChange],
+    [navigate, onOpenChange, ticketPath],
   )
 
   useEffect(() => {
@@ -132,6 +135,7 @@ export function NewConversationSheet({
     return (
       <FormDialog
         locked
+        className="w-[min(880px,92vw)]"
         open={open}
         onOpenChange={onOpenChange}
         title="Novo chamado"
@@ -156,6 +160,7 @@ export function NewConversationSheet({
     <>
       <FormDialog
         locked
+        className="w-[min(880px,92vw)]"
         open={open}
         onOpenChange={onOpenChange}
         title="Novo chamado"
@@ -201,7 +206,7 @@ export function NewConversationSheet({
           <>
             <Field>
               <FieldLabel>Contato</FieldLabel>
-              <div className="flex items-center gap-2">
+              <div className="flex items-start gap-2.5 rounded-(--radius-7) border border-line bg-card px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <ContactSummary contact={contact} />
                 </div>

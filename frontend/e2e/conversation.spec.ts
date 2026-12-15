@@ -120,7 +120,10 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Segue o balancete em anexo.' })
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
   await expect(sent.locator('strong')).toHaveText(/agent \d+:/)
   await expect(sent.locator('p.whitespace-pre-wrap')).toHaveText(
@@ -139,7 +142,7 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
     status: 'read',
     externalMessageIds: [`fake-msg-${clientRequestId}`],
   })
-  await expect(sent).toContainText('Lida')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute('aria-label', 'Lida')
 
   await page.getByLabel('Arquivo para enviar').setInputFiles({
     name: 'balancete.pdf',
@@ -151,7 +154,10 @@ test('responsável conversa com o cliente pelo painel e outro atendente é bloqu
   const file = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'balancete.pdf' })
-  await expect(file).toContainText('Enviada')
+  await expect(file.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(file.getByText(agentName, { exact: true })).toHaveCount(0)
   await expect(file.locator('strong')).toHaveText(/agent \d+:/)
   await expect(file.locator('p.whitespace-pre-wrap')).toHaveText(/agent \d+:\nBalancete de outubro/)
@@ -268,7 +274,10 @@ test('mensagem que falhou é reenviada pelo responsável', async ({ page, reques
   const message = page
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Bom dia' })
-  await expect(message).toContainText('Falhou')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   const retry = message.getByRole('button', { name: 'Reenviar' })
   await expect(retry).toHaveAccessibleName('Reenviar. Número do setor desconectado.')
   await retry.hover()
@@ -276,8 +285,14 @@ test('mensagem que falhou é reenviada pelo responsável', async ({ page, reques
 
   await connectSector(baseURL!, sector.id)
   await message.getByRole('button', { name: 'Reenviar' }).click()
-  await expect(message).toContainText('Enviada')
-  await expect(message).not.toContainText('Falhou')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
+  await expect(message.locator('[data-slot="message-status"]')).not.toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(page.getByRole('listitem', { name: 'Mensagem enviada' })).toHaveCount(1)
 })
 
@@ -327,12 +342,19 @@ test('três Enteres seguidos mostram três balões Enviando, na ordem e com iden
     conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: text }),
   )
   for (const message of sent) {
-    await expect(message).toContainText('Enviando')
+    await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      'Enviando',
+    )
     await expect(message).toBeVisible()
   }
 
   for (const message of sent) {
-    await expect(message).toContainText('Enviada', { timeout: 15000 })
+    await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      'Enviada',
+      { timeout: 15000 },
+    )
   }
   await expect.poll(() => requests.length).toBe(3)
   expect(requests.map((request) => request.body)).toEqual([
@@ -386,7 +408,10 @@ test('o balão em envio já tem o apelido e continua o mesmo nó, sem mudar de t
   await expect(box).toHaveClass(/border-primary/)
   await expect(box).toHaveClass(/bg-primary/)
   await expect(box).toHaveClass(/text-primary-foreground/)
-  await expect(bubble).toContainText('· Enviando')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   await expect(bubble.locator('[data-slot="message-status"]')).toHaveClass(
     /text-primary-foreground/,
   )
@@ -408,7 +433,10 @@ test('o balão em envio já tem o apelido e continua o mesmo nó, sem mudar de t
   expect(await bubble.locator('[data-slot="message-status"]').getAttribute('class')).toBe(
     sendingStatusClass,
   )
-  await expect(bubble).toContainText('Enviada')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(bubble.locator('strong').first()).toHaveText(`${agentDisplayName(agent)}:`)
   const after = await box.boundingBox()
   expect(after?.width).toBe(before?.width)
@@ -462,7 +490,10 @@ test('o motivo do Reenviar aparece no tooltip ao passar o mouse, no foco de tecl
   const bubble = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Falha com dica' })
-  await expect(bubble).toContainText('Falhou')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   const failedBox = bubble.locator('[data-slot="message-bubble"]')
   await expect(failedBox).toHaveAttribute('data-state', 'failed')
   await expect(failedBox).toHaveClass(/border-danger/)
@@ -494,7 +525,10 @@ test('o motivo do Reenviar aparece no tooltip ao passar o mouse, no foco de tecl
   const touchBubble = touchConversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Falha no toque' })
-  await expect(touchBubble).toContainText('Falhou')
+  await expect(touchBubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await touchBubble.getByRole('button', { name: 'Reenviar' }).tap()
   await expect(touchPage.getByText(reason)).toBeVisible()
   await touchContext.close()
@@ -525,10 +559,13 @@ test('quem só pode ler vê o motivo da falha no ícone, sem a ação de reenvia
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Falha para quem só lê')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   await expect(
-    page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
-      hasText: 'Falha para quem só lê',
-    }),
-  ).toContainText('Falhou')
+    page
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({
+        hasText: 'Falha para quem só lê',
+      })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Falhou')
   const ticketUrl = page.url()
 
   const readerContext = await browser.newContext()
@@ -539,7 +576,10 @@ test('quem só pode ler vê o motivo da falha no ícone, sem a ação de reenvia
   const bubble = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Falha para quem só lê' })
-  await expect(bubble).toContainText('Falhou')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou. Número do setor desconectado.',
+  )
   const failedBox = bubble.locator('[data-slot="message-bubble"]')
   await expect(failedBox).toHaveAttribute('data-state', 'failed')
   await expect(failedBox).toHaveClass(/border-danger/)
@@ -607,19 +647,29 @@ test('envio que falha fica no balão, volta ao recarregar e reenvia o mesmo iden
   const message = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Texto que não saiu' })
-  await expect(message).toContainText('Falhou')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(message.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
     'Reenviar. Não foi possível enviar agora.',
   )
   await expect(message.getByRole('button', { name: 'Reenviar' })).toBeVisible()
 
   await page.reload()
-  await expect(message).toContainText('Falhou')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(message.getByRole('button', { name: 'Reenviar' })).toBeVisible()
   await expect(field).toHaveValue('')
 
   await message.getByRole('button', { name: 'Reenviar' }).click()
-  await expect(message).toContainText('Enviada', { timeout: 15000 })
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+    { timeout: 15000 },
+  )
   await expect.poll(() => ids.length).toBe(2)
   expect(ids[0]).toBe(ids[1])
   await expect(
@@ -666,15 +716,25 @@ test('envio interrompido ao recarregar volta como falha e reenvia o mesmo identi
   const message = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Envio interrompido' })
-  await expect(message).toContainText('Enviando')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   await page.reload()
 
-  await expect(message).toContainText('Falhou')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(message.getByRole('button', { name: 'Reenviar' })).toBeVisible()
   await expect(field).toHaveValue('')
 
   await message.getByRole('button', { name: 'Reenviar' }).click()
-  await expect(message).toContainText('Enviada', { timeout: 15000 })
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+    { timeout: 15000 },
+  )
   await expect.poll(() => ids.length).toBe(2)
   expect(ids[0]).toBe(ids[1])
   await expect(
@@ -729,8 +789,9 @@ test('arquivo que espera a vez na fila sobrevive ao recarregar e reenvia o mesmo
   await expect(
     conversation
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Texto que segura a fila' }),
-  ).toContainText('Enviando')
+      .filter({ hasText: 'Texto que segura a fila' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviando')
 
   const fileName = `anexo-fila-${unique().id}.pdf`
   await page.getByLabel('Arquivo para enviar').setInputFiles({
@@ -743,7 +804,10 @@ test('arquivo que espera a vez na fila sobrevive ao recarregar e reenvia o mesmo
   const queued = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: fileName })
-  await expect(queued).toContainText('Enviando')
+  await expect(queued.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   expect(ids).toHaveLength(1)
 
   const stored = await page.evaluate(() => {
@@ -766,14 +830,21 @@ test('arquivo que espera a vez na fila sobrevive ao recarregar e reenvia o mesmo
   hold = false
   await page.reload()
 
-  await expect(queued).toContainText('Falhou')
+  await expect(queued.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(queued.getByRole('button', { name: 'Reenviar' })).toBeVisible()
   await expect(queued.getByRole('button', { name: 'Reenviar' })).not.toHaveAccessibleName(
     /arquivo guardado não está mais disponível/,
   )
 
   await queued.getByRole('button', { name: 'Reenviar' }).click()
-  await expect(queued).toContainText('Enviada', { timeout: 15000 })
+  await expect(queued.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+    { timeout: 15000 },
+  )
   await expect.poll(() => ids.length).toBe(2)
   expect(ids[1]).toBe(requestId)
   await expect(
@@ -821,7 +892,10 @@ test('excluir para mim o balão que falhou apaga o registro local sem chamar o s
   const message = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Registro que não chegou' })
-  await expect(message).toContainText('Falhou')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await message.getByRole('button', { name: 'Ações da mensagem' }).click()
   await page.getByRole('menuitem', { name: 'Excluir' }).click()
   await page.getByRole('button', { name: 'Excluir para mim' }).click()
@@ -898,8 +972,11 @@ test('rascunho da mensagem volta ao recarregar e ao trocar de chamado, e some ao
 
   await field.press('Enter')
   await expect(
-    page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: 'Rascunho da Bia' }),
-  ).toContainText('Enviada')
+    page
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Rascunho da Bia' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
   await expect(field).toHaveValue('')
   await page.reload()
   await expect(field).toHaveValue('')
@@ -987,8 +1064,9 @@ test('sair da conta apaga os balões com falha do usuário', async ({ page, requ
   await expect(
     conversation
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Texto que não saiu' }),
-  ).toContainText('Falhou')
+      .filter({ hasText: 'Texto que não saiu' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Falhou')
 
   const fileName = `falha-${unique().id}.pdf`
   await page.getByLabel('Arquivo para enviar').setInputFiles({
@@ -999,8 +1077,11 @@ test('sair da conta apaga os balões com falha do usuário', async ({ page, requ
   await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Arquivo que não saiu')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   await expect(
-    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: fileName }),
-  ).toContainText('Falhou')
+    conversation
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: fileName })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Falhou')
 
   expect(
     await page.evaluate(() =>
@@ -1067,8 +1148,9 @@ test('transferir o chamado apaga os balões com falha dele', async ({ page, requ
   await expect(
     conversation
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Transferido sem sair' }),
-  ).toContainText('Falhou')
+      .filter({ hasText: 'Transferido sem sair' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Falhou')
 
   const fileName = `transferido-${unique().id}.pdf`
   await page.getByLabel('Arquivo para enviar').setInputFiles({
@@ -1079,8 +1161,11 @@ test('transferir o chamado apaga os balões com falha dele', async ({ page, requ
   await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Arquivo transferido')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   await expect(
-    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: fileName }),
-  ).toContainText('Falhou')
+    conversation
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: fileName })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Falhou')
   expect(
     await page.evaluate(() =>
       Object.keys(localStorage).filter((key) => key.startsWith('message-outbox.')),
@@ -1138,8 +1223,9 @@ test('sem acesso ao armazenamento do navegador, a tela funciona e não há rascu
   await expect(
     page
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Mensagem sem rascunho' }),
-  ).toContainText('Enviada')
+      .filter({ hasText: 'Mensagem sem rascunho' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
   await expect(page.getByText('Não foi possível')).toHaveCount(0)
 
   await page.reload()
@@ -1422,7 +1508,10 @@ test('envio que falha não devolve o texto e o balão fica no chamado', async ({
   const failed = page
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Texto que não saiu' })
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(failed.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
     'Reenviar. Não foi possível enviar agora.',
   )
@@ -1433,7 +1522,10 @@ test('envio que falha não devolve o texto e o balão fica no chamado', async ({
   await mine.getByRole('link', { name: new RegExp(contactName) }).click()
   await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
   await expect(field).toHaveValue('')
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(failed.getByRole('button', { name: 'Reenviar' })).toBeVisible()
 })
 
@@ -1496,7 +1588,9 @@ test('falha de envio de outro chamado não aparece no chamado aberto', async ({
 
   await expect.poll(drafts).toHaveLength(0)
   await expect(
-    page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: 'Falhou' }),
+    page
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ has: page.locator('[data-slot="message-status"][aria-label^="Falhou"]') }),
   ).toHaveCount(0)
   await expect(field).toHaveValue('')
 
@@ -1504,7 +1598,10 @@ test('falha de envio de outro chamado não aparece no chamado aberto', async ({
   const failed = page
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Mensagem do chamado que falha' })
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(failed.getByRole('button', { name: 'Reenviar' })).toHaveAccessibleName(
     'Reenviar. Não foi possível enviar agora.',
   )

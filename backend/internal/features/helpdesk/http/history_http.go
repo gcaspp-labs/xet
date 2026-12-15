@@ -56,7 +56,8 @@ func (h *Handler) contactHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, r.URL.Query().Get("q"), paging.Parse(r, helpdesk.HistorySortColumns, "arrived", true))
+	page := paging.ParseDefault(r, helpdesk.HistorySortColumns, "arrived", true)
+	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, r.URL.Query().Get("q"), page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
@@ -69,7 +70,8 @@ func (h *Handler) organizationHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, total, page, err := h.service.OrganizationHistory(r.Context(), auth.CurrentUser(r.Context()), organizationID, paging.Parse(r, helpdesk.HistorySortColumns, "arrived", true))
+	page := paging.ParseDefault(r, helpdesk.HistorySortColumns, "arrived", true)
+	rows, total, page, err := h.service.OrganizationHistory(r.Context(), auth.CurrentUser(r.Context()), organizationID, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return

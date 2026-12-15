@@ -85,8 +85,11 @@ where id = @id;
 select count(*)
 from subjects s
 where s.sector_id = @sector_id
-  and (@module_id::bigint = 0 or s.module_id = @module_id)
-  and (not @unclassified::bool or s.module_id is null)
+  and ((coalesce(cardinality(@module_ids::bigint[]), 0) = 0 and not @unclassified::bool)
+       or s.module_id = any(@module_ids::bigint[])
+       or (@unclassified::bool and s.module_id is null))
+  and (@name_pattern::text = ''
+       or immutable_unaccent(s.name) ilike immutable_unaccent(@name_pattern))
   and (@search_pattern::text = ''
        or immutable_unaccent(s.name) ilike immutable_unaccent(@search_pattern)
        or exists (select 1 from subject_solutions ss
@@ -98,8 +101,11 @@ select sqlc.embed(s), m.name as module_name
 from subjects s
 left join modules m on m.id = s.module_id
 where s.sector_id = @sector_id
-  and (@module_id::bigint = 0 or s.module_id = @module_id)
-  and (not @unclassified::bool or s.module_id is null)
+  and ((coalesce(cardinality(@module_ids::bigint[]), 0) = 0 and not @unclassified::bool)
+       or s.module_id = any(@module_ids::bigint[])
+       or (@unclassified::bool and s.module_id is null))
+  and (@name_pattern::text = ''
+       or immutable_unaccent(s.name) ilike immutable_unaccent(@name_pattern))
   and (@search_pattern::text = ''
        or immutable_unaccent(s.name) ilike immutable_unaccent(@search_pattern)
        or exists (select 1 from subject_solutions ss

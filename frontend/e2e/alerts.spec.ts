@@ -858,6 +858,24 @@ test('fechar a janela do app limpa o ícone', async ({ page, request, baseURL })
 
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')))
   await expect.poll(() => lastBadge(page)).toEqual({ kind: 'clear' })
+
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  )
+  await expect.poll(() => lastBadge(page)).toEqual({ kind: 'set', count: 1 })
+})
+
+test('desmontar o sino limpa o ícone', async ({ page, request, baseURL }) => {
+  const { sector, agent } = await connectedSector(baseURL!, request)
+  await spyOnBadge(page)
+  await signInWhenLive(page, agent, userPassword, sector.id)
+  await receive(request, sector.id, 'Vera Fila')
+  await expect.poll(() => lastBadge(page)).toEqual({ kind: 'set', count: 1 })
+
+  await page.getByRole('button', { name: 'Configurações' }).click()
+  await page.getByRole('menuitem', { name: 'Sair' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect.poll(() => lastBadge(page)).toEqual({ kind: 'clear' })
 })
 
 test('sem a Badging API o app segue sem erro no console', async ({ page, request, baseURL }) => {

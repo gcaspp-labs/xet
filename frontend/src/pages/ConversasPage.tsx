@@ -15,7 +15,7 @@ import {
   UserCheck,
   UserRoundCog,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
@@ -403,71 +403,74 @@ export default function ConversasPage() {
     setPanel(ticketId ? 'conversation' : 'mine')
   }
   const [starting, setStarting] = useState(false)
-  const { update } = useQueryState()
+  const { params, update } = useQueryState()
   const isAdmin = user?.role === 'admin'
-  const [filterChoice, setFilterChoice] = useState<number | null>(
-    () => positiveId(new URLSearchParams(location.search).get('setor')) ?? null,
-  )
+  const requestedSector = isAdmin ? (positiveId(params.get('setor')) ?? null) : null
   const filter =
-    isAdmin && filterChoice !== null && sectors.some((item) => item.id === filterChoice)
-      ? filterChoice
+    requestedSector !== null &&
+    (sectorsPending || sectors.some((item) => item.id === requestedSector))
+      ? requestedSector
       : null
   const filterSectorId = filter ?? undefined
   const returnTo =
     isAdmin && filterSectorId !== undefined ? `/chamados?setor=${filterSectorId}` : '/chamados'
-  const ticketLink = (id: number) =>
-    `/chamados/${id}${isAdmin && filterSectorId !== undefined ? `?setor=${filterSectorId}` : ''}`
+  const ticketLink = useCallback(
+    (id: number) =>
+      `/chamados/${id}${isAdmin && filterSectorId !== undefined ? `?setor=${filterSectorId}` : ''}`,
+    [isAdmin, filterSectorId],
+  )
   const activeSectorIds = new Set(sectors.filter((item) => item.active).map((item) => item.id))
   const startSectorId = isAdmin
     ? startSectorOf(sectors, filterSectorId)
     : (user?.sectorId ?? undefined)
   const showNew = isAdmin || startSectorId !== undefined
-  const waitingSectors = isAdmin && filterChoice !== null && sectorsPending
+  const waitingSectors = isAdmin && requestedSector !== null && sectorsPending
   const sectorItems = [
     { value: 'all', label: 'Todos os setores' },
     ...sectors.map((item) => ({ value: item.id.toString(), label: item.name })),
   ]
-  const [filteredTicket, setFilteredTicket] = useState<number | null>(null)
-  if (
-    isAdmin &&
-    sectors.length > 0 &&
-    ticket &&
-    ticket.id === ticketId &&
-    filteredTicket !== ticket.id
-  ) {
-    setFilteredTicket(ticket.id)
-    if (filter !== null && ticket.sector.id !== filter) {
-      setFilterChoice(ticket.sector.id)
-    }
-  }
+  const alignedTicket = useRef<number | null>(null)
   useEffect(() => {
-    const onPopState = () => {
-      setFilterChoice(positiveId(new URLSearchParams(window.location.search).get('setor')) ?? null)
-    }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [])
-  useEffect(() => {
-    if (!isAdmin || sectors.length === 0) {
+    if (ticketId === undefined) {
+      alignedTicket.current = null
       return
     }
-    const want = filter === null ? null : String(filter)
-    if (new URLSearchParams(location.search).get('setor') !== want) {
-      update({ setor: want }, true)
+    if (!isAdmin || sectors.length === 0 || !ticket || ticket.id !== ticketId) {
+      return
     }
-  }, [isAdmin, sectors, filter, location.search, update])
+    if (alignedTicket.current === ticket.id) {
+      return
+    }
+    alignedTicket.current = ticket.id
+    if (filter !== null && ticket.sector.id !== filter) {
+      update({ setor: String(ticket.sector.id) }, true)
+    }
+  }, [isAdmin, sectors.length, ticket, ticketId, filter, update])
   const chooseSector = (value: string | null) => {
     const next = value === null || value === 'all' ? null : Number(value)
-    setFilterChoice(next)
-    update({ setor: next === null ? null : String(next) })
+    update({ setor: next === null ? null : String(next) }, true)
   }
   const [query, setQuery] = useConversasSearch(ticketId ?? 0)
   const [action, setAction] = useState('')
   const [closingKey, setClosingKey] = useState(0)
+  const { reset: resetAssign } = assign
+  const { reset: resetResume } = resume
+  const resumeContext = useRef<number | null | undefined>(ticketId ?? null)
+  const resumeToast = useRef<string | number | null>(null)
   useEffect(() => {
+    resetAssign()
+    resetResume()
+    if (resumeToast.current !== null) toast.dismiss(resumeToast.current)
+    resumeToast.current = null
+    resumeContext.current = ticketId ?? null
     setOpenTicket(ticketId ?? null)
-    return () => setOpenTicket(null)
-  }, [ticketId])
+    return () => {
+      if (resumeToast.current !== null) toast.dismiss(resumeToast.current)
+      resumeToast.current = null
+      resumeContext.current = undefined
+      setOpenTicket(null)
+    }
+  }, [ticketId, resetAssign, resetResume])
   const tickets: SectorTicket[] = queueTickets
     .filter((item) => visibleSectorIds.has(item.sector.id))
     .map((item) => ({ ...item, sectorId: item.sector.id }))
@@ -517,6 +520,11 @@ export default function ConversasPage() {
   const leave = () => void navigate(returnTo)
   const show = (which: Panel) => (panel === which ? undefined : 'max-xl:hidden')
   const rightPanel = panel === 'queue' || panel === 'pending'
+  const resumeFailed = (context: number | null | undefined, err: Error) => {
+    if (resumeContext.current !== context) return
+    if (resumeToast.current !== null) toast.dismiss(resumeToast.current)
+    resumeToast.current = toast.error(err.message)
+  }
   const resumeFromList = (item: PendingTicket & { sectorId: number }) =>
     resume.mutate(
       { ticketId: item.id, sectorId: item.sectorId },
@@ -527,7 +535,7 @@ export default function ConversasPage() {
           setPanel('conversation')
           void navigate(ticketLink(item.id))
         },
-        onError: (err) => toast.error(err.message),
+        onError: (err) => resumeFailed(ticketId ?? null, err),
       },
     )
   const resumeOpen = (item: TicketDetail) =>
@@ -535,7 +543,7 @@ export default function ConversasPage() {
       { ticketId: item.id, sectorId: item.sector.id },
       {
         onSuccess: () => toast.success('Chamado retomado'),
-        onError: (err) => toast.error(err.message),
+        onError: (err) => resumeFailed(ticketId ?? null, err),
       },
     )
   const closed = ticket?.status === 'closed' && ticket.id === ticketId
@@ -554,8 +562,6 @@ export default function ConversasPage() {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [ticketId, navigate, returnTo])
-  const { reset: resetResume } = resume
-  useEffect(() => resetResume(), [location.pathname, resetResume])
   if (invalidId || isNotFound(ticketError)) return <NotFoundPage />
   if (!user || (closed && action === '')) return null
 
@@ -627,6 +633,7 @@ export default function ConversasPage() {
           sectorId={startSectorId}
           open={starting}
           onOpenChange={setStarting}
+          ticketPath={ticketLink}
         />
       )}
       {ticket && (
@@ -812,7 +819,7 @@ export default function ConversasPage() {
                   {currentTab !== 'queue' && queue.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                     >
                       {queue.length}
                     </span>
@@ -829,7 +836,7 @@ export default function ConversasPage() {
                   {currentTab !== 'pending' && pendings.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                     >
                       {pendings.length}
                     </span>

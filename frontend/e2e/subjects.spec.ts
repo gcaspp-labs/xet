@@ -8,6 +8,7 @@ import {
   e2eDbContainer,
   expectClosableDialog,
   login,
+  modulesField,
   seedDirectory,
   seedSector,
   seedSubjects,
@@ -16,8 +17,10 @@ import {
   unique,
   userPassword,
   chooseAction,
+  openColumnFilter,
   openQueued,
   queuedTicketId,
+  toggleModules,
 } from './fixtures'
 
 type Response = { ok(): boolean; json(): Promise<unknown> }
@@ -124,9 +127,9 @@ test('sugestões dependem dos módulos marcados sem apagar o texto', async ({ pa
   const subject = sheet.getByLabel('Assunto')
   await subject.fill('Folha')
   await expect(sheet.getByText('Marque um módulo para ver os assuntos.')).toBeVisible()
-  await sheet.getByRole('checkbox', { name: 'Folha', exact: true }).check()
+  await toggleModules(page, sheet, ['Folha'])
   await expect(subject).toHaveValue('Folha')
-  await subject.click()
+  await subject.press('ArrowDown')
   await expect(page.getByRole('option', { name: 'Folha de pagamento' })).toBeVisible()
 })
 
@@ -169,8 +172,7 @@ test('assuntos iguais mostram os módulos e reúnem soluções sem repetição',
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Assunto').fill('sen')
   const options = page.getByRole('option')
   await expect(options).toHaveCount(1)
@@ -194,8 +196,7 @@ test('escolhe módulo para adicionar assunto quando há mais de um', async ({ pa
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Assunto').fill('Nova dúvida')
   await sheet.getByLabel('Resolução').fill('Resolvida')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -223,8 +224,7 @@ test('módulo desativado durante a pergunta exige escolher outro marcado', async
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Assunto').fill('Dúvida nova')
   await sheet.getByLabel('Resolução').fill('Resolvida')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -262,7 +262,7 @@ test('sem módulo ativo marcado exige marcar outro antes de encerrar', async ({ 
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
+  await toggleModules(page, sheet, ['Folha'])
   await sheet.getByLabel('Assunto').fill('Dúvida nova')
   await sheet.getByLabel('Resolução').fill('Resolvida')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -278,7 +278,7 @@ test('sem módulo ativo marcado exige marcar outro antes de encerrar', async ({ 
   await expect(
     sheet.getByText('Os módulos marcados foram desativados. Marque outro módulo ativo.'),
   ).toBeVisible()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Patrimônio'])
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
   await sheet.getByRole('button', { name: 'Adicionar', exact: true }).click()
   await sheet.getByRole('button', { name: 'Não adicionar' }).click()
@@ -300,6 +300,47 @@ test('supervisor escolhe módulo ao cadastrar assunto', async ({ page, baseURL }
   await expect(page.getByText('Assunto salvo')).toBeVisible()
   await expect(page.getByRole('table')).toContainText('Senha')
   await expect(page.getByRole('table')).toContainText('Folha')
+})
+
+test('página além da última mostra a última válida e grava a página na navegação', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await prepare(baseURL!, [], 0)
+  const api = await adminApi(baseURL!)
+  const modules = await json<{ id: number; name: string }[]>(
+    await api.get(`/api/sectors/${sector.id}/modules`),
+  )
+  const module = modules.find((item) => item.name === 'Folha')!
+  for (let index = 1; index <= 21; index++) {
+    expect(
+      (
+        await api.post(`/api/sectors/${sector.id}/subjects`, {
+          data: { name: `Assunto ${index}`, moduleId: module.id },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/assuntos?busca=Assunto&pagina=9')
+  await expect(page.getByText('Página 3 de 3 · 21 assuntos')).toBeVisible()
+  await expect(page).toHaveURL(/busca=Assunto/)
+  await expect(page).toHaveURL(/pagina=9/)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  await expect(page.getByText('Página 2 de 3 · 21 assuntos')).toBeVisible()
+  await expect(page).toHaveURL(/busca=Assunto/)
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(10)
+
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  await expect(page.getByText('Página 1 de 3 · 21 assuntos')).toBeVisible()
+  await expect(page).toHaveURL(/busca=Assunto/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(10)
 })
 
 test('assunto novo exige outro módulo quando o escolhido é desativado', async ({
@@ -508,7 +549,7 @@ test('o campo Assunto sugere a lista do módulo marcado e um assunto da lista n�
 
   await expect(subject).toHaveValue('')
 
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
+  await toggleModules(page, sheet, ['Folha'])
   await subject.fill('contr')
   const options = page.getByRole('option')
   await expect(options).toHaveText(['ContrachequeFolha', 'Contrato de estágioFolha'])
@@ -551,7 +592,7 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
     const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
     await sheet.getByLabel('Assunto').fill(subject)
     await sheet.getByLabel('Resolução').fill('Orientado por telefone.')
-    await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+    await toggleModules(page, sheet, ['Folha'])
     await sheet.getByRole('button', { name: 'Encerrar' }).click()
     return sheet
   }
@@ -565,7 +606,7 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
   await sheet.getByRole('button', { name: 'Voltar' }).click()
   await expect(sheet.getByLabel('Assunto')).toHaveValue('  Férias vencidas ')
   await expect(sheet.getByLabel('Resolução')).toHaveValue('Orientado por telefone.')
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Folha')
   expect(await subjectNames(baseURL!, sector.id)).toEqual(['Contracheque'])
 
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -591,7 +632,7 @@ test('a correção só pergunta quando o assunto é alterado', async ({ page, ba
   const closing = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await closing.getByLabel('Assunto').fill('Contracheque')
   await closing.getByLabel('Resolução').fill('Enviada a segunda via.')
-  await closing.getByRole('checkbox', { name: 'Folha' }).click()
+  await toggleModules(page, closing, ['Folha'])
   await closing.getByRole('button', { name: 'Encerrar' }).click()
   await closing.getByRole('button', { name: 'Não adicionar' }).click()
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
@@ -706,14 +747,16 @@ test('filtro Sem módulo encontra assuntos legados e combina com a busca', async
   await signIn(page, supervisor, userPassword)
   await page.goto('/assuntos')
   const table = page.getByRole('table')
-  const filter = page.getByRole('combobox', { name: 'Filtrar por módulo' })
   const search = page.getByRole('searchbox', { name: 'Buscar assuntos' })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
   await expect(table).toContainText('Classificado folha')
   await expect(table).toContainText('Legado folha')
   await expect(page.getByText('Há assuntos sem módulo')).toHaveCount(0)
 
-  await filter.click()
-  await page.getByRole('option', { name: 'Sem módulo' }).click()
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: 'Sem módulo', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/modulo=none/)
   await expect(table).toContainText('Legado folha')
   await expect(table).toContainText('Legado patrimônio')
   await expect(table).not.toContainText('Classificado folha')
@@ -727,13 +770,21 @@ test('filtro Sem módulo encontra assuntos legados e combina com a busca', async
   await expect(table).not.toContainText('Classificado folha')
 
   await search.fill('')
-  await filter.click()
-  await page.getByRole('option', { name: 'Folha', exact: true }).click()
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: 'Sem módulo', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Folha', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(new RegExp(`modulo=${module.id}`))
+  await expect(page).not.toHaveURL(/modulo=none/)
   await expect(table).toContainText('Classificado folha')
   await expect(table).not.toContainText('Legado folha')
-  await filter.click()
-  await page.getByRole('option', { name: 'Sem módulo' }).click()
-  await expect(filter).toContainText('Sem módulo')
+
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: 'Folha', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Sem módulo', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/modulo=none/)
+  await expect(page.getByText('Módulo: Sem módulo')).toBeVisible()
   await expect(table).toContainText('Legado patrimônio')
   await expect(table).not.toContainText('Classificado folha')
 })
@@ -858,7 +909,7 @@ async function openClosing(
   await openQueued(page, contact.name, contact.phone)
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+  await toggleModules(page, sheet, ['Folha'])
   return sheet
 }
 
@@ -1146,8 +1197,8 @@ test('a busca filtra assuntos e soluções sem diferenciar acentos nem maiúscul
   await expect.poll(() => tableRows(page)).toEqual(['# Admissão', 'Documentos conferidos.'])
 
   await search.fill('rescisão')
-  await expect(page.getByRole('table')).toHaveCount(0)
-  await expect(page.getByText('Nenhum assunto encontrado.')).toBeVisible()
+  await expect(page.getByRole('table')).toContainText('Nenhum assunto encontrado.')
+  await expect(page.getByRole('table').getByRole('columnheader', { name: 'Assunto' })).toBeVisible()
 
   await search.fill('')
   await expect.poll(() => tableRows(page)).toHaveLength(8)

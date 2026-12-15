@@ -6,17 +6,24 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useId, useEffect, useRef, useState } from 'react'
-import type { Module } from '@/lib/admin'
-import { api } from '@/lib/api'
+import { useId } from 'react'
+import { type Module, useSectors } from '@/lib/admin'
+import { api, isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
+import {
+  columnFilterTagText,
+  type ColumnFilterRules,
+  isColumnFilterActive,
+  namesOrLoading,
+  useColumnFilters,
+} from '@/lib/column-filters'
 import {
   normalizePhone,
   normalizeSearch,
   organizationLabel,
   organizationNameFromLabel,
 } from '@/lib/format'
-import { type Page, type PageRequest, pageParams, useQueryState } from '@/lib/paging'
+import { type Page, type PageRequest, pageParams, positiveId, useQueryState } from '@/lib/paging'
 
 export type MunicipalityRef = { id: number; name: string }
 
@@ -60,11 +67,11 @@ export type ContactInput = {
   moduleIds: number[]
 }
 
-export type ContactFilter = {
-  sectorId?: number
-  moduleId?: number
-  municipalityId?: number
-  organizationId?: number
+export type ContactFilterValues = {
+  sectorIds: number[]
+  moduleIds: number[]
+  municipalityIds: number[]
+  organizationIds: number[]
 }
 
 const organizationsKey = ['organizations']
@@ -113,24 +120,159 @@ export const organizationColumns: Record<string, OrganizationSort> = {
 }
 export const defaultOrganizationColumn = 'nome'
 
+export type OrganizationColumnKey = 'nome' | 'municipio' | 'cnpj'
+
+export const organizationColumnLabels: Record<OrganizationColumnKey, string> = {
+  nome: 'Órgão',
+  municipio: 'Município',
+  cnpj: 'CNPJ',
+}
+
+export type OrganizationFilterValues = {
+  name: string
+  cnpj: string
+  municipalityIds: number[]
+}
+
+export type OrganizationFilterLookups = {
+  municipalities: MunicipalityRef[]
+  ready: boolean
+}
+
+export function useOrganizationFilterLookups(): OrganizationFilterLookups {
+  const { data: municipalities, isPending } = useOrganizationMunicipalities()
+  return { municipalities: municipalities ?? [], ready: !isPending }
+}
+
+export function emptyOrganizationFilterValues(): OrganizationFilterValues {
+  return { name: '', cnpj: '', municipalityIds: [] }
+}
+
+export function cloneOrganizationFilterValues(
+  values: OrganizationFilterValues,
+): OrganizationFilterValues {
+  return { ...values, municipalityIds: [...values.municipalityIds] }
+}
+
+export const sortableOrganizationColumns: OrganizationColumnKey[] = ['nome', 'municipio', 'cnpj']
+
+const organizationFilterColumns: ColumnFilterRules<
+  OrganizationColumnKey,
+  OrganizationFilterValues,
+  OrganizationFilterLookups
+> = {
+  nome: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  cnpj: {
+    isActive: (values) => values.cnpj.trim() !== '',
+    clear: (values) => ({ ...values, cnpj: '' }),
+    text: (values) => values.cnpj.trim(),
+  },
+  municipio: {
+    isActive: (values) => values.municipalityIds.length > 0,
+    clear: (values) => ({ ...values, municipalityIds: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.municipalityIds,
+        lookups.ready,
+        (id) => lookups.municipalities.find((item) => item.id === id)?.name,
+      ),
+  },
+}
+
+export function isOrganizationFilterActive(
+  column: OrganizationColumnKey,
+  values: OrganizationFilterValues,
+) {
+  return isColumnFilterActive(organizationFilterColumns, column, values)
+}
+
+export function organizationFilterTagText(
+  column: OrganizationColumnKey,
+  values: OrganizationFilterValues,
+  lookups: OrganizationFilterLookups,
+) {
+  return columnFilterTagText(organizationFilterColumns, column, values, lookups)
+}
+
+function commaIds(params: URLSearchParams, name: string) {
+  const ids = params
+    .getAll(name)
+    .flatMap((value) => value.split(','))
+    .map((value) => positiveId(value.trim()))
+    .filter((id): id is number => id !== undefined)
+  return [...new Set(ids)]
+}
+
+function organizationValuesFromUrl(params: URLSearchParams): OrganizationFilterValues {
+  return {
+    name: params.get('nome') ?? '',
+    cnpj: params.get('cnpj') ?? '',
+    municipalityIds: commaIds(params, 'municipio'),
+  }
+}
+
+function organizationValuesToUrl(values: OrganizationFilterValues): Record<string, string | null> {
+  return {
+    nome: values.name.trim() || null,
+    cnpj: values.cnpj.trim() || null,
+    municipio: values.municipalityIds.length > 0 ? values.municipalityIds.join(',') : null,
+  }
+}
+
+export function useOrganizationsFilter() {
+  return useColumnFilters<
+    OrganizationColumnKey,
+    OrganizationFilterValues,
+    OrganizationFilterLookups
+  >({
+    rules: organizationFilterColumns,
+    read: organizationValuesFromUrl,
+    write: organizationValuesToUrl,
+  })
+}
+
+export type OrganizationsFilter = ReturnType<typeof useOrganizationsFilter>
+
 export function useOrganizations(
   query: string,
-  municipalityId?: number,
+  filter: OrganizationFilterValues = emptyOrganizationFilterValues(),
   request: PageRequest<OrganizationSort> = { page: 1, sort: 'name', direction: 'asc' },
 ) {
+  const name = filter.name.trim()
+  const cnpj = filter.cnpj.trim()
+  const municipalityIds = filter.municipalityIds
   return useQuery({
     queryKey: [
       ...organizationsKey,
       query.trim(),
-      municipalityId,
+      name,
+      cnpj,
+      municipalityIds.join(','),
       request.page,
       request.sort,
       request.direction,
+      request.pageSize,
     ],
-    queryFn: () =>
-      api<Page<Organization>>(
-        searchPath('/organizations', query, { municipalityId }, pageParams(request)),
-      ),
+    queryFn: () => {
+      const params = new URLSearchParams(pageParams(request))
+      if (query.trim() !== '') {
+        params.set('q', query.trim())
+      }
+      if (name !== '') {
+        params.set('name', name)
+      }
+      if (cnpj !== '') {
+        params.set('cnpj', cnpj)
+      }
+      for (const id of municipalityIds) {
+        params.append('municipalityId', String(id))
+      }
+      return api<Page<Organization>>(`/organizations?${params.toString()}`)
+    },
     placeholderData: keepPreviousData,
   })
 }
@@ -191,80 +333,52 @@ export function useSaveOrganization() {
   })
 }
 
-export type ContactFilterState = {
-  ownSector: number | undefined
-  sector: string
-  module: string
-  municipality: MunicipalityRef | null
-  organization: Organization | null
-  filter: ContactFilter
-  setSector: (value: string) => void
-  setModule: (value: string) => void
-  setMunicipality: (value: MunicipalityRef | null) => void
-  setOrganization: (value: Organization | null) => void
-}
-
 export type ContactSort = 'name' | 'organization'
 export const contactColumns: Record<string, ContactSort> = { nome: 'name', orgao: 'organization' }
 export const defaultContactColumn = 'nome'
 
+function contactListSearch(query: string, filter: ContactFilterValues) {
+  const params = new URLSearchParams()
+  if (query.trim() !== '') {
+    params.set('q', query.trim())
+  }
+  const lists: [string, number[]][] = [
+    ['sectorId', filter.sectorIds],
+    ['moduleId', filter.moduleIds],
+    ['municipalityId', filter.municipalityIds],
+    ['organizationId', filter.organizationIds],
+  ]
+  for (const [name, ids] of lists) {
+    for (const id of ids) {
+      params.append(name, String(id))
+    }
+  }
+  return params
+}
+
 export function useContacts(
   query: string,
-  filter: ContactFilter = {},
+  filter: ContactFilterValues,
   request: PageRequest<ContactSort> = { page: 1, sort: 'name', direction: 'asc' },
+  options: { reachable?: boolean } = {},
 ) {
+  const params = contactListSearch(query, filter)
+  if (options.reachable) {
+    params.set('reachable', 'true')
+  }
+  for (const [name, value] of Object.entries(pageParams(request))) {
+    params.set(name, value)
+  }
   return useQuery({
-    queryKey: [
-      ...contactsKey,
-      query.trim(),
-      filter.sectorId,
-      filter.moduleId,
-      filter.municipalityId,
-      filter.organizationId,
-      request.page,
-      request.sort,
-      request.direction,
-    ],
-    queryFn: () => api<Page<Contact>>(searchPath('/contacts', query, filter, pageParams(request))),
+    queryKey: [...contactsKey, 'list', params.toString()],
+    queryFn: () => api<Page<Contact>>(`/contacts?${params.toString()}`),
     placeholderData: keepPreviousData,
   })
 }
 
-export function useContactOptions(query: string, filter: ContactFilter = {}) {
-  const picker = useId()
-  return useInfiniteQuery({
-    queryKey: [
-      ...contactsKey,
-      'options',
-      picker,
-      query.trim(),
-      filter.sectorId,
-      filter.moduleId,
-      filter.municipalityId,
-      filter.organizationId,
-    ],
-    initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      api<Page<Contact>>(
-        searchPath(
-          '/contacts',
-          query,
-          filter,
-          pageParams({ page: pageParam, sort: 'name', direction: 'asc' }),
-        ),
-      ),
-    getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((total, page) => total + page.items.length, 0)
-      return loaded < last.total && last.items.length > 0 ? last.page + 1 : undefined
-    },
-    placeholderData: keepPreviousData,
-    gcTime: 0,
-  })
-}
-
-export function useContactByPhone(phone: string) {
+function contactByPhoneQuery(phone: string) {
   const digits = normalizePhone(phone)
-  return useQuery({
+  return {
     queryKey: [...contactsKey, 'by-phone', digits],
     queryFn: () =>
       api<Page<Contact>>(
@@ -272,14 +386,27 @@ export function useContactByPhone(phone: string) {
           '/contacts',
           digits,
           {},
-          pageParams({ page: 1, sort: 'name', direction: 'asc' }),
+          pageParams({ page: 1, pageSize: 20, sort: 'name', direction: 'asc' }),
         ),
       ),
     enabled: digits.length >= 10,
-    select: (page) =>
+    select: (page: Page<Contact>) =>
       page.items.find(
         (contact) => contact.phone !== null && normalizePhone(contact.phone) === digits,
       ) ?? null,
+  }
+}
+
+export function useContactsByPhone(phones: string[]) {
+  const results = useQueries({ queries: phones.map(contactByPhoneQuery) })
+  return phones.map((phone, index) => {
+    const result = results[index]
+    const contact = result?.data ?? null
+    return {
+      contact,
+      saved: contact?.registered === true,
+      ready: normalizePhone(phone).length < 10 || (result?.isFetched ?? false),
+    }
   })
 }
 
@@ -319,51 +446,6 @@ export function useOrganizationMatch(text: string | null) {
   return { organization: query.data ?? null, ready: namePart === '' || query.isFetched }
 }
 
-export function useContactPagination({
-  query,
-  filter = {},
-  hasNextPage,
-  isFetchingNextPage,
-  fetchNextPage,
-  itemCount,
-}: {
-  query: string
-  filter?: ContactFilter
-  hasNextPage: boolean
-  isFetchingNextPage: boolean
-  fetchNextPage: () => unknown
-  itemCount: number
-}) {
-  const end = useRef<HTMLDivElement>(null)
-  const resetKey = [
-    query,
-    filter.sectorId,
-    filter.moduleId,
-    filter.municipalityId,
-    filter.organizationId,
-  ].join('\u0000')
-
-  useEffect(() => {
-    end.current?.closest('[data-slot="dialog-body"]')?.scrollTo({ top: 0 })
-  }, [resetKey])
-
-  useEffect(() => {
-    const target = end.current
-    if (!target || !hasNextPage || isFetchingNextPage) {
-      return
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        void fetchNextPage()
-      }
-    })
-    observer.observe(target)
-    return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, itemCount])
-
-  return end
-}
-
 export function useContact(id: number, enabled: boolean) {
   return useQuery({
     queryKey: [...contactsKey, 'detail', id],
@@ -374,95 +456,263 @@ export function useContact(id: number, enabled: boolean) {
 
 export const allContacts = 'all'
 
-export function useContactFilter(): ContactFilterState {
-  const { data: user } = useCurrentUser()
-  const ownSector = user?.role === 'admin' ? undefined : (user?.sectorId ?? undefined)
-  const [chosenSector, setChosenSector] = useState<string | null>(null)
-  const [chosenModule, setChosenModule] = useState(allContacts)
-  const [municipality, setChosenMunicipality] = useState<MunicipalityRef | null>(null)
-  const [organization, setOrganization] = useState<Organization | null>(null)
-  const sector = chosenSector ?? (ownSector !== undefined ? String(ownSector) : allContacts)
-  const filter: ContactFilter = {
-    sectorId: sector === allContacts ? undefined : Number(sector),
-    moduleId: chosenModule === allContacts ? undefined : Number(chosenModule),
-    municipalityId: municipality?.id,
-    organizationId: organization?.id,
-  }
+export type ContactFilterName = 'setor' | 'modulo' | 'municipio' | 'orgao'
+export type ContactFilterColumn = ContactFilterName | 'nome'
+
+export const contactFilterColumns: ContactFilterName[] = ['setor', 'modulo', 'municipio', 'orgao']
+export const contactSortableColumns: ContactFilterColumn[] = ['nome', 'orgao']
+export const contactColumnLabels: Record<ContactFilterColumn, string> = {
+  nome: 'Contato',
+  setor: 'Setor',
+  modulo: 'Módulo',
+  municipio: 'Município',
+  orgao: 'Órgão',
+}
+
+export type ContactFilterLookups = ReturnType<typeof useContactFilterLookups>
+
+const contactFilterRules: ColumnFilterRules<
+  ContactFilterName,
+  ContactFilterValues,
+  ContactFilterLookups
+> = {
+  setor: {
+    isActive: (values) => values.sectorIds.length > 0,
+    clear: (values) => ({ ...values, sectorIds: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.sectorIds,
+        lookups.sectorsReady,
+        (id) => lookups.sectors.find((sector) => sector.id === id)?.name,
+      ),
+  },
+  modulo: {
+    isActive: (values) => values.moduleIds.length > 0,
+    clear: (values) => ({ ...values, moduleIds: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.moduleIds,
+        lookups.modulesReady,
+        (id) => lookups.modules.find((module) => module.id === id)?.name,
+      ),
+  },
+  municipio: {
+    isActive: (values) => values.municipalityIds.length > 0,
+    clear: (values) => ({ ...values, municipalityIds: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.municipalityIds,
+        lookups.municipalitiesReady,
+        (id) => lookups.municipalities.find((municipality) => municipality.id === id)?.name,
+      ),
+  },
+  orgao: {
+    isActive: (values) => values.organizationIds.length > 0,
+    clear: (values) => ({ ...values, organizationIds: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.organizationIds,
+        lookups.organizationLabelsReady,
+        (id) => lookups.organizationLabels[id],
+      ),
+  },
+}
+
+export function isContactFilterActive(column: ContactFilterColumn, values: ContactFilterValues) {
+  if (column === 'nome') return false
+  return isColumnFilterActive(contactFilterRules, column, values)
+}
+
+export function contactFilterTagText(
+  column: ContactFilterColumn,
+  values: ContactFilterValues,
+  lookups: ContactFilterLookups,
+) {
+  if (column === 'nome') return ''
+  return columnFilterTagText(contactFilterRules, column, values, lookups)
+}
+
+export function clearContactFilter(column: ContactFilterName, values: ContactFilterValues) {
+  return contactFilterRules[column].clear(values)
+}
+
+export const allContactSectors = 'todos'
+
+export function emptyContactFilterValues(): ContactFilterValues {
+  return { sectorIds: [], moduleIds: [], municipalityIds: [], organizationIds: [] }
+}
+
+export function cloneContactFilterValues(values: ContactFilterValues): ContactFilterValues {
   return {
-    ownSector,
-    sector,
-    module: chosenModule,
-    municipality,
-    organization,
-    filter,
-    setSector: (value: string) => {
-      setChosenSector(value)
-      setChosenModule(allContacts)
-    },
-    setModule: setChosenModule,
-    setMunicipality: (value: MunicipalityRef | null) => {
-      setChosenMunicipality(value)
-      if (value && organization?.municipality.id !== value.id) {
-        setOrganization(null)
-      }
-    },
-    setOrganization,
+    sectorIds: [...values.sectorIds],
+    moduleIds: [...values.moduleIds],
+    municipalityIds: [...values.municipalityIds],
+    organizationIds: [...values.organizationIds],
   }
 }
 
-function idParam(value: string | null) {
-  const id = Number(value)
-  return Number.isInteger(id) && id > 0 ? id : undefined
-}
-
-export function useContactFilterInAddress() {
+export function useContactListFilter() {
   const { data: user } = useCurrentUser()
   const ownSector = user?.role === 'admin' ? undefined : (user?.sectorId ?? undefined)
   const { params, update } = useQueryState()
-  const { data: municipalities = [] } = useOrganizationMunicipalities()
-  const [chosenOrganization, setChosenOrganization] = useState<Organization | null>(null)
-  const sector = params.get('setor') ?? (ownSector !== undefined ? String(ownSector) : allContacts)
-  const module = params.get('modulo') ?? allContacts
-  const municipalityId = idParam(params.get('municipio'))
-  const organizationId = idParam(params.get('orgao'))
-  const municipality = municipalities.find((item) => item.id === municipalityId) ?? null
-  const { data: storedOrganization } = useOrganization(
-    chosenOrganization?.id === organizationId ? undefined : organizationId,
-  )
-  const organization =
-    [chosenOrganization, storedOrganization].find((item) => item?.id === organizationId) ?? null
-  const filter: ContactFilter = {
-    sectorId: sector === allContacts ? undefined : idParam(sector),
-    moduleId: module === allContacts ? undefined : idParam(module),
-    municipalityId,
-    organizationId,
+  const rawSector = params.get('setor')
+  const allSectorValues = [allContactSectors, allContacts]
+  const sectorIds =
+    rawSector === null || rawSector === ''
+      ? ownSector !== undefined
+        ? [ownSector]
+        : []
+      : allSectorValues.includes(rawSector)
+        ? []
+        : commaIds(params, 'setor')
+  const values: ContactFilterValues = {
+    sectorIds,
+    moduleIds: commaIds(params, 'modulo'),
+    municipalityIds: commaIds(params, 'municipio'),
+    organizationIds: commaIds(params, 'orgao'),
   }
-  const setOrganization = (value: Organization | null) => {
-    setChosenOrganization(value)
-    update({ orgao: value ? String(value.id) : null, pagina: null })
-  }
-  return {
-    query: params.get('busca') ?? '',
-    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
-    ownSector,
-    sector,
-    module,
-    municipality,
-    organization,
-    filter,
-    setSector: (value: string) => update({ setor: value, modulo: null, pagina: null }),
-    setModule: (value: string) =>
-      update({ modulo: value === allContacts ? null : value, pagina: null }),
-    setMunicipality: (value: MunicipalityRef | null) => {
-      const keepOrganization = !value || organization?.municipality.id === value.id
-      update({
-        municipio: value ? String(value.id) : null,
-        ...(keepOrganization ? {} : { orgao: null }),
+  const query = params.get('busca') ?? ''
+
+  const writeFilters = (
+    next: ContactFilterValues,
+    replace = false,
+    extra: Record<string, string | null> = {},
+  ) => {
+    const sectorParam =
+      next.sectorIds.length > 0
+        ? next.sectorIds.join(',')
+        : ownSector !== undefined
+          ? allContactSectors
+          : null
+    update(
+      {
+        setor: sectorParam,
+        modulo: next.moduleIds.length > 0 ? next.moduleIds.join(',') : null,
+        municipio: next.municipalityIds.length > 0 ? next.municipalityIds.join(',') : null,
+        orgao: next.organizationIds.length > 0 ? next.organizationIds.join(',') : null,
+        ...extra,
         pagina: null,
-      })
-    },
-    setOrganization,
+      },
+      replace,
+    )
   }
+
+  return {
+    ownSector,
+    values,
+    query,
+    setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
+    applyValues: (next: ContactFilterValues, extra?: Record<string, string | null>) =>
+      writeFilters(next, false, extra),
+    clearFilter: (name: ContactFilterName) => {
+      writeFilters(clearContactFilter(name, values))
+    },
+    clearColumn: (column: 'orgao' | 'setores') => {
+      writeFilters(
+        column === 'setores'
+          ? { ...values, sectorIds: [], moduleIds: [] }
+          : { ...values, municipalityIds: [], organizationIds: [] },
+      )
+    },
+    clearAll: () => writeFilters(emptyContactFilterValues(), false, { busca: null }),
+  }
+}
+
+export type ContactListFilter = ReturnType<typeof useContactListFilter>
+
+export function useOrganizationDetails(ids: number[]) {
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: [...organizationsKey, 'detail', id],
+      queryFn: () => api<Organization>(`/organizations/${id}`),
+      staleTime: Infinity,
+      retry: (failureCount, error) => !isNotFound(error) && failureCount < 3,
+    })),
+  })
+  const details: Record<number, Organization> = {}
+  ids.forEach((id, index) => {
+    const data = results[index]?.data
+    if (data) {
+      details[id] = data
+    }
+  })
+  return { details, ready: !results.some((result) => result.isPending) }
+}
+
+export function useOrganizationLabels(ids: number[]) {
+  const { details, ready } = useOrganizationDetails(ids)
+  const labels: Record<number, string> = {}
+  for (const [id, organization] of Object.entries(details)) {
+    labels[Number(id)] = organizationLabel(organization.name, organization.municipality.name)
+  }
+  return { labels, ready }
+}
+
+export function useContactFilterLookups(values: ContactFilterValues) {
+  const { data: sectors = [], isPending: sectorsPending } = useSectors()
+  const { modules, ready: modulesReady } = useActiveModulesOf(sectors.map((sector) => sector.id))
+  const { data: municipalities = [], isPending: municipalitiesPending } =
+    useOrganizationMunicipalities()
+  const { labels: organizationLabels, ready: organizationLabelsReady } = useOrganizationLabels(
+    values.organizationIds,
+  )
+  return {
+    sectors,
+    modules,
+    municipalities,
+    organizationLabels,
+    sectorsReady: !sectorsPending,
+    modulesReady: !sectorsPending && modulesReady,
+    municipalitiesReady: !municipalitiesPending,
+    organizationLabelsReady,
+  }
+}
+
+async function allOrganizationsForMunicipality(query: string, municipalityId: number) {
+  const items: Organization[] = []
+  let page = 1
+  for (;;) {
+    const result = await api<Page<Organization>>(
+      searchPath(
+        '/organizations',
+        query,
+        { municipalityId },
+        pageParams({ page, sort: 'name', direction: 'asc' }),
+      ),
+    )
+    items.push(...result.items)
+    if (result.items.length === 0 || items.length >= result.total) {
+      break
+    }
+    page += 1
+  }
+  return items
+}
+
+export function useOrganizationOptionsOfMunicipalities(search: string, municipalityIds: number[]) {
+  return useQueries({
+    queries: municipalityIds.map((id) => ({
+      queryKey: [...organizationsKey, 'options', 'municipality', id, search.trim()],
+      queryFn: () => allOrganizationsForMunicipality(search, id),
+    })),
+    combine: (results) => {
+      const unique = new Map<number, Organization>()
+      for (const result of results) {
+        for (const organization of result.data ?? []) {
+          unique.set(organization.id, organization)
+        }
+      }
+      return {
+        organizations: [...unique.values()].sort((a, b) =>
+          organizationLabel(a.name, a.municipality.name).localeCompare(
+            organizationLabel(b.name, b.municipality.name),
+            'pt-BR',
+          ),
+        ),
+        loading: results.some((result) => result.isLoading),
+      }
+    },
+  })
 }
 
 const activeModulesQuery = (sectorId: number) => ({
@@ -477,7 +727,10 @@ export function useActiveModules(sectorId: number | undefined) {
 export function useActiveModulesOf(sectorIds: number[]) {
   return useQueries({
     queries: sectorIds.map(activeModulesQuery),
-    combine: (results) => results.flatMap((result) => result.data ?? []),
+    combine: (results) => ({
+      modules: results.flatMap((result) => result.data ?? []),
+      ready: !results.some((result) => result.isPending),
+    }),
   })
 }
 
