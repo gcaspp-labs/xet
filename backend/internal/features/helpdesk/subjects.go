@@ -62,9 +62,12 @@ const (
 
 var SubjectSortColumns = []string{SortSubjectName, SortSubjectModule}
 
+const SubjectDefaultPageSize = 10
+
 type SubjectFilter struct {
 	Query        string
-	ModuleID     int64
+	Name         string
+	ModuleIDs    []int64
 	Unclassified bool
 }
 
@@ -78,8 +81,9 @@ func searchPattern(query string) string {
 func (s *Service) SearchSubjects(ctx context.Context, sectorID int64, filter SubjectFilter, page paging.Request) ([]Subject, int64, paging.Request, error) {
 	params := db.CountSubjectsParams{
 		SectorID:      sectorID,
-		ModuleID:      filter.ModuleID,
+		ModuleIds:     filter.ModuleIDs,
 		Unclassified:  filter.Unclassified,
+		NamePattern:   searchPattern(filter.Name),
 		SearchPattern: searchPattern(filter.Query),
 	}
 	total, err := s.q.CountSubjects(ctx, params)
@@ -89,13 +93,14 @@ func (s *Service) SearchSubjects(ctx context.Context, sectorID int64, filter Sub
 	page = page.Clamp(total)
 	rows, err := s.q.SearchSubjects(ctx, db.SearchSubjectsParams{
 		SectorID:      params.SectorID,
-		ModuleID:      params.ModuleID,
+		ModuleIds:     params.ModuleIds,
 		Unclassified:  params.Unclassified,
+		NamePattern:   params.NamePattern,
 		SearchPattern: params.SearchPattern,
 		SortColumn:    page.Sort,
 		Descending:    page.Descending,
 		PageOffset:    page.Offset(),
-		PageSize:      paging.PageSize,
+		PageSize:      int32(page.Size()), //nolint:gosec // the page size comes from the allowed sizes
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("search subjects: %w", err)

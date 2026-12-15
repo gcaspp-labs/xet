@@ -90,25 +90,44 @@ func TestSubjectListPages(t *testing.T) {
 		query       string
 		want        []string
 		total, page float64
+		pageSize    float64
 	}{
-		{"", numberedSubjects(1, 20), 45, 1},
-		{"?page=2", numberedSubjects(21, 40), 45, 2},
-		{"?page=3", numberedSubjects(41, 45), 45, 3},
-		{"?page=9", numberedSubjects(41, 45), 45, 3},
-		{"?page=abc", numberedSubjects(1, 20), 45, 1},
-		{"?page=0", numberedSubjects(1, 20), 45, 1},
-		{"?direction=desc", numberedSubjects(45, 26), 45, 1},
-		{"?sort=name&direction=desc&page=3", numberedSubjects(5, 1), 45, 3},
-		{"?sort=created&direction=desc", numberedSubjects(1, 20), 45, 1},
-		{"?sort=name&direction=sideways", numberedSubjects(1, 20), 45, 1},
+		{"", numberedSubjects(1, 10), 45, 1, 10},
+		{"?page=2", numberedSubjects(11, 20), 45, 2, 10},
+		{"?page=3", numberedSubjects(21, 30), 45, 3, 10},
+		{"?page=5", numberedSubjects(41, 45), 45, 5, 10},
+		{"?page=9", numberedSubjects(41, 45), 45, 5, 10},
+		{"?page=abc", numberedSubjects(1, 10), 45, 1, 10},
+		{"?page=0", numberedSubjects(1, 10), 45, 1, 10},
+		{"?direction=desc", numberedSubjects(45, 36), 45, 1, 10},
+		{"?sort=name&direction=desc&page=5", numberedSubjects(5, 1), 45, 5, 10},
+		{"?sort=created&direction=desc", numberedSubjects(1, 10), 45, 1, 10},
+		{"?sort=name&direction=sideways", numberedSubjects(1, 10), 45, 1, 10},
+		{"?pageSize=20", numberedSubjects(1, 20), 45, 1, 20},
+		{"?pageSize=50&page=2", numberedSubjects(1, 45), 45, 1, 50},
+		{"?pageSize=100", numberedSubjects(1, 45), 45, 1, 100},
 	} {
 		items, resp := c.e.subjectPage(sector, c.supToken, tc.query)
 		if got := names(items); !slices.Equal(got, tc.want) {
 			t.Errorf("subjects%s: got %v, want %v", tc.query, got, tc.want)
 		}
-		if resp.Body["total"] != tc.total || resp.Body["page"] != tc.page || resp.Body["pageSize"] != float64(20) {
-			t.Errorf("subjects%s: total %v, page %v, page size %v; want %v, %v, 20",
-				tc.query, resp.Body["total"], resp.Body["page"], resp.Body["pageSize"], tc.total, tc.page)
+		if resp.Body["total"] != tc.total || resp.Body["page"] != tc.page || resp.Body["pageSize"] != tc.pageSize {
+			t.Errorf("subjects%s: total %v, page %v, page size %v; want %v, %v, %v",
+				tc.query, resp.Body["total"], resp.Body["page"], resp.Body["pageSize"], tc.total, tc.page, tc.pageSize)
+		}
+	}
+}
+
+func TestSubjectListPageSizeValidation(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e, sector := c.e, c.sector.ID
+	module := e.subjectModule(sector)
+	e.seedSubjectsPage(sector, &module, 3)
+	for _, raw := range []string{"0", "15", "25", "200", "abc", "-10"} {
+		resp := e.Do(http.MethodGet, fmt.Sprintf("%s?pageSize=%s", subjectsPath(sector), raw), c.supToken, nil)
+		if resp.Status != http.StatusBadRequest {
+			t.Errorf("pageSize=%s: status %d, want 400", raw, resp.Status)
 		}
 	}
 }
@@ -128,12 +147,16 @@ func TestSubjectListPagesCountSubjects(t *testing.T) {
 	}
 
 	items, resp := e.subjectPage(sector, c.supToken, "")
-	if len(items) != 20 || resp.Body["total"] != float64(25) {
+	if len(items) != 10 || resp.Body["total"] != float64(25) {
 		t.Fatalf("page 1: %d items, total %v", len(items), resp.Body["total"])
 	}
 	items, resp = e.subjectPage(sector, c.supToken, "?page=2")
-	if len(items) != 5 || resp.Body["total"] != float64(25) || resp.Body["page"] != float64(2) {
+	if len(items) != 10 || resp.Body["total"] != float64(25) || resp.Body["page"] != float64(2) {
 		t.Fatalf("page 2: %d items, body %v", len(items), resp.Body)
+	}
+	items, resp = e.subjectPage(sector, c.supToken, "?page=3")
+	if len(items) != 5 || resp.Body["total"] != float64(25) || resp.Body["page"] != float64(3) {
+		t.Fatalf("page 3: %d items, body %v", len(items), resp.Body)
 	}
 	for name, bodies := range e.subjectSolutions(sector, c.supToken, "") {
 		want := []string{"Solução 1", "Solução 2", "Solução 3"}
@@ -219,7 +242,7 @@ func TestSubjectListTieBreakIsStable(t *testing.T) {
 		{"?sort=module&direction=desc", byModuleDesc},
 	} {
 		var got []int64
-		for page := 1; page <= 2; page++ {
+		for page := 1; page <= 3; page++ {
 			items := e.DoPageItems(fmt.Sprintf("%s%s&page=%d", subjectsPath(sector), tc.query, page), c.supToken)
 			for _, item := range items {
 				got = append(got, int64(item["id"].(float64)))
@@ -334,15 +357,16 @@ func TestSubjectListSearchAndModuleFilterPages(t *testing.T) {
 		page int
 		want []string
 	}{
-		{1, numberedNames("Férias", 1, 20)},
-		{2, numberedNames("Férias", 21, 25)},
+		{1, numberedNames("Férias", 1, 10)},
+		{2, numberedNames("Férias", 11, 20)},
+		{3, numberedNames("Férias", 21, 25)},
 	} {
 		items, resp := e.DoPage(fmt.Sprintf("%s&page=%d", query, tc.page), c.supToken)
 		if got := names(items); !slices.Equal(got, tc.want) {
 			t.Errorf("page %d: got %v, want %v", tc.page, got, tc.want)
 		}
-		if resp.Body["total"] != float64(25) || resp.Body["page"] != float64(tc.page) || resp.Body["pageSize"] != float64(20) {
-			t.Errorf("page %d: total %v, page %v, page size %v; want 25, %d, 20",
+		if resp.Body["total"] != float64(25) || resp.Body["page"] != float64(tc.page) || resp.Body["pageSize"] != float64(10) {
+			t.Errorf("page %d: total %v, page %v, page size %v; want 25, %d, 10",
 				tc.page, resp.Body["total"], resp.Body["page"], resp.Body["pageSize"], tc.page)
 		}
 	}
@@ -355,12 +379,12 @@ func TestSubjectListSearchAndModuleFilterPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	query = fmt.Sprintf("%s?moduleId=%d&q=%s", subjectsPath(sector), iptu, url.QueryEscape("PORTAL"))
-	items, resp := e.DoPage(query+"&page=2", c.supToken)
+	items, resp := e.DoPage(query+"&page=3", c.supToken)
 	if got := names(items); !slices.Equal(got, numberedNames("Férias", 21, 25)) {
-		t.Errorf("search by solution on page 2: got %v", got)
+		t.Errorf("search by solution on page 3: got %v", got)
 	}
-	if resp.Body["total"] != float64(25) || resp.Body["page"] != float64(2) {
-		t.Errorf("search by solution: total %v, page %v; want 25, 2", resp.Body["total"], resp.Body["page"])
+	if resp.Body["total"] != float64(25) || resp.Body["page"] != float64(3) {
+		t.Errorf("search by solution: total %v, page %v; want 25, 3", resp.Body["total"], resp.Body["page"])
 	}
 }
 
@@ -373,14 +397,14 @@ func TestSubjectListRecoversAfterDeletion(t *testing.T) {
 	if resp := e.Do(http.MethodPost, fmt.Sprintf("%s%d/solutions", subjectsPath(sector), e.subjectID(sector, "Assunto 21")), c.supToken, map[string]any{"body": "Solução."}); resp.Status != http.StatusCreated {
 		t.Fatalf("create solution: status %d, body %v", resp.Status, resp.Body)
 	}
-	if _, resp := e.subjectPage(sector, c.supToken, "?page=2"); resp.Body["total"] != float64(21) {
+	if _, resp := e.subjectPage(sector, c.supToken, "?pageSize=20&page=2"); resp.Body["total"] != float64(21) {
 		t.Fatalf("total before delete: %v", resp.Body["total"])
 	}
 
 	if resp := e.Do(http.MethodDelete, subjectPath(sector, e.subjectID(sector, "Assunto 21")), c.supToken, nil); resp.Status != http.StatusNoContent {
 		t.Fatalf("delete subject: status %d", resp.Status)
 	}
-	items, resp := e.subjectPage(sector, c.supToken, "?page=2")
+	items, resp := e.subjectPage(sector, c.supToken, "?pageSize=20&page=2")
 	if resp.Body["total"] != float64(20) || resp.Body["page"] != float64(1) || len(items) != 20 {
 		t.Fatalf("after deleting the last subject: %d items, body %v", len(items), resp.Body)
 	}
@@ -449,4 +473,54 @@ func (e *testEnv) solutionIDs(sectorID, subjectID int64) []int64 {
 		out[i] = s.ID
 	}
 	return out
+}
+
+func TestSubjectListNameFilter(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e, sector := c.e, c.sector.ID
+	iptu, iss := e.subjectModuleNamed(sector, "IPTU"), e.subjectModuleNamed(sector, "ISS")
+	create := func(name string, moduleID *int64, solutions ...string) {
+		t.Helper()
+		resp := e.Do(http.MethodPost, subjectsPath(sector), c.supToken, map[string]any{"name": name, "moduleId": moduleID})
+		if resp.Status != http.StatusCreated {
+			t.Fatalf("create %s: status %d, body %v", name, resp.Status, resp.Body)
+		}
+		for _, body := range solutions {
+			if resp := e.Do(http.MethodPost, fmt.Sprintf("%s%d/solutions", subjectsPath(sector), id(resp.Body)), c.supToken, map[string]any{"body": body}); resp.Status != http.StatusCreated {
+				t.Fatalf("solution of %s: status %d, body %v", name, resp.Status, resp.Body)
+			}
+		}
+	}
+	create("Contracheque", &iptu, "Segunda via enviada.")
+	create("Férias", &iss, "Agendar no portal.", "Período confirmado.")
+	create("Admissão", &iss, "Documentos conferidos.")
+
+	if got := e.subjectPageNames(sector, c.supToken, "?name="+url.QueryEscape("FERIAS")); !slices.Equal(got, []string{"Férias"}) {
+		t.Fatalf("name filter without accents or case: %v", got)
+	}
+	if got := e.subjectSolutions(sector, c.supToken, "?name="+url.QueryEscape("ferias")); !slices.Equal(got["Férias"], []string{"Agendar no portal.", "Período confirmado."}) {
+		t.Fatalf("name filter shows all solutions: %v", got)
+	}
+	if got := e.subjectCount(sector, c.supToken, "?name="+url.QueryEscape("ferias")); got["Férias"] != 2 {
+		t.Fatalf("name filter count: %v", got)
+	}
+	if got := e.subjectPageNames(sector, c.supToken, "?name=portal"); len(got) != 0 {
+		t.Fatalf("name filter matched a solution: %v", got)
+	}
+	if got := e.subjectPageNames(sector, c.supToken, "?name="+url.QueryEscape("ferias")+"&q=portal"); !slices.Equal(got, []string{"Férias"}) {
+		t.Fatalf("name filter with search: %v", got)
+	}
+	if got := e.subjectSolutions(sector, c.supToken, "?name="+url.QueryEscape("ferias")+"&q=portal"); !slices.Equal(got["Férias"], []string{"Agendar no portal."}) {
+		t.Fatalf("name filter with search narrows solutions: %v", got)
+	}
+	if got := e.subjectCount(sector, c.supToken, "?name="+url.QueryEscape("ferias")+"&q=portal"); got["Férias"] != 2 {
+		t.Fatalf("name filter with search keeps the total count: %v", got)
+	}
+	if got := e.subjectPageNames(sector, c.supToken, fmt.Sprintf("?name=admissao&moduleId=%d", iss)); !slices.Equal(got, []string{"Admissão"}) {
+		t.Fatalf("name filter with module: %v", got)
+	}
+	if got := e.subjectPageNames(sector, c.supToken, fmt.Sprintf("?name=ferias&moduleId=%d", iptu)); len(got) != 0 {
+		t.Fatalf("name filter with another module: %v", got)
+	}
 }
