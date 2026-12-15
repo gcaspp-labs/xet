@@ -84,6 +84,7 @@ export type DashboardContactTicket = {
   contact: { name: string }
   organizationName: string | null
   municipalityName: string | null
+  sector?: { name: string }
 }
 
 function ticketOrganization(ticket: DashboardContactTicket) {
@@ -115,9 +116,11 @@ export function ContactLink({
 export function ContactLine({
   ticket,
   lead,
+  showSector = false,
 }: {
   ticket: DashboardContactTicket
   lead?: ReactNode
+  showSector?: boolean
 }) {
   return (
     <p className="caption truncate text-ink-faint">
@@ -130,6 +133,12 @@ export function ContactLine({
       <span className="mono-num">{ticket.protocol}</span>
       {' · '}
       {ticketOrganization(ticket)}
+      {showSector && ticket.sector && (
+        <>
+          {' · '}
+          {ticket.sector.name}
+        </>
+      )}
     </p>
   )
 }
@@ -137,14 +146,16 @@ export function ContactLine({
 export function ContactCell({
   ticket,
   className = 'w-full max-w-0',
+  showSector = false,
 }: {
   ticket: DashboardContactTicket
   className?: string
+  showSector?: boolean
 }) {
   return (
     <TableCell className={cn('whitespace-normal', className)}>
       <ContactLink ticket={ticket} />
-      <ContactLine ticket={ticket} />
+      <ContactLine ticket={ticket} showSector={showSector} />
     </TableCell>
   )
 }

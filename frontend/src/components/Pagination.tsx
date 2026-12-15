@@ -37,6 +37,7 @@ export function Pagination({
   noun,
   onPage,
   onPageSize,
+  label = 'Paginação',
 }: {
   page: number
   pageSize: number
@@ -44,6 +45,7 @@ export function Pagination({
   noun: [string, string]
   onPage: (page: number) => void
   onPageSize?: (pageSize: PageSize) => void
+  label?: string
 }) {
   const pageSizeId = useId()
   if (!onPageSize && total <= pageSize) {
@@ -87,7 +89,7 @@ export function Pagination({
           </div>
         )}
       </div>
-      <nav aria-label="Paginação" className="flex items-center gap-1">
+      <nav aria-label={label} className="flex items-center gap-1">
         <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
           <ChevronLeft strokeWidth={1.7} aria-hidden />
           Anterior

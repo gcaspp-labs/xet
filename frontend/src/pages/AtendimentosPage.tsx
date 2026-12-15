@@ -9,6 +9,7 @@ import {
   MobileColumnFilterPanel,
 } from '@/components/ColumnFilterControls'
 import { LegacyLaunchNotice, LegacyLaunchStatus } from '@/components/LegacyLaunchStatus'
+import { LiveBlock } from '@/components/LiveLists'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { Pagination } from '@/components/Pagination'
 import { PhoneRegistrationSheet } from '@/components/PhoneRegistrationSheet'
@@ -431,6 +432,7 @@ export default function AtendimentosPage() {
           onClearFilter={filter.clearFilter}
           onClearAll={filter.clearAll}
         />
+        <LiveBlock />
         {!filter.datesValid && (
           <Alert variant="warning" className="shrink-0">
             <CircleAlert strokeWidth={1.7} aria-hidden />
@@ -445,7 +447,7 @@ export default function AtendimentosPage() {
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
-        <Card className="min-h-0 flex-1 gap-0 py-0">
+        <Card className="min-h-[180px] flex-1 gap-0 py-0">
           {tickets &&
             (isMobile ? (
               tickets.length > 0 ? (
@@ -467,7 +469,7 @@ export default function AtendimentosPage() {
                 </Empty>
               )
             ) : (
-              <Table containerClassName="min-h-0 flex-1 overflow-y-auto">
+              <Table aria-label="Atendimentos" containerClassName="min-h-0 flex-1 overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 in-data-[contrast=high]:bg-background">
                   <TableRow>
                     {columns.map((column) => {
