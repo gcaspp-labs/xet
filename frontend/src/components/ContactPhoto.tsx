@@ -1,10 +1,18 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { X, ZoomIn } from 'lucide-react'
-import { useState } from 'react'
+import { ZoomIn } from 'lucide-react'
+import { type MouseEvent, useState } from 'react'
 
 import { type AvatarContact, ContactAvatar } from '@/components/ContactAvatar'
-import { Button } from '@/components/ui/button'
+import {
+  PhotoViewerBackdrop,
+  PhotoViewerBackButton,
+  PhotoViewerCloseButton,
+  PhotoViewerPopup,
+} from '@/components/PhotoViewerChrome'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { formatPhone } from '@/lib/format'
+import { usePhotoViewerHistory } from '@/lib/use-photo-viewer-history'
+import { cn } from '@/lib/utils'
 
 export function ContactPhotoButton({
   contact,
@@ -13,7 +21,9 @@ export function ContactPhotoButton({
   contact: AvatarContact & { phone?: string | null }
   size?: number
 }) {
+  const isPhone = useIsMobile()
   const [open, setOpen] = useState(false)
+  const onOpenChange = usePhotoViewerHistory(open, setOpen)
   const photo = contact.photoVersion
   if (photo === null) {
     return <ContactAvatar contact={contact} size={size} />
@@ -23,8 +33,12 @@ export function ContactPhotoButton({
   const label = `Foto de ${contact.name}`
   const seal = size >= 56 ? 24 : 20
 
+  const closeOutside = (event: MouseEvent) => {
+    if (event.target === event.currentTarget) onOpenChange(false)
+  }
+
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Trigger
         render={
           <button
@@ -45,45 +59,34 @@ export function ContactPhotoButton({
         </span>
       </DialogPrimitive.Trigger>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop forceRender className="fixed inset-0 z-50 bg-(--overlay)" />
-        <DialogPrimitive.Popup
-          aria-label={label}
-          className="fixed inset-0 z-50 flex flex-col outline-none"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              setOpen(false)
-            }
-          }}
-        >
-          <div className="flex items-center justify-end p-3">
-            <DialogPrimitive.Close
-              render={
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="Fechar"
-                  className="border-line bg-card text-ink shadow-(--shadow) hover:bg-muted"
-                />
-              }
+        <PhotoViewerBackdrop />
+        <PhotoViewerPopup label={label} onClose={() => onOpenChange(false)}>
+          <div className="flex min-h-0 flex-1 flex-col" onClick={closeOutside}>
+            <div className="flex items-center justify-between gap-2 p-3" onClick={closeOutside}>
+              <PhotoViewerBackButton onClose={() => onOpenChange(false)} isPhone={isPhone} />
+              <PhotoViewerCloseButton onClose={() => onOpenChange(false)} isPhone={isPhone} />
+            </div>
+            <div
+              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden px-6 pb-10"
+              onClick={closeOutside}
             >
-              <X strokeWidth={1.7} />
-            </DialogPrimitive.Close>
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden px-6 pb-10">
-            <img
-              src={src}
-              alt={label}
-              className="max-h-[68vh] max-w-full rounded-(--radius-12) object-contain"
-            />
-            <div className="text-center text-on-overlay">
-              <p className="body-strong">{contact.name}</p>
-              {contact.phone && (
-                <p className="mono-num caption opacity-80">{formatPhone(contact.phone)}</p>
-              )}
+              <img
+                src={src}
+                alt={label}
+                className={cn(
+                  'aspect-square max-w-full rounded-(--radius-12) object-cover',
+                  isPhone ? 'h-[52vh]' : 'h-[62vh] max-h-[520px]',
+                )}
+              />
+              <div className="text-center text-on-overlay">
+                <p className="body-strong">{contact.name}</p>
+                {contact.phone && (
+                  <p className="mono-num caption opacity-80">{formatPhone(contact.phone)}</p>
+                )}
+              </div>
             </div>
           </div>
-        </DialogPrimitive.Popup>
+        </PhotoViewerPopup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
