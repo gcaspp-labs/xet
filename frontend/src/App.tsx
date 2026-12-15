@@ -14,6 +14,7 @@ import UsersPage from '@/pages/admin/UsersPage'
 import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
+import Prototype889 from '@/pages/Prototype889'
 import TicketPage from '@/pages/ticket/TicketPage'
 
 function RequireAuth() {
@@ -40,6 +41,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #889: fotos — fechar, agrupar e navegar (spec #887, issues #889, #890 e #891).
+  if (new URLSearchParams(window.location.search).get('prototype') === '889') {
+    return <Prototype889 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
