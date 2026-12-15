@@ -1,10 +1,12 @@
 import { Copy } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { ContactAvatar } from '@/components/ContactAvatar'
 import { ContactSheet, type ContactDraft } from '@/components/ContactSheet'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { copyPhone } from '@/components/PhoneCopy'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ContactCard } from '@/lib/conversation'
 import {
@@ -13,11 +15,14 @@ import {
   useOrganizationMatch,
 } from '@/lib/directory'
 import { formatPhone } from '@/lib/format'
+import { useBeforeNewConversation } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
 
 export type ContactCardActions = {
   sectorId: number
+  userId: number
   canStart: boolean
+  ticketPath?: (ticketId: number) => string
 }
 
 type PhoneItem = { phone: string; saved: boolean }
@@ -36,12 +41,15 @@ function NumberList({
   mode,
   phones,
   onPick,
+  checkingPhone,
 }: {
   mode: OpenMode
   phones: PhoneItem[]
   onPick: (phone: string) => void
+  checkingPhone?: string | null
 }) {
   const { title, itemLabel } = modeConfig[mode]
+  const checking = mode === 'conversar' && checkingPhone != null
   return (
     <PopoverContent
       align="start"
@@ -85,11 +93,17 @@ function NumberList({
                 <button
                   type="button"
                   aria-label={itemLabel(label)}
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+                  aria-busy={(checking && checkingPhone === item.phone) || undefined}
+                  disabled={checking}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-60"
                   onClick={() => onPick(item.phone)}
                 >
                   <span className="mono-num">{label}</span>
-                  {item.saved && <span className="caption text-ink-soft">Salvo</span>}
+                  {checking && checkingPhone === item.phone ? (
+                    <Spinner />
+                  ) : (
+                    item.saved && <span className="caption text-ink-soft">Salvo</span>
+                  )}
                 </button>
               )}
             </li>
@@ -101,7 +115,7 @@ function NumberList({
 }
 
 const footerButtonClass =
-  'flex h-10 min-w-0 flex-1 items-center justify-center whitespace-nowrap px-2 body-strong text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus'
+  'flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 body-strong text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-60'
 
 const copyIconClass = cn(copyIconBase, '-my-0.5 size-6')
 
@@ -114,9 +128,11 @@ export function ContactCardItem({
 }) {
   const lookups = useContactsByPhone(card.phones.map((entry) => entry.phone))
   const { organization, ready: organizationReady } = useOrganizationMatch(card.organization)
+  const beforeNewConversation = useBeforeNewConversation(actions?.ticketPath)
   const [open, setOpen] = useState<OpenMode | null>(null)
   const [registering, setRegistering] = useState<{ phone: string; chain: boolean } | null>(null)
   const [starting, setStarting] = useState<ContactRecord | null>(null)
+  const [checkingPhone, setCheckingPhone] = useState<string | null>(null)
 
   const phones: PhoneItem[] = card.phones.map((entry, index) => ({
     phone: entry.phone,
@@ -142,14 +158,32 @@ export function ContactCardItem({
     setOpen(null)
   }
 
-  const startNew = (phone: string) => {
-    const lookup = lookupOf(phone)
-    setOpen(null)
-    if (lookup?.saved && lookup.contact) {
-      setStarting(lookup.contact)
+  const checkBeforeStart = async (contact: ContactRecord, phone: string) => {
+    if (!actions) {
       return
     }
-    setRegistering({ phone, chain: true })
+    setCheckingPhone(phone)
+    try {
+      const proceed = await beforeNewConversation(actions.sectorId, contact.id, actions.userId)
+      if (proceed) {
+        setStarting(contact)
+      }
+    } catch (err) {
+      toast.error((err as Error).message)
+    } finally {
+      setCheckingPhone(null)
+    }
+  }
+
+  const startNew = async (phone: string) => {
+    const lookup = lookupOf(phone)
+    if (!lookup?.saved || !lookup.contact) {
+      setOpen(null)
+      setRegistering({ phone, chain: true })
+      return
+    }
+    await checkBeforeStart(lookup.contact, phone)
+    setOpen(null)
   }
 
   const savePhone = (phone: string) => {
@@ -159,7 +193,9 @@ export function ContactCardItem({
 
   const pickers: Record<OpenMode, (phone: string) => void> = {
     copy: copyOne,
-    conversar: startNew,
+    conversar: (phone) => {
+      void startNew(phone)
+    },
     salvar: savePhone,
   }
 
@@ -202,23 +238,37 @@ export function ContactCardItem({
         </span>
       )
     }
+    const loading = mode === 'conversar' && checkingPhone !== null
     if (!multiple) {
+      const checking = loading && checkingPhone === phones[0].phone
       return (
         <button
           type="button"
+          aria-busy={checking || undefined}
+          disabled={loading}
           className={footerButtonClass}
-          onClick={() => pickers[mode](phones[0].phone)}
+          onClick={() => {
+            pickers[mode](phones[0].phone)
+          }}
         >
+          {checking && <Spinner />}
           {text}
         </button>
       )
     }
     return (
       <Popover open={open === mode} onOpenChange={(next) => setOpen(next ? mode : null)}>
-        <PopoverTrigger render={<button type="button" className={footerButtonClass} />}>
+        <PopoverTrigger
+          render={<button type="button" className={footerButtonClass} disabled={loading} />}
+        >
           {text}
         </PopoverTrigger>
-        <NumberList mode={mode} phones={phones} onPick={pickers[mode]} />
+        <NumberList
+          mode={mode}
+          phones={phones}
+          onPick={pickers[mode]}
+          checkingPhone={checkingPhone}
+        />
       </Popover>
     )
   }
@@ -281,9 +331,10 @@ export function ContactCardItem({
           }}
           onSaved={(contact) => {
             const chain = registering.chain
+            const phone = registering.phone
             setRegistering(null)
             if (chain) {
-              setStarting(contact)
+              void checkBeforeStart(contact, phone)
             }
           }}
         />
@@ -292,6 +343,7 @@ export function ContactCardItem({
         <NewConversationSheet
           sectorId={actions.sectorId}
           initialContact={starting}
+          ticketPath={actions.ticketPath}
           open
           onOpenChange={(next) => {
             if (!next) {

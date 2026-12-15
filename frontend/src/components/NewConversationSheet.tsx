@@ -17,14 +17,20 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useSectors } from '@/lib/admin'
+import { useCurrentUser } from '@/lib/auth'
 import { newRequestId } from '@/lib/conversation'
 import { type Contact } from '@/lib/directory'
-import { openTicketOf, useStartConversation } from '@/lib/tickets'
+import {
+  defaultTicketPath,
+  openTicketNotice,
+  openTicketOf,
+  openTicketState,
+  openTicketWithNotice,
+  useStartConversation,
+} from '@/lib/tickets'
 
-const existingNotice = 'O contato já tem um chamado aberto no setor.'
 const noPhoneNotice =
   'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.'
-const defaultTicketPath = (ticketId: number) => `/chamados/${ticketId}`
 
 export function NewConversationSheet({
   sectorId: fixedSectorId,
@@ -40,6 +46,8 @@ export function NewConversationSheet({
   ticketPath?: (ticketId: number) => string
 }) {
   const navigate = useNavigate()
+  const { data: user } = useCurrentUser()
+  const userId = user?.id
   const { data: sectors = [] } = useSectors()
   const activeSectors = sectors.filter((sector) => sector.active)
   const [chosenSector, setChosenSector] = useState<number>()
@@ -47,12 +55,16 @@ export function NewConversationSheet({
   const start = useStartConversation(sectorId)
   const [contact, setContact] = useState<Contact | null>(initialContact ?? null)
   const [checkedKey, setCheckedKey] = useState<string | null>(null)
+  const [blockedBy, setBlockedBy] = useState<string | null>(null)
   const [body, setBody] = useState('')
   const [error, setError] = useState<string>()
   const [registering, setRegistering] = useState(false)
   const requestId = useRef<string | null>(null)
   const noPhone = contact !== null && !contact.phone
-  const checkKey = contact !== null && sectorId !== undefined ? `${sectorId}:${contact.id}` : null
+  const checkKey =
+    contact !== null && sectorId !== undefined && userId !== undefined
+      ? `${sectorId}:${contact.id}:${userId}`
+      : null
   const awaitingCheck = checkKey !== null && checkedKey !== checkKey
 
   const goTo = useCallback(
@@ -64,7 +76,13 @@ export function NewConversationSheet({
   )
 
   useEffect(() => {
-    if (!open || contact === null || sectorId === undefined || checkKey === null) {
+    if (
+      !open ||
+      contact === null ||
+      sectorId === undefined ||
+      userId === undefined ||
+      checkKey === null
+    ) {
       return
     }
     if (checkedKey === checkKey) {
@@ -72,14 +90,19 @@ export function NewConversationSheet({
     }
     let cancelled = false
     openTicketOf(sectorId, contact.id)
-      .then(({ ticketId }) => {
+      .then((info) => {
         if (cancelled) {
           return
         }
         setCheckedKey(checkKey)
-        if (ticketId !== null) {
-          toast(existingNotice)
-          goTo(ticketId)
+        const state = openTicketState(info, userId)
+        if (state.kind === 'other') {
+          setBlockedBy(state.assigneeName)
+          return
+        }
+        if (state.kind !== 'none') {
+          toast(openTicketNotice)
+          goTo(state.ticketId)
         }
       })
       .catch((err: Error) => {
@@ -91,18 +114,26 @@ export function NewConversationSheet({
     return () => {
       cancelled = true
     }
-  }, [open, contact, sectorId, checkKey, checkedKey, goTo])
+  }, [open, contact, sectorId, userId, checkKey, checkedKey, goTo])
 
   const choose = (chosen: Contact) => {
     requestId.current = null
     setContact(chosen)
     setError(undefined)
+    setBlockedBy(null)
   }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const text = body.trim()
-    if (!contact || sectorId === undefined || start.isPending || awaitingCheck) {
+    if (
+      !contact ||
+      sectorId === undefined ||
+      userId === undefined ||
+      start.isPending ||
+      awaitingCheck ||
+      blockedBy !== null
+    ) {
       return
     }
     if (!contact.phone) {
@@ -120,10 +151,19 @@ export function NewConversationSheet({
       {
         onSuccess: (started) => {
           if (started.existing) {
-            toast(`${existingNotice} A mensagem não foi enviada.`)
-          } else {
-            toast.success('Chamado iniciado')
+            const state = openTicketState(
+              { ticketId: started.ticketId, assignee: started.assignee ?? null },
+              userId,
+            )
+            if (state.kind === 'other') {
+              setBlockedBy(state.assigneeName)
+              return
+            }
+            toast(`${openTicketNotice} A mensagem não foi enviada.`)
+            goTo(started.ticketId)
+            return
           }
+          toast.success('Chamado iniciado')
           goTo(started.ticketId)
         },
         onError: (err) => setError(err.message),
@@ -167,10 +207,22 @@ export function NewConversationSheet({
         description="A mensagem sai pelo número do setor e o chamado fica com você."
         submitLabel="Enviar"
         pending={start.isPending}
-        submitDisabled={!contact || sectorId === undefined || awaitingCheck}
+        submitDisabled={
+          !contact ||
+          sectorId === undefined ||
+          userId === undefined ||
+          awaitingCheck ||
+          blockedBy !== null
+        }
         error={error}
         onSubmit={submit}
       >
+        {blockedBy && (
+          <Alert variant="warning">
+            <TriangleAlert strokeWidth={1.7} aria-hidden />
+            <AlertDescription>{openTicketWithNotice(blockedBy)}</AlertDescription>
+          </Alert>
+        )}
         {fixedSectorId === undefined && (
           <Field>
             <FieldLabel htmlFor="new-conversation-sector">Setor</FieldLabel>
@@ -186,6 +238,7 @@ export function NewConversationSheet({
                 }
                 setChosenSector(Number(value))
                 setError(undefined)
+                setBlockedBy(null)
               }}
             >
               <SelectTrigger id="new-conversation-sector" className="w-full">
@@ -219,6 +272,7 @@ export function NewConversationSheet({
                       setContact(null)
                       setCheckedKey(null)
                       setError(undefined)
+                      setBlockedBy(null)
                     }}
                   >
                     Trocar
