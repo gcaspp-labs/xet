@@ -243,7 +243,7 @@ export function ContactSheet({
     (sector) => sector.active || contact?.sectors.some((linked) => linked.id === sector.id),
   )
   const isEditable = (sectorId: number) => sectors.some((sector) => sector.id === sectorId)
-  const activeModules = useActiveModulesOf(sectorIds.filter(isEditable))
+  const { modules: activeModules } = useActiveModulesOf(sectorIds.filter(isEditable))
   const otherSectors = contact?.sectors.filter((sector) => !isEditable(sector.id)) ?? []
   const otherModules = contact?.modules.filter((module) => !isEditable(module.sectorId)) ?? []
 

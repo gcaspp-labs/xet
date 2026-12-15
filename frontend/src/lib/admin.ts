@@ -5,6 +5,7 @@ import {
   columnFilterTagText,
   type ColumnFilterRules,
   isColumnFilterActive,
+  namesOrLoading,
   useColumnFilters,
 } from '@/lib/column-filters'
 import { commaValues } from '@/lib/filter-helpers'
@@ -347,9 +348,11 @@ const userFilterColumns: ColumnFilterRules<UserColumnKey, UserFilterValues, User
     isActive: (values) => values.sectors.length > 0,
     clear: (values) => ({ ...values, sectors: [] }),
     text: (values, lookups) =>
-      lookups.ready
-        ? values.sectors.map((sector) => sectorFilterLabel(sector, lookups)).join(', ')
-        : '',
+      namesOrLoading(
+        values.sectors,
+        lookups.ready || values.sectors.every((sector) => sector === 'none'),
+        (sector) => sectorFilterLabel(sector, lookups),
+      ),
   },
   situacao: {
     isActive: (values) => values.statuses.length > 0,
@@ -718,12 +721,11 @@ const subjectFilterColumns: ColumnFilterRules<
     isActive: (values) => values.modules.length > 0,
     clear: (values) => ({ ...values, modules: [] }),
     text: (values, lookups) =>
-      lookups.ready
-        ? values.modules
-            .map((value) => subjectModuleLabel(value, lookups))
-            .filter((label) => label !== '')
-            .join(', ')
-        : '',
+      namesOrLoading(
+        values.modules,
+        lookups.ready || values.modules.every((value) => value === 'none'),
+        (value) => subjectModuleLabel(value, lookups),
+      ),
   },
 }
 

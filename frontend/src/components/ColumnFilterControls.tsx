@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowUp, ChevronDown, ListFilter, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
-import { ColumnFilterTag } from '@/components/ColumnFilter'
+import { ColumnFilterTag, filterTagSkeletonClass } from '@/components/ColumnFilter'
 import { SearchBox } from '@/components/SearchBox'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -25,7 +26,7 @@ export type ColumnFilterConfig<Column extends string, Values, Lookups> = {
   sortableColumns: readonly Column[]
   labels: Record<Column, string>
   isActive: (column: Column, values: Values) => boolean
-  tagText: (column: Column, values: Values, lookups: Lookups) => string
+  tagText: (column: Column, values: Values, lookups: Lookups) => string | null
   useLookups: (values: Values) => Lookups
   empty: () => Values
   clone: (values: Values) => Values
@@ -114,7 +115,7 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
             .filter((column) => isActive(column, values))
             .map((column) => {
               const value = tagText(column, values, lookups)
-              if (!value) {
+              if (value === '') {
                 return null
               }
               return (
@@ -248,7 +249,10 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
           <div className="flex flex-col">
             {columns.map((column) => {
               const open = expanded === column
-              const summary = isActive(column, draft) ? tagText(column, draft, lookups) : ''
+              const active = isActive(column, draft)
+              const summary = active ? tagText(column, draft, lookups) : ''
+              const loading = summary === null
+              const hasSummary = summary !== ''
               return (
                 <div key={column} className="border-t border-line-soft">
                   <button
@@ -258,14 +262,18 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
                     className="flex w-full items-center gap-2 py-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                   >
                     <span className="body-sm min-w-0 flex-1">
-                      <span className={cn('block', summary ? 'text-ink' : 'text-ink-soft')}>
+                      <span className={cn('block', hasSummary ? 'text-ink' : 'text-ink-soft')}>
                         {labels[column]}
                       </span>
-                      {summary && (
+                      {loading ? (
+                        <span className="caption block">
+                          <Skeleton aria-hidden className={filterTagSkeletonClass} />
+                        </span>
+                      ) : summary ? (
                         <span className="caption block truncate text-accent-strong">{summary}</span>
-                      )}
+                      ) : null}
                     </span>
-                    {summary && (
+                    {hasSummary && (
                       <span className="caption text-ink-faint" aria-hidden>
                         •
                       </span>
