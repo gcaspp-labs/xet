@@ -56,6 +56,10 @@ export function EmptyList({ icon: Icon, text }: { icon: LucideIcon; text: string
   )
 }
 
+// Altura de uma linha do corpo da tabela (body-sm: 13px × 1.5 com o --text-scale),
+// usada na linha do responsável e no filler para as linhas das três listas baterem.
+export const tableRowLine = 'flex h-[1lh] items-center justify-end'
+
 export function FillerRows({
   rows,
   action,
@@ -78,7 +82,7 @@ export function FillerRows({
         </p>
       </TableCell>
       <TableCell className="whitespace-nowrap text-right">
-        <p className="mono-num">&nbsp;</p>
+        <p className={cn(tableRowLine, 'mono-num')}>&nbsp;</p>
         <p className="caption text-ink-faint">
           {progress ? (
             <>

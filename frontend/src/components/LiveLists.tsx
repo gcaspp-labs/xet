@@ -18,6 +18,7 @@ import {
   FillerRows,
   livePageParams,
   livePageSize,
+  tableRowLine,
   useLivePage,
   useQueueActions,
 } from '@/components/DashboardLive'
@@ -146,10 +147,6 @@ function Fila({ tickets, view }: { tickets: LiveTicket[]; view: LiveListView }) 
     </div>
   )
 }
-
-// Altura de uma linha do corpo da tabela (body-sm: 13px × 1.5 com o --text-scale),
-// a mesma do filler e da linha de cima, para as linhas das três listas baterem.
-const tableRowLine = 'flex h-[1lh] items-center justify-end'
 
 function assigneeLabel(ticket: LiveTicket, user: User) {
   return (
