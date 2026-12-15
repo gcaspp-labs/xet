@@ -14,6 +14,7 @@ import {
   seedSector,
   signIn,
   test,
+  toggleModules,
   unique,
   userPassword,
 } from './fixtures'
@@ -223,7 +224,7 @@ test('com a última mensagem em Falhou, encerra o chamado', async ({ page, reque
   await expect(sheet).not.toContainText('Contato não cadastrado')
   await sheet.getByLabel('Assunto').fill('Contracheque')
   await sheet.getByLabel('Resolução').fill('Enviada a segunda via.')
-  await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+  await toggleModules(page, sheet, ['Folha'])
   await sheet.getByLabel('Órgão').fill(organization)
   await page.getByRole('option', { name: organization }).click()
   const local = (minutesAgo: number) =>

@@ -834,7 +834,7 @@ export function modulesField(dialog: Locator) {
 }
 
 export function modulesTrigger(dialog: Locator) {
-  return dialog.getByRole('button', { name: 'Módulos', exact: true })
+  return dialog.locator('button[aria-label="Módulos"]')
 }
 
 export async function toggleModules(page: Page, dialog: Locator, names: string[]) {
