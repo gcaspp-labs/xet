@@ -33,45 +33,55 @@ export type ColumnFilterConfig<Column extends string, Values, Lookups> = {
   renderFields: (column: Column, values: Values, onChange: (values: Values) => void) => ReactNode
 }
 
-export function ColumnFilterToolbar<Column extends string, Values, Lookups>({
-  config,
-  values,
-  query = '',
-  onQueryChange,
-  searchLabel,
-  searchPlaceholder,
-  isMobile,
-  onOpenPanel,
-  onClearFilter,
-  onClearAll,
-}: {
+type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
   config: ColumnFilterConfig<Column, Values, Lookups>
   values: Values
   query?: string
-  onQueryChange?: (value: string) => void
-  searchLabel?: string
-  searchPlaceholder?: string
   isMobile: boolean
   onOpenPanel: () => void
   onClearFilter: (column: Column) => void
   onClearAll: () => void
-}) {
+} & (
+  | {
+      onQueryChange?: undefined
+      searchLabel?: undefined
+      searchPlaceholder?: undefined
+    }
+  | {
+      onQueryChange: (value: string) => void
+      searchLabel: string
+      searchPlaceholder: string
+    }
+)
+
+export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
+  props: ColumnFilterToolbarProps<Column, Values, Lookups>,
+) {
+  const { config, values, query = '', isMobile, onOpenPanel, onClearFilter, onClearAll } = props
   const { columns, labels, isActive, tagText } = config
   const lookups = config.useLookups(values)
   const activeCount = columns.filter((column) => isActive(column, values)).length
   const hasAnyFilter = activeCount > 0 || query.trim() !== ''
+  const search =
+    props.onQueryChange !== undefined
+      ? {
+          onChange: props.onQueryChange,
+          label: props.searchLabel,
+          placeholder: props.searchPlaceholder,
+        }
+      : undefined
 
   return (
     <div className="flex shrink-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        {(onQueryChange || isMobile) && (
+        {(search || isMobile) && (
           <div className={cn('flex items-center gap-2', isMobile && 'w-full')}>
-            {onQueryChange && searchLabel && searchPlaceholder && (
+            {search && (
               <SearchBox
                 value={query}
-                onChange={onQueryChange}
-                label={searchLabel}
-                placeholder={searchPlaceholder}
+                onChange={search.onChange}
+                label={search.label}
+                placeholder={search.placeholder}
                 className={cn(isMobile && 'min-w-0 max-w-none flex-1')}
               />
             )}
@@ -166,7 +176,6 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
   const [expanded, setExpanded] = useState<Column | null>(null)
   const lookups = config.useLookups(draft)
   const activeCount = columns.filter((column) => isActive(column, draft)).length
-  const sortColumn = order.column ?? sortableColumns[0] ?? null
 
   const apply = () => {
     onApply(
@@ -190,7 +199,7 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
           </p>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          {canSort && sortColumn !== null && (
+          {canSort && order.column !== null && (
             <div className="flex flex-col gap-2 pb-3">
               <p className="overline text-ink-faint">Ordenar por</p>
               <div className="flex gap-2">
@@ -199,7 +208,7 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
                     value: column,
                     label: labels[column],
                   }))}
-                  value={sortColumn}
+                  value={order.column}
                   onValueChange={(value) =>
                     value && setOrder((current) => ({ ...current, column: value as Column }))
                   }

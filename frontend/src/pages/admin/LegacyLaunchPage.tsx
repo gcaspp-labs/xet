@@ -10,13 +10,14 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { ColumnFilterMenu, TextFilterContent } from '@/components/ColumnFilter'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
 import {
   type ColumnFilterConfig,
   ColumnFilterToolbar,
   MobileColumnFilterPanel,
 } from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
+import { LegacyLaunchFilterFields } from '@/components/LegacyLaunchFilterFields'
 import {
   type LegacyLaunchManualTarget,
   MarkLegacyLaunchManualDialog,
@@ -520,15 +521,7 @@ function ErrorsCard({
     empty: emptyLegacyLaunchErrorFilterValues,
     clone: cloneLegacyLaunchErrorFilterValues,
     renderFields: (column, values, onChange) => (
-      <TextFilterContent
-        placeholder={column === 'protocolo' ? 'Parte do protocolo' : 'Parte do contato'}
-        value={column === 'protocolo' ? values.protocol : values.contact}
-        onChange={(value) =>
-          onChange(
-            column === 'protocolo' ? { ...values, protocol: value } : { ...values, contact: value },
-          )
-        }
-      />
+      <LegacyLaunchFilterFields column={column} values={values} onChange={onChange} />
     ),
   }
   const retryLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
@@ -650,18 +643,10 @@ function ErrorsCard({
                           onApply={(draft) => filter.applyColumn(column, draft)}
                           onClear={() => filter.clearFilter(column)}
                           renderContent={(draft, setDraft) => (
-                            <TextFilterContent
-                              placeholder={
-                                column === 'protocolo' ? 'Parte do protocolo' : 'Parte do contato'
-                              }
-                              value={column === 'protocolo' ? draft.protocol : draft.contact}
-                              onChange={(value) =>
-                                setDraft(
-                                  column === 'protocolo'
-                                    ? { ...draft, protocol: value }
-                                    : { ...draft, contact: value },
-                                )
-                              }
+                            <LegacyLaunchFilterFields
+                              column={column}
+                              values={draft}
+                              onChange={setDraft}
                             />
                           )}
                         />
