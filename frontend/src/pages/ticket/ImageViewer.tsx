@@ -1,9 +1,16 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { Download, ExternalLink, Maximize, Minus, Plus, X } from 'lucide-react'
+import { Download, ExternalLink, Maximize, Minus, Plus } from 'lucide-react'
 import { type PointerEvent, type WheelEvent, useRef, useState } from 'react'
 
-import { Button, buttonVariants } from '@/components/ui/button'
-import { Dialog, DialogClose } from '@/components/ui/dialog'
+import {
+  overlayButton,
+  PhotoViewerBackdrop,
+  PhotoViewerBackButton,
+  PhotoViewerCloseButton,
+  PhotoViewerPopup,
+} from '@/components/PhotoViewerChrome'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { usePhotoViewerHistory } from '@/hooks/use-photo-viewer-history'
 import { cn } from '@/lib/utils'
 
 const MIN_ZOOM = 1
@@ -16,27 +23,27 @@ type View = { scale: number; x: number; y: number }
 
 const initialView: View = { scale: MIN_ZOOM, x: 0, y: 0 }
 
-const barButton = 'text-on-overlay hover:bg-on-overlay/15 hover:text-on-overlay'
-
 type ImageDownload = { href: string; name: string }
 
 export function ImageViewer({ src, download }: { src: string; download?: ImageDownload }) {
+  const isPhone = useIsMobile()
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<View>(initialView)
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null)
 
+  const reset = () => {
+    drag.current = null
+    setDragging(false)
+    setView(initialView)
+  }
+
+  const onOpenChange = usePhotoViewerHistory(open, setOpen, reset)
+
   const zoomBy = (delta: number) => setView((current) => zoomTo(current, current.scale + delta))
   const fit = () => setView(initialView)
 
-  const onOpenChange = (next: boolean) => {
-    setOpen(next)
-    if (!next) {
-      drag.current = null
-      setDragging(false)
-      setView(initialView)
-    }
-  }
+  const changeOpen = (next: boolean) => onOpenChange(next)
 
   const onWheel = (event: WheelEvent) => zoomBy(event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP)
   const onPointerDown = (event: PointerEvent) => {
@@ -59,8 +66,10 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
     setDragging(false)
   }
 
+  const toolClass = cn(overlayButton, 'rounded-full', isPhone ? 'size-10' : 'size-9')
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={open} onOpenChange={changeOpen}>
       <div className="relative inline-flex max-w-full">
         <DialogPrimitive.Trigger
           render={
@@ -92,93 +101,133 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
         )}
       </div>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-(--overlay)" />
-        <DialogPrimitive.Popup
-          aria-label="Imagem ampliada"
-          className="fixed inset-0 z-50 flex flex-col outline-none"
-        >
-          <div className="relative z-10 flex items-center justify-end gap-1 bg-(--overlay) p-3 text-on-overlay">
-            <span className="mono-num caption mr-2" aria-label="Zoom atual">
-              {Math.round(view.scale * 100)}%
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Diminuir zoom"
-              className={barButton}
-              disabled={view.scale <= MIN_ZOOM}
-              onClick={() => zoomBy(-BUTTON_STEP)}
-            >
-              <Minus strokeWidth={1.7} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Aumentar zoom"
-              className={barButton}
-              disabled={view.scale >= MAX_ZOOM}
-              onClick={() => zoomBy(BUTTON_STEP)}
-            >
-              <Plus strokeWidth={1.7} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Ajustar à tela"
-              className={barButton}
-              onClick={fit}
-            >
-              <Maximize strokeWidth={1.7} />
-            </Button>
-            <a
-              href={src}
-              target="_blank"
-              rel="noopener"
-              aria-label="Abrir original em nova guia"
-              className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), barButton)}
-            >
-              <ExternalLink strokeWidth={1.7} />
-            </a>
-            <DialogClose
-              render={
-                <Button variant="ghost" size="icon" aria-label="Fechar" className={barButton} />
-              }
-            >
-              <X strokeWidth={1.7} />
-            </DialogClose>
-          </div>
+        <PhotoViewerBackdrop />
+        <PhotoViewerPopup label="Imagem ampliada" onClose={() => changeOpen(false)}>
+          <div className="relative flex min-h-0 flex-1 flex-col" data-close-outside>
+            {isPhone ? (
+              <div
+                className="flex flex-col gap-2 border-b border-on-overlay/10 px-3 py-2.5"
+                data-close-outside
+              >
+                <div className="flex items-center justify-between gap-2" data-close-outside>
+                  <PhotoViewerBackButton onClose={() => changeOpen(false)} isPhone />
+                  <PhotoViewerCloseButton onClose={() => changeOpen(false)} isPhone />
+                </div>
+                <div className="flex items-center justify-end gap-0.5" data-close-outside>
+                  <ToolbarTools
+                    toolClass={toolClass}
+                    src={src}
+                    view={view}
+                    zoomBy={zoomBy}
+                    fit={fit}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div
+                className="flex items-center justify-between gap-2 px-4 py-2.5"
+                data-close-outside
+              >
+                <PhotoViewerBackButton onClose={() => changeOpen(false)} isPhone={false} />
+                <div className="flex items-center gap-0.5" data-close-outside>
+                  <ToolbarTools
+                    toolClass={toolClass}
+                    src={src}
+                    view={view}
+                    zoomBy={zoomBy}
+                    fit={fit}
+                  />
+                  <PhotoViewerCloseButton onClose={() => changeOpen(false)} isPhone={false} />
+                </div>
+              </div>
+            )}
 
-          <div
-            className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-6"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) onOpenChange(false)
-            }}
-            onWheel={onWheel}
-          >
-            <img
-              src={src}
-              alt="Imagem ampliada"
-              draggable={false}
-              onDoubleClick={() =>
-                setView((current) =>
-                  zoomTo(current, current.scale === MIN_ZOOM ? DOUBLE_CLICK_ZOOM : MIN_ZOOM),
-                )
-              }
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-              style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+            <div
               className={cn(
-                'max-h-full max-w-full object-contain select-none',
-                !dragging && 'transition-transform duration-150',
-                view.scale > MIN_ZOOM ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in',
+                'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden',
+                isPhone ? 'px-4 pt-3 pb-20' : 'px-20 pt-4 pb-20',
               )}
-            />
+              data-close-outside
+              onWheel={onWheel}
+            >
+              <img
+                src={src}
+                alt="Imagem ampliada"
+                draggable={false}
+                onDoubleClick={() =>
+                  setView((current) =>
+                    zoomTo(current, current.scale === MIN_ZOOM ? DOUBLE_CLICK_ZOOM : MIN_ZOOM),
+                  )
+                }
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+                className={cn(
+                  'max-h-full max-w-full object-contain select-none',
+                  !dragging && 'transition-transform duration-150',
+                  view.scale > MIN_ZOOM ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in',
+                )}
+              />
+            </div>
           </div>
-        </DialogPrimitive.Popup>
+        </PhotoViewerPopup>
       </DialogPrimitive.Portal>
-    </Dialog>
+    </DialogPrimitive.Root>
+  )
+}
+
+function ToolbarTools({
+  toolClass,
+  src,
+  view,
+  zoomBy,
+  fit,
+}: {
+  toolClass: string
+  src: string
+  view: View
+  zoomBy: (delta: number) => void
+  fit: () => void
+}) {
+  const iconClass = 'size-[17px]'
+  return (
+    <>
+      <span className="mono-num caption mr-1.5 opacity-85" aria-label="Zoom atual">
+        {Math.round(view.scale * 100)}%
+      </span>
+      <button
+        type="button"
+        aria-label="Diminuir zoom"
+        className={toolClass}
+        disabled={view.scale <= MIN_ZOOM}
+        onClick={() => zoomBy(-BUTTON_STEP)}
+      >
+        <Minus strokeWidth={1.7} className={iconClass} aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label="Aumentar zoom"
+        className={toolClass}
+        disabled={view.scale >= MAX_ZOOM}
+        onClick={() => zoomBy(BUTTON_STEP)}
+      >
+        <Plus strokeWidth={1.7} className={iconClass} aria-hidden />
+      </button>
+      <button type="button" aria-label="Ajustar à tela" className={toolClass} onClick={fit}>
+        <Maximize strokeWidth={1.7} className={iconClass} aria-hidden />
+      </button>
+      <a
+        href={src}
+        target="_blank"
+        rel="noopener"
+        aria-label="Abrir original em nova guia"
+        className={toolClass}
+      >
+        <ExternalLink strokeWidth={1.7} className={iconClass} aria-hidden />
+      </a>
+    </>
   )
 }
 
