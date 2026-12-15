@@ -4,9 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -123,30 +120,6 @@ func applyClosedTicketListFilters(query url.Values, filter *helpdesk.ClosedTicke
 	filter.SectorIDs, filter.AssigneeIDs, filter.OrganizationIDs = sectorIDs, assigneeIDs, organizationIDs
 	filter.Situations, filter.LegacyStatus = situations, legacyStatus
 	return true
-}
-
-func closedTicketList(values []string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
-			if part = strings.TrimSpace(part); part != "" && !slices.Contains(out, part) {
-				out = append(out, part)
-			}
-		}
-	}
-	return out
-}
-
-func filterIDs(values []string) ([]int64, bool) {
-	out := make([]int64, 0, len(values))
-	for _, value := range closedTicketList(values) {
-		id, err := strconv.ParseInt(value, 10, 64)
-		if err != nil || id <= 0 {
-			return nil, false
-		}
-		out = append(out, id)
-	}
-	return out, true
 }
 
 func closedTicketSituations(values []string) ([]db.ClosureType, bool) {
