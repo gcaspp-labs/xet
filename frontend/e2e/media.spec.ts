@@ -559,6 +559,11 @@ test('foto ampliada fecha no computador pelo Voltar, X, Esc e área escura, mant
   await expect(fechar).toBeVisible()
   await expect(voltar).toBeFocused()
   await expect(overlay).toHaveCSS('background-color', /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/)
+  const veil = page.locator('[data-slot="photo-viewer-veil"]')
+  await expect(veil).toBeVisible()
+  expect(await veil.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+    await overlay.evaluate((el) => getComputedStyle(el).backgroundColor),
+  )
 
   await voltar.click()
   await expect(viewer).toBeHidden()
@@ -637,6 +642,13 @@ test('no celular a foto ampliada fecha pelo Voltar, X, área escura e voltar do 
 
   await open()
   await page.mouse.click(8, 500)
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  const voltarBox = (await voltar.boundingBox())!
+  await page.mouse.click(voltarBox.x + voltarBox.width + 20, voltarBox.y + voltarBox.height / 2)
   await expect(viewer).toBeHidden()
   await expect(page).toHaveURL(chamado)
   await expect(conversation).toBeVisible()

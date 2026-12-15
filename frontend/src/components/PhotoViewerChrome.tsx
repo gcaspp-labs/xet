@@ -42,6 +42,11 @@ export function PhotoViewerPopup({
         }
       }}
     >
+      <div
+        aria-hidden
+        data-slot="photo-viewer-veil"
+        className="pointer-events-none absolute inset-0 bg-(--overlay)"
+      />
       <div className="relative z-10 flex min-h-0 flex-1 flex-col" onClick={closeOutside}>
         {children}
       </div>

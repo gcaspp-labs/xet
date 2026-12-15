@@ -109,7 +109,7 @@ export function ImageViewer({ src, download }: { src: string; download?: ImageDo
                 className="flex flex-col gap-2 border-b border-on-overlay/10 px-3 py-2.5"
                 data-close-outside
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2" data-close-outside>
                   <PhotoViewerBackButton onClose={() => changeOpen(false)} isPhone />
                   <PhotoViewerCloseButton onClose={() => changeOpen(false)} isPhone />
                 </div>
