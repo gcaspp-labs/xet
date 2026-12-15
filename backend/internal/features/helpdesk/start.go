@@ -32,6 +32,14 @@ type Started struct {
 	Message  *db.Message
 }
 
+func openTicketFromRow(row db.GetOpenTicketOfContactInSectorRow) OpenTicket {
+	open := OpenTicket{ID: row.ID}
+	if row.AssigneeID != nil && row.AssigneeName != nil {
+		open.Assignee = &TicketAssignee{ID: *row.AssigneeID, Name: *row.AssigneeName}
+	}
+	return open
+}
+
 func (s *Service) OpenTicket(ctx context.Context, sectorID, contactID int64) (*OpenTicket, error) {
 	row, err := s.q.GetOpenTicketOfContactInSector(ctx, db.GetOpenTicketOfContactInSectorParams{SectorID: sectorID, ContactID: contactID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -40,11 +48,8 @@ func (s *Service) OpenTicket(ctx context.Context, sectorID, contactID int64) (*O
 	if err != nil {
 		return nil, fmt.Errorf("get open ticket: %w", err)
 	}
-	open := &OpenTicket{ID: row.ID}
-	if row.AssigneeID != nil && row.AssigneeName != nil {
-		open.Assignee = &TicketAssignee{ID: *row.AssigneeID, Name: *row.AssigneeName}
-	}
-	return open, nil
+	open := openTicketFromRow(row)
+	return &open, nil
 }
 
 func (s *Service) Start(ctx context.Context, provider messaging.Provider, actor auth.User, sectorID, contactID int64, requestID pgtype.UUID, body string) (Started, error) {
@@ -72,16 +77,18 @@ func (s *Service) Start(ctx context.Context, provider messaging.Provider, actor 
 		return Started{}, ErrContactWithoutPhone
 	}
 
-	var existing int64
+	var existing OpenTicket
 	var msg db.Message
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		open, err := db.AsTicket(q.GetOpenTicketForUpdate(ctx, db.GetOpenTicketForUpdateParams{SectorID: sectorID, ContactID: contactID}))
-		if err == nil {
-			existing = open.ID
+		if _, err := db.AsTicket(q.GetOpenTicketForUpdate(ctx, db.GetOpenTicketForUpdateParams{SectorID: sectorID, ContactID: contactID})); err == nil {
+			row, err := q.GetOpenTicketOfContactInSector(ctx, db.GetOpenTicketOfContactInSectorParams{SectorID: sectorID, ContactID: contactID})
+			if err != nil {
+				return fmt.Errorf("get open ticket: %w", err)
+			}
+			existing = openTicketFromRow(row)
 			return errOpenTicket
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("get open ticket: %w", err)
 		}
 		protocol, err := nextProtocol(ctx, q)
@@ -96,11 +103,11 @@ func (s *Service) Start(ctx context.Context, provider messaging.Provider, actor 
 			AssigneeID:     &actor.ID,
 		}))
 		if errors.Is(err, pgx.ErrNoRows) {
-			id, err := q.GetOpenTicketID(ctx, db.GetOpenTicketIDParams{SectorID: sectorID, ContactID: contactID})
+			row, err := q.GetOpenTicketOfContactInSector(ctx, db.GetOpenTicketOfContactInSectorParams{SectorID: sectorID, ContactID: contactID})
 			if err != nil {
 				return fmt.Errorf("get open ticket: %w", err)
 			}
-			existing = id
+			existing = openTicketFromRow(row)
 			return errOpenTicket
 		}
 		if err != nil {
@@ -143,15 +150,7 @@ func (s *Service) Start(ctx context.Context, provider messaging.Provider, actor 
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return Started{}, fmt.Errorf("get message by request: %w", err)
 		}
-		started := Started{TicketID: existing, Existing: true}
-		open, err := s.OpenTicket(ctx, sectorID, contactID)
-		if err != nil {
-			return Started{}, err
-		}
-		if open != nil && open.ID == existing {
-			started.Assignee = open.Assignee
-		}
-		return started, nil
+		return Started{TicketID: existing.ID, Existing: true, Assignee: existing.Assignee}, nil
 	case errors.Is(err, errDuplicate):
 		m, err := s.q.GetMessageByClientRequestID(ctx, requestID)
 		if err != nil {
