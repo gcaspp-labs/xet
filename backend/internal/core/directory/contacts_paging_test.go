@@ -249,3 +249,38 @@ func TestContactListFiltersAsLists(t *testing.T) {
 		}
 	}
 }
+
+func TestContactListReachableOnly(t *testing.T) {
+	t.Parallel()
+	e := newTestEnv(t, nil)
+	e.User("admin@exemplo.com", db.UserRoleAdmin, nil)
+	admin := e.Login("admin@exemplo.com", testPassword)
+	org := e.Organization(admin, "Prefeitura de Itu", "")
+	if _, err := e.Pool.Exec(t.Context(), `
+		insert into contacts (name, phone, organization_id, registered) values
+		('Cadastrado', '5511900000001', $1, true),
+		('Nao cadastrado', '5511900000003', null, false),
+		('Nao cadastrado sem telefone', null, null, false)`, org); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query string
+		want  []string
+		total float64
+	}{
+		{"", []string{"Cadastrado", "Nao cadastrado", "Nao cadastrado sem telefone"}, 3},
+		{"?reachable=true", []string{"Cadastrado"}, 1},
+		{"?reachable=false", []string{"Cadastrado", "Nao cadastrado", "Nao cadastrado sem telefone"}, 3},
+	} {
+		items, resp := e.DoPage("/api/contacts"+tc.query, admin)
+		if got := names(items); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+			t.Errorf("contacts%s: got %v, want %v", tc.query, got, tc.want)
+		}
+		if resp.Body["total"] != tc.total {
+			t.Errorf("contacts%s: total %v, want %v", tc.query, resp.Body["total"], tc.total)
+		}
+	}
+	if resp := e.Do(http.MethodGet, "/api/contacts?reachable=talvez", admin, nil); resp.Status != http.StatusUnprocessableEntity {
+		t.Errorf("contacts?reachable=talvez: status %d, want 422", resp.Status)
+	}
+}
