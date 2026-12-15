@@ -14,6 +14,7 @@ import UsersPage from '@/pages/admin/UsersPage'
 import ConnectionPage from '@/pages/connection/ConnectionPage'
 import ContactsPage from '@/pages/directory/ContactsPage'
 import OrganizationsPage from '@/pages/directory/OrganizationsPage'
+import Prototype862 from '@/pages/Prototype862'
 import TicketPage from '@/pages/ticket/TicketPage'
 
 function RequireAuth() {
@@ -40,6 +41,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #862: situação de entrega e hora no balão do chat de Chamados.
+  if (new URLSearchParams(window.location.search).get('prototype') === '862') {
+    return <Prototype862 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
