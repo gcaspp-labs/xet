@@ -23,6 +23,7 @@ import {
   Paperclip,
   PencilLine,
   Phone,
+  Quote,
   RotateCcw,
   RotateCw,
   SendHorizontal,
@@ -62,7 +63,7 @@ import { MessageEditor } from '@/components/MessageEditor'
 import { MessageText } from '@/components/MessageText'
 import { MergeIntoPendingSheet } from '@/components/MergeIntoPendingSheet'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
-import { DraftQuote, QuoteBlock, ReplyButton } from '@/components/MessageQuote'
+import { DraftQuote, QuoteBlock, ReplyButton, quoteDisplay } from '@/components/MessageQuote'
 import { ReactButton, ReactionChips } from '@/components/MessageReactions'
 import { CorrectionSheet } from '@/components/CorrectionSheet'
 import { SendContactDialog } from '@/components/SendContactDialog'
@@ -145,7 +146,13 @@ import { outboxMessage } from '@/lib/outbox-message'
 import { parseTicketId } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
 import NotFoundPage from '@/pages/NotFoundPage'
-import { ImageViewer } from '@/pages/ticket/ImageViewer'
+import {
+  type GalleryPhoto,
+  ImageViewer,
+  PhotoGalleryProvider,
+  usePhotoGallery,
+} from '@/pages/ticket/ImageViewer'
+import { groupPhotoItems, isPhotoMessage } from '@/pages/ticket/photo-groups'
 import { useTicketView } from '@/pages/ticket/useTicketView'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -215,7 +222,15 @@ function opensInBrowser(mimeType: string) {
   )
 }
 
-function MessageMedia({ message, localSrc }: { message: Message; localSrc?: string }) {
+function MessageMedia({
+  message,
+  localSrc,
+  photoKey,
+}: {
+  message: Message
+  localSrc?: string
+  photoKey: string
+}) {
   if (!message.media) {
     return null
   }
@@ -228,6 +243,7 @@ function MessageMedia({ message, localSrc }: { message: Message; localSrc?: stri
     case 'image':
       return (
         <ImageViewer
+          photoKey={photoKey}
           src={src}
           download={{ href: downloadHref, name: imageDownloadName(message.media) }}
         />
@@ -565,10 +581,12 @@ function StatusMark({
   status,
   label,
   tooltipText,
+  onOverlay = false,
 }: {
   status: MessageStatus
   label: string
   tooltipText: string
+  onOverlay?: boolean
 }) {
   const tooltip = useTouchTooltip()
   const Icon = messageStatusIcons[status]
@@ -587,8 +605,18 @@ function StatusMark({
             onPointerDown={tooltip.onPointerDown}
             className={cn(
               'inline-grid size-[15px] shrink-0 place-items-center leading-none focus-visible:outline-2 focus-visible:outline-offset-2',
-              status === 'failed' ? 'outline-focus' : 'outline-primary-foreground',
-              messageStatusTones[status],
+              status === 'failed'
+                ? 'outline-focus'
+                : onOverlay
+                  ? 'outline-on-overlay'
+                  : 'outline-primary-foreground',
+              onOverlay
+                ? status === 'read'
+                  ? 'text-success-soft'
+                  : status === 'failed'
+                    ? 'text-danger'
+                    : 'text-on-overlay'
+                : messageStatusTones[status],
             )}
           />
         }
@@ -639,6 +667,7 @@ function RetryButton({
 
 function MessageBubble({
   message,
+  photoKey,
   canRetry,
   onRetry,
   retrying,
@@ -657,6 +686,7 @@ function MessageBubble({
   contactCardActions,
 }: {
   message: Message
+  photoKey: string
   canRetry: boolean
   onRetry: () => void
   retrying: boolean
@@ -762,7 +792,7 @@ function MessageBubble({
               hideDeleted={hideDeleted}
             />
           )}
-          {!hidden && <MessageMedia message={message} localSrc={localSrc} />}
+          {!hidden && <MessageMedia message={message} localSrc={localSrc} photoKey={photoKey} />}
           {!hidden && message.transcription && (
             <TranscriptionBlock
               transcription={message.transcription}
@@ -891,6 +921,265 @@ function MessageBubble({
       {!hidden && <ReactionChips reactions={message.reactions} outbound={outbound} />}
     </li>
   )
+}
+
+type MessageEntry = {
+  kind: 'message'
+  key: string
+  message: Message
+  localSrc?: string
+  local?: boolean
+  outbox?: OutboxItem
+  server?: Message
+}
+
+type ChatEntry = { kind: 'assignment'; log: AssignmentLog } | MessageEntry
+
+type BubbleActions = {
+  canRetry: boolean
+  retrying: boolean
+  onRetry: () => void
+  onReact?: (emoji: string) => void
+  onReply?: () => void
+  onEdit?: () => void
+  onDelete?: () => void
+  onShowChanges?: () => void
+  onTranscribe?: () => void
+  transcribing: boolean
+  hideDeleted: boolean
+  contactCardActions?: ContactCardActions
+}
+
+function photoSrc(entry: MessageEntry) {
+  return entry.localSrc ?? `/api/media/${entry.message.media!.id}`
+}
+
+function ReactionPill({ emoji, count, label }: { emoji: string; count: number; label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="inline-flex items-center gap-0.5 rounded-full border border-line-soft bg-card px-1.5 py-px text-[calc(11.5px*var(--text-scale))] font-medium text-foreground shadow-(--shadow)"
+    >
+      <span aria-hidden>{emoji}</span>
+      <span className="mono-num" aria-hidden>
+        {count}
+      </span>
+    </span>
+  )
+}
+
+function PhotoTile({
+  entry,
+  actions,
+  quoted,
+  plus,
+  className,
+}: {
+  entry: MessageEntry
+  actions: BubbleActions
+  quoted: Message | undefined
+  plus?: number
+  className?: string
+}) {
+  const gallery = usePhotoGallery()
+  const message = entry.message
+  const outbound = message.direction === 'outbound'
+  const quote = message.quote ? quoteDisplay(message.quote, quoted, actions.hideDeleted) : null
+  const canReplyTo = !!actions.onReply && canQuoteMessage(message)
+  const canChange =
+    message.origin === 'agent' && !!actions.onEdit && !!actions.onDelete && !message.deletion
+  const hasMenu = canReplyTo || canChange
+  const reactions = message.reactions
+  const reactionPills: { emoji: string; count: number; label: string }[] = []
+  const addReaction = (emoji: string, label: string) => {
+    const existing = reactionPills.find((pill) => pill.emoji === emoji)
+    if (existing) {
+      existing.count += 1
+      existing.label = `${existing.label}; ${label}`
+    } else {
+      reactionPills.push({ emoji, count: 1, label })
+    }
+  }
+  if (reactions.customer) {
+    addReaction(reactions.customer.emoji, `Cliente reagiu com ${reactions.customer.emoji}`)
+  }
+  if (reactions.sector) {
+    const who =
+      reactions.sector.by?.name ?? (reactions.sector.viaPhone ? 'Setor, pelo celular' : 'Setor')
+    addReaction(reactions.sector.emoji, `Setor reagiu com ${reactions.sector.emoji}, ${who}`)
+  }
+  const status = outbound && message.status ? messageStatusLabels[message.status] : null
+
+  return (
+    <div
+      data-slot="photo-tile"
+      className={cn(
+        'group/tile relative min-h-0 min-w-0 overflow-hidden rounded-(--radius-6) bg-muted',
+        className,
+      )}
+    >
+      <button
+        type="button"
+        aria-label="Ampliar imagem"
+        onClick={(event) => gallery?.openPhoto(entry.key, event.currentTarget)}
+        className="absolute inset-0 block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-on-overlay"
+      >
+        <img
+          src={photoSrc(entry)}
+          alt=""
+          draggable={false}
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
+        {plus !== undefined && (
+          <span
+            aria-hidden
+            className="absolute inset-0 flex items-center justify-center bg-(--overlay)/65 p-2 text-[calc(22px*var(--text-scale))] font-semibold text-on-overlay"
+          >
+            +{plus}
+          </span>
+        )}
+      </button>
+      {quote && (
+        <span
+          role="img"
+          aria-label={quote.label}
+          title={quote.title}
+          className="pointer-events-none absolute top-1 left-1 z-10 inline-grid size-6 place-items-center rounded-full bg-(--overlay)/70 text-on-overlay backdrop-blur-sm"
+        >
+          <Quote strokeWidth={1.7} className="size-[13px]" aria-hidden />
+        </span>
+      )}
+      {status && message.status && (
+        <span
+          className={cn(
+            'pointer-events-none absolute right-1 bottom-1 z-10 inline-grid size-5 place-items-center rounded-full bg-(--overlay)/65 backdrop-blur-sm',
+            message.status === 'read'
+              ? 'text-success-soft'
+              : message.status === 'failed'
+                ? 'text-danger'
+                : 'text-on-overlay',
+          )}
+        >
+          <StatusMark
+            status={message.status}
+            label={status.label}
+            tooltipText={status.label}
+            onOverlay
+          />
+        </span>
+      )}
+      {reactionPills.length > 0 && (
+        <span className="pointer-events-none absolute bottom-1 left-1 z-10 inline-flex flex-wrap items-center gap-1">
+          {reactionPills.map((pill) => (
+            <ReactionPill
+              key={pill.emoji}
+              emoji={pill.emoji}
+              count={pill.count}
+              label={pill.label}
+            />
+          ))}
+        </span>
+      )}
+      {hasMenu && (
+        <MessageMenu
+          message={message}
+          onReply={canReplyTo ? actions.onReply : undefined}
+          onEdit={canChange ? actions.onEdit : undefined}
+          onDelete={canChange ? actions.onDelete : undefined}
+          horizontal
+          triggerClassName="absolute top-1 right-1 z-10 size-7 border border-transparent bg-(--overlay)/70 text-on-overlay backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 max-md:opacity-100 max-md:size-9"
+        />
+      )}
+    </div>
+  )
+}
+
+function PhotoGroupBubble({
+  entries,
+  side,
+  actionsOf,
+  quotedOf,
+}: {
+  entries: MessageEntry[]
+  side: 'inbound' | 'outbound'
+  actionsOf: (entry: MessageEntry) => BubbleActions
+  quotedOf: (message: Message) => Message | undefined
+}) {
+  const outbound = side === 'outbound'
+  const count = entries.length
+  const visible = entries.slice(0, 4)
+  const last = entries[count - 1].message
+  const gridClass =
+    count === 2
+      ? 'grid-cols-2'
+      : count === 3
+        ? 'grid-cols-[1.6fr_1fr] grid-rows-2'
+        : 'grid-cols-2 grid-rows-2'
+  return (
+    <li
+      aria-label={outbound ? 'Mensagem enviada' : 'Mensagem recebida'}
+      className={cn(
+        'group/msg flex max-w-[calc(var(--msg-max)*100%)] flex-col gap-1 [--msg-max:0.78]',
+        outbound ? 'items-end self-end' : 'items-start self-start',
+      )}
+    >
+      <div
+        data-slot="message-bubble"
+        data-kind="group"
+        className={cn(
+          'flex min-w-0 w-[21.5rem] max-w-full flex-col rounded-(--radius-12) border p-1',
+          outbound
+            ? 'rounded-br-(--radius-6) border-primary bg-primary text-primary-foreground'
+            : 'rounded-bl-(--radius-6) border-line bg-card text-foreground',
+        )}
+      >
+        <div
+          data-slot="photo-group"
+          data-count={count}
+          role="group"
+          aria-label={`Grupo de ${count} fotos`}
+          className={cn(
+            'grid aspect-[16/10] w-full gap-1 overflow-hidden rounded-(--radius-6)',
+            gridClass,
+          )}
+        >
+          {visible.map((entry, index) => (
+            <PhotoTile
+              key={entry.key}
+              entry={entry}
+              actions={actionsOf(entry)}
+              quoted={quotedOf(entry.message)}
+              plus={count > 4 && index === 3 ? count - 4 : undefined}
+              className={count === 3 && index === 0 ? 'row-span-2' : undefined}
+            />
+          ))}
+        </div>
+        <div className="flex items-center justify-end px-2 pt-1 pb-0.5">
+          <span
+            className={cn(
+              'mono-num caption',
+              outbound ? 'text-primary-foreground/85' : 'text-ink-soft',
+            )}
+          >
+            {formatMessageTime(last.sentAt)}
+          </span>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+function displayedPhotos(entries: ChatEntry[], hideDeleted: boolean): GalleryPhoto[] {
+  return entries.flatMap((entry) => {
+    if (entry.kind !== 'message') return []
+    const message = entry.message
+    if (!isPhotoMessage(message)) return []
+    if (hideDeleted && isHiddenByXet(message)) return []
+    return [{ key: entry.key, src: photoSrc(entry) }]
+  })
 }
 
 type Attachments = ReturnType<typeof useAttachments>
@@ -1327,6 +1616,33 @@ export function ConversationCard({
       (message) => !confirmed.has(message.id) && !isLocalEcho(message, user.id, ticket.id, claimed),
     )
   }, [messages, outbox, user.id, ticket.id])
+  const entries = useMemo<ChatEntry[]>(
+    () =>
+      timeline(shownMessages, logs, outbox).map((item) => {
+        if (item.kind === 'assignment') return { kind: 'assignment' as const, log: item.log }
+        if (item.kind === 'outbox') {
+          const local = item.item
+          const server = local.serverId !== undefined ? byId.get(local.serverId) : undefined
+          const message = server ?? outboxMessage(local, ticket.id, user, byId)
+          return {
+            kind: 'message' as const,
+            key: `outbox-${local.requestId}`,
+            message,
+            localSrc: local.url,
+            local: true,
+            outbox: local,
+            server,
+          }
+        }
+        return {
+          kind: 'message' as const,
+          key: `message-${item.message.id}`,
+          message: item.message,
+          server: item.message,
+        }
+      }),
+    [shownMessages, logs, outbox, byId, ticket.id, user],
+  )
   const [localDeleting, setLocalDeleting] = useState<OutboxItem | null>(null)
   const [localDeletingTicketId, setLocalDeletingTicketId] = useState(ticket.id)
   if (localDeletingTicketId !== ticket.id) {
@@ -1360,6 +1676,66 @@ export function ConversationCard({
       setEditingId(messageId)
     },
     [recording, finishRecording],
+  )
+  const actionsOf = (entry: MessageEntry): BubbleActions => {
+    const { message, local, outbox: localItem, server } = entry
+    return {
+      canRetry: canReply,
+      retrying: retry.isPending,
+      onRetry: () =>
+        localItem
+          ? server
+            ? retry.mutate(server.id)
+            : retryOutbox(user.id, ticket.id, localItem.requestId, queryClient)
+          : retry.mutate(message.id),
+      onReact:
+        !local || server
+          ? canReply
+            ? (emoji) => react.mutate({ messageId: message.id, emoji, actor: user })
+            : undefined
+          : undefined,
+      onReply: !local || server ? (canReply ? () => setQuoting(message.id) : undefined) : undefined,
+      onEdit: localItem
+        ? server
+          ? canReply
+            ? () => beginEdit(message.id)
+            : undefined
+          : localItem.status === 'confirmed'
+            ? undefined
+            : () => {}
+        : canReply
+          ? () => beginEdit(message.id)
+          : undefined,
+      onDelete: localItem
+        ? server
+          ? canReply
+            ? () => setDeletingId(message.id)
+            : undefined
+          : localItem.status === 'failed'
+            ? () => setLocalDeleting(localItem)
+            : localItem.status === 'sending'
+              ? () => {}
+              : undefined
+        : canReply
+          ? () => setDeletingId(message.id)
+          : undefined,
+      onTranscribe: localItem
+        ? server
+          ? () => transcribe.mutate(message.id)
+          : undefined
+        : () => transcribe.mutate(message.id),
+      transcribing: localItem
+        ? !!server && transcribe.isPending && transcribe.variables === server.id
+        : transcribe.isPending && transcribe.variables === message.id,
+      hideDeleted: true,
+      contactCardActions,
+    }
+  }
+  const photos = useMemo(() => displayedPhotos(entries, true), [entries])
+  const rows = useMemo(
+    () =>
+      groupPhotoItems(entries, (entry) => (entry.kind === 'message' ? entry.message : null), true),
+    [entries],
   )
 
   const depth = useRef(0)
@@ -1545,256 +1921,218 @@ export function ConversationCard({
   }
 
   return (
-    <Card
-      role="region"
-      aria-label="Conversa"
-      className={cn('relative h-[70dvh] lg:h-[calc(100dvh-150px-var(--header-height))]', className)}
-      {...dropProps}
-    >
-      {canReply && dragging && <DropOverlay />}
-      {showPendingNotice && (
-        <div className="border-b border-line-soft p-3">
-          <Alert variant="warning">
-            <CirclePause strokeWidth={1.7} aria-hidden />
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Este contato tem {pendings.length}{' '}
-                {pendings.length === 1 ? 'chamado pendente' : 'chamados pendentes'}.
-                {ticket.status === 'queued' && ' Assuma o chamado para retomar o pendente.'}
-                {ticket.status === 'in_progress' &&
-                  !canResumePendingNow &&
-                  ' Só quem atende este chamado pode retomar o pendente.'}
-              </span>
-              {canResumePendingNow && (
-                <Button variant="outline" size="sm" onClick={onResumePending}>
-                  <CirclePlay strokeWidth={1.7} aria-hidden />
-                  Retomar chamado
+    <PhotoGalleryProvider photos={photos}>
+      <Card
+        role="region"
+        aria-label="Conversa"
+        className={cn(
+          'relative h-[70dvh] lg:h-[calc(100dvh-150px-var(--header-height))]',
+          className,
+        )}
+        {...dropProps}
+      >
+        {canReply && dragging && <DropOverlay />}
+        {showPendingNotice && (
+          <div className="border-b border-line-soft p-3">
+            <Alert variant="warning">
+              <CirclePause strokeWidth={1.7} aria-hidden />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Este contato tem {pendings.length}{' '}
+                  {pendings.length === 1 ? 'chamado pendente' : 'chamados pendentes'}.
+                  {ticket.status === 'queued' && ' Assuma o chamado para retomar o pendente.'}
+                  {ticket.status === 'in_progress' &&
+                    !canResumePendingNow &&
+                    ' Só quem atende este chamado pode retomar o pendente.'}
+                </span>
+                {canResumePendingNow && (
+                  <Button variant="outline" size="sm" onClick={onResumePending}>
+                    <CirclePlay strokeWidth={1.7} aria-hidden />
+                    Retomar chamado
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
+        {needsRegistration(ticket) && (
+          <div className="border-b border-line-soft p-3">
+            <Alert variant="warning">
+              <CircleAlert strokeWidth={1.7} aria-hidden />
+              <AlertDescription className="flex flex-col items-start gap-2">
+                Contato não cadastrado. Cadastre o contato e vincule-o a um órgão antes de encerrar.
+                <Button variant="outline" size="sm" onClick={onRegister}>
+                  Cadastrar contato
                 </Button>
-              )}
-            </AlertDescription>
-          </Alert>
-        </div>
-      )}
-      {needsRegistration(ticket) && (
-        <div className="border-b border-line-soft p-3">
-          <Alert variant="warning">
-            <CircleAlert strokeWidth={1.7} aria-hidden />
-            <AlertDescription className="flex flex-col items-start gap-2">
-              Contato não cadastrado. Cadastre o contato e vincule-o a um órgão antes de encerrar.
-              <Button variant="outline" size="sm" onClick={onRegister}>
-                Cadastrar contato
-              </Button>
-            </AlertDescription>
-          </Alert>
-        </div>
-      )}
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          ref={list}
-          onScroll={onScroll}
-          onWheel={onWheel}
-          onKeyDown={onKeyDown}
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          className={cn(
-            'flex-1 overflow-y-auto px-4 py-4',
-            modern && 'border-y border-line-soft bg-background [[data-contrast=high]_&]:bg-muted',
-          )}
-        >
-          {shownMessages.length > 0 || logs.length > 0 || outbox.length > 0 ? (
-            <ol className="flex flex-col gap-2">
-              {timeline(shownMessages, logs, outbox).map((item) => {
-                if (item.kind === 'assignment') {
-                  return (
-                    <AssignmentEntry key={`log-${item.log.id}`} log={item.log} modern={modern} />
-                  )
-                }
-                if (item.kind === 'outbox') {
-                  const local = item.item
-                  const server = local.serverId !== undefined ? byId.get(local.serverId) : undefined
-                  const message = server ?? outboxMessage(local, ticket.id, user, byId)
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={list}
+            onScroll={onScroll}
+            onWheel={onWheel}
+            onKeyDown={onKeyDown}
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            className={cn(
+              'flex-1 overflow-y-auto px-4 py-4',
+              modern && 'border-y border-line-soft bg-background [[data-contrast=high]_&]:bg-muted',
+            )}
+          >
+            {rows.length > 0 ? (
+              <ol className="flex flex-col gap-2">
+                {rows.map((row) => {
+                  if (row.kind === 'group') {
+                    return (
+                      <PhotoGroupBubble
+                        key={`group-${row.items[0].key}`}
+                        entries={row.items}
+                        side={row.side}
+                        actionsOf={actionsOf}
+                        quotedOf={(message) => quotedOf(message, byId)}
+                      />
+                    )
+                  }
+                  const item = row.item
+                  if (item.kind === 'assignment') {
+                    return (
+                      <AssignmentEntry key={`log-${item.log.id}`} log={item.log} modern={modern} />
+                    )
+                  }
+                  const actions = actionsOf(item)
                   return (
                     <MessageBubble
-                      key={`outbox-${local.requestId}`}
-                      message={message}
-                      quoted={quotedOf(message, byId)}
+                      key={item.key}
+                      message={item.message}
+                      photoKey={item.key}
+                      quoted={quotedOf(item.message, byId)}
                       modern={modern}
-                      canRetry={canReply}
-                      retrying={retry.isPending}
-                      onRetry={() =>
-                        local.serverId !== undefined
-                          ? retry.mutate(local.serverId)
-                          : retryOutbox(user.id, ticket.id, local.requestId, queryClient)
-                      }
-                      onReact={
-                        server && canReply
-                          ? (emoji) => react.mutate({ messageId: message.id, emoji, actor: user })
-                          : undefined
-                      }
-                      onReply={server && canReply ? () => setQuoting(message.id) : undefined}
-                      onEdit={
-                        server
-                          ? canReply
-                            ? () => beginEdit(message.id)
-                            : undefined
-                          : local.status === 'confirmed'
-                            ? undefined
-                            : () => {}
-                      }
-                      onDelete={
-                        server
-                          ? canReply
-                            ? () => setDeletingId(message.id)
-                            : undefined
-                          : local.status === 'failed'
-                            ? () => setLocalDeleting(local)
-                            : local.status === 'sending'
-                              ? () => {}
-                              : undefined
-                      }
-                      onTranscribe={server ? () => transcribe.mutate(message.id) : undefined}
-                      transcribing={
-                        server && transcribe.isPending && transcribe.variables === message.id
-                      }
-                      localSrc={local.url}
-                      local
+                      canRetry={actions.canRetry}
+                      retrying={actions.retrying}
+                      onRetry={actions.onRetry}
+                      onReact={actions.onReact}
+                      onReply={actions.onReply}
+                      onEdit={actions.onEdit}
+                      onDelete={actions.onDelete}
+                      onTranscribe={actions.onTranscribe}
+                      transcribing={actions.transcribing}
+                      localSrc={item.localSrc}
+                      local={item.local}
                       hideDeleted
                       contactCardActions={contactCardActions}
                     />
                   )
+                })}
+              </ol>
+            ) : (
+              <Empty>
+                <EmptyMedia>
+                  <MessagesSquare strokeWidth={1.7} aria-hidden />
+                </EmptyMedia>
+                <EmptyDescription>Nenhuma mensagem.</EmptyDescription>
+              </Empty>
+            )}
+          </div>
+          {!following && (
+            <div className="pointer-events-none absolute right-4 bottom-4 z-10">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={
+                  missed > 0
+                    ? `Ir para a última mensagem, ${missed} ${missed === 1 ? 'nova' : 'novas'}`
+                    : 'Ir para a última mensagem'
                 }
-                return (
-                  <MessageBubble
-                    key={`message-${item.message.id}`}
-                    message={item.message}
-                    quoted={quotedOf(item.message, byId)}
-                    modern={modern}
-                    canRetry={canReply}
-                    retrying={retry.isPending}
-                    onRetry={() => retry.mutate(item.message.id)}
-                    onReact={
-                      canReply
-                        ? (emoji) =>
-                            react.mutate({ messageId: item.message.id, emoji, actor: user })
-                        : undefined
-                    }
-                    onReply={canReply ? () => setQuoting(item.message.id) : undefined}
-                    onEdit={canReply ? () => beginEdit(item.message.id) : undefined}
-                    onDelete={canReply ? () => setDeletingId(item.message.id) : undefined}
-                    onTranscribe={() => transcribe.mutate(item.message.id)}
-                    transcribing={transcribe.isPending && transcribe.variables === item.message.id}
-                    hideDeleted
-                    contactCardActions={contactCardActions}
-                  />
-                )
-              })}
-            </ol>
-          ) : (
-            <Empty>
-              <EmptyMedia>
-                <MessagesSquare strokeWidth={1.7} aria-hidden />
-              </EmptyMedia>
-              <EmptyDescription>Nenhuma mensagem.</EmptyDescription>
-            </Empty>
+                title="Ir para a última mensagem"
+                onClick={() => {
+                  manualUp.current = false
+                  scrollToEnd(true)
+                  follow(true)
+                  setMissed(0)
+                }}
+                className="pointer-events-auto size-9 rounded-full border-line bg-card shadow-(--shadow) hover:border-ink-faint"
+              >
+                <ArrowDown strokeWidth={1.7} className="size-[17px]" aria-hidden />
+                {missed > 0 && (
+                  <span
+                    aria-hidden
+                    className="mono-num absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
+                  >
+                    {missed > 99 ? '99+' : missed}
+                  </span>
+                )}
+              </Button>
+            </div>
           )}
         </div>
-        {!following && (
-          <div className="pointer-events-none absolute right-4 bottom-4 z-10">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label={
-                missed > 0
-                  ? `Ir para a última mensagem, ${missed} ${missed === 1 ? 'nova' : 'novas'}`
-                  : 'Ir para a última mensagem'
-              }
-              title="Ir para a última mensagem"
-              onClick={() => {
-                manualUp.current = false
-                scrollToEnd(true)
-                follow(true)
-                setMissed(0)
-              }}
-              className="pointer-events-auto size-9 rounded-full border-line bg-card shadow-(--shadow) hover:border-ink-faint"
-            >
-              <ArrowDown strokeWidth={1.7} className="size-[17px]" aria-hidden />
-              {missed > 0 && (
-                <span
-                  aria-hidden
-                  className="mono-num absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
-                >
-                  {missed > 99 ? '99+' : missed}
-                </span>
-              )}
-            </Button>
-          </div>
-        )}
-      </div>
-      {retry.error && (
-        <div className="px-3 pb-2">
-          <Alert variant="warning">
-            <CircleAlert strokeWidth={1.7} aria-hidden />
-            <AlertDescription>{retry.error.message}</AlertDescription>
-          </Alert>
-        </div>
-      )}
-      {deleting && (
-        <DeleteMessageDialog
-          key={deleting.id}
-          message={deleting}
-          ticketId={ticket.id}
-          onClose={() => setDeletingId(null)}
-        />
-      )}
-      {localDeleting && (
-        <DeleteMessageDialog
-          key={`local-${localDeleting.requestId}`}
-          message={outboxMessage(localDeleting, ticket.id, user, byId)}
-          ticketId={ticket.id}
-          onClose={() => setLocalDeleting(null)}
-          onDeleteLocal={
-            localDeleting.serverId === undefined
-              ? () => deleteOutbox(user.id, ticket.id, localDeleting.requestId)
-              : undefined
-          }
-        />
-      )}
-      {canReply ? (
-        <Composer
-          ticketId={ticket.id}
-          userId={user.id}
-          attachments={attachments}
-          quoted={quotedDraft && !isHiddenByXet(quotedDraft) ? quotedDraft : null}
-          onCancelQuote={() => setQuoting(null)}
-          editing={editing}
-          onStopEditing={() => setEditingId(null)}
-          onSent={() => {
-            manualUp.current = false
-            follow(true)
-            setMissed(0)
-            scrollToEnd(false)
-          }}
-        />
-      ) : ticket.status === 'pending' ? (
-        <div
-          role="status"
-          aria-label="Somente leitura"
-          className="caption flex shrink-0 items-center gap-2 border-t border-line-soft px-4 py-3 text-ink-soft"
-        >
-          <Lock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
-          <span>Somente leitura. Retome o chamado para responder ao contato.</span>
-        </div>
-      ) : (
-        notice && (
-          <div className="border-t border-line-soft p-3">
+        {retry.error && (
+          <div className="px-3 pb-2">
             <Alert variant="warning">
               <CircleAlert strokeWidth={1.7} aria-hidden />
-              <AlertDescription>{notice}</AlertDescription>
+              <AlertDescription>{retry.error.message}</AlertDescription>
             </Alert>
           </div>
-        )
-      )}
-    </Card>
+        )}
+        {deleting && (
+          <DeleteMessageDialog
+            key={deleting.id}
+            message={deleting}
+            ticketId={ticket.id}
+            onClose={() => setDeletingId(null)}
+          />
+        )}
+        {localDeleting && (
+          <DeleteMessageDialog
+            key={`local-${localDeleting.requestId}`}
+            message={outboxMessage(localDeleting, ticket.id, user, byId)}
+            ticketId={ticket.id}
+            onClose={() => setLocalDeleting(null)}
+            onDeleteLocal={
+              localDeleting.serverId === undefined
+                ? () => deleteOutbox(user.id, ticket.id, localDeleting.requestId)
+                : undefined
+            }
+          />
+        )}
+        {canReply ? (
+          <Composer
+            ticketId={ticket.id}
+            userId={user.id}
+            attachments={attachments}
+            quoted={quotedDraft && !isHiddenByXet(quotedDraft) ? quotedDraft : null}
+            onCancelQuote={() => setQuoting(null)}
+            editing={editing}
+            onStopEditing={() => setEditingId(null)}
+            onSent={() => {
+              manualUp.current = false
+              follow(true)
+              setMissed(0)
+              scrollToEnd(false)
+            }}
+          />
+        ) : ticket.status === 'pending' ? (
+          <div
+            role="status"
+            aria-label="Somente leitura"
+            className="caption flex shrink-0 items-center gap-2 border-t border-line-soft px-4 py-3 text-ink-soft"
+          >
+            <Lock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+            <span>Somente leitura. Retome o chamado para responder ao contato.</span>
+          </div>
+        ) : (
+          notice && (
+            <div className="border-t border-line-soft p-3">
+              <Alert variant="warning">
+                <CircleAlert strokeWidth={1.7} aria-hidden />
+                <AlertDescription>{notice}</AlertDescription>
+              </Alert>
+            </div>
+          )
+        )}
+      </Card>
+    </PhotoGalleryProvider>
   )
 }
 
@@ -2211,38 +2549,81 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   const [changesId, setChangesId] = useState<number | null>(null)
   const changed = changesId === null ? undefined : byId.get(changesId)
+  const entries = useMemo<ChatEntry[]>(
+    () =>
+      timeline(messages, logs, []).flatMap((item) => {
+        if (item.kind === 'assignment') return [{ kind: 'assignment' as const, log: item.log }]
+        if (item.kind === 'outbox') return []
+        return [
+          {
+            kind: 'message' as const,
+            key: `message-${item.message.id}`,
+            message: item.message,
+            server: item.message,
+          },
+        ]
+      }),
+    [messages, logs],
+  )
+  const actionsOf = (entry: MessageEntry): BubbleActions => ({
+    canRetry: false,
+    retrying: false,
+    onRetry: () => {},
+    onTranscribe: () => transcribe.mutate(entry.message.id),
+    transcribing: transcribe.isPending && transcribe.variables === entry.message.id,
+    onShowChanges:
+      entry.message.editedAt || entry.message.deletion
+        ? () => setChangesId(entry.message.id)
+        : undefined,
+    hideDeleted: false,
+  })
+  const photos = useMemo(() => displayedPhotos(entries, false), [entries])
+  const rows = useMemo(
+    () =>
+      groupPhotoItems(entries, (entry) => (entry.kind === 'message' ? entry.message : null), false),
+    [entries],
+  )
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [messages.length, logs.length])
 
   return (
-    <>
+    <PhotoGalleryProvider photos={photos}>
       <Card role="region" aria-label="Conversa" className="min-h-0" {...ignoreFileDrop}>
         <div ref={list} className="flex-1 overflow-y-auto px-4 py-4">
-          {messages.length > 0 || logs.length > 0 ? (
+          {rows.length > 0 ? (
             <ol className="flex flex-col gap-2">
-              {timeline(messages, logs, []).map((item) => {
+              {rows.map((row) => {
+                if (row.kind === 'group') {
+                  return (
+                    <PhotoGroupBubble
+                      key={`group-${row.items[0].key}`}
+                      entries={row.items}
+                      side={row.side}
+                      actionsOf={actionsOf}
+                      quotedOf={(message) => quotedOf(message, byId)}
+                    />
+                  )
+                }
+                const item = row.item
                 if (item.kind === 'assignment') {
                   return <AssignmentEntry key={`log-${item.log.id}`} log={item.log} />
                 }
-                if (item.kind === 'outbox') return null
+                const actions = actionsOf(item)
                 return (
                   <MessageBubble
-                    key={`message-${item.message.id}`}
+                    key={item.key}
                     message={item.message}
+                    photoKey={item.key}
                     quoted={quotedOf(item.message, byId)}
                     modern
                     canRetry={false}
                     retrying={false}
-                    onRetry={() => {}}
-                    onTranscribe={() => transcribe.mutate(item.message.id)}
-                    transcribing={transcribe.isPending && transcribe.variables === item.message.id}
-                    onShowChanges={
-                      item.message.editedAt || item.message.deletion
-                        ? () => setChangesId(item.message.id)
-                        : undefined
-                    }
+                    onRetry={actions.onRetry}
+                    onTranscribe={actions.onTranscribe}
+                    transcribing={actions.transcribing}
+                    onShowChanges={actions.onShowChanges}
                   />
                 )
               })}
@@ -2275,7 +2656,7 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
           onClose={() => setChangesId(null)}
         />
       )}
-    </>
+    </PhotoGalleryProvider>
   )
 }
 

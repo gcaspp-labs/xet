@@ -54,6 +54,31 @@ function showOriginal(messageId: number) {
   if (!calm) element.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 700 })
 }
 
+export function quoteDisplay(
+  quote: Quote,
+  quoted: Message | undefined,
+  hideDeleted: boolean,
+): { author: string | null; preview: string; label: string; title: string } {
+  if (quoted) {
+    const author = quotedAuthor(quoted)
+    const preview =
+      hideDeleted && isHiddenByXet(quoted) ? 'Mensagem excluída no XET' : quotedPreview(quoted)
+    const label = `Citação de ${author}: ${preview}`
+    return { author, preview, label, title: label }
+  }
+  if (quote.type !== null || quote.text !== null) {
+    const preview = describe(quote.type, quote.text)
+    const label = `Citação do WhatsApp: ${preview}`
+    return { author: null, preview, label, title: label }
+  }
+  return {
+    author: null,
+    preview: 'Mensagem indisponível',
+    label: 'Citação: mensagem indisponível',
+    title: 'Mensagem indisponível',
+  }
+}
+
 export function QuoteBlock({
   quote,
   quoted,

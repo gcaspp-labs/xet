@@ -1,5 +1,12 @@
 import { useRef, useState } from 'react'
-import { CircleAlert, CornerUpLeft, EllipsisVertical, PencilLine, Trash2 } from 'lucide-react'
+import {
+  CircleAlert,
+  CornerUpLeft,
+  EllipsisVertical,
+  MoreHorizontal,
+  PencilLine,
+  Trash2,
+} from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,8 +44,8 @@ function MenuItems({
 }: {
   message: Message
   onReply?: () => void
-  onEdit: () => void
-  onDelete: () => void
+  onEdit?: () => void
+  onDelete?: () => void
 }) {
   const changes = messageChanges(message)
   const actions = changes && (changes.edit || changes.deleteForEveryone || changes.deleteForMe)
@@ -50,13 +57,13 @@ function MenuItems({
           Responder
         </DropdownMenuItem>
       )}
-      {changes?.edit && (
+      {changes?.edit && onEdit && (
         <DropdownMenuItem onClick={onEdit}>
           <PencilLine strokeWidth={1.7} aria-hidden />
           Editar
         </DropdownMenuItem>
       )}
-      {changes && (changes.deleteForEveryone || changes.deleteForMe) && (
+      {changes && (changes.deleteForEveryone || changes.deleteForMe) && onDelete && (
         <DropdownMenuItem variant="destructive" onClick={onDelete}>
           <Trash2 strokeWidth={1.7} aria-hidden />
           Excluir
@@ -81,11 +88,15 @@ export function MessageMenu({
   onReply,
   onEdit,
   onDelete,
+  triggerClassName,
+  horizontal = false,
 }: {
   message: Message
   onReply?: () => void
-  onEdit: () => void
-  onDelete: () => void
+  onEdit?: () => void
+  onDelete?: () => void
+  triggerClassName?: string
+  horizontal?: boolean
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -100,11 +111,16 @@ export function MessageMenu({
             className={cn(
               'rounded-full opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100',
               open && 'opacity-100',
+              triggerClassName,
             )}
           />
         }
       >
-        <EllipsisVertical strokeWidth={1.7} aria-hidden />
+        {horizontal ? (
+          <MoreHorizontal strokeWidth={1.7} aria-hidden />
+        ) : (
+          <EllipsisVertical strokeWidth={1.7} aria-hidden />
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
         <MenuItems message={message} onReply={onReply} onEdit={onEdit} onDelete={onDelete} />
