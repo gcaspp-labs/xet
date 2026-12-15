@@ -219,62 +219,52 @@ function ModulePicker({
     onChange(checked ? [...value, moduleId] : value.filter((item) => item !== moduleId))
 
   return (
-    <Field data-invalid={!!error}>
+    <Field data-invalid={!!error} aria-label="Módulos">
       <FieldLabel htmlFor={id}>Módulos</FieldLabel>
       {empty && <FieldDescription>{empty}</FieldDescription>}
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          nativeButton={false}
-          render={
-            <div
-              id={id}
-              role="button"
-              tabIndex={0}
-              aria-label="Módulos"
-              aria-expanded={open}
-              className="flex min-h-9 w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-(--radius-7) border border-input bg-card px-[11px] py-1.5 text-left transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        <div className="flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-(--radius-7) border border-input bg-card px-[11px] py-1.5 text-left transition-colors has-[:focus-visible]:border-ring has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50">
+          {value.map((moduleId) => {
+            const module = modules.find((item) => item.id === moduleId)
+            if (!module) {
+              return null
+            }
+            return (
+              <Badge key={moduleId} variant="tag" className="gap-1 pr-1">
+                {module.name}
+                <button
+                  type="button"
+                  aria-label={`Remover ${module.name}`}
+                  className="cursor-pointer rounded-(--radius-pill) p-0.5 hover:bg-accent-strong/15"
+                  onClick={() => toggle(moduleId, false)}
+                >
+                  <X strokeWidth={1.7} className="size-3" aria-hidden />
+                </button>
+              </Badge>
+            )
+          })}
+          <PopoverTrigger
+            id={id}
+            aria-label="Módulos"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none"
+          >
+            {value.length === 0 && (
+              <span className="text-[calc(13px*var(--text-scale))] text-ink-faint">
+                Escolha os módulos
+              </span>
+            )}
+            <ChevronDown
+              strokeWidth={1.7}
+              className="ml-auto size-4 shrink-0 text-ink-faint"
+              aria-hidden
             />
-          }
-        >
-          {value.length === 0 ? (
-            <span className="text-[calc(13px*var(--text-scale))] text-ink-faint">
-              Escolha os módulos
-            </span>
-          ) : (
-            value.map((moduleId) => {
-              const module = modules.find((item) => item.id === moduleId)
-              if (!module) {
-                return null
-              }
-              return (
-                <Badge key={moduleId} variant="tag" className="gap-1 pr-1">
-                  {module.name}
-                  <button
-                    type="button"
-                    aria-label={`Remover ${module.name}`}
-                    className="rounded-(--radius-pill) p-0.5 hover:bg-accent-strong/15"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      toggle(moduleId, false)
-                    }}
-                  >
-                    <X strokeWidth={1.7} className="size-3" aria-hidden />
-                  </button>
-                </Badge>
-              )
-            })
-          )}
-          <ChevronDown
-            strokeWidth={1.7}
-            className="ml-auto size-4 shrink-0 text-ink-faint"
-            aria-hidden
-          />
-        </PopoverTrigger>
+          </PopoverTrigger>
+        </div>
         <PopoverContent
           align="start"
           className="w-(--anchor-width) max-w-[calc(100vw-2rem)] gap-0 p-0"
         >
-          <div className="max-h-[268px] overflow-y-auto p-1">
+          <div className="max-h-72 overflow-y-auto p-1">
             {modules.map((module) => (
               <label
                 key={module.id}

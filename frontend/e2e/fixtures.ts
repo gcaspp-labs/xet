@@ -830,15 +830,19 @@ export async function queuedTicketId(page: Page, phone: string, sectorId?: numbe
 }
 
 export function modulesField(dialog: Locator) {
+  return dialog.getByRole('group', { name: 'Módulos' })
+}
+
+export function modulesTrigger(dialog: Locator) {
   return dialog.getByRole('button', { name: 'Módulos', exact: true })
 }
 
 export async function toggleModules(page: Page, dialog: Locator, names: string[]) {
-  await modulesField(dialog).click()
+  await modulesTrigger(dialog).click()
   for (const name of names) {
     await page.getByRole('checkbox', { name, exact: true }).click()
   }
-  await modulesField(dialog).click()
+  await modulesTrigger(dialog).click()
   await expect(page.getByRole('checkbox', { name: names[0], exact: true })).toHaveCount(0)
 }
 

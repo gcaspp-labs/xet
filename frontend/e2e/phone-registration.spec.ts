@@ -447,6 +447,8 @@ test('a janela de atendimento avulso usa a tabela de contatos com filtro no cabe
     `Setor: ${seed.sector.name}`,
   )
   await expect(dialog.getByRole('button', { name: 'Novo contato' })).toBeVisible()
+  const searchBox = await dialog.getByLabel('Buscar contato').boundingBox()
+  expect(Math.round(searchBox!.width)).toBe(260)
   await expect(dialog.getByRole('navigation', { name: 'Paginação' })).toBeVisible()
 
   await dialog.getByLabel('Buscar contato').fill(otherId)

@@ -219,7 +219,7 @@ function ClosingFormSheet({
             </AlertDescription>
           </Alert>
         )}
-        <dl className="grid grid-cols-3 gap-3">
+        <dl className="grid gap-3 sm:grid-cols-3">
           {contactRow}
           {row('Setor', ticket.sector.name)}
           {row('Atendente', ticket.assignee?.name ?? '')}

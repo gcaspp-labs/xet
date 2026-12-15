@@ -11,6 +11,7 @@ import {
   userPassword,
   chooseAction,
   modulesField,
+  modulesTrigger,
   openQueued,
   login,
   recordToasts,
@@ -821,25 +822,32 @@ test('a janela de encerramento usa 720px, Resolução alta, combo de Módulos e 
   expect(resolution!.height).toBeGreaterThanOrEqual(160)
   await expect(sheet.locator('dl')).toContainText(name)
   await expect(sheet.locator('dl')).toContainText(phone.slice(-4))
+  await expect(modulesTrigger(sheet)).toHaveJSProperty('tagName', 'BUTTON')
+  await expect(modulesTrigger(sheet).locator('button')).toHaveCount(0)
 
-  await modulesField(sheet).click()
+  await modulesTrigger(sheet).click()
   await expect(page.getByText('0 de 12 selecionados')).toBeVisible()
   await page.getByRole('checkbox', { name: 'Folha', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Patrimônio', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Módulo 12', exact: true }).scrollIntoViewIfNeeded()
   await page.getByRole('checkbox', { name: 'Módulo 12', exact: true }).click()
   await expect(page.getByText('3 de 12 selecionados')).toBeVisible()
-  await modulesField(sheet).click()
+  await modulesTrigger(sheet).click()
   await expect(modulesField(sheet)).toContainText('Folha')
   await expect(modulesField(sheet)).toContainText('Patrimônio')
   await expect(modulesField(sheet)).toContainText('Módulo 12')
 
   await sheet.getByRole('button', { name: 'Remover Folha' }).click()
   await expect(modulesField(sheet)).not.toContainText('Folha')
-  await modulesField(sheet).click()
+  await modulesTrigger(sheet).click()
   await expect(page.getByText('2 de 12 selecionados')).toBeVisible()
   await page.getByRole('button', { name: 'Limpar', exact: true }).click()
   await expect(page.getByText('0 de 12 selecionados')).toBeVisible()
-  await modulesField(sheet).click()
+  await modulesTrigger(sheet).click()
   await expect(modulesField(sheet)).toContainText('Escolha os módulos')
+
+  await page.setViewportSize({ width: 420, height: 800 })
+  const contactSummary = await sheet.locator('dl > div').nth(0).boundingBox()
+  const sectorSummary = await sheet.locator('dl > div').nth(1).boundingBox()
+  expect(sectorSummary!.y).toBeGreaterThan(contactSummary!.y)
 })
