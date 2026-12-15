@@ -534,6 +534,126 @@ export function useSaveModule(sectorId: number) {
   })
 }
 
+export type ModuleSort = 'name' | 'status'
+export type ModuleColumnKey = 'modulo' | 'situacao'
+
+export const moduleColumns: Record<string, ModuleSort> = {
+  modulo: 'name',
+  situacao: 'status',
+}
+export const defaultModuleColumn = 'modulo'
+
+export const moduleColumnLabels: Record<ModuleColumnKey, string> = {
+  modulo: 'Módulo',
+  situacao: 'Situação',
+}
+
+export const sortableModuleColumns: ModuleColumnKey[] = ['modulo', 'situacao']
+
+export type ModuleStatus = 'active' | 'inactive'
+export const moduleStatusLabels: Record<ModuleStatus, string> = {
+  active: 'Ativo',
+  inactive: 'Inativo',
+}
+export const moduleStatuses: ModuleStatus[] = ['active', 'inactive']
+
+export type ModuleFilterValues = {
+  name: string
+  statuses: ModuleStatus[]
+}
+
+export function emptyModuleFilterValues(): ModuleFilterValues {
+  return { name: '', statuses: [] }
+}
+
+export function cloneModuleFilterValues(values: ModuleFilterValues): ModuleFilterValues {
+  return { ...values, statuses: [...values.statuses] }
+}
+
+const moduleFilterColumns: ColumnFilterRules<ModuleColumnKey, ModuleFilterValues> = {
+  modulo: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  situacao: {
+    isActive: (values) => values.statuses.length > 0,
+    clear: (values) => ({ ...values, statuses: [] }),
+    text: (values) => values.statuses.map((status) => moduleStatusLabels[status]).join(', '),
+  },
+}
+
+export function isModuleFilterActive(column: ModuleColumnKey, values: ModuleFilterValues) {
+  return isColumnFilterActive(moduleFilterColumns, column, values)
+}
+
+export function moduleFilterTagText(column: ModuleColumnKey, values: ModuleFilterValues) {
+  return columnFilterTagText(moduleFilterColumns, column, values, undefined)
+}
+
+function moduleValuesFromUrl(params: URLSearchParams): ModuleFilterValues {
+  const requestedStatuses = commaValues(params, 'situacao')
+  return {
+    name: params.get('nome') ?? '',
+    statuses: moduleStatuses.filter((status) => requestedStatuses.includes(status)),
+  }
+}
+
+function moduleValuesToUrl(values: ModuleFilterValues): Record<string, string | null> {
+  return {
+    nome: values.name.trim() || null,
+    situacao: values.statuses.length > 0 ? values.statuses.join(',') : null,
+  }
+}
+
+export function useModulesFilter() {
+  return useColumnFilters<ModuleColumnKey, ModuleFilterValues>({
+    rules: moduleFilterColumns,
+    read: moduleValuesFromUrl,
+    write: moduleValuesToUrl,
+    paginated: false,
+  })
+}
+
+export type ModulesFilter = ReturnType<typeof useModulesFilter>
+
+export function filterAndSortModules(
+  modules: Module[],
+  query: string,
+  filter: ModuleFilterValues,
+  sort: ModuleSort,
+  direction: SortDirection,
+): Module[] {
+  const name = normalizeSearch(filter.name.trim())
+  const search = normalizeSearch(query.trim())
+  const filtered = modules.filter((module) => {
+    if (name !== '' && !normalizeSearch(module.name).includes(name)) {
+      return false
+    }
+    if (filter.statuses.length > 0) {
+      const status: ModuleStatus = module.active ? 'active' : 'inactive'
+      if (!filter.statuses.includes(status)) {
+        return false
+      }
+    }
+    if (search !== '') {
+      const legacy = normalizeSearch(`${module.legacySystem ?? ''} ${module.legacySector ?? ''}`)
+      if (!legacy.includes(search)) {
+        return false
+      }
+    }
+    return true
+  })
+  const sign = direction === 'desc' ? -1 : 1
+  const compareText = (a: string, b: string) =>
+    normalizeSearch(a).localeCompare(normalizeSearch(b), 'pt-BR')
+  return [...filtered].sort((a, b) => {
+    const result =
+      sort === 'name' ? compareText(a.name, b.name) : Number(!a.active) - Number(!b.active)
+    return result !== 0 ? result * sign : compareText(a.name, b.name)
+  })
+}
+
 export type Subject = {
   id: number
   sectorId: number
