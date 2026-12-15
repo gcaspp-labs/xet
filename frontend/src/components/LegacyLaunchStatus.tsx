@@ -1,5 +1,5 @@
-import { CircleAlert, CircleCheck, ListPlus, RotateCcw, Undo2 } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { CircleAlert, CircleCheck, Ellipsis, ListPlus, RotateCcw, Undo2 } from 'lucide-react'
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   type LegacyLaunchManualTarget,
@@ -9,6 +9,12 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ApiError } from '@/lib/api'
 import type { ClosedTicketLegacyLaunch } from '@/lib/closed-tickets'
 import {
@@ -42,7 +48,15 @@ const cardWidth = 320
 
 type Anchor = { top: number; right: number }
 
-function ReasonCard({ reason, anchor }: { reason: string; anchor: Anchor }) {
+function FloatingCard({
+  title,
+  anchor,
+  children,
+}: {
+  title: string
+  anchor: Anchor
+  children: ReactNode
+}) {
   const width = Math.min(cardWidth, window.innerWidth - 24)
   const left = Math.max(12, Math.min(anchor.right - width, window.innerWidth - width - 12))
   const card = useRef<HTMLDivElement>(null)
@@ -52,7 +66,7 @@ function ReasonCard({ reason, anchor }: { reason: string; anchor: Anchor }) {
     if (card.current) {
       setHeight(card.current.offsetHeight)
     }
-  }, [reason, width])
+  }, [children, width])
 
   const maxHeight = window.innerHeight - 24
   const top =
@@ -64,13 +78,71 @@ function ReasonCard({ reason, anchor }: { reason: string; anchor: Anchor }) {
     <div
       ref={card}
       aria-hidden
+      data-detail-card
       className="fixed z-[70] flex flex-col gap-1 overflow-y-auto rounded-(--radius-12) border border-line bg-card p-3 shadow-lg"
       style={{ top, left, width, maxHeight }}
     >
-      <p className="overline text-ink-faint">Motivo do erro</p>
-      <p className="text-[calc(12.5px*var(--text-scale))] break-words">{reason}</p>
+      <p className="overline text-ink-faint">{title}</p>
+      {children}
     </div>,
     document.body,
+  )
+}
+
+function hasDetail(launch: ClosedTicketLegacyLaunch) {
+  return launch.state === 'launched' || launch.state === 'manual'
+}
+
+function detailWhen(launch: ClosedTicketLegacyLaunch) {
+  const value = launch.state === 'launched' ? launch.launchedAt : launch.markedAt
+  return value ? formatLaunchedAt(value) : '—'
+}
+
+function detailSrText(launch: ClosedTicketLegacyLaunch) {
+  if (launch.state === 'launched') {
+    return [
+      'Lançado no legado.',
+      launch.legacyNumber && `nº ${launch.legacyNumber}.`,
+      queryWhen(launch),
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+  if (launch.state === 'manual') {
+    return [
+      'Lançado manualmente no legado.',
+      launch.legacyNumber && `nº ${launch.legacyNumber}.`,
+      launch.markedBy && `Marcado por ${launch.markedBy.name}.`,
+      queryWhen(launch),
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+  return ''
+}
+
+function queryWhen(launch: ClosedTicketLegacyLaunch) {
+  const value = launch.state === 'launched' ? launch.launchedAt : launch.markedAt
+  return value ? `${formatLaunchedAt(value)}.` : null
+}
+
+function LaunchDetailBody({ launch }: { launch: ClosedTicketLegacyLaunch }) {
+  const launched = launch.state === 'launched'
+  return (
+    <div className="flex flex-col gap-0.5 text-[calc(12.5px*var(--text-scale))]">
+      {launch.legacyNumber && (
+        <p>
+          <span className="text-ink-soft">nº</span>{' '}
+          <span className="mono-num">{launch.legacyNumber}</span>
+        </p>
+      )}
+      {!launched && launch.markedBy && (
+        <p>
+          Marcado por <span className="font-medium">{launch.markedBy.name}</span>
+        </p>
+      )}
+      <p className="mono-num text-ink-soft">{detailWhen(launch)}</p>
+    </div>
   )
 }
 
@@ -109,10 +181,12 @@ export function LegacyLaunchStatus({
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const [dialog, setDialog] = useState<'mark' | 'undo' | null>(null)
   const cell = useRef<HTMLDivElement>(null)
-  const reasonId = useId()
+  const detailId = useId()
   const meta = legacyLaunchStateMeta[launch.state]
   const failed = launch.state === 'failed'
   const manual = launch.state === 'manual'
+  const detail = hasDetail(launch)
+  const interactive = failed || detail
   const reason = launch.errorReason ?? 'O lançamento falhou. Tente de novo.'
   const pending = enqueue.isPending || retry.isPending
   const target: LegacyLaunchManualTarget = { ticketId, protocol, contact }
@@ -125,7 +199,7 @@ export function LegacyLaunchStatus({
     }
   }
 
-  function openReason() {
+  function show() {
     locate()
     setOpen(true)
   }
@@ -170,31 +244,78 @@ export function LegacyLaunchStatus({
     retry.mutate(ticketId, { onError: notify })
   }
 
+  function openDialog(next: 'mark' | 'undo') {
+    onNotice?.(null)
+    setDialog(next)
+  }
+
+  const actions: {
+    key: string
+    label: string
+    icon: typeof ListPlus
+    disabled?: boolean
+    run: () => void
+  }[] = []
+  if (launch.state === 'notSent' && canManage) {
+    actions.push({
+      key: 'queue',
+      label: 'Colocar na fila',
+      icon: ListPlus,
+      disabled: pending,
+      run: putInQueue,
+    })
+  }
+  if (failed && launch.canRetry) {
+    actions.push({
+      key: 'retry',
+      label: 'Tentar de novo',
+      icon: RotateCcw,
+      disabled: pending,
+      run: tryAgain,
+    })
+  }
+  if (canMark) {
+    actions.push({
+      key: 'mark',
+      label: 'Lançado manualmente',
+      icon: CircleCheck,
+      run: () => openDialog('mark'),
+    })
+  }
+  if (manual && canManage) {
+    actions.push({ key: 'undo', label: 'Desfazer', icon: Undo2, run: () => openDialog('undo') })
+  }
+
+  const ariaLabel = failed
+    ? 'Erro no lançamento no legado, ver motivo'
+    : manual
+      ? 'Lançado manualmente no legado, ver detalhes'
+      : 'Lançado no legado, ver detalhes'
+
   return (
-    <div ref={cell} className="relative z-10 flex flex-col gap-1.5">
-      <div
-        className={cn(
-          'flex gap-2',
-          mobile ? 'flex-wrap items-center' : 'flex-col items-start gap-1.5',
-        )}
-      >
+    <div ref={cell} className="relative flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         {mobile && <span className="caption shrink-0 text-ink-faint">No legado</span>}
-        {failed ? (
+        {interactive ? (
           <button
             type="button"
-            aria-describedby={reasonId}
+            aria-describedby={detailId}
             aria-expanded={open}
-            aria-label="Erro no lançamento no legado, ver motivo"
-            onClick={openReason}
-            onMouseEnter={openReason}
-            onMouseLeave={() => setOpen(false)}
-            onFocus={openReason}
-            onBlur={(event) => {
-              if (!cell.current?.contains(event.relatedTarget as Node | null)) {
-                setOpen(false)
-              }
-            }}
-            className="rounded-(--radius-pill) outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            aria-label={ariaLabel}
+            onClick={mobile ? () => (open ? setOpen(false) : show()) : show}
+            onMouseEnter={mobile ? undefined : show}
+            onMouseLeave={mobile ? undefined : () => setOpen(false)}
+            onFocus={mobile ? undefined : show}
+            onBlur={
+              mobile
+                ? undefined
+                : (event) => {
+                    if (!cell.current?.contains(event.relatedTarget as Node | null)) {
+                      setOpen(false)
+                    }
+                  }
+            }
+            className="cursor-pointer rounded-(--radius-pill) outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <Badge tone={meta.tone}>{meta.label}</Badge>
           </button>
@@ -202,88 +323,22 @@ export function LegacyLaunchStatus({
           <Badge tone={meta.tone}>{meta.label}</Badge>
         )}
 
-        {launch.state === 'launched' && (
-          <span className="flex flex-col text-ink-soft">
-            <span className="caption mono-num whitespace-nowrap">
-              nº {launch.legacyNumber ?? '—'}
-            </span>
-            <span className="caption mono-num whitespace-nowrap">
-              {launch.launchedAt ? formatLaunchedAt(launch.launchedAt) : '—'}
-            </span>
-          </span>
-        )}
-
-        {manual && (
-          <span className="flex flex-col text-ink-soft">
-            <span className="caption whitespace-nowrap">
-              {launch.legacyNumber && (
-                <>
-                  nº <span className="mono-num">{launch.legacyNumber}</span>
-                  {' · '}
-                </>
-              )}
-              <span>{launch.markedBy?.name ?? '—'}</span>
-            </span>
-            <span className="caption mono-num whitespace-nowrap">
-              {launch.markedAt ? formatLaunchedAt(launch.markedAt) : '—'}
-            </span>
-          </span>
-        )}
-
-        {launch.state === 'notSent' && canManage && (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label="Colocar na fila"
-            onClick={putInQueue}
-            disabled={pending}
-          >
-            <ListPlus strokeWidth={1.7} aria-hidden />
-            Colocar na fila
-          </Button>
-        )}
-
-        {failed && launch.canRetry && (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label="Tentar de novo"
-            onClick={tryAgain}
-            disabled={pending}
-          >
-            <RotateCcw strokeWidth={1.7} aria-hidden />
-            Tentar de novo
-          </Button>
-        )}
-
-        {canMark && (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label="Lançado manualmente"
-            onClick={() => {
-              onNotice?.(null)
-              setDialog('mark')
-            }}
-          >
-            <CircleCheck strokeWidth={1.7} aria-hidden />
-            Lançado manualmente
-          </Button>
-        )}
-
-        {manual && canManage && (
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Desfazer"
-            onClick={() => {
-              onNotice?.(null)
-              setDialog('undo')
-            }}
-          >
-            <Undo2 strokeWidth={1.7} aria-hidden />
-            Desfazer
-          </Button>
+        {actions.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button size="icon" variant="ghost" aria-label="Ações do status no legado" />}
+            >
+              <Ellipsis strokeWidth={1.7} aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-48">
+              {actions.map((action) => (
+                <DropdownMenuItem key={action.key} disabled={action.disabled} onClick={action.run}>
+                  <action.icon strokeWidth={1.7} aria-hidden />
+                  {action.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
 
@@ -300,7 +355,7 @@ export function LegacyLaunchStatus({
 
       {failed && (
         <>
-          <span id={reasonId} className="sr-only">
+          <span id={detailId} className="sr-only">
             {reason}
           </span>
           {open && mobile && (
@@ -312,7 +367,37 @@ export function LegacyLaunchStatus({
               <span className="text-[calc(12.5px*var(--text-scale))] break-words">{reason}</span>
             </div>
           )}
-          {open && !mobile && anchor && <ReasonCard reason={reason} anchor={anchor} />}
+          {open && !mobile && anchor && (
+            <FloatingCard title="Motivo do erro" anchor={anchor}>
+              <p className="text-[calc(12.5px*var(--text-scale))] break-words">{reason}</p>
+            </FloatingCard>
+          )}
+        </>
+      )}
+
+      {detail && (
+        <>
+          <span id={detailId} className="sr-only">
+            {detailSrText(launch)}
+          </span>
+          {open && mobile && (
+            <div
+              aria-hidden
+              data-inline-detail
+              className={cn(
+                'mt-1 flex w-full flex-col gap-0.5 rounded-(--radius-9) px-2.5 py-2',
+                'bg-success-soft text-success',
+              )}
+            >
+              <span className="overline">Lançamento no legado</span>
+              <LaunchDetailBody launch={launch} />
+            </div>
+          )}
+          {open && !mobile && anchor && (
+            <FloatingCard title="Lançamento no legado" anchor={anchor}>
+              <LaunchDetailBody launch={launch} />
+            </FloatingCard>
+          )}
         </>
       )}
     </div>
