@@ -589,7 +589,7 @@ export function useOrganizationNames(ids: number[]) {
       queryKey: ['organizations', 'detail', id],
       queryFn: () => api<{ id: number; name: string }>(`/organizations/${id}`),
       staleTime: Infinity,
-      retry: (failureCount, error) => !isNotFound(error) && failureCount < 3,
+      retry: (failureCount: number, error: Error) => !isNotFound(error) && failureCount < 3,
     })),
   })
   const names: Record<number, string> = {}
