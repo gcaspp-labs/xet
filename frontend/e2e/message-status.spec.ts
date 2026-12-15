@@ -270,6 +270,41 @@ test('situação de entrega aparece como ícone ao lado da hora, com nome acess�
     timeout: 5000,
   })
   await touchContext.close()
+
+  for (const { theme, contrast } of [
+    { theme: 'light', contrast: '' },
+    { theme: 'dark', contrast: '' },
+    { theme: 'light', contrast: 'high' },
+    { theme: 'dark', contrast: 'high' },
+  ]) {
+    await page.evaluate(
+      ({ theme, contrast }) => {
+        localStorage.setItem('theme', theme)
+        if (contrast) localStorage.setItem('contrast', contrast)
+        else localStorage.removeItem('contrast')
+      },
+      { theme, contrast },
+    )
+    await page.reload()
+    await expect(outboundOf(page)).toHaveCount(5)
+    const colorOf = (label: string) =>
+      statusMark(bubbleOf(page, label).first()).evaluate(
+        (element) => getComputedStyle(element).color,
+      )
+    const sentColor = await colorOf('Enviada')
+    const deliveredColor = await colorOf('Entregue')
+    const readColor = await colorOf('Lida')
+    const failedColor = await colorOf('Falhou')
+    for (const color of [sentColor, deliveredColor, readColor, failedColor]) {
+      expect(color).not.toBe('rgba(0, 0, 0, 0)')
+      expect(color).not.toBe('transparent')
+    }
+    expect(deliveredColor).toBe(sentColor)
+    expect(readColor).not.toBe(sentColor)
+    expect(failedColor).not.toBe(sentColor)
+    await expect(statusMark(bubbleOf(page, 'Lida').first())).toBeVisible()
+    await expect(statusMark(bubbleOf(page, 'Falhou').first())).toBeVisible()
+  }
 })
 
 test('falha mostra o alerta com o motivo no nome acessível e no tooltip, com e sem Reenviar', async ({
@@ -497,6 +532,47 @@ test('ficha só de leitura de Atendimentos usa o mesmo balão, ícones e alerta 
   await expect(failedIcon).toBeFocused()
   await expect(page.getByText(failureReason)).toBeVisible()
   await page.keyboard.press('Escape')
+
+  for (const { theme, contrast } of [
+    { theme: 'light', contrast: '' },
+    { theme: 'dark', contrast: '' },
+    { theme: 'light', contrast: 'high' },
+    { theme: 'dark', contrast: 'high' },
+  ]) {
+    await page.evaluate(
+      ({ theme, contrast }) => {
+        localStorage.setItem('theme', theme)
+        if (contrast) localStorage.setItem('contrast', contrast)
+        else localStorage.removeItem('contrast')
+      },
+      { theme, contrast },
+    )
+    await page.reload()
+    await expect(conversation).toBeVisible()
+    const colorOf = (label: string) =>
+      statusMark(
+        outboundOf(page)
+          .filter({
+            has: page.locator(`[data-slot="message-status"][aria-label="${label}"]`),
+          })
+          .first(),
+      ).evaluate((element) => getComputedStyle(element).color)
+    const sentColor = await colorOf('Enviada')
+    const readColor = await colorOf('Lida')
+    const failedColor = await colorOf(`Falhou. ${failureReason}`)
+    for (const color of [sentColor, readColor, failedColor]) {
+      expect(color).not.toBe('rgba(0, 0, 0, 0)')
+      expect(color).not.toBe('transparent')
+    }
+    expect(readColor).not.toBe(sentColor)
+    expect(failedColor).not.toBe(sentColor)
+    await expect(
+      statusMark(outboundOf(page).filter({ hasText: 'Mensagem lida' }).first()),
+    ).toBeVisible()
+    await expect(
+      statusMark(outboundOf(page).filter({ hasText: 'Mensagem que falhou' }).first()),
+    ).toBeVisible()
+  }
 })
 
 test('os ícones de situação valem para texto, imagem, vídeo, documento, áudio, citação, cartão de contato e figurinha', async ({
