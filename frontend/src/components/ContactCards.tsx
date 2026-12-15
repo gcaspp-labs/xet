@@ -23,19 +23,25 @@ export type ContactCardActions = {
 type PhoneItem = { phone: string; saved: boolean }
 type OpenMode = 'copy' | 'conversar' | 'salvar'
 
+const modeConfig: Record<OpenMode, { title: string; itemLabel: (label: string) => string }> = {
+  copy: { title: 'Copiar número', itemLabel: (label) => `Copiar ${label}` },
+  conversar: { title: 'Conversar', itemLabel: (label) => `Conversar com ${label}` },
+  salvar: { title: 'Salvar contato', itemLabel: (label) => `Salvar contato ${label}` },
+}
+
+const copyIconBase =
+  'inline-flex shrink-0 items-center justify-center rounded-(--radius-6) text-ink-soft transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+
 function NumberList({
   mode,
   phones,
-  onCopy,
-  onChoose,
+  onPick,
 }: {
   mode: OpenMode
   phones: PhoneItem[]
-  onCopy: (phone: string) => void
-  onChoose: (phone: string) => void
+  onPick: (phone: string) => void
 }) {
-  const title =
-    mode === 'copy' ? 'Copiar número' : mode === 'salvar' ? 'Salvar contato' : 'Conversar'
+  const { title, itemLabel } = modeConfig[mode]
   return (
     <PopoverContent
       align="start"
@@ -56,10 +62,10 @@ function NumberList({
                   <span className="mono-num">{label}</span>
                   <button
                     type="button"
-                    aria-label={`Copiar ${label}`}
+                    aria-label={itemLabel(label)}
                     title="Copiar número"
-                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-(--radius-6) text-ink-soft transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                    onClick={() => onCopy(item.phone)}
+                    className={cn(copyIconBase, 'size-8')}
+                    onClick={() => onPick(item.phone)}
                   >
                     <Copy strokeWidth={1.7} className="size-[15px]" aria-hidden />
                   </button>
@@ -78,11 +84,9 @@ function NumberList({
               ) : (
                 <button
                   type="button"
-                  aria-label={
-                    mode === 'conversar' ? `Conversar com ${label}` : `Salvar contato ${label}`
-                  }
+                  aria-label={itemLabel(label)}
                   className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
-                  onClick={() => onChoose(item.phone)}
+                  onClick={() => onPick(item.phone)}
                 >
                   <span className="mono-num">{label}</span>
                   {item.saved && <span className="caption text-ink-soft">Salvo</span>}
@@ -97,10 +101,9 @@ function NumberList({
 }
 
 const footerButtonClass =
-  'flex h-10 min-w-0 flex-1 items-center justify-center px-3 body-strong text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus'
+  'flex h-10 min-w-0 flex-1 items-center justify-center whitespace-nowrap px-2 body-strong text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus'
 
-const copyIconClass =
-  '-my-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-(--radius-6) text-ink-soft transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+const copyIconClass = cn(copyIconBase, '-my-0.5 size-6')
 
 export function ContactCardItem({
   card,
@@ -154,12 +157,10 @@ export function ContactCardItem({
     setRegistering({ phone, chain: false })
   }
 
-  const choose = (phone: string) => {
-    if (open === 'conversar') {
-      startNew(phone)
-      return
-    }
-    savePhone(phone)
+  const pickers: Record<OpenMode, (phone: string) => void> = {
+    copy: copyOne,
+    conversar: startNew,
+    salvar: savePhone,
   }
 
   const copyControl =
@@ -178,7 +179,7 @@ export function ContactCardItem({
           >
             <Copy strokeWidth={1.7} className="size-[14px]" aria-hidden />
           </PopoverTrigger>
-          <NumberList mode="copy" phones={phones} onCopy={copyOne} onChoose={choose} />
+          <NumberList mode="copy" phones={phones} onPick={pickers.copy} />
         </Popover>
       ) : (
         <button
@@ -186,7 +187,7 @@ export function ContactCardItem({
           aria-label="Copiar número"
           title="Copiar número"
           className={copyIconClass}
-          onClick={() => copyOne(phones[0].phone)}
+          onClick={() => pickers.copy(phones[0].phone)}
         >
           <Copy strokeWidth={1.7} className="size-[14px]" aria-hidden />
         </button>
@@ -206,9 +207,7 @@ export function ContactCardItem({
         <button
           type="button"
           className={footerButtonClass}
-          onClick={() =>
-            mode === 'conversar' ? startNew(phones[0].phone) : savePhone(phones[0].phone)
-          }
+          onClick={() => pickers[mode](phones[0].phone)}
         >
           {text}
         </button>
@@ -219,7 +218,7 @@ export function ContactCardItem({
         <PopoverTrigger render={<button type="button" className={footerButtonClass} />}>
           {text}
         </PopoverTrigger>
-        <NumberList mode={mode} phones={phones} onCopy={copyOne} onChoose={choose} />
+        <NumberList mode={mode} phones={phones} onPick={pickers[mode]} />
       </Popover>
     )
   }
