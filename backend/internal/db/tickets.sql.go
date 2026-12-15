@@ -1387,16 +1387,16 @@ left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where t.status in ('queued', 'in_progress')
-  and ($1::bigint is null or t.sector_id = $1)
-  and ($2::bigint is null or t.organization_id = $2)
-  and (t.status = 'queued' or $3::bigint is null or t.assignee_id = $3)
+  and (coalesce(cardinality($1::bigint[]), 0) = 0 or t.sector_id = any($1::bigint[]))
+  and (coalesce(cardinality($2::bigint[]), 0) = 0 or t.organization_id = any($2::bigint[]))
+  and (t.status = 'queued' or coalesce(cardinality($3::bigint[]), 0) = 0 or t.assignee_id = any($3::bigint[]))
 order by t.arrived_at, t.id
 `
 
 type ListDashboardTicketsParams struct {
-	SectorID       *int64
-	OrganizationID *int64
-	AssigneeID     *int64
+	SectorIds       []int64
+	OrganizationIds []int64
+	AssigneeIds     []int64
 }
 
 type ListDashboardTicketsRow struct {
@@ -1419,7 +1419,7 @@ type ListDashboardTicketsRow struct {
 }
 
 func (q *Queries) ListDashboardTickets(ctx context.Context, arg ListDashboardTicketsParams) ([]ListDashboardTicketsRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardTickets, arg.SectorID, arg.OrganizationID, arg.AssigneeID)
+	rows, err := q.db.Query(ctx, listDashboardTickets, arg.SectorIds, arg.OrganizationIds, arg.AssigneeIds)
 	if err != nil {
 		return nil, err
 	}

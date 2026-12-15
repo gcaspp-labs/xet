@@ -115,3 +115,78 @@ func TestDashboardPendingBoard(t *testing.T) {
 		t.Errorf("unknown sector: %d", got)
 	}
 }
+
+func TestDashboardPendingBoardAcceptsSeveralSectors(t *testing.T) {
+	d := newDashboard(t)
+	at := time.Now().Add(-time.Hour)
+	pending := func(sectorID, org int64, token, reason string, when time.Time) ticketRow {
+		ticket := d.assigned(sectorID, org, token)
+		if resp := d.e.markPending(ticket.ID, token, reason); resp.Status != http.StatusOK {
+			t.Fatalf("mark pending: %d %v", resp.Status, resp.Body)
+		}
+		d.setPendingAt(ticket.ID, when)
+		return ticket
+	}
+	var contab, rh []ticketRow
+	for i := 0; i < 6; i++ {
+		contab = append(contab, pending(d.contab.ID, d.orgA, d.anaToken, fmt.Sprintf("Contab %d", i), at.Add(-time.Duration(6-i)*time.Minute)))
+		rh = append(rh, pending(d.rh.ID, d.orgB, d.rhToken, fmt.Sprintf("RH %d", i), at.Add(-time.Duration(12-i)*time.Minute)))
+	}
+
+	board := func(path, token string) (int64, []any) {
+		t.Helper()
+		resp := d.e.Do(http.MethodGet, path, token, nil)
+		if resp.Status != http.StatusOK {
+			t.Fatalf("%s: status %d, body %v", path, resp.Status, resp.Body)
+		}
+		count, ok := resp.Body["count"].(float64)
+		if !ok {
+			t.Fatalf("%s: count = %v", path, resp.Body["count"])
+		}
+		tickets, ok := resp.Body["tickets"].([]any)
+		if !ok {
+			t.Fatalf("%s: tickets = %v", path, resp.Body["tickets"])
+		}
+		return int64(count), tickets
+	}
+
+	both := fmt.Sprintf("/api/dashboard/pending?sectorId=%d&sectorId=%d", d.contab.ID, d.rh.ID)
+	count, tickets := board(both, d.adminToken)
+	if count != 12 || len(tickets) != 10 {
+		t.Fatalf("administrator with the two sectors: count %d, %d tickets", count, len(tickets))
+	}
+	want := append(append([]ticketRow{}, rh...), contab[:4]...)
+	for i, ticket := range want {
+		if row := tickets[i].(map[string]any); row["id"] != float64(ticket.ID) {
+			t.Errorf("row %d = %v, want ticket %d", i, row, ticket.ID)
+		}
+	}
+	if count, tickets := board(fmt.Sprintf("/api/dashboard/pending?sectorId=%d", d.contab.ID), d.adminToken); count != 6 || len(tickets) != 6 || tickets[0].(map[string]any)["id"] != float64(contab[0].ID) {
+		t.Errorf("administrator with one sector: count %d, rows %v", count, tickets)
+	}
+	if count, _ := board(fmt.Sprintf("/api/dashboard/pending?sectorId=%d&sectorId=%d", d.contab.ID, d.contab.ID), d.supToken); count != 6 {
+		t.Errorf("supervisor with own sector repeated: count %d", count)
+	}
+	for _, path := range []string{
+		fmt.Sprintf("/api/dashboard/pending?sectorId=%d", d.rh.ID),
+		both,
+	} {
+		resp := d.e.Do(http.MethodGet, path, d.supToken, nil)
+		if resp.Status != http.StatusForbidden {
+			t.Errorf("supervisor %s: status %d, body %v", path, resp.Status, resp.Body)
+			continue
+		}
+		if resp.Body["count"] != nil || resp.Body["tickets"] != nil || resp.Body["queued"] != nil || resp.Body["inProgress"] != nil {
+			t.Errorf("supervisor %s: another sector leaked in the refusal: %v", path, resp.Body)
+		}
+	}
+	for _, path := range []string{
+		"/api/dashboard/pending?sectorId=999999",
+		fmt.Sprintf("/api/dashboard/pending?sectorId=%d&sectorId=999999", d.contab.ID),
+	} {
+		resp := d.e.Do(http.MethodGet, path, d.adminToken, nil)
+		if resp.Status != http.StatusBadRequest || resp.Body["error"] != "Filtro inválido." {
+			t.Errorf("%s: status %d, body %v", path, resp.Status, resp.Body)
+		}
+	}
+}

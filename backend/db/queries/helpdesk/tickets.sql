@@ -63,9 +63,9 @@ left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where t.status in ('queued', 'in_progress')
-  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-  and (sqlc.narg(organization_id)::bigint is null or t.organization_id = sqlc.narg(organization_id))
-  and (t.status = 'queued' or sqlc.narg(assignee_id)::bigint is null or t.assignee_id = sqlc.narg(assignee_id))
+  and (coalesce(cardinality(sqlc.narg(sector_ids)::bigint[]), 0) = 0 or t.sector_id = any(sqlc.narg(sector_ids)::bigint[]))
+  and (coalesce(cardinality(sqlc.narg(organization_ids)::bigint[]), 0) = 0 or t.organization_id = any(sqlc.narg(organization_ids)::bigint[]))
+  and (t.status = 'queued' or coalesce(cardinality(sqlc.narg(assignee_ids)::bigint[]), 0) = 0 or t.assignee_id = any(sqlc.narg(assignee_ids)::bigint[]))
 order by t.arrived_at, t.id;
 
 -- name: ListSectorWorkload :many

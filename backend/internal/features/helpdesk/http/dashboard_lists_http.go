@@ -16,14 +16,14 @@ type dashboardTicketResponse struct {
 }
 
 func (h *Handler) dashboardTickets(w http.ResponseWriter, r *http.Request) {
-	sector, a := dashboardFilterID(r, "sectorId")
-	assignee, b := dashboardFilterID(r, "assigneeId")
-	organization, c := dashboardFilterID(r, "organizationId")
+	sector, a := filterIDs(r.URL.Query()["sectorId"])
+	assignee, b := filterIDs(r.URL.Query()["assigneeId"])
+	organization, c := filterIDs(r.URL.Query()["organizationId"])
 	if !a || !b || !c {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return
 	}
-	filter, err := h.service.CheckDashboardFilter(r.Context(), auth.CurrentUser(r.Context()), helpdesk.DashboardFilter{SectorID: sector, AssigneeID: assignee, OrganizationID: organization})
+	filter, err := h.service.CheckDashboardListFilter(r.Context(), auth.CurrentUser(r.Context()), helpdesk.DashboardListFilter{SectorIDs: sector, AssigneeIDs: assignee, OrganizationIDs: organization})
 	switch {
 	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
