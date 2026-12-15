@@ -418,7 +418,7 @@ test('Novo chamado escolhe o contato e abre o menu da coluna pelo teclado, com E
   await page.keyboard.press('Enter')
   const sectorCheckbox = page.getByRole('checkbox', { name: sector.name, exact: true })
   await sectorCheckbox.focus()
-  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
   await expect(sectorCheckbox).toHaveAttribute('aria-checked', 'false')
   await page.getByRole('button', { name: 'Aplicar', exact: true }).focus()
   await page.keyboard.press('Enter')
