@@ -42,6 +42,7 @@ import {
   defaultSubjectColumn,
   emptySubjectFilterValues,
   isSubjectFilterActive,
+  type Module,
   moduleLabel,
   type Solution,
   type Subject,
@@ -65,6 +66,8 @@ import { useCurrentUser } from '@/lib/auth'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
 import { usePagedList, useQueryState } from '@/lib/paging'
 
+const emptyModules: Module[] = []
+
 const schema = z.object({
   moduleId: z.string().min(1, 'Escolha o módulo.'),
   name: z.string().trim().min(1, 'Informe o nome do assunto.'),
@@ -84,7 +87,7 @@ function SubjectSheet({
   onOpenChange: (open: boolean) => void
 }) {
   const save = useSaveSubject(sectorId)
-  const { data: modules = [], refetch: refetchModules } = useModules(sectorId)
+  const { data: modules = emptyModules, refetch: refetchModules } = useModules(sectorId)
   const availableModules = modules.filter(
     (module) => module.active || module.id === subject?.moduleId,
   )
@@ -374,7 +377,7 @@ export default function SubjectsPage() {
     { query: deferredQuery, name: filter.values.name, modules: filter.values.modules },
     list.request,
   )
-  const { data: modules = [], isPending: modulesPending } = useModules(sectorId)
+  const { data: modules = emptyModules, isPending: modulesPending } = useModules(sectorId)
   const subjects = data?.items ?? []
   const isMobile = useIsMobile()
   const [panelOpen, setPanelOpen] = useState(false)
