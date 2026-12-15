@@ -683,6 +683,50 @@ test('vários setores e vários órgãos valem OU, e Limpar filtros limpa tudo',
   await expect(page.locator('[data-filter-tag]')).toHaveCount(0)
 })
 
+test('filtro sem resultado em Contatos mantém cabeçalho e menus, e limpar o filtro devolve as linhas', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const other = await seedSector(baseURL!)
+  const { id } = unique()
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}`, municipality: 'Ibiúna' }],
+    [{ name: `Dora ${id}`, phone: `5511${id}`, organization: 0, sector: own.sector.id }],
+  )
+  await signIn(page, admin.email, admin.password)
+  await page.goto(`/contatos?busca=${id}`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  const table = page.getByRole('table')
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(rows).toHaveCount(1)
+
+  await openColumnFilter(page, 'Setores e módulos')
+  await page.getByRole('checkbox', { name: other.sector.name, exact: true }).click()
+  await apply()
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByText('Nenhum contato encontrado.')).toBeVisible()
+  for (const name of ['Contato', 'Órgão', 'Setores e módulos']) {
+    await expect(table.getByRole('columnheader', { name })).toBeVisible()
+  }
+  await expect(table.getByRole('button', { name: 'Setores e módulos', exact: true })).toBeVisible()
+
+  await openColumnFilter(page, 'Setores e módulos')
+  await expect(page.getByRole('checkbox', { name: other.sector.name, exact: true })).toBeChecked()
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await expect(page.getByText('Nenhum contato encontrado.')).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  await openColumnFilter(page, 'Setores e módulos')
+  await page.getByRole('checkbox', { name: other.sector.name, exact: true }).click()
+  await apply()
+  await expect(rows).toHaveCount(1)
+})
+
 test('atendente abre em Meu setor, e Limpar filtros mostra todos os setores', async ({
   page,
   baseURL,
