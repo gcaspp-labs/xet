@@ -155,6 +155,7 @@ export function CorrectionSheet({
   return (
     <FormDialog
       locked
+      wide
       open
       onOpenChange={onOpenChange}
       title="Corrigir atendimento"

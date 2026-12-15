@@ -13,11 +13,11 @@ import {
 import { formatPhone, organizationLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-export function ContactSummary({ contact }: { contact: Contact }) {
+export function ContactSummary({ contact, soft = false }: { contact: Contact; soft?: boolean }) {
   return (
     <>
       <span className="body-strong block truncate">{contact.name}</span>
-      <span className="caption block truncate text-ink-faint">
+      <span className={`caption block truncate ${soft ? 'text-ink-soft' : 'text-ink-faint'}`}>
         {contact.phone ? (
           <span className="mono-num">{formatPhone(contact.phone)}</span>
         ) : (

@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { TriangleAlert } from 'lucide-react'
 import { type FormEventHandler, type ReactNode, useEffect, useId, useRef } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -36,6 +37,7 @@ export function FormDialog({
   extra,
   back,
   locked = false,
+  wide = false,
   question,
 }: {
   open: boolean
@@ -52,6 +54,7 @@ export function FormDialog({
   extra?: ReactNode
   back?: { label: string; onClick: () => void }
   locked?: boolean
+  wide?: boolean
   question?: FormQuestion | null
 }) {
   const formId = useId()
@@ -76,6 +79,7 @@ export function FormDialog({
       }}
     >
       <DialogContent
+        className={cn(wide && 'w-[min(720px,92vw)] max-w-[92vw]')}
         showCloseButton={!locked}
         onKeyDown={(event) => locked && event.key === 'Escape' && event.preventDefault()}
       >
