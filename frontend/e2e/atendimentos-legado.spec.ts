@@ -1,4 +1,4 @@
-import { expect, type Page, type Route } from '@playwright/test'
+import { expect, type Locator, type Page, type Route } from '@playwright/test'
 import { admin, seedSector, signIn, test, userPassword } from './fixtures'
 
 test.describe.configure({ mode: 'serial' })
@@ -136,6 +136,14 @@ async function mockLegacyList(
 
 const rowsOf = (page: Page) => page.getByRole('table').locator('tbody').getByRole('row')
 const rowOf = (page: Page, row: Row) => rowsOf(page).filter({ hasText: row.name })
+const actionsTrigger = (scope: Locator) =>
+  scope.getByRole('button', { name: 'Ações do status no legado' })
+
+async function chooseAction(page: Page, scope: Locator, name: string) {
+  await actionsTrigger(scope).click()
+  await page.getByRole('menuitem', { name, exact: true }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
 
 function legacyRows(): Row[] {
   return [
@@ -180,16 +188,34 @@ test('supervisor vê e opera os seis estados no computador e no celular', async 
   await expect(rowOf(page, queued)).toContainText('Na fila')
   await expect(rowOf(page, sending)).toContainText('Enviando')
   await expect(rowOf(page, launched)).toContainText('Lançado')
-  await expect(rowOf(page, launched)).toContainText('nº 458721')
-  await expect(rowOf(page, launched)).toContainText('07/12/2026')
+  await expect(rowOf(page, launched).getByText('nº 458721', { exact: true })).toHaveCount(0)
+  await expect(rowOf(page, launched).getByText('07/12/2026 15:10', { exact: true })).toHaveCount(0)
   await expect(rowOf(page, failed)).toContainText('Erro')
   await expect(rowOf(page, notApplicable)).toContainText('Não se aplica')
-  await expect(rowOf(page, notSent).getByRole('button', { name: 'Colocar na fila' })).toBeVisible()
+  await expect(actionsTrigger(rowOf(page, notSent))).toBeVisible()
   await expect(rowOf(page, queued).getByRole('button')).toHaveCount(0)
   await expect(rowOf(page, sending).getByRole('button')).toHaveCount(0)
-  await expect(rowOf(page, launched).getByRole('button')).toHaveCount(0)
+  await expect(actionsTrigger(rowOf(page, launched))).toHaveCount(0)
+  await expect(rowOf(page, launched).getByRole('button')).toHaveCount(1)
   await expect(rowOf(page, notApplicable).getByRole('button')).toHaveCount(0)
-  await expect(rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
+  await expect(
+    rowOf(page, failed).getByRole('button', {
+      name: 'Erro no lançamento no legado, ver motivo',
+    }),
+  ).toBeVisible()
+  await expect(actionsTrigger(rowOf(page, failed))).toBeVisible()
+
+  await actionsTrigger(rowOf(page, failed)).click()
+  await expect(page.getByRole('menuitem', { name: 'Tentar de novo' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Lançado manualmente' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Colocar na fila' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await actionsTrigger(rowOf(page, notSent)).click()
+  await expect(page.getByRole('menuitem', { name: 'Colocar na fila' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Lançado manualmente' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
 
   const trigger = rowOf(page, failed).getByRole('button', {
     name: 'Erro no lançamento no legado, ver motivo',
@@ -224,7 +250,7 @@ test('supervisor vê e opera os seis estados no computador e no celular', async 
 
   await rowOf(page, queued).getByText('Na fila', { exact: true }).click()
   await expect(page).toHaveURL(/\/atendimentos$/)
-  await rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' }).click()
+  await chooseAction(page, rowOf(page, failed), 'Tentar de novo')
   await expect(page).toHaveURL(/\/atendimentos$/)
   await expect(rowOf(page, failed)).toContainText('Na fila')
 
@@ -232,11 +258,11 @@ test('supervisor vê e opera os seis estados no computador e no celular', async 
   failed.state = 'failed'
   await page.reload()
   await expect(rowOf(page, failed)).toContainText('Erro')
-  await rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' }).click()
+  await chooseAction(page, rowOf(page, failed), 'Tentar de novo')
   await expect(page.getByText(pauseMessage)).toBeVisible()
   await expect(rowOf(page, failed)).toContainText('Erro')
 
-  await rowOf(page, notSent).getByRole('button', { name: 'Colocar na fila' }).click()
+  await chooseAction(page, rowOf(page, notSent), 'Colocar na fila')
   await expect(rowOf(page, notSent)).toContainText('Na fila')
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -249,19 +275,129 @@ test('supervisor vê e opera os seis estados no computador e no celular', async 
   await expect(cards).toContainText('Aline Cancelado')
   const failedCard = cards.locator('li').filter({ hasText: 'Regina Erro' })
   const extraCard = cards.locator('li').filter({ hasText: 'Bruno Não Enviado' })
+  const launchedCard = cards.locator('li').filter({ hasText: 'Marcos Lançado' })
+  const manualCard = cards.locator('li').filter({ hasText: 'Sônia Manual' })
   await expect(failedCard).toContainText('No legado')
   await expect(failedCard).toContainText('Erro')
   await expect(extraCard).toContainText('Não enviado')
 
+  await expect(launchedCard.getByText('nº 458721', { exact: true })).toHaveCount(0)
+  await launchedCard.getByRole('button', { name: 'Lançado no legado, ver detalhes' }).click()
+  await expect(launchedCard.locator('[data-inline-detail]')).toContainText('nº 458721')
+  await expect(launchedCard.locator('[data-inline-detail]')).toContainText('07/12/2026 15:10')
+  await launchedCard.getByRole('button', { name: 'Lançado no legado, ver detalhes' }).click()
+  await expect(launchedCard.locator('[data-inline-detail]')).toHaveCount(0)
+
+  await expect(manualCard.getByText('nº 4754', { exact: true })).toHaveCount(0)
+  await manualCard
+    .getByRole('button', { name: 'Lançado manualmente no legado, ver detalhes' })
+    .click()
+  await expect(manualCard.locator('[data-inline-detail]')).toContainText('nº 4754')
+  await expect(manualCard.locator('[data-inline-detail]')).toContainText(
+    'Marcado por Carlos Menezes',
+  )
+  await expect(manualCard.locator('[data-inline-detail]')).toContainText('08/12/2026 14:32')
+
   await failedCard.getByRole('button', { name: 'Erro no lançamento no legado, ver motivo' }).click()
   await expect(failedCard.getByText('Motivo do erro')).toBeVisible()
   await expect(failedCard).toContainText(failedReason)
-  await failedCard.getByRole('button', { name: 'Tentar de novo' }).click()
+  await chooseAction(page, failedCard, 'Tentar de novo')
   await expect(failedCard.getByText(pauseMessage)).toBeVisible()
   await expect(failedCard).toContainText('Erro')
 
-  await extraCard.getByRole('button', { name: 'Colocar na fila' }).click()
+  await chooseAction(page, extraCard, 'Colocar na fila')
   await expect(extraCard).toContainText('Na fila')
+})
+
+test('Lançado e Lançado manualmente mostram nº, quem marcou e a data só no detalhe da etiqueta', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const rows = legacyRows()
+  await mockLegacyList(page, rows, sector)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/atendimentos')
+
+  const launched = rows[3]
+  const manual = rows[7]
+  const launchedRow = rowOf(page, launched)
+  const manualRow = rowOf(page, manual)
+  const heading = page.getByRole('heading', { name: 'Atendimentos' })
+  const detailCard = page.locator('[data-detail-card]')
+
+  await expect(launchedRow.getByText('nº 458721', { exact: true })).toHaveCount(0)
+  await expect(launchedRow.getByText('07/12/2026 15:10', { exact: true })).toHaveCount(0)
+  await expect(manualRow.getByText('nº 4754', { exact: true })).toHaveCount(0)
+  await expect(manualRow.getByText('Marcado por Carlos Menezes', { exact: true })).toHaveCount(0)
+  await expect(manualRow.getByText('08/12/2026 14:32', { exact: true })).toHaveCount(0)
+
+  const launchedBadge = launchedRow.getByRole('button', {
+    name: 'Lançado no legado, ver detalhes',
+  })
+  await launchedBadge.hover()
+  await expect(detailCard).toBeVisible()
+  await expect(detailCard).toContainText('Lançamento no legado')
+  await expect(detailCard).toContainText('nº 458721')
+  await expect(detailCard).toContainText('07/12/2026 15:10')
+  await expect(detailCard).not.toContainText('Marcado por')
+  await heading.hover()
+  await expect(detailCard).toHaveCount(0)
+
+  await launchedBadge.focus()
+  await expect(detailCard).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(detailCard).toHaveCount(0)
+
+  await heading.click()
+  await launchedBadge.focus()
+  await expect(detailCard).toBeVisible()
+  await heading.click()
+  await expect(detailCard).toHaveCount(0)
+  await expect(page).toHaveURL(/\/atendimentos$/)
+
+  await launchedBadge.click()
+  await expect(detailCard).toBeVisible()
+  await heading.click()
+  await expect(detailCard).toHaveCount(0)
+
+  const manualBadge = manualRow.getByRole('button', {
+    name: 'Lançado manualmente no legado, ver detalhes',
+  })
+  await manualBadge.hover()
+  await expect(detailCard).toBeVisible()
+  await expect(detailCard).toContainText('Lançamento no legado')
+  await expect(detailCard).toContainText('nº 4754')
+  await expect(detailCard).toContainText('Marcado por Carlos Menezes')
+  await expect(detailCard).toContainText('08/12/2026 14:32')
+  await heading.hover()
+  await expect(detailCard).toHaveCount(0)
+})
+
+test('o menu ⋯ abre e fecha pelo teclado e executa a ação com Enter', async ({ page, baseURL }) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const rows = legacyRows()
+  await mockLegacyList(page, rows, sector)
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/atendimentos')
+
+  const notSent = rows[0]
+  const trigger = actionsTrigger(rowOf(page, notSent))
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Colocar na fila', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(
+    page.getByRole('menuitem', { name: 'Lançado manualmente', exact: true }),
+  ).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+
+  await trigger.focus()
+  await page.keyboard.press(' ')
+  await expect(page.getByRole('menuitem', { name: 'Colocar na fila', exact: true })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(rowOf(page, notSent)).toContainText('Na fila')
 })
 
 test('o filtro Status no legado escolhe vários, fica no endereço e recorta a lista', async ({
@@ -336,7 +472,9 @@ test('administrador vê a coluna e as ações', async ({ page, baseURL }) => {
   await expect(
     page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true }),
   ).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Colocar na fila' }).first()).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Ações do status no legado' }).first(),
+  ).toBeVisible()
 })
 
 test('supervisor vê o Lançado manualmente, marca e desfaz', async ({ page, baseURL }) => {
@@ -347,50 +485,75 @@ test('supervisor vê o Lançado manualmente, marca e desfaz', async ({ page, bas
   await page.goto('/atendimentos')
 
   const manual = rows[7]
-  await expect(rowOf(page, manual)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, manual)).toContainText('nº 4754')
-  await expect(rowOf(page, manual)).toContainText('Carlos Menezes')
-  await expect(rowOf(page, manual)).toContainText('08/12/2026')
-  await expect(rowOf(page, manual).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+  const manualRow = rowOf(page, manual)
+  const detailCard = page.locator('[data-detail-card]')
+  await expect(manualRow).toContainText('Lançado manualmente')
+  await expect(manualRow.getByText('nº 4754', { exact: true })).toHaveCount(0)
+  await expect(manualRow.getByText('Marcado por Carlos Menezes', { exact: true })).toHaveCount(0)
+  await expect(manualRow.getByText('08/12/2026 14:32', { exact: true })).toHaveCount(0)
+  await manualRow
+    .getByRole('button', { name: 'Lançado manualmente no legado, ver detalhes' })
+    .hover()
+  await expect(detailCard).toContainText('nº 4754')
+  await expect(detailCard).toContainText('Marcado por Carlos Menezes')
+  await expect(detailCard).toContainText('08/12/2026 14:32')
+  await page.getByRole('heading', { name: 'Atendimentos' }).hover()
+  await actionsTrigger(manualRow).click()
+  await expect(page.getByRole('menuitem', { name: 'Desfazer', exact: true })).toBeVisible()
   await expect(
-    rowOf(page, manual).getByRole('button', { name: 'Lançado manualmente' }),
+    page.getByRole('menuitem', { name: 'Lançado manualmente', exact: true }),
   ).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
 
   const notSent = rows[0]
-  await expect(rowOf(page, notSent).getByRole('button', { name: 'Colocar na fila' })).toBeVisible()
-  await rowOf(page, notSent).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await expect(rowOf(page, notSent).getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
+  await chooseAction(page, rowOf(page, notSent), 'Lançado manualmente')
   const markDialog = page.getByRole('dialog')
   await expect(markDialog.getByRole('heading', { name: 'Lançado manualmente' })).toBeVisible()
   await markDialog.getByLabel('Número no 4R (opcional)').fill('9001')
   await markDialog.getByRole('button', { name: 'Marcar como lançado' }).click()
   await expect(markDialog).toHaveCount(0)
-  await expect(rowOf(page, notSent)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, notSent)).toContainText('nº 9001')
-  await expect(rowOf(page, notSent)).toContainText('Ana Paula Souza')
-  await expect(rowOf(page, notSent).getByRole('button', { name: 'Desfazer' })).toBeVisible()
-  await expect(rowOf(page, notSent)).not.toContainText('Não enviado')
+  const markedRow = rowOf(page, notSent)
+  await expect(markedRow).toContainText('Lançado manualmente')
+  await expect(markedRow.getByText('nº 9001', { exact: true })).toHaveCount(0)
+  await expect(markedRow.getByText('Marcado por Ana Paula Souza', { exact: true })).toHaveCount(0)
+  await expect(markedRow).not.toContainText('Não enviado')
+  await markedRow
+    .getByRole('button', { name: 'Lançado manualmente no legado, ver detalhes' })
+    .hover()
+  await expect(detailCard).toContainText('nº 9001')
+  await expect(detailCard).toContainText('Marcado por Ana Paula Souza')
+  await expect(detailCard).toContainText('08/12/2026 14:32')
+  await page.getByRole('heading', { name: 'Atendimentos' }).hover()
+  await expect(actionsTrigger(markedRow)).toBeVisible()
 
-  await rowOf(page, notSent).getByRole('button', { name: 'Desfazer' }).click()
+  await chooseAction(page, markedRow, 'Desfazer')
   const undoDialog = page.getByRole('dialog')
   await expect(
     undoDialog.getByRole('heading', { name: 'Desfazer Lançado manualmente' }),
   ).toBeVisible()
   await undoDialog.getByRole('button', { name: 'Voltar para Não enviado' }).click()
   await expect(undoDialog).toHaveCount(0)
-  await expect(rowOf(page, notSent)).toContainText('Não enviado')
-  await expect(rowOf(page, notSent).getByRole('button', { name: 'Colocar na fila' })).toBeVisible()
+  await expect(markedRow).toContainText('Não enviado')
+  await expect(actionsTrigger(markedRow)).toBeVisible()
 
   const failed = rows[4]
-  await expect(
-    rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }),
-  ).toBeVisible()
-  await rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await chooseAction(page, rowOf(page, failed), 'Lançado manualmente')
   await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
-  await expect(rowOf(page, failed)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, failed)).toContainText('Ana Paula Souza')
-  await expect(rowOf(page, failed)).toContainText('08/12/2026')
-  await expect(rowOf(page, failed)).not.toContainText('nº')
-  await expect(rowOf(page, failed).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+  const failedRow = rowOf(page, failed)
+  await expect(failedRow).toContainText('Lançado manualmente')
+  await expect(failedRow.getByText(/^nº \d+$/)).toHaveCount(0)
+  await expect(failedRow.getByText('Marcado por Ana Paula Souza', { exact: true })).toHaveCount(0)
+  await expect(failedRow.getByText('08/12/2026 14:32', { exact: true })).toHaveCount(0)
+  await failedRow
+    .getByRole('button', { name: 'Lançado manualmente no legado, ver detalhes' })
+    .hover()
+  await expect(detailCard).not.toContainText('nº')
+  await expect(detailCard).toContainText('Marcado por Ana Paula Souza')
+  await expect(detailCard).toContainText('08/12/2026 14:32')
+  await page.getByRole('heading', { name: 'Atendimentos' }).hover()
+  await expect(actionsTrigger(failedRow)).toBeVisible()
 })
 
 test('a recusa da API aparece na linha, com o motivo em português', async ({ page, baseURL }) => {
@@ -402,12 +565,16 @@ test('a recusa da API aparece na linha, com o motivo em português', async ({ pa
 
   state.refuse = true
   const notSent = rows[0]
-  await rowOf(page, notSent).getByRole('button', { name: 'Lançado manualmente' }).click()
+  await chooseAction(page, rowOf(page, notSent), 'Lançado manualmente')
   await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
   await expect(page.getByText(refusalMessage)).toBeVisible()
-  await expect(rowOf(page, notSent)).toContainText('Lançado')
-  await expect(rowOf(page, notSent)).toContainText('nº 458721')
-  await expect(rowOf(page, notSent).getByRole('button')).toHaveCount(0)
+  const row = rowOf(page, notSent)
+  await expect(row).toContainText('Lançado')
+  await expect(row.getByText('nº 458721', { exact: true })).toHaveCount(0)
+  await expect(actionsTrigger(row)).toHaveCount(0)
+  await expect(row.getByRole('button')).toHaveCount(1)
+  await row.getByRole('button', { name: 'Lançado no legado, ver detalhes' }).hover()
+  await expect(page.locator('[data-detail-card]')).toContainText('nº 458721')
   await expect(page).toHaveURL(/\/atendimentos$/)
 })
 
@@ -429,25 +596,39 @@ test('atendente vê a coluna só nos chamados que ele encerrou, com Tentar de no
   ).toBeVisible()
   const [manual, failed] = rows
   await expect(rowOf(page, manual)).toContainText('Não enviado')
-  await rowOf(page, manual).getByRole('button', { name: 'Lançado manualmente' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
-  await expect(rowOf(page, manual)).toContainText('Lançado manualmente')
-  await expect(rowOf(page, manual)).toContainText('Ana Paula Souza')
-  await expect(rowOf(page, manual).getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
-  await expect(rowOf(page, manual).getByRole('button')).toHaveCount(0)
-  await expect(rowOf(page, failed)).toContainText('Erro')
+  await actionsTrigger(rowOf(page, manual)).click()
   await expect(
-    rowOf(page, failed).getByRole('button', { name: 'Lançado manualmente' }),
+    page.getByRole('menuitem', { name: 'Lançado manualmente', exact: true }),
   ).toBeVisible()
-  await expect(rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
-  await expect(rowOf(page, failed).getByRole('button', { name: 'Colocar na fila' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'Colocar na fila', exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await chooseAction(page, rowOf(page, manual), 'Lançado manualmente')
+  await page.getByRole('dialog').getByRole('button', { name: 'Marcar como lançado' }).click()
+  const manualRow = rowOf(page, manual)
+  await expect(manualRow).toContainText('Lançado manualmente')
+  await expect(manualRow.getByText('Marcado por Ana Paula Souza', { exact: true })).toHaveCount(0)
+  await expect(actionsTrigger(manualRow)).toHaveCount(0)
+  await expect(
+    manualRow.getByRole('button', { name: 'Lançado manualmente no legado, ver detalhes' }),
+  ).toBeVisible()
+  await expect(rowOf(page, failed)).toContainText('Erro')
+  const failedRow = rowOf(page, failed)
+  await expect(actionsTrigger(failedRow)).toBeVisible()
+  await actionsTrigger(failedRow).click()
+  await expect(page.getByRole('menuitem', { name: 'Tentar de novo', exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('menuitem', { name: 'Lançado manualmente', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Colocar na fila', exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
 
   const other = rows[3]
   await expect(rowOf(page, other).getByRole('cell').last()).toBeEmpty()
   await expect(rowOf(page, other).getByRole('button')).toHaveCount(0)
 
-  await rowOf(page, failed).getByRole('button', { name: 'Tentar de novo' }).click()
-  await expect(rowOf(page, failed)).toContainText('Na fila')
+  await chooseAction(page, failedRow, 'Tentar de novo')
+  await expect(failedRow).toContainText('Na fila')
 
   await page.setViewportSize({ width: 390, height: 844 })
   const cards = page.getByRole('list', { name: 'Atendimentos' })
@@ -457,5 +638,38 @@ test('atendente vê a coluna só nos chamados que ele encerrou, com Tentar de no
   const manualCard = cards.locator('li').filter({ hasText: 'Rita Não Enviado' })
   await expect(manualCard).toContainText('No legado')
   await expect(manualCard).toContainText('Lançado manualmente')
-  await expect(manualCard.getByRole('button')).toHaveCount(0)
+  await expect(actionsTrigger(manualCard)).toHaveCount(0)
+})
+
+test('ao rolar, a coluna Status no legado passa por baixo do cabeçalho fixo', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  await mockLegacyList(page, legacyRows(), sector)
+  await page.setViewportSize({ width: 1620, height: 480 })
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/atendimentos')
+  await expect(page.getByRole('table')).toBeVisible()
+
+  const covered = await page.evaluate(() => {
+    const container = document.querySelector<HTMLElement>('[data-slot="table-container"]')
+    if (!container) return false
+    container.scrollTop = container.scrollHeight
+    const thead = container.querySelector('thead')
+    if (!thead) return false
+    const head = thead.getBoundingClientRect()
+    for (const row of container.querySelectorAll('tbody tr')) {
+      const cell = row.querySelector('td:last-child')
+      if (!cell) continue
+      const rect = cell.getBoundingClientRect()
+      if (rect.top < head.bottom && rect.bottom > head.top) {
+        const y = Math.max(rect.top, head.top) + 2
+        const hit = document.elementFromPoint(rect.left + 8, y)
+        return Boolean(hit?.closest('thead'))
+      }
+    }
+    return false
+  })
+  expect(covered).toBe(true)
 })
