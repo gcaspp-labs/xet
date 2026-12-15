@@ -756,11 +756,7 @@ function MessageBubble({
             <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
           ) : message.type === 'contact' ? (
             message.contactCards && message.contactCards.length > 0 ? (
-              <ContactCards
-                cards={message.contactCards}
-                outbound={outbound}
-                actions={contactCardActions}
-              />
+              <ContactCards cards={message.contactCards} actions={contactCardActions} />
             ) : (
               <p className="italic text-ink-soft">Tipo de mensagem não suportado</p>
             )

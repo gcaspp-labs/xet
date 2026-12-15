@@ -501,7 +501,7 @@ async function sendContact(page: Page, name: string) {
 const cardBubble = (scope: Locator, direction: string, name: string) =>
   scope
     .getByRole('listitem', { name: direction })
-    .filter({ has: scope.page().getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
+    .filter({ has: scope.page().getByRole('group', { name: new RegExp(`^Contato: ${name}$`) }) })
 
 type SentToProvider = {
   id: string
@@ -645,7 +645,7 @@ test('o cartão enviado pela janela vai como resposta citada, a citação sai do
   const sent = await contacts()
   expect(sent).toHaveLength(2)
   expect(sent[1].quote?.messageId).toBe(target)
-  await expect(page.getByRole('group', { name: new RegExp(`^Contato: ${other},`) })).toHaveCount(1)
+  await expect(page.getByRole('group', { name: new RegExp(`^Contato: ${other}$`) })).toHaveCount(1)
 
   const resent = await cardsSentToProvider(request, sector.id, other)
   expect(resent).toHaveLength(1)

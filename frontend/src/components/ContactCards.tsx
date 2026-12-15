@@ -1,13 +1,15 @@
-import { Contact, Copy, MessageSquarePlus, UserPlus } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { useState } from 'react'
+import { ContactAvatar } from '@/components/ContactAvatar'
 import { ContactSheet, type ContactDraft } from '@/components/ContactSheet'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { copyPhone } from '@/components/PhoneCopy'
-import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ContactCard } from '@/lib/conversation'
 import {
   type Contact as ContactRecord,
-  useContactByPhone,
+  useContactsByPhone,
   useOrganizationMatch,
 } from '@/lib/directory'
 import { formatPhone } from '@/lib/format'
@@ -18,68 +20,263 @@ export type ContactCardActions = {
   canStart: boolean
 }
 
-function PhoneCardActions({
+type PhoneItem = { phone: string; saved: boolean }
+type OpenMode = 'copy' | 'conversar' | 'salvar'
+
+function NumberList({
+  mode,
+  phones,
+  onCopy,
+  onChoose,
+}: {
+  mode: OpenMode
+  phones: PhoneItem[]
+  onCopy: (phone: string) => void
+  onChoose: (phone: string) => void
+}) {
+  const title =
+    mode === 'copy' ? 'Copiar número' : mode === 'salvar' ? 'Salvar contato' : 'Conversar'
+  return (
+    <PopoverContent
+      align="start"
+      side="bottom"
+      sideOffset={6}
+      className="w-72 max-w-(--available-width) gap-0 overflow-hidden p-0"
+    >
+      <div className="border-b border-line-soft px-3 py-2">
+        <PopoverTitle className="label text-ink-soft">{title}</PopoverTitle>
+      </div>
+      <ul aria-label={title} className="flex flex-col">
+        {phones.map((item) => {
+          const label = formatPhone(item.phone)
+          if (mode === 'copy') {
+            return (
+              <li key={item.phone} className="border-b border-line-soft last:border-b-0">
+                <div className="flex items-center justify-between gap-2 py-1 pr-1.5 pl-3">
+                  <span className="mono-num">{label}</span>
+                  <button
+                    type="button"
+                    aria-label={`Copiar ${label}`}
+                    title="Copiar número"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-(--radius-6) text-ink-soft transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    onClick={() => onCopy(item.phone)}
+                  >
+                    <Copy strokeWidth={1.7} className="size-[15px]" aria-hidden />
+                  </button>
+                </div>
+              </li>
+            )
+          }
+          const disabled = mode === 'salvar' && item.saved
+          return (
+            <li key={item.phone} className="border-b border-line-soft last:border-b-0">
+              {disabled ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="mono-num text-ink-faint">{label}</span>
+                  <span className="caption text-ink-faint">Salvo</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={
+                    mode === 'conversar' ? `Conversar com ${label}` : `Salvar contato ${label}`
+                  }
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+                  onClick={() => onChoose(item.phone)}
+                >
+                  <span className="mono-num">{label}</span>
+                  {item.saved && <span className="caption text-ink-soft">Salvo</span>}
+                </button>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </PopoverContent>
+  )
+}
+
+const footerButtonClass =
+  'flex h-10 min-w-0 flex-1 items-center justify-center px-3 body-strong text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus'
+
+const copyIconClass =
+  '-my-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-(--radius-6) text-ink-soft transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+
+export function ContactCardItem({
   card,
-  phone,
-  sectorId,
-  canStart,
+  actions,
 }: {
   card: ContactCard
-  phone: string
-  sectorId: number
-  canStart: boolean
+  actions?: ContactCardActions
 }) {
-  const lookup = useContactByPhone(phone)
-  const saved = lookup.data ?? null
-  const registered = saved?.registered === true
+  const lookups = useContactsByPhone(card.phones.map((entry) => entry.phone))
   const { organization, ready: organizationReady } = useOrganizationMatch(card.organization)
-  const [registering, setRegistering] = useState<{ chain: boolean } | null>(null)
+  const [open, setOpen] = useState<OpenMode | null>(null)
+  const [registering, setRegistering] = useState<{ phone: string; chain: boolean } | null>(null)
   const [starting, setStarting] = useState<ContactRecord | null>(null)
-  const label = formatPhone(phone)
-  const actionsReady = lookup.isFetched && organizationReady
-  const draft: ContactDraft = { name: card.name, phone, organization }
 
-  const startNew = () => {
-    if (registered && saved) {
-      setStarting(saved)
+  const phones: PhoneItem[] = card.phones.map((entry, index) => ({
+    phone: entry.phone,
+    saved: lookups[index]?.saved ?? false,
+  }))
+  const savedLookup = lookups.find((lookup) => lookup.saved)
+  const displayName = savedLookup?.contact?.name ?? card.name
+  const multiple = phones.length > 1
+  const allSaved = phones.length > 0 && phones.every((item) => item.saved)
+  const actionsReady = lookups.every((lookup) => lookup.ready) && organizationReady
+  const interactive = actions !== undefined
+  const canConversar = phones.length > 0 && (interactive ? actions.canStart : true)
+  const canSalvar = phones.length > 0 && !allSaved
+  const hasFooter = actionsReady && (canConversar || canSalvar)
+
+  const lookupOf = (phone: string) => {
+    const index = phones.findIndex((item) => item.phone === phone)
+    return index >= 0 ? lookups[index] : undefined
+  }
+
+  const copyOne = (phone: string) => {
+    void copyPhone(phone)
+    setOpen(null)
+  }
+
+  const startNew = (phone: string) => {
+    const lookup = lookupOf(phone)
+    setOpen(null)
+    if (lookup?.saved && lookup.contact) {
+      setStarting(lookup.contact)
       return
     }
-    setRegistering({ chain: true })
+    setRegistering({ phone, chain: true })
   }
+
+  const savePhone = (phone: string) => {
+    setOpen(null)
+    setRegistering({ phone, chain: false })
+  }
+
+  const choose = (phone: string) => {
+    if (open === 'conversar') {
+      startNew(phone)
+      return
+    }
+    savePhone(phone)
+  }
+
+  const copyControl =
+    phones.length > 0 ? (
+      multiple ? (
+        <Popover open={open === 'copy'} onOpenChange={(next) => setOpen(next ? 'copy' : null)}>
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                aria-label="Copiar número"
+                title="Copiar número"
+                className={copyIconClass}
+              />
+            }
+          >
+            <Copy strokeWidth={1.7} className="size-[14px]" aria-hidden />
+          </PopoverTrigger>
+          <NumberList mode="copy" phones={phones} onCopy={copyOne} onChoose={choose} />
+        </Popover>
+      ) : (
+        <button
+          type="button"
+          aria-label="Copiar número"
+          title="Copiar número"
+          className={copyIconClass}
+          onClick={() => copyOne(phones[0].phone)}
+        >
+          <Copy strokeWidth={1.7} className="size-[14px]" aria-hidden />
+        </button>
+      )
+    ) : null
+
+  const footerSlot = (mode: 'conversar' | 'salvar', text: string) => {
+    if (!interactive) {
+      return (
+        <span className={cn(footerButtonClass, 'pointer-events-none hover:bg-transparent')}>
+          {text}
+        </span>
+      )
+    }
+    if (!multiple) {
+      return (
+        <button
+          type="button"
+          className={footerButtonClass}
+          onClick={() =>
+            mode === 'conversar' ? startNew(phones[0].phone) : savePhone(phones[0].phone)
+          }
+        >
+          {text}
+        </button>
+      )
+    }
+    return (
+      <Popover open={open === mode} onOpenChange={(next) => setOpen(next ? mode : null)}>
+        <PopoverTrigger render={<button type="button" className={footerButtonClass} />}>
+          {text}
+        </PopoverTrigger>
+        <NumberList mode={mode} phones={phones} onCopy={copyOne} onChoose={choose} />
+      </Popover>
+    )
+  }
+
+  const registeringLookup = registering ? lookupOf(registering.phone) : undefined
+  const draft: ContactDraft | undefined = registering
+    ? { name: card.name, phone: registering.phone, organization }
+    : undefined
 
   return (
     <>
-      {actionsReady && !registered && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Salvar contato ${label}`}
-          title="Salvar contato"
-          className="-my-1 size-6 text-ink-soft hover:text-foreground"
-          onClick={() => setRegistering({ chain: false })}
-        >
-          <UserPlus strokeWidth={1.7} className="size-[13px]" aria-hidden />
-        </Button>
-      )}
-      {actionsReady && canStart && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Novo chamado para ${label}`}
-          title="Novo chamado"
-          className="-my-1 size-6 text-ink-soft hover:text-foreground"
-          onClick={startNew}
-        >
-          <MessageSquarePlus strokeWidth={1.7} className="size-[13px]" aria-hidden />
-        </Button>
-      )}
-      {registering && (
+      <div
+        role="group"
+        aria-label={`Contato: ${displayName}`}
+        data-testid="contact-card"
+        data-contact={card.name}
+        data-contact-name={displayName}
+        className="flex w-72 max-w-full flex-col overflow-hidden rounded-(--radius-12) border border-line bg-card text-foreground"
+      >
+        <div className="flex items-center gap-3 p-3">
+          <ContactAvatar
+            contact={{
+              id: savedLookup?.contact?.id ?? 0,
+              name: displayName,
+              photoVersion: savedLookup?.contact?.photoVersion ?? null,
+            }}
+            size={48}
+          />
+          <div className="flex min-w-0 flex-1 items-start gap-1">
+            <p className="body-strong min-w-0 break-words">{displayName}</p>
+            {copyControl && (
+              <Tooltip>
+                <TooltipTrigger delay={0} render={<span className="inline-flex shrink-0" />}>
+                  {copyControl}
+                </TooltipTrigger>
+                <TooltipContent side="top" sideOffset={4}>
+                  Copiar número
+                </TooltipContent>
+              </Tooltip>
+            )}
+          </div>
+        </div>
+        {hasFooter && (
+          <div className="flex items-stretch border-t border-line-soft">
+            {canConversar && footerSlot('conversar', 'Conversar')}
+            {canConversar && canSalvar && <span aria-hidden className="w-px bg-line-soft" />}
+            {canSalvar && footerSlot('salvar', 'Salvar contato')}
+          </div>
+        )}
+      </div>
+      {registering && actions && draft && (
         <ContactSheet
-          contact={saved}
+          contact={registeringLookup?.contact ?? null}
           draft={draft}
           open
-          onOpenChange={(open) => {
-            if (!open) {
+          onOpenChange={(next) => {
+            if (!next) {
               setRegistering(null)
             }
           }}
@@ -92,13 +289,13 @@ function PhoneCardActions({
           }}
         />
       )}
-      {starting && (
+      {starting && actions && (
         <NewConversationSheet
-          sectorId={sectorId}
+          sectorId={actions.sectorId}
           initialContact={starting}
           open
-          onOpenChange={(open) => {
-            if (!open) {
+          onOpenChange={(next) => {
+            if (!next) {
               setStarting(null)
             }
           }}
@@ -108,99 +305,17 @@ function PhoneCardActions({
   )
 }
 
-export function ContactCardItem({
-  card,
-  outbound,
-  actions,
-}: {
-  card: ContactCard
-  outbound: boolean
-  actions?: ContactCardActions
-}) {
-  const phones = card.phones.map((entry) => entry.phone)
-  const label =
-    phones.length > 0
-      ? `Contato: ${card.name}, ${phones.map(formatPhone).join(', ')}`
-      : `Contato: ${card.name}`
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className={cn(
-        'flex w-72 max-w-full items-start gap-2.5 rounded-(--radius-8) border px-2.5 py-2',
-        outbound ? 'border-line-soft bg-card text-foreground' : 'border-line-soft bg-muted',
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'flex size-8 shrink-0 items-center justify-center rounded-full',
-          outbound
-            ? 'bg-accent-soft text-accent-strong'
-            : 'border border-line-soft bg-card text-accent-strong',
-        )}
-      >
-        <Contact strokeWidth={1.7} className="size-[17px]" />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="body-strong break-words">{card.name}</p>
-        {card.organization && (
-          <p className="caption break-words text-ink-soft">{card.organization}</p>
-        )}
-        <div className="flex flex-col">
-          {card.phones.map((entry) => (
-            <div key={entry.phone} className="flex flex-col gap-0.5 py-0.5">
-              <span className={cn('mono-num', outbound ? 'text-ink-soft' : 'text-ink')}>
-                {formatPhone(entry.phone)}
-              </span>
-              {!outbound && (
-                <span className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Copiar telefone ${formatPhone(entry.phone)}`}
-                    title="Copiar telefone"
-                    className="-my-1 size-6 text-ink-soft hover:text-foreground"
-                    onClick={() => void copyPhone(entry.phone)}
-                  >
-                    <Copy strokeWidth={1.7} className="size-[13px]" aria-hidden />
-                  </Button>
-                  {actions && (
-                    <PhoneCardActions
-                      card={card}
-                      phone={entry.phone}
-                      sectorId={actions.sectorId}
-                      canStart={actions.canStart}
-                    />
-                  )}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
-}
-
 export function ContactCards({
   cards,
-  outbound,
   actions,
 }: {
   cards: ContactCard[]
-  outbound: boolean
   actions?: ContactCardActions
 }) {
   return (
     <div className="flex flex-col gap-1.5">
       {cards.map((card, index) => (
-        <ContactCardItem
-          key={`${card.name}-${index}`}
-          card={card}
-          outbound={outbound}
-          actions={actions}
-        />
+        <ContactCardItem key={`${card.name}-${index}`} card={card} actions={actions} />
       ))}
     </div>
   )

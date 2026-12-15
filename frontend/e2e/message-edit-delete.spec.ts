@@ -892,7 +892,7 @@ const sentCard = (page: Page, name: string) =>
   page
     .getByRole('region', { name: 'Conversa', exact: true })
     .getByRole('listitem', { name: 'Mensagem enviada' })
-    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name},`) }) })
+    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: ${name}$`) }) })
 
 async function sendCard(page: Page, ticketId: number, contactId: number) {
   const response = await page.request.post(`/api/tickets/${ticketId}/messages/contact`, {
@@ -925,7 +925,7 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
   expect(sent.status).toBe('sent')
   await page.reload()
 
-  const card = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id},`) })
+  const card = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id}$`) })
   const bubble = sentIn(conversation).filter({ has: card })
   await expect(bubble).toContainText('Enviada')
   await openMenu(bubble)
@@ -959,7 +959,7 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
     }),
   )
   await page.goto(`/atendimentos/${ticketId}`)
-  const atendimentoCard = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id},`) })
+  const atendimentoCard = page.getByRole('group', { name: new RegExp(`^Contato: Carla ${id}$`) })
   await expect(atendimentoCard).toBeVisible()
   const closed = page
     .getByRole('listitem', { name: 'Mensagem enviada' })
@@ -970,7 +970,7 @@ test('cartão de contato: o menu diz que não pode ser editado, excluir para tod
   await expect(changes).toContainText('Para todos (também no WhatsApp)')
   await expect(changes.getByTestId('message-preserved-contact')).toContainText(`Carla ${id}`)
   await expect(
-    changes.getByRole('group', { name: new RegExp(`^Contato: Carla ${id},`) }),
+    changes.getByRole('group', { name: new RegExp(`^Contato: Carla ${id}$`) }),
   ).toBeVisible()
   await expect(
     changes.getByRole('button', { name: /Editar|Excluir|Reenviar|Restaurar/ }),
@@ -1034,7 +1034,7 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
   await page.goto(`/atendimentos/${ticketId}`)
   const received = page
     .getByRole('listitem', { name: 'Mensagem recebida' })
-    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: Diego ${id},`) }) })
+    .filter({ has: page.getByRole('group', { name: new RegExp(`^Contato: Diego ${id}$`) }) })
   await expect(received).toContainText('Excluída')
   await received.getByRole('button', { name: 'Ver exclusão' }).click()
   const changes = page.getByRole('dialog', { name: 'Mensagem excluída' })
@@ -1042,9 +1042,9 @@ test('cartão de contato recebido que o cliente excluiu aparece na janela de exc
   const preserved = changes.getByTestId('message-preserved-contact')
   await expect(preserved).toContainText(`Diego ${id}`)
   await expect(
-    preserved.getByRole('group', { name: new RegExp(`^Contato: Diego ${id},`) }),
+    preserved.getByRole('group', { name: new RegExp(`^Contato: Diego ${id}$`) }),
   ).toBeVisible()
-  await expect(preserved.getByRole('button', { name: /^Copiar telefone / })).toBeVisible()
+  await expect(preserved.getByRole('button', { name: 'Copiar número' })).toBeVisible()
 })
 
 test('cartão de contato com falha só aceita excluir para mim', async ({
