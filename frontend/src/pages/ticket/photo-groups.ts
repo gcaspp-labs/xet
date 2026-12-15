@@ -1,8 +1,6 @@
-import { isHiddenByXet, type Message } from '@/lib/conversation'
+import { isHiddenByXet, senderPrefix, type Message } from '@/lib/conversation'
 
 export const GROUP_MAX_GAP_MS = 60_000
-
-const senderPrefix = /^\*([^*\n]+:)\*(?:\n|$)/
 
 export function messageCaption(message: Message): string | null {
   let body = message.body ?? ''

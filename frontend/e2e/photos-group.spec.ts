@@ -217,10 +217,18 @@ test('cada foto do grupo guarda reações, citação, ações, ordem, autoria e 
       snippet: { type: 'text', text: 'Qual o prazo da nota?' },
     },
   })
+  await receive('confirm', {
+    body: 'Confirmando a foto',
+    quote: {
+      externalMessageId: ext('r1'),
+      snippet: { type: 'image' },
+    },
+  })
   setSentAt([
     [ext('target'), '25 minutes'],
     [ext('r1'), '20 minutes'],
     [ext('r2'), '19 minutes 30 seconds'],
+    [ext('confirm'), '19 minutes'],
   ])
 
   await signIn(page, agent, userPassword)
@@ -262,6 +270,61 @@ test('cada foto do grupo guarda reações, citação, ações, ordem, autoria e 
   await expect(page.getByRole('menuitem', { name: 'Editar' })).toHaveCount(0)
   await expect(page.getByRole('menuitem', { name: 'Excluir' })).toHaveCount(0)
   await page.keyboard.press('Escape')
+
+  type ApiMessage = {
+    id: number
+    direction: string
+    type: string
+    reactions: { sector: { emoji: string } | null }
+  }
+  const apiMessages = async () =>
+    (await (await page.request.get(`/api/tickets/${ticketId}/messages`)).json()) as ApiMessage[]
+  const quotedPhotoId = (await apiMessages())
+    .filter((message) => message.direction === 'inbound' && message.type === 'image')
+    .sort((a, b) => a.id - b.id)[0].id
+  const tiles = inboundGroup.locator('[data-slot="photo-tile"]')
+  await expect(tiles).toHaveCount(2)
+  await expect(
+    conversation(page).locator(`[data-slot="photo-tile"]#message-${quotedPhotoId}`),
+  ).toHaveCount(1)
+  await tiles.first().getByRole('button', { name: 'Reagir', exact: true }).click()
+  const reactionBar = page.getByRole('group', { name: 'Reagir à mensagem' })
+  await expect(reactionBar).toBeVisible()
+  await reactionBar.getByRole('button', { name: 'Reagir com ❤️' }).click()
+  await expect(inboundGroup.getByRole('img', { name: /^Setor reagiu com ❤️/ })).toBeVisible()
+  await expect
+    .poll(
+      async () =>
+        (await apiMessages()).find((message) => message.id === quotedPhotoId)?.reactions.sector
+          ?.emoji,
+    )
+    .toBe('❤️')
+
+  await page.evaluate(() => {
+    const scrolled: string[] = []
+    const state = window as Window & { __photoScrolled?: string[] }
+    state.__photoScrolled = scrolled
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (
+      this: Element,
+      arg?: boolean | ScrollIntoViewOptions,
+    ) {
+      if (this.id) scrolled.push(this.id)
+      original.call(this, arg)
+    }
+  })
+  const citation = conversation(page).getByRole('button', {
+    name: 'Citação de Cliente: 🖼️ Imagem',
+  })
+  await expect(citation).toBeVisible()
+  await citation.click()
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as Window & { __photoScrolled?: string[] }).__photoScrolled ?? [],
+      ),
+    )
+    .toContain(`message-${quotedPhotoId}`)
 
   let sentImages = 0
   for (const name of ['primeira.png', 'segunda.png']) {
@@ -518,6 +581,7 @@ test('navegar entre fotos do chamado passa por grupos e avulsas, inclui a cópia
   await expect(picture).toHaveAttribute('src', /^blob:/)
   await expect(dialog.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
 
+  await prev.focus()
   await page.keyboard.press('ArrowLeft')
   await expect(dialog.getByLabel('Foto 4 de 5')).toHaveText('4 de 5')
   await expect(picture).toHaveAttribute('src', /^\/api\/media\/\d+$/)

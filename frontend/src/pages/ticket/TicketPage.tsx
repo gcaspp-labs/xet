@@ -64,7 +64,7 @@ import { MessageText } from '@/components/MessageText'
 import { MergeIntoPendingSheet } from '@/components/MergeIntoPendingSheet'
 import { MergedIntoLink } from '@/components/MergedIntoLink'
 import { DraftQuote, QuoteBlock, ReplyButton, quoteDisplay } from '@/components/MessageQuote'
-import { ReactButton, ReactionChips } from '@/components/MessageReactions'
+import { ReactButton, ReactionChips, sectorReactionWho } from '@/components/MessageReactions'
 import { CorrectionSheet } from '@/components/CorrectionSheet'
 import { SendContactDialog } from '@/components/SendContactDialog'
 import { HistorySheet, TicketHistoryList, useHistoryTarget } from '@/components/TicketHistory'
@@ -104,6 +104,7 @@ import {
   messageChanges,
   messageChangesId,
   maxFileSize,
+  senderPrefix,
   useAssignments,
   useContactHistory,
   useCorrections,
@@ -723,8 +724,7 @@ function MessageBubble({
       : outbound && (!modern || hidden || message.type === 'audio' || message.type === 'contact')
         ? message.author?.name
         : null
-  const prefix =
-    outbound && message.origin === 'agent' ? message.body?.match(/^\*([^*\n]+:)\*(?:\n|$)/) : null
+  const prefix = outbound && message.origin === 'agent' ? message.body?.match(senderPrefix) : null
   const hasMenu =
     !!onEdit && !!onDelete && !hidden && !message.deletion && message.origin === 'agent'
   const mutedTone = onPrimary ? 'text-primary-foreground' : 'text-ink-soft'
@@ -991,6 +991,7 @@ function PhotoTile({
   const canChange =
     message.origin === 'agent' && !!actions.onEdit && !!actions.onDelete && !message.deletion
   const hasMenu = canReplyTo || canChange
+  const canReact = actions.onReact !== undefined && canReactTo(message)
   const reactions = message.reactions
   const reactionPills: { emoji: string; count: number; label: string }[] = []
   const addReaction = (emoji: string, label: string) => {
@@ -1006,14 +1007,14 @@ function PhotoTile({
     addReaction(reactions.customer.emoji, `Cliente reagiu com ${reactions.customer.emoji}`)
   }
   if (reactions.sector) {
-    const who =
-      reactions.sector.by?.name ?? (reactions.sector.viaPhone ? 'Setor, pelo celular' : 'Setor')
+    const who = sectorReactionWho(reactions.sector)
     addReaction(reactions.sector.emoji, `Setor reagiu com ${reactions.sector.emoji}, ${who}`)
   }
   const status = outbound && message.status ? messageStatusLabels[message.status] : null
 
   return (
     <div
+      id={`message-${message.id}`}
       data-slot="photo-tile"
       className={cn(
         'group/tile relative min-h-0 min-w-0 overflow-hidden rounded-(--radius-6) bg-muted',
@@ -1053,16 +1054,7 @@ function PhotoTile({
         </span>
       )}
       {status && message.status && (
-        <span
-          className={cn(
-            'pointer-events-none absolute right-1 bottom-1 z-10 inline-grid size-5 place-items-center rounded-full bg-(--overlay)/65 backdrop-blur-sm',
-            message.status === 'read'
-              ? 'text-success-soft'
-              : message.status === 'failed'
-                ? 'text-danger'
-                : 'text-on-overlay',
-          )}
-        >
+        <span className="pointer-events-none absolute right-1 bottom-1 z-10 inline-grid size-5 place-items-center rounded-full bg-(--overlay)/65 backdrop-blur-sm">
           <StatusMark
             status={message.status}
             label={status.label}
@@ -1091,6 +1083,13 @@ function PhotoTile({
           onDelete={canChange ? actions.onDelete : undefined}
           horizontal
           triggerClassName="absolute top-1 right-1 z-10 size-7 border border-transparent bg-(--overlay)/70 text-on-overlay backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 max-md:opacity-100 max-md:size-9"
+        />
+      )}
+      {canReact && actions.onReact && (
+        <ReactButton
+          current={reactions.sector?.emoji}
+          onReact={actions.onReact}
+          triggerClassName="absolute top-1 right-9 z-10 size-7 border border-transparent bg-(--overlay)/70 text-on-overlay backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 max-md:right-11 max-md:opacity-100 max-md:size-9"
         />
       )}
     </div>
@@ -1684,8 +1683,8 @@ export function ConversationCard({
       retrying: retry.isPending,
       onRetry: () =>
         localItem
-          ? server
-            ? retry.mutate(server.id)
+          ? localItem.serverId !== undefined
+            ? retry.mutate(localItem.serverId)
             : retryOutbox(user.id, ticket.id, localItem.requestId, queryClient)
           : retry.mutate(message.id),
       onReact:

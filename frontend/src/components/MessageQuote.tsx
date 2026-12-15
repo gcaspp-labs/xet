@@ -1,11 +1,14 @@
 import { CornerUpLeft, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatDuration } from '@/lib/format'
-import { isHiddenByXet, type Message, type MessageQuote as Quote } from '@/lib/conversation'
+import {
+  isHiddenByXet,
+  senderPrefix,
+  type Message,
+  type MessageQuote as Quote,
+} from '@/lib/conversation'
 import type { MessageType } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
-
-const senderPrefix = /^\*([^*\n]+:)\*(?:\n|$)/
 
 function describe(type: MessageType | null, text: string | null, seconds?: number | null) {
   switch (type) {
