@@ -55,8 +55,10 @@ await journey('close', async (t) => {
   await t.step('Com o contato sem cadastro, o backend recusa o encerramento', async () => {
     await sheet.getByLabel('Assunto').fill('Contracheque')
     await sheet.getByLabel('Resolução').fill('Enviada a segunda via.')
-    await sheet.getByRole('checkbox', { name: 'Folha' }).click()
-    await sheet.getByRole('checkbox', { name: 'Patrimônio' }).click()
+    await sheet.getByRole('button', { name: 'Módulos', exact: true }).click()
+    await agentPage.getByRole('checkbox', { name: 'Folha', exact: true }).click()
+    await agentPage.getByRole('checkbox', { name: 'Patrimônio', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Módulos', exact: true }).click()
     await sheet.getByLabel('Órgão').fill(organization.name)
     await agentPage.getByRole('option', { name: organization.name }).click()
     await sheet.getByRole('button', { name: 'Encerrar' }).click()

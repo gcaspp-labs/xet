@@ -4,6 +4,7 @@ import {
   admin,
   adminApi,
   json,
+  modulesField,
   municipalityId,
   ok,
   recordToasts,
@@ -12,6 +13,7 @@ import {
   unique,
   userPassword,
   test,
+  toggleModules,
 } from './fixtures'
 
 type Organization = { id: number; name: string; municipality: { name: string } }
@@ -65,7 +67,7 @@ async function openWindow(page: Page) {
 async function chooseContact(dialog: Locator, name: string) {
   await dialog.getByLabel('Buscar contato').fill(name)
   await dialog.getByRole('button', { name: new RegExp(name) }).click()
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
 }
 
 async function fillService(page: Page, dialog: Locator, solution: string) {
@@ -96,6 +98,11 @@ test('o atendente registra um atendimento avulso e vê o protocolo e a marca na 
   const dialog = await openWindow(page)
   await expect(dialog).toContainText(seed.sector.name)
   await expect(dialog).toContainText('só o administrador troca.')
+  await expect(dialog).not.toContainText(
+    'Alterações de horário ficam registradas no histórico de auditoria.',
+  )
+  const box = await dialog.boundingBox()
+  expect(Math.round(box!.width)).toBe(720)
   await expect(dialog.getByRole('combobox', { name: 'Setor' })).toHaveCount(0)
   await chooseContact(dialog, seed.contactName)
   await expect(dialog.getByLabel('Órgão')).toHaveValue(
@@ -168,8 +175,8 @@ test('o atendimento avulso troca os dados do contato e preserva a digitação na
   await expect(dialog.getByLabel('Órgão')).toHaveValue(
     `${seed.organization.name} — ${seed.organization.municipality.name}`,
   )
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
-  await expect(dialog.getByRole('checkbox', { name: 'Saúde' })).not.toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
+  await expect(modulesField(dialog)).not.toContainText('Saúde')
 
   await dialog.getByLabel('Assunto').fill('Certidão negativa')
   await dialog.getByLabel('Resolução').fill('Emitida.')
@@ -183,7 +190,7 @@ test('o atendimento avulso troca os dados do contato e preserva a digitação na
   await expect(dialog.getByLabel('Órgão')).toHaveValue(
     `${seed.organization.name} — ${seed.organization.municipality.name}`,
   )
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
 
   await dialog.getByRole('button', { name: 'Trocar' }).click()
   await dialog.getByLabel('Buscar contato').fill(otherContactName)
@@ -191,8 +198,8 @@ test('o atendimento avulso troca os dados do contato e preserva a digitação na
   await expect(dialog.getByLabel('Órgão')).toHaveValue(
     `${otherOrganization.name} — ${otherOrganization.municipality.name}`,
   )
-  await expect(dialog.getByRole('checkbox', { name: 'Saúde' })).toBeChecked()
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).not.toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Saúde')
+  await expect(modulesField(dialog)).not.toContainText('Tributos')
   await expect(dialog.getByLabel('Assunto')).toHaveValue('')
   await expect(dialog.getByLabel('Resolução')).toHaveValue('')
 })
@@ -287,19 +294,19 @@ test('cada campo obrigatório que falta é avisado sem perder o resto preenchido
   await fillService(page, dialog, seed.solution)
   const organization = `${seed.organization.name} — ${seed.organization.municipality.name}`
 
-  await dialog.getByRole('checkbox', { name: 'Tributos' }).click()
+  await toggleModules(page, dialog, ['Tributos'])
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Selecione ao menos um módulo.')
   await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
   await expect(dialog.getByLabel('Resolução')).toHaveValue(seed.solution)
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
-  await dialog.getByRole('checkbox', { name: 'Tributos' }).click()
+  await toggleModules(page, dialog, ['Tributos'])
 
   await dialog.getByLabel('Assunto').fill('')
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Informe o assunto.')
   await expect(dialog.getByLabel('Resolução')).toHaveValue(seed.solution)
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
   await dialog.getByLabel('Assunto').fill('Certidão negativa')
 
@@ -307,14 +314,14 @@ test('cada campo obrigatório que falta é avisado sem perder o resto preenchido
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Informe a resolução.')
   await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
 
   await dialog.getByLabel('Resolução').fill(seed.solution)
   await dialog.getByRole('button', { name: 'Trocar' }).click()
   await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
   await expect(dialog).toContainText('Escolha o contato de quem ligou.')
-  await expect(dialog.getByRole('checkbox', { name: 'Tributos' })).toBeChecked()
+  await expect(modulesField(dialog)).toContainText('Tributos')
   await expect(dialog.getByLabel('Assunto')).toHaveValue('Certidão negativa')
   await expect(dialog.getByLabel('Resolução')).toHaveValue(seed.solution)
   await expect(dialog.getByLabel('Órgão')).toHaveValue(organization)
@@ -365,6 +372,11 @@ test('o administrador escolhe o setor na janela, e o supervisor registra no pró
   await page.goto('/atendimentos')
   const dialog = await openWindow(page)
   await expect(dialog).toContainText('só o administrador troca.')
+  await expect(dialog).not.toContainText(
+    'Alterações de horário ficam registradas no histórico de auditoria.',
+  )
+  const box = await dialog.boundingBox()
+  expect(Math.round(box!.width)).toBe(720)
   await dialog.getByRole('combobox', { name: 'Setor' }).click()
   await page.getByRole('option', { name: other.sector.name }).click()
   await dialog.getByRole('combobox', { name: 'Setor' }).click()

@@ -829,6 +829,19 @@ export async function queuedTicketId(page: Page, phone: string, sectorId?: numbe
   throw new Error(`o chamado do telefone ${phone} não está na fila`)
 }
 
+export function modulesField(dialog: Locator) {
+  return dialog.getByRole('button', { name: 'Módulos', exact: true })
+}
+
+export async function toggleModules(page: Page, dialog: Locator, names: string[]) {
+  await modulesField(dialog).click()
+  for (const name of names) {
+    await page.getByRole('checkbox', { name, exact: true }).click()
+  }
+  await modulesField(dialog).click()
+  await expect(page.getByRole('checkbox', { name: names[0], exact: true })).toHaveCount(0)
+}
+
 export async function openQueued(
   page: Page,
   contactName: string,
