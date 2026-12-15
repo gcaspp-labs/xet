@@ -127,8 +127,9 @@ test('transferência entre setores encerra a origem e o destino continua com o h
   await expect(
     conversation
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Olá, aqui é o setor de destino.' }),
-  ).toContainText('Enviada')
+      .filter({ hasText: 'Olá, aqui é o setor de destino.' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
 
   const destinationId = destinationUrl.split('/').pop()
   expect(

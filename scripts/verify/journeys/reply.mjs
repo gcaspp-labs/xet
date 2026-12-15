@@ -63,7 +63,9 @@ await journey('reply', async (t) => {
       await composer.fill('Segue o contracheque em anexo.')
       await composer.press('Enter')
       const { clientRequestId: id } = (await sending).postDataJSON()
-      await expect(sent('Segue o contracheque em anexo.')).toContainText('Enviada')
+      await expect(
+        sent('Segue o contracheque em anexo.').locator('[data-slot="message-status"]'),
+      ).toHaveAttribute('aria-label', 'Enviada')
       await expect(composer).toHaveValue('')
       await t.shot(agentPage, 'mensagem-enviada')
       return id
@@ -85,7 +87,10 @@ await journey('reply', async (t) => {
       await expect(composer).toBeFocused()
       await t.shot(agentPage, 'emoji-inserido')
       await composer.press('Enter')
-      await expect(sent('Obrigada❤️')).toContainText('Enviada')
+      await expect(sent('Obrigada❤️').locator('[data-slot="message-status"]')).toHaveAttribute(
+        'aria-label',
+        'Enviada',
+      )
     },
   )
 
@@ -97,9 +102,13 @@ await journey('reply', async (t) => {
   await t.step('Celular do contato confirma a entrega e a leitura', async () => {
     const externalId = `fake-msg-${clientRequestId}`
     await phone.status('delivered', [externalId])
-    await expect(sent('Segue o contracheque em anexo.')).toContainText('Entregue')
+    await expect(
+      sent('Segue o contracheque em anexo.').locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', 'Entregue')
     await phone.status('read', [externalId])
-    await expect(sent('Segue o contracheque em anexo.')).toContainText('Lida')
+    await expect(
+      sent('Segue o contracheque em anexo.').locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', 'Lida')
     await t.shot(agentPage, 'mensagem-lida')
   })
 
@@ -144,7 +153,10 @@ await journey('reply', async (t) => {
     await agentPage.getByRole('button', { name: 'Enviar mensagem' }).click()
     const file = sent('contracheque.pdf')
     await expect(file).toContainText('Contracheque de outubro')
-    await expect(file).toContainText('Enviada')
+    await expect(file.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      'Enviada',
+    )
     const preview = file.getByRole('link', { name: 'Visualizar contracheque.pdf' })
     await expect(preview).toHaveAttribute('href', /^\/api\/media\/\d+$/)
     const inline = await agentPage.request.get((await preview.getAttribute('href')) ?? '')
@@ -164,7 +176,10 @@ await journey('reply', async (t) => {
     await composer.fill('Mensagem com o número caído')
     await agentPage.getByRole('button', { name: 'Enviar mensagem' }).click()
     const message = sent('Mensagem com o número caído')
-    await expect(message).toContainText('Falhou')
+    await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      'Falhou',
+    )
     const retry = message.getByRole('button', { name: 'Reenviar' })
     await expect(retry).toHaveAccessibleName('Reenviar. Número do setor desconectado.')
     await retry.hover()
@@ -176,7 +191,10 @@ await journey('reply', async (t) => {
     const supervisorMessage = supervisorConversation
       .getByRole('listitem', { name: 'Mensagem enviada' })
       .filter({ hasText: 'Mensagem com o número caído' })
-    await expect(supervisorMessage).toContainText('Falhou')
+    await expect(supervisorMessage.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      'Falhou. Número do setor desconectado.',
+    )
     const reason = supervisorMessage.getByRole('img', {
       name: 'Falhou. Número do setor desconectado.',
     })
@@ -191,8 +209,10 @@ await journey('reply', async (t) => {
     await t.apiOk(t.admin.post(`/api/sectors/${sector.id}/connection`), 'reconectar setor')
     const message = sent('Mensagem com o número caído')
     await message.getByRole('button', { name: 'Reenviar' }).click()
-    await expect(message).toContainText('Enviada')
-    await expect(message).not.toContainText('Falhou')
+    await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      'Enviada',
+    )
     await expect(sent('Mensagem com o número caído')).toHaveCount(1)
     await t.shot(agentPage, 'mensagem-reenviada')
   })

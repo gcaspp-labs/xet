@@ -4,6 +4,7 @@ import {
   AudioLines,
   Ban,
   Check,
+  CheckCheck,
   CircleAlert,
   CircleCheck,
   CirclePause,
@@ -157,6 +158,22 @@ const messageStatusLabels: Record<
   delivered: { label: 'Entregue', tone: 'success' },
   read: { label: 'Lida', tone: 'success' },
   failed: { label: 'Falhou', tone: 'danger' },
+}
+
+const messageStatusIcons: Record<MessageStatus, LucideIcon> = {
+  pending: Clock,
+  sent: Check,
+  delivered: CheckCheck,
+  read: CheckCheck,
+  failed: CircleAlert,
+}
+
+const messageStatusTones: Record<MessageStatus, string> = {
+  pending: 'text-primary-foreground/70',
+  sent: 'text-primary-foreground/70',
+  delivered: 'text-primary-foreground/70',
+  read: 'text-success-soft',
+  failed: 'text-danger',
 }
 
 const backToList = { to: '/atendimentos', label: 'Voltar à lista' }
@@ -527,28 +544,6 @@ const outboxStates: Record<MessageStatus, OutboxState> = {
   failed: 'failed',
 }
 
-function StatusFooter({ state, label }: { state: OutboxState; label: string }) {
-  return (
-    <span className="grid caption font-medium">
-      <span aria-hidden className="invisible col-start-1 row-start-1">
-        · Enviando
-      </span>
-      <span aria-hidden className="invisible col-start-1 row-start-1">
-        · Entregue
-      </span>
-      <span
-        data-slot="message-status"
-        className={cn(
-          'col-start-1 row-start-1',
-          state === 'failed' ? 'text-danger' : 'text-primary-foreground',
-        )}
-      >
-        · {label}
-      </span>
-    </span>
-  )
-}
-
 function RetryIconSlot() {
   return <span aria-hidden className="-my-2 size-8 shrink-0" />
 }
@@ -566,15 +561,54 @@ function useTouchTooltip() {
   return { open, setOpen, onPointerDown }
 }
 
-function FailureIcon({
+function StatusMark({
+  status,
+  label,
+  tooltipText,
+}: {
+  status: MessageStatus
+  label: string
+  tooltipText: string
+}) {
+  const tooltip = useTouchTooltip()
+  const Icon = messageStatusIcons[status]
+  return (
+    <Tooltip open={tooltip.open} onOpenChange={tooltip.setOpen}>
+      <TooltipTrigger
+        delay={0}
+        closeOnClick={false}
+        render={
+          <span
+            role="img"
+            tabIndex={0}
+            aria-label={label}
+            data-slot="message-status"
+            data-status={status}
+            onPointerDown={tooltip.onPointerDown}
+            className={cn(
+              'inline-grid size-[15px] shrink-0 place-items-center leading-none focus-visible:outline-2 focus-visible:outline-offset-2',
+              status === 'failed' ? 'outline-focus' : 'outline-primary-foreground',
+              messageStatusTones[status],
+            )}
+          />
+        }
+      >
+        <Icon strokeWidth={1.7} className="size-[15px]" aria-hidden />
+      </TooltipTrigger>
+      <TooltipContent>{tooltipText}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function RetryButton({
   reason,
   onRetry,
-  retrying = false,
+  retrying,
   tooltip,
 }: {
   reason: string | null
-  onRetry?: () => void
-  retrying?: boolean
+  onRetry: () => void
+  retrying: boolean
   tooltip: ReturnType<typeof useTouchTooltip>
 }) {
   return (
@@ -583,37 +617,21 @@ function FailureIcon({
         delay={0}
         closeOnClick={false}
         render={
-          onRetry ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={reason ? `Reenviar. ${reason}` : 'Reenviar'}
-              disabled={retrying}
-              onClick={onRetry}
-              onPointerDown={tooltip.onPointerDown}
-              className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
-            >
-              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
-            </Button>
-          ) : (
-            <span
-              role="img"
-              tabIndex={0}
-              aria-label={reason ? `Falhou. ${reason}` : 'Falhou'}
-              onPointerDown={tooltip.onPointerDown}
-              className="-my-2 grid size-8 shrink-0 place-items-center rounded-(--radius-7) text-danger outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            >
-              <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
-            </span>
-          )
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={reason ? `Reenviar. ${reason}` : 'Reenviar'}
+            disabled={retrying}
+            onClick={onRetry}
+            onPointerDown={tooltip.onPointerDown}
+            className="-my-2 size-8 shrink-0 rounded-(--radius-7) text-danger hover:bg-danger/10"
+          >
+            <RotateCw strokeWidth={1.7} className="size-[15px]" aria-hidden />
+          </Button>
         }
       />
       <TooltipContent>
-        {onRetry
-          ? reason
-            ? `${reason} Toque para reenviar.`
-            : 'Toque para reenviar.'
-          : (reason ?? 'Falhou')}
+        {reason ? `${reason} Toque para reenviar.` : 'Toque para reenviar.'}
       </TooltipContent>
     </Tooltip>
   )
@@ -661,8 +679,12 @@ function MessageBubble({
   const state = outbound && message.status ? outboxStates[message.status] : null
   const modernOutbound = modern && outbound && state !== null
   const onPrimary = modernOutbound && state !== 'failed'
-  const retryable =
-    modernOutbound && state === 'failed' && !message.deletion && message.origin === 'agent'
+  const failed = modernOutbound && state === 'failed'
+  const showRetry = failed && !message.deletion && message.origin === 'agent' && canRetry
+  const failureReason = message.failureReason
+  const failedReason = failed && !showRetry ? failureReason : null
+  const statusLabel = failedReason ? `Falhou. ${failedReason}` : (status?.label ?? '')
+  const statusTooltip = failedReason || status?.label || ''
   const failureTooltip = useTouchTooltip()
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
@@ -792,19 +814,39 @@ function MessageBubble({
                 {changesLabel(message)}
               </Button>
             )}
-            <span
-              className={cn(
-                'mono-num caption',
-                modern && outbound
-                  ? onPrimary
-                    ? 'text-primary-foreground'
-                    : 'text-ink-soft'
-                  : modern
-                    ? 'text-ink-soft'
-                    : 'text-ink-faint',
-              )}
-            >
-              {formatMessageTime(message.sentAt)}
+            {modernOutbound &&
+              (showRetry ? (
+                <RetryButton
+                  reason={failureReason}
+                  onRetry={onRetry}
+                  retrying={retrying}
+                  tooltip={failureTooltip}
+                />
+              ) : (
+                <RetryIconSlot />
+              ))}
+            <span className="inline-flex items-center gap-1">
+              <span
+                className={cn(
+                  'mono-num caption',
+                  modern && outbound
+                    ? onPrimary
+                      ? 'text-primary-foreground'
+                      : 'text-ink-soft'
+                    : modern
+                      ? 'text-ink-soft'
+                      : 'text-ink-faint',
+                )}
+              >
+                {formatMessageTime(message.sentAt)}
+              </span>
+              {modernOutbound && message.status ? (
+                <StatusMark
+                  status={message.status}
+                  label={statusLabel}
+                  tooltipText={statusTooltip}
+                />
+              ) : null}
             </span>
             {message.editedAt && !hidden && (
               <span className={cn('caption font-medium', mutedTone)}>· Editada</span>
@@ -812,24 +854,11 @@ function MessageBubble({
             {message.deletion && !hidden && (
               <span className={cn('caption font-medium', mutedTone)}>· Excluída</span>
             )}
-            {status && modernOutbound && state ? (
-              <StatusFooter state={state} label={status.label} />
-            ) : status ? (
+            {status && !modernOutbound ? (
               <Badge data-slot="message-status" tone={status.tone}>
                 {status.label}
               </Badge>
             ) : null}
-            {modernOutbound &&
-              (retryable ? (
-                <FailureIcon
-                  reason={message.failureReason}
-                  onRetry={canRetry ? onRetry : undefined}
-                  retrying={retrying}
-                  tooltip={failureTooltip}
-                />
-              ) : (
-                <RetryIconSlot />
-              ))}
           </div>
           {!modernOutbound && message.status === 'failed' && !message.deletion && (
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -2203,6 +2232,7 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
                     key={`message-${item.message.id}`}
                     message={item.message}
                     quoted={quotedOf(item.message, byId)}
+                    modern
                     canRetry={false}
                     retrying={false}
                     onRetry={() => {}}

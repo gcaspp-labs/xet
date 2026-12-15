@@ -133,7 +133,10 @@ test('colar uma imagem anexa como o botão de anexo e envia; colar só texto nã
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Segue a captura' })
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
   await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
   await expect(sent.getByRole('img', { name: 'Imagem' })).toBeVisible()
@@ -152,7 +155,10 @@ test('vídeo enviado sem legenda sai sem a linha do nome e com o apelido no cont
   })
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   const sent = conversation.locator('li[aria-label="Mensagem enviada"]:has(video)')
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(sent.getByText(agentName, { exact: true })).toHaveCount(0)
   await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
   await expect(sent.locator('video')).toBeVisible()
@@ -199,7 +205,10 @@ test('soltar um arquivo na conversa acende o destaque, anexa só o primeiro e su
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'balancete.pdf' })
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(sent).toContainText('Balancete de outubro')
 })
 

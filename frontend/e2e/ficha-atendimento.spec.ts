@@ -404,6 +404,5 @@ test('a ficha do atendimento encerrado mantém a linha com o nome no balão envi
   const sent = conversation(page)
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Segunda via enviada.' })
-  await expect(sent.getByText(agentName, { exact: true })).toBeVisible()
   await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
 })

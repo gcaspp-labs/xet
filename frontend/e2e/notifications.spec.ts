@@ -490,7 +490,10 @@ test('exclusão para todos esconde o conteúdo também na prévia do sino', asyn
   await composer.press('Enter')
   const bubble = conversation.getByRole('listitem', { name: 'Mensagem enviada' }).last()
   await expect(bubble).toContainText('Segue o boleto de outubro')
-  await expect(bubble).toContainText('Enviada')
+  await expect(bubble.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
 
   await bubble.hover()
   await bubble.getByRole('button', { name: 'Ações da mensagem' }).click()

@@ -27,7 +27,9 @@ await journey('edit-delete-messages-chamados', async (t) => {
     for (const text of ['Segue o boleto de setembro', 'Mensagem enviada por engano']) {
       await composer.fill(text)
       await composer.press('Enter')
-      await expect(sent.filter({ hasText: text })).toContainText('Enviada')
+      await expect(
+        sent.filter({ hasText: text }).locator('[data-slot="message-status"]'),
+      ).toHaveAttribute('aria-label', 'Enviada')
     }
     await t.shot(page, 'mensagens-enviadas')
     return Number(page.url().split('/').pop())

@@ -94,8 +94,9 @@ test('responsável transfere o chamado e só o novo responsável responde', asyn
   await expect(
     otherConversation
       .getByRole('listitem', { name: 'Mensagem enviada' })
-      .filter({ hasText: 'Assumi o seu atendimento.' }),
-  ).toContainText('Enviada')
+      .filter({ hasText: 'Assumi o seu atendimento.' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
   await expect(conversation).toContainText('Assumi o seu atendimento.')
 
   const supContext = await browser.newContext()
