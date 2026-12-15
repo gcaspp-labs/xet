@@ -309,7 +309,6 @@ export default function ContactsPage() {
       labels: contactColumnLabels,
       isActive: isContactFilterActive,
       tagText: contactFilterTagText,
-      useLookups: useContactFilterLookups,
       empty: emptyContactFilterValues,
       clone: cloneContactFilterValues,
       defaultSort: { column: defaultContactColumn, direction: 'asc' },
@@ -373,7 +372,7 @@ export default function ContactsPage() {
       />
       <PageContent>
         <ColumnFilterToolbar
-          config={filterConfig}
+          controls={{ config: filterConfig, useLookups: useContactFilterLookups }}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -511,7 +510,7 @@ export default function ContactsPage() {
       ) : null}
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
+          controls={{ config: filterConfig, useLookups: useContactFilterLookups }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

@@ -48,6 +48,7 @@ import {
   useSectorsFilter,
 } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
+import { noLookups } from '@/lib/column-filters'
 import { connectionLabels, formatPhone } from '@/lib/format'
 import { usePagedList } from '@/lib/paging'
 
@@ -180,7 +181,6 @@ export default function SectorsPage() {
     labels: sectorColumnLabels,
     isActive: isSectorFilterActive,
     tagText: (column, values) => sectorFilterTagText(column, values),
-    useLookups: () => undefined,
     empty: emptySectorFilterValues,
     clone: cloneSectorFilterValues,
     defaultSort: { column: defaultSectorColumn, direction: 'asc' },
@@ -211,7 +211,7 @@ export default function SectorsPage() {
       />
       <PageContent>
         <ColumnFilterToolbar
-          config={filterConfig}
+          controls={{ config: filterConfig, useLookups: noLookups }}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -323,7 +323,7 @@ export default function SectorsPage() {
       />
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
+          controls={{ config: filterConfig, useLookups: noLookups }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

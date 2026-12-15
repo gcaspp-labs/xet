@@ -59,6 +59,7 @@ import {
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSectors } from '@/lib/admin'
 import { type Role, useCurrentUser } from '@/lib/auth'
+import { noLookups } from '@/lib/column-filters'
 import { formatDate, formatTime } from '@/lib/format'
 import {
   cloneLegacyLaunchErrorFilterValues,
@@ -517,7 +518,6 @@ function ErrorsCard({
     labels: legacyLaunchErrorColumnLabels,
     isActive: isLegacyLaunchErrorFilterActive,
     tagText: (column, values) => legacyLaunchErrorFilterTagText(column, values),
-    useLookups: () => undefined,
     empty: emptyLegacyLaunchErrorFilterValues,
     clone: cloneLegacyLaunchErrorFilterValues,
     renderFields: (column, values, onChange) => (
@@ -566,7 +566,7 @@ function ErrorsCard({
         {!loading && (isMobile || activeCount > 0) && (
           <div className="px-4 pt-3">
             <ColumnFilterToolbar
-              config={filterConfig}
+              controls={{ config: filterConfig, useLookups: noLookups }}
               values={filter.values}
               isMobile={isMobile}
               onOpenPanel={() => setPanelOpen(true)}
@@ -708,7 +708,7 @@ function ErrorsCard({
       </Card>
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
+          controls={{ config: filterConfig, useLookups: noLookups }}
           values={filter.values}
           onApply={filter.applyValues}
           onClose={() => setPanelOpen(false)}
