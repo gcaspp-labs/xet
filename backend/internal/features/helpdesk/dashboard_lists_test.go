@@ -131,6 +131,30 @@ func TestDashboardListsAcceptSeveralSectors(t *testing.T) {
 	}
 	assertDashboardListIDs(t, "queued", resp.Body["queued"], contabQueued.ID, rhQueued.ID)
 	assertDashboardListIDs(t, "inProgress", resp.Body["inProgress"], contabAssigned.ID, rhAssigned.ID)
+
+	for _, path := range []string{
+		"/api/dashboard/tickets?sectorId=999999",
+		fmt.Sprintf("/api/dashboard/tickets?sectorId=%d&sectorId=999999", d.contab.ID),
+	} {
+		resp := d.e.Do(http.MethodGet, path, d.adminToken, nil)
+		if resp.Status != http.StatusBadRequest || resp.Body["error"] != "Filtro inválido." {
+			t.Errorf("%s: status %d, body %v", path, resp.Status, resp.Body)
+		}
+	}
+}
+
+func TestDashboardListsAcceptAssigneeFromEachSector(t *testing.T) {
+	d := newDashboard(t)
+	anaTicket := d.assigned(d.contab.ID, d.orgA, d.anaToken)
+	rhTicket := d.assigned(d.rh.ID, d.orgB, d.rhToken)
+	d.assigned(d.contab.ID, d.orgA, d.biaToken)
+
+	path := fmt.Sprintf("/api/dashboard/tickets?sectorId=%d&sectorId=%d&assigneeId=%d&assigneeId=%d", d.contab.ID, d.rh.ID, d.ana.ID, d.rhUser.ID)
+	resp := d.e.Do(http.MethodGet, path, d.adminToken, nil)
+	if resp.Status != http.StatusOK {
+		t.Fatalf("status %d: %v", resp.Status, resp.Body)
+	}
+	assertDashboardListIDs(t, "inProgress", resp.Body["inProgress"], anaTicket.ID, rhTicket.ID)
 }
 
 func TestDashboardListsAcceptSeveralAssignees(t *testing.T) {
