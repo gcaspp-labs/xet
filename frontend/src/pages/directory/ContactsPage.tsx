@@ -217,6 +217,9 @@ export default function ContactsPage() {
         onHistory: openHistory,
         onEdit: openSheet,
       }
+  const hasContacts = contacts !== undefined && contacts.length > 0
+  const view: 'table' | 'cards' | 'empty' =
+    contacts && wide && (hasContacts || hasAnyFilter) ? 'table' : hasContacts ? 'cards' : 'empty'
 
   return (
     <>
@@ -260,7 +263,7 @@ export default function ContactsPage() {
           onClearAll={filter.clearAll}
         />
         <Card className="gap-0 py-0">
-          {contacts && wide && (contacts.length > 0 || hasAnyFilter) ? (
+          {view === 'table' && contacts && (
             <Table className="table-fixed">
               <colgroup>
                 <col className="w-[26%]" />
@@ -340,19 +343,17 @@ export default function ContactsPage() {
                 )}
               </TableBody>
             </Table>
-          ) : contacts && contacts.length > 0 ? (
-            <ContactCards contacts={contacts} actions={actions} />
-          ) : (
-            !isPending && (
-              <Empty>
-                <EmptyMedia>
-                  <BookUser strokeWidth={1.7} aria-hidden />
-                </EmptyMedia>
-                <EmptyDescription>
-                  {hasAnyFilter ? 'Nenhum contato encontrado.' : 'Nenhum contato cadastrado.'}
-                </EmptyDescription>
-              </Empty>
-            )
+          )}
+          {view === 'cards' && contacts && <ContactCards contacts={contacts} actions={actions} />}
+          {view === 'empty' && !isPending && (
+            <Empty>
+              <EmptyMedia>
+                <BookUser strokeWidth={1.7} aria-hidden />
+              </EmptyMedia>
+              <EmptyDescription>
+                {hasAnyFilter ? 'Nenhum contato encontrado.' : 'Nenhum contato cadastrado.'}
+              </EmptyDescription>
+            </Empty>
           )}
           {data && (
             <Pagination
