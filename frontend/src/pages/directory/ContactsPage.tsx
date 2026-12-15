@@ -88,24 +88,31 @@ function contactFilterTagText(
 ) {
   switch (column) {
     case 'setor':
-      return values.sectorIds
-        .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`)
-        .join(', ')
+      return lookups.sectorsReady
+        ? values.sectorIds
+            .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`)
+            .join(', ')
+        : null
     case 'modulo':
-      return values.moduleIds
-        .map((id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`)
-        .join(', ')
+      return lookups.modulesReady
+        ? values.moduleIds
+            .map((id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`)
+            .join(', ')
+        : null
     case 'municipio':
-      return values.municipalityIds
-        .map(
-          (id) =>
-            lookups.municipalities.find((municipality) => municipality.id === id)?.name ?? `#${id}`,
-        )
-        .join(', ')
+      return lookups.municipalitiesReady
+        ? values.municipalityIds
+            .map(
+              (id) =>
+                lookups.municipalities.find((municipality) => municipality.id === id)?.name ??
+                `#${id}`,
+            )
+            .join(', ')
+        : null
     case 'orgao':
-      return values.organizationIds
-        .map((id) => lookups.organizationLabels[id] ?? `#${id}`)
-        .join(', ')
+      return lookups.organizationLabelsReady
+        ? values.organizationIds.map((id) => lookups.organizationLabels[id] ?? `#${id}`).join(', ')
+        : null
     case 'nome':
       return ''
   }

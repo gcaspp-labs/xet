@@ -336,13 +336,21 @@ function isSortable(column: ClosedTicketColumnKey) {
 function useClosedTicketLookups(values: ClosedTicketFilterValues): ClosedTicketFilterLookups {
   const { data: user } = useCurrentUser()
   const isAdmin = user?.role === 'admin'
-  const { data: sectors = [] } = useSectors()
-  const { data: options } = useClosedTicketFilterOptions(values.sectorIds, isAdmin)
-  const organizationNames = useOrganizationNames(values.organizationIds)
+  const { data: sectors = [], isPending: sectorsPending } = useSectors()
+  const { data: options, isPending: optionsPending } = useClosedTicketFilterOptions({
+    sectorIds: values.sectorIds,
+    isAdmin,
+  })
+  const { names: organizationNames, ready: organizationNamesReady } = useOrganizationNames(
+    values.organizationIds,
+  )
   return {
     sectors,
     assignees: options?.assignees ?? [],
     organizationNames,
+    sectorsReady: !sectorsPending,
+    assigneesReady: !optionsPending,
+    organizationNamesReady,
   }
 }
 

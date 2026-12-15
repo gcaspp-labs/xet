@@ -1483,6 +1483,122 @@ test('órgão inexistente no endereço aparece na etiqueta e pode ser removido',
   await h.secondApi.dispose()
 })
 
+test('etiquetas de Atendimentos mostram esqueleto enquanto o nome carrega', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedHistory(baseURL!)
+  const organization = h.organizations[0]
+  const organizationName = `Prefeitura de Itu ${h.id}`
+  const admins = await adminApi(baseURL!)
+  const users = await json<{ items: { id: number; email: string; name: string }[] }>(
+    await admins.get(`/api/users?q=${encodeURIComponent(h.origin.agent)}`),
+  )
+  await admins.dispose()
+  const assignee = users.items.find((item) => item.email === h.origin.agent)!
+  const holdRoute = async (pattern: string) => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let requested = () => {}
+    const waiting = new Promise<void>((resolve) => {
+      requested = resolve
+    })
+    await page.route(pattern, async (route) => {
+      requested()
+      await gate
+      await route.continue()
+    })
+    return { release, waiting }
+  }
+  await login(page, h.origin.supervisor, userPassword)
+  await expect(page).not.toHaveURL(/\/login$/)
+
+  const organizationRoute = `**/api/organizations/${organization.id}`
+  const organizationHold = await holdRoute(organizationRoute)
+  await page.goto(`/atendimentos?orgao=${organization.id}`)
+  await organizationHold.waiting
+  const organizationTag = page.locator('[data-filter-tag="orgao"]')
+  await expect(organizationTag).toBeVisible()
+  await expect(organizationTag).toContainText('Órgão:')
+  await expect(organizationTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(organizationTag).not.toContainText(`#${organization.id}`)
+  expect((await organizationTag.textContent())?.trim()).toBe('Órgão:')
+  await expect(page.getByRole('button', { name: 'Remover filtro Órgão' })).toBeVisible()
+  const loadingBox = await organizationTag.boundingBox()
+  organizationHold.release()
+  await expect(organizationTag).toContainText(`Órgão: ${organizationName}`)
+  await expect(organizationTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  const loadedBox = await organizationTag.boundingBox()
+  expect(Math.abs(loadedBox!.height - loadingBox!.height)).toBeLessThan(0.5)
+  await page.unroute(organizationRoute)
+
+  const filtersHold = await holdRoute('**/api/closed-tickets/filters**')
+  await page.goto(`/atendimentos?responsavel=${assignee.id}`)
+  await filtersHold.waiting
+  const assigneeTag = page.locator('[data-filter-tag="responsavel"]')
+  await expect(assigneeTag).toBeVisible()
+  await expect(assigneeTag).toContainText('Responsável:')
+  await expect(assigneeTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(assigneeTag).not.toContainText(`#${assignee.id}`)
+  expect((await assigneeTag.textContent())?.trim()).toBe('Responsável:')
+  await expect(page.getByRole('button', { name: 'Remover filtro Responsável' })).toBeVisible()
+  filtersHold.release()
+  await expect(assigneeTag).toContainText(`Responsável: ${assignee.name}`)
+  await expect(assigneeTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  await page.unroute('**/api/closed-tickets/filters**')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileHold = await holdRoute(organizationRoute)
+  await page.goto(`/atendimentos?orgao=${organization.id}`)
+  await mobileHold.waiting
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Filtros' })
+  const row = dialog.getByRole('button', { name: /Órgão/ })
+  await expect(row).toBeVisible()
+  await expect(row).toContainText('Órgão')
+  await expect(row.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(row).not.toContainText(`#${organization.id}`)
+  mobileHold.release()
+  await expect(row).toContainText(organizationName)
+  await expect(row.locator('[data-slot="skeleton"]')).toHaveCount(0)
+})
+
+test('remover pelo ✕ a etiqueta de Setor funciona durante o carregamento', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedHistory(baseURL!)
+  await login(page, admin.email, admin.password)
+  await expect(page).not.toHaveURL(/\/login$/)
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let requested = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    requested = resolve
+  })
+  await page.route('**/api/sectors', async (route) => {
+    requested()
+    await gate
+    await route.continue()
+  })
+  await page.goto(`/atendimentos?setor=${h.origin.sector.id}`)
+  await waiting
+  const tag = page.locator('[data-filter-tag="setor"]')
+  await expect(tag).toBeVisible()
+  await expect(tag).toContainText('Setor:')
+  await expect(tag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(tag).not.toContainText(`#${h.origin.sector.id}`)
+  expect((await tag.textContent())?.trim()).toBe('Setor:')
+  await page.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await expect(tag).toHaveCount(0)
+  await expect(page).not.toHaveURL(/setor=/)
+  release()
+})
+
 test('o menu da coluna abre pelo teclado, aplica com Enter e fecha com Esc', async ({
   page,
   baseURL,

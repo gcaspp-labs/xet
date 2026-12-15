@@ -346,10 +346,12 @@ const userFilterColumns: ColumnFilterRules<UserColumnKey, UserFilterValues, User
   setor: {
     isActive: (values) => values.sectors.length > 0,
     clear: (values) => ({ ...values, sectors: [] }),
-    text: (values, lookups) =>
-      lookups.ready
-        ? values.sectors.map((sector) => sectorFilterLabel(sector, lookups)).join(', ')
-        : '',
+    text: (values, lookups) => {
+      if (!lookups.ready && values.sectors.some((sector) => sector !== 'none')) {
+        return null
+      }
+      return values.sectors.map((sector) => sectorFilterLabel(sector, lookups)).join(', ')
+    },
   },
   situacao: {
     isActive: (values) => values.statuses.length > 0,
@@ -717,13 +719,15 @@ const subjectFilterColumns: ColumnFilterRules<
   modulo: {
     isActive: (values) => values.modules.length > 0,
     clear: (values) => ({ ...values, modules: [] }),
-    text: (values, lookups) =>
-      lookups.ready
-        ? values.modules
-            .map((value) => subjectModuleLabel(value, lookups))
-            .filter((label) => label !== '')
-            .join(', ')
-        : '',
+    text: (values, lookups) => {
+      if (!lookups.ready && values.modules.some((value) => value !== 'none')) {
+        return null
+      }
+      return values.modules
+        .map((value) => subjectModuleLabel(value, lookups))
+        .filter((label) => label !== '')
+        .join(', ')
+    },
   },
 }
 

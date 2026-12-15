@@ -1,9 +1,11 @@
-import { ArrowDown, ArrowUp, Check, Funnel, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Funnel, Search, X } from 'lucide-react'
 import { type ReactNode, type UIEventHandler, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { Skeleton } from '@/components/ui/skeleton'
 import { TableHead } from '@/components/ui/table'
 import type { SortDirection } from '@/lib/paging'
 import { cn } from '@/lib/utils'
@@ -216,30 +218,15 @@ export function FilterCheckRow({
   children: ReactNode
 }) {
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={onToggle}
-      className="flex w-full items-center gap-2 rounded-(--radius-7) px-1.5 py-1.5 text-left outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors',
-          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-card',
-        )}
-      >
-        {checked && <Check className="size-3.5" strokeWidth={1.7} />}
-      </span>
+    <label className="flex w-full cursor-pointer items-center gap-2 rounded-(--radius-7) px-1.5 py-1.5 text-left hover:bg-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+      <Checkbox checked={checked} disabled={disabled} onCheckedChange={() => onToggle()} />
       <span
         className="body-sm min-w-0 flex-1 truncate"
         title={typeof children === 'string' ? children : undefined}
       >
         {children}
       </span>
-    </button>
+    </label>
   )
 }
 
@@ -390,11 +377,7 @@ export function ListFilterContent({
           className="pl-[32px] [&::-webkit-search-cancel-button]:appearance-none"
         />
       </div>
-      <div
-        className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1"
-        style={{ maxHeight: 220 }}
-        onScroll={onScroll}
-      >
+      <div className="-mx-1 max-h-72 min-h-0 flex-1 overflow-y-auto px-1" onScroll={onScroll}>
         {locked ? (
           <p className="caption px-1.5 py-2 text-ink-faint">{lockedHint}</p>
         ) : loading && options.length === 0 ? (
@@ -422,6 +405,9 @@ export function ListFilterContent({
   )
 }
 
+export const filterTagSkeletonClass =
+  'h-[calc(12px*var(--text-scale)*1.5)] w-16 shrink-0 rounded-(--radius-6)'
+
 export function ColumnFilterTag({
   columnKey,
   label,
@@ -430,16 +416,22 @@ export function ColumnFilterTag({
 }: {
   columnKey?: string
   label: string
-  value: string
+  value: string | null
   onRemove: () => void
 }) {
   return (
     <span
       data-filter-tag={columnKey}
+      data-loading={value === null ? 'true' : undefined}
       className="inline-flex max-w-full items-center gap-1 rounded-(--radius-pill) border border-line bg-card py-0.5 pr-1 pl-2 caption"
     >
-      <span className="truncate">
-        <span className="text-ink-soft">{label}:</span> {value}
+      <span className="flex min-w-0 items-center">
+        <span className="shrink-0 whitespace-pre text-ink-soft">{label}: </span>
+        {value === null ? (
+          <Skeleton aria-hidden className={filterTagSkeletonClass} />
+        ) : (
+          <span className="truncate">{value}</span>
+        )}
       </span>
       <button
         type="button"

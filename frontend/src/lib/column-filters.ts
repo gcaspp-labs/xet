@@ -3,7 +3,7 @@ import { useQueryState } from '@/lib/paging'
 export type ColumnFilterRule<Values, Lookups = undefined> = {
   isActive: (values: Values) => boolean
   clear: (values: Values) => Values
-  text: (values: Values, lookups: Lookups) => string
+  text: (values: Values, lookups: Lookups) => string | null
 }
 
 export type ColumnFilterRules<Column extends string, Values, Lookups = undefined> = Record<

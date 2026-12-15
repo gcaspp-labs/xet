@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query'
 import { useId, useEffect, useRef, useState } from 'react'
 import { type Module, useSectors } from '@/lib/admin'
-import { api } from '@/lib/api'
+import { api, isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import {
   columnFilterTagText,
@@ -187,7 +187,7 @@ const organizationFilterColumns: ColumnFilterRules<
         ? values.municipalityIds
             .map((id) => lookups.municipalities.find((item) => item.id === id)?.name ?? `#${id}`)
             .join(', ')
-        : '',
+        : null,
   },
 }
 
@@ -670,6 +670,7 @@ export function useOrganizationDetails(ids: number[]) {
       queryKey: [...organizationsKey, 'detail', id],
       queryFn: () => api<Organization>(`/organizations/${id}`),
       staleTime: Infinity,
+      retry: (failureCount, error) => !isNotFound(error) && failureCount < 3,
     })),
   })
   const details: Record<number, Organization> = {}
@@ -679,24 +680,36 @@ export function useOrganizationDetails(ids: number[]) {
       details[id] = data
     }
   })
-  return details
+  return { details, ready: !results.some((result) => result.isPending) }
 }
 
 export function useOrganizationLabels(ids: number[]) {
-  const details = useOrganizationDetails(ids)
+  const { details, ready } = useOrganizationDetails(ids)
   const labels: Record<number, string> = {}
   for (const [id, organization] of Object.entries(details)) {
     labels[Number(id)] = organizationLabel(organization.name, organization.municipality.name)
   }
-  return labels
+  return { labels, ready }
 }
 
 export function useContactFilterLookups(values: ContactFilterValues) {
-  const { data: sectors = [] } = useSectors()
-  const modules = useActiveModulesOf(sectors.map((sector) => sector.id))
-  const { data: municipalities = [] } = useOrganizationMunicipalities()
-  const organizationLabels = useOrganizationLabels(values.organizationIds)
-  return { sectors, modules, municipalities, organizationLabels }
+  const { data: sectors = [], isPending: sectorsPending } = useSectors()
+  const { modules, ready: modulesReady } = useActiveModulesOf(sectors.map((sector) => sector.id))
+  const { data: municipalities = [], isPending: municipalitiesPending } =
+    useOrganizationMunicipalities()
+  const { labels: organizationLabels, ready: organizationLabelsReady } = useOrganizationLabels(
+    values.organizationIds,
+  )
+  return {
+    sectors,
+    modules,
+    municipalities,
+    organizationLabels,
+    sectorsReady: !sectorsPending,
+    modulesReady: !sectorsPending && modulesReady,
+    municipalitiesReady: !municipalitiesPending,
+    organizationLabelsReady,
+  }
 }
 
 async function allOrganizationsForMunicipality(query: string, municipalityId: number) {
@@ -758,7 +771,10 @@ export function useActiveModules(sectorId: number | undefined) {
 export function useActiveModulesOf(sectorIds: number[]) {
   return useQueries({
     queries: sectorIds.map(activeModulesQuery),
-    combine: (results) => results.flatMap((result) => result.data ?? []),
+    combine: (results) => ({
+      modules: results.flatMap((result) => result.data ?? []),
+      ready: !results.some((result) => result.isPending),
+    }),
   })
 }
 

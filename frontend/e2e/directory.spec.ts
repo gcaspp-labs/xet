@@ -1367,7 +1367,7 @@ test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filt
   await expect(page.getByText('Município: Itu')).toBeVisible()
 })
 
-test('a etiqueta de município espera a lista carregar em vez de mostrar o número', async ({
+test('a etiqueta de município mostra esqueleto enquanto a lista carrega em vez de mostrar o número', async ({
   page,
   baseURL,
 }) => {
@@ -1380,26 +1380,54 @@ test('a etiqueta de município espera a lista carregar em vez de mostrar o núme
   )
   const ituId = organizations[0].municipality.id
   await signIn(page, own.supervisor, userPassword)
-  let release = () => {}
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  let requested = () => {}
-  const waiting = new Promise<void>((resolve) => {
-    requested = resolve
-  })
-  await page.route('**/api/organizations/municipalities', async (route) => {
-    requested()
-    await gate
-    await route.continue()
-  })
+  const holdMunicipalities = async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let requested = () => {}
+    const waiting = new Promise<void>((resolve) => {
+      requested = resolve
+    })
+    await page.route('**/api/organizations/municipalities', async (route) => {
+      requested()
+      await gate
+      await route.continue()
+    })
+    return { release, waiting }
+  }
+
+  const first = await holdMunicipalities()
   await page.goto(`/orgaos?busca=${id}&municipio=${ituId}`)
-  await waiting
+  await first.waiting
   await expect(page.getByRole('row').filter({ hasText: id })).toHaveCount(1)
-  await expect(page.locator('[data-filter-tag]')).toHaveCount(0)
-  await expect(page.getByText(`Município: #${ituId}`)).toHaveCount(0)
-  release()
-  await expect(page.getByText('Município: Itu')).toBeVisible()
+  const organizationTag = page.locator('[data-filter-tag="municipio"]')
+  await expect(organizationTag).toBeVisible()
+  await expect(organizationTag).toContainText('Município:')
+  await expect(organizationTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(organizationTag).not.toContainText(`#${ituId}`)
+  expect((await organizationTag.textContent())?.trim()).toBe('Município:')
+  await expect(page.getByRole('button', { name: 'Remover filtro Município' })).toBeVisible()
+  const loadingBox = await organizationTag.boundingBox()
+  first.release()
+  await expect(organizationTag).toContainText('Município: Itu')
+  await expect(organizationTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  const loadedBox = await organizationTag.boundingBox()
+  expect(Math.abs(loadedBox!.height - loadingBox!.height)).toBeLessThan(0.5)
+
+  await page.unroute('**/api/organizations/municipalities')
+  const second = await holdMunicipalities()
+  await page.goto(`/contatos?busca=${id}&municipio=${ituId}`)
+  await second.waiting
+  const contactTag = page.locator('[data-filter-tag="municipio"]')
+  await expect(contactTag).toBeVisible()
+  await expect(contactTag).toContainText('Município:')
+  await expect(contactTag.locator('[data-slot="skeleton"]')).toHaveCount(1)
+  await expect(contactTag).not.toContainText(`#${ituId}`)
+  expect((await contactTag.textContent())?.trim()).toBe('Município:')
+  second.release()
+  await expect(contactTag).toContainText('Município: Itu')
+  await expect(contactTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
 })
 
 test('no celular o botão Filtros abre os mesmos filtros e a ordenação em Órgãos', async ({
