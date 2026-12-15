@@ -250,12 +250,11 @@ export function ContactColumnFilterFields({
   )
 }
 
-const contactFilterFields: Record<ContactFilterColumn, ComponentType<FilterFieldProps>> = {
+const contactFilterFields: Partial<Record<ContactFilterColumn, ComponentType<FilterFieldProps>>> = {
   setor: SectorFilterField,
   modulo: ModuleFilterField,
   municipio: MunicipalityFilterField,
   orgao: OrganizationFilterField,
-  nome: () => null,
 }
 
 export function ContactFilterField({
@@ -268,5 +267,6 @@ export function ContactFilterField({
   onChange: (values: ContactFilterValues) => void
 }) {
   const Field = contactFilterFields[column]
+  if (!Field) return null
   return <Field values={values} onChange={onChange} />
 }
