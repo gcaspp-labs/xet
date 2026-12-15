@@ -409,6 +409,15 @@ export function useClosedTicketsFilter() {
     search.append('legacyStatus', state)
   }
 
+  const sameIds = (a: number[], b: number[]) => {
+    if (a.length !== b.length) {
+      return false
+    }
+    const sortedA = [...a].sort((x, y) => x - y)
+    const sortedB = [...b].sort((x, y) => x - y)
+    return sortedA.every((id, index) => id === sortedB[index])
+  }
+
   const writeFilters = (
     next: ClosedTicketFilterValues,
     replace = false,
@@ -418,6 +427,10 @@ export function useClosedTicketsFilter() {
     const hasSector = isAdmin ? sectorIds.length > 0 : user !== undefined
     const assigneeIds = hasSector ? next.assigneeIds : []
     const modules = hasSector ? next.modules : []
+    const livePagesReset =
+      !sameIds(values.sectorIds, sectorIds) ||
+      !sameIds(values.assigneeIds, assigneeIds) ||
+      !sameIds(values.organizationIds, next.organizationIds)
     update(
       {
         protocolo: next.protocol.trim() || null,
@@ -438,6 +451,7 @@ export function useClosedTicketsFilter() {
             : null,
         ...extra,
         pagina: null,
+        ...(livePagesReset ? { paginaFila: null, paginaAtendimento: null } : {}),
       },
       replace,
     )
@@ -478,7 +492,11 @@ export function useClosedTicketsFilter() {
       }),
     clearFilter: (column: ClosedTicketColumnKey) =>
       writeFilters(filterColumns[column].clear(values)),
-    clearAll: () =>
+    clearAll: () => {
+      const livePagesReset =
+        values.sectorIds.length > 0 ||
+        values.assigneeIds.length > 0 ||
+        values.organizationIds.length > 0
       update({
         busca: null,
         protocolo: null,
@@ -494,7 +512,9 @@ export function useClosedTicketsFilter() {
         situacao: null,
         'status-legado': null,
         pagina: null,
-      }),
+        ...(livePagesReset ? { paginaFila: null, paginaAtendimento: null } : {}),
+      })
+    },
   }
 }
 

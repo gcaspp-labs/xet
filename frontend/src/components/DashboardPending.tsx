@@ -21,7 +21,7 @@ export function DashboardPending({
   sectorId?: number
   showSector: boolean
 }) {
-  const { data, error } = useDashboardPending(sectorId)
+  const { data, error } = useDashboardPending(sectorId === undefined ? '' : `sectorId=${sectorId}`)
   const tickets = data?.tickets ?? []
   return (
     <div className="flex flex-col gap-3">

@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type User, useCurrentUser } from '@/lib/auth'
+import type { ClosedTicketFilterValues } from '@/lib/closed-tickets'
 import {
   type DashboardLiveTicket as LiveTicket,
   useDashboardPending,
@@ -419,18 +420,37 @@ function useLiveCollapsed() {
   return [collapsed, toggle] as const
 }
 
-export function LiveBlock() {
+function liveSearch(values: ClosedTicketFilterValues) {
+  const tickets = new URLSearchParams()
+  for (const id of values.sectorIds) {
+    tickets.append('sectorId', String(id))
+  }
+  for (const id of values.assigneeIds) {
+    tickets.append('assigneeId', String(id))
+  }
+  for (const id of values.organizationIds) {
+    tickets.append('organizationId', String(id))
+  }
+  const pending = new URLSearchParams()
+  for (const id of values.sectorIds) {
+    pending.append('sectorId', String(id))
+  }
+  return { tickets: tickets.toString(), pending: pending.toString() }
+}
+
+export function LiveBlock({ values }: { values: ClosedTicketFilterValues }) {
   const id = useId()
   const { data: user } = useCurrentUser()
   const { tab, setTab } = useLiveTab()
-  const { data, error } = useDashboardTickets('')
-  const pending = useDashboardPending(undefined)
+  const search = liveSearch(values)
+  const { data, error } = useDashboardTickets(search.tickets)
+  const pending = useDashboardPending(search.pending)
   const [collapsed, toggle] = useLiveCollapsed()
   const Icon = collapsed ? ChevronDown : ChevronUp
   if (!user) {
     return null
   }
-  const showSector = user.role === 'admin'
+  const showSector = user.role === 'admin' && values.sectorIds.length === 0
   return (
     <section aria-labelledby={id} className="flex min-h-0 flex-col gap-2">
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
