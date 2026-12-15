@@ -626,7 +626,7 @@ export function useOrganizationDetails(ids: number[]) {
       queryKey: [...organizationsKey, 'detail', id],
       queryFn: () => api<Organization>(`/organizations/${id}`),
       staleTime: Infinity,
-      retry: (failureCount, error) => !isNotFound(error) && failureCount < 3,
+      retry: (failureCount: number, error: Error) => !isNotFound(error) && failureCount < 3,
     })),
   })
   const details: Record<number, Organization> = {}

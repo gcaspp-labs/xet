@@ -36,6 +36,9 @@ jobs:
             lint-${{ runner.os }}-${{ hashFiles('backend/go.sum') }}-
             lint-${{ runner.os }}-
       - run: make lint
+      - name: Build do frontend
+        working-directory: frontend
+        run: npm run build
 
   generated:
     name: Código gerado

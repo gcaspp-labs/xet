@@ -58,7 +58,7 @@ export function useColumnFilters<Column extends string, Values, Lookups = undefi
   const { params, update } = useQueryState()
   const values = read(params)
   const query = params.get('busca') ?? ''
-  const pageParam = paginated ? { pagina: null } : {}
+  const pageParam: Record<string, null> = paginated ? { pagina: null } : {}
   const writeFilters = (
     next: Values,
     replace = false,
