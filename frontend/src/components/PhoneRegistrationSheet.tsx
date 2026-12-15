@@ -90,7 +90,13 @@ export function PhoneRegistrationSheet({
   }
 
   const header = (
-    <>
+    <div
+      className={
+        contact && !choosing
+          ? 'grid gap-[15px] sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
+          : 'grid gap-[15px]'
+      }
+    >
       <Field>
         <FieldLabel htmlFor={isAdmin ? 'phone-sector' : undefined}>Setor</FieldLabel>
         {isAdmin ? (
@@ -125,7 +131,7 @@ export function PhoneRegistrationSheet({
         {contact && !choosing ? (
           <div className="flex items-start justify-between gap-2 rounded-(--radius-7) border border-line bg-card px-3 py-2">
             <div className="min-w-0 flex-1">
-              <ContactSummary contact={contact} />
+              <ContactSummary contact={contact} soft />
             </div>
             <Button
               type="button"
@@ -168,7 +174,7 @@ export function PhoneRegistrationSheet({
           errors={contactError ? [{ message: 'Escolha o contato de quem ligou.' }] : []}
         />
       </Field>
-    </>
+    </div>
   )
 
   return (
@@ -176,7 +182,7 @@ export function PhoneRegistrationSheet({
       {loading ? (
         <FormDialog
           locked
-          className="w-[min(880px,92vw)]"
+          className="w-[min(720px,92vw)]"
           open={open}
           onOpenChange={onOpenChange}
           title="Registrar atendimento avulso"
@@ -314,7 +320,7 @@ function PhoneFormDialog({
   return (
     <FormDialog
       locked
-      className="w-[min(880px,92vw)]"
+      className="w-[min(720px,92vw)]"
       open={open}
       onOpenChange={onOpenChange}
       title="Registrar atendimento avulso"
@@ -340,9 +346,6 @@ function PhoneFormDialog({
           }
         />
       </FormProvider>
-      <FieldDescription>
-        Alterações de horário ficam registradas no histórico de auditoria.
-      </FieldDescription>
     </FormDialog>
   )
 }

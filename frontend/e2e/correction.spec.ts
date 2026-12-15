@@ -6,11 +6,13 @@ import {
   e2eDbContainer,
   expectLockedDialog,
   json,
+  modulesField,
   ok,
   seedClosedTicket,
   seedTransferredTicket,
   signIn,
   test,
+  toggleModules,
   userPassword,
 } from './fixtures'
 
@@ -44,9 +46,13 @@ test('correção do atendimento encerrado exige motivo e fica na auditoria', asy
   await page.getByRole('button', { name: 'Corrigir' }).click()
   const sheet = page.getByRole('dialog', { name: 'Corrigir atendimento' })
   await expect(sheet.getByLabel('Assunto')).toHaveValue('Contracheque')
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Folha')
+  await expect(modulesField(sheet)).toContainText('Patrimônio')
+  await expect(sheet).not.toContainText('Trocar o órgão vale só para este chamado.')
+  const box = await sheet.boundingBox()
+  expect(Math.round(box!.width)).toBe(720)
   await sheet.getByLabel('Assunto').fill('Segunda via do contracheque')
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).click()
+  await toggleModules(page, sheet, ['Patrimônio'])
   await expect(sheet.getByLabel('Falou com')).toHaveCount(0)
   await sheet.getByRole('button', { name: 'Salvar correção' }).click()
   await expect(sheet).toContainText('Informe o motivo da correção.')
@@ -173,7 +179,7 @@ test('correção exige marcar módulo ativo e preserva os módulos antigos', asy
   await sheet.getByLabel('Motivo da correção').fill('Corrigir assunto.')
   await sheet.getByRole('button', { name: 'Salvar correção' }).click()
   await expect(sheet.getByText('Marque ao menos um módulo ativo para salvar.')).toBeVisible()
-  await sheet.getByRole('checkbox', { name: 'Novo sistema' }).check()
+  await toggleModules(page, sheet, ['Novo sistema'])
   await sheet.getByRole('button', { name: 'Salvar correção' }).click()
   await sheet.getByRole('button', { name: 'Adicionar', exact: true }).click()
   await expect(page.getByText('Atendimento corrigido')).toBeVisible()

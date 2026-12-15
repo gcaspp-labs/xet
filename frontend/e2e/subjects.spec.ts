@@ -8,6 +8,7 @@ import {
   e2eDbContainer,
   expectClosableDialog,
   login,
+  modulesField,
   seedDirectory,
   seedSector,
   seedSubjects,
@@ -19,6 +20,7 @@ import {
   openColumnFilter,
   openQueued,
   queuedTicketId,
+  toggleModules,
 } from './fixtures'
 
 type Response = { ok(): boolean; json(): Promise<unknown> }
@@ -125,9 +127,9 @@ test('sugestões dependem dos módulos marcados sem apagar o texto', async ({ pa
   const subject = sheet.getByLabel('Assunto')
   await subject.fill('Folha')
   await expect(sheet.getByText('Marque um módulo para ver os assuntos.')).toBeVisible()
-  await sheet.getByRole('checkbox', { name: 'Folha', exact: true }).check()
+  await toggleModules(page, sheet, ['Folha'])
   await expect(subject).toHaveValue('Folha')
-  await subject.click()
+  await subject.press('ArrowDown')
   await expect(page.getByRole('option', { name: 'Folha de pagamento' })).toBeVisible()
 })
 
@@ -170,8 +172,7 @@ test('assuntos iguais mostram os módulos e reúnem soluções sem repetição',
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Assunto').fill('sen')
   const options = page.getByRole('option')
   await expect(options).toHaveCount(1)
@@ -195,8 +196,7 @@ test('escolhe módulo para adicionar assunto quando há mais de um', async ({ pa
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Assunto').fill('Nova dúvida')
   await sheet.getByLabel('Resolução').fill('Resolvida')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -224,8 +224,7 @@ test('módulo desativado durante a pergunta exige escolher outro marcado', async
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Folha', 'Patrimônio'])
   await sheet.getByLabel('Assunto').fill('Dúvida nova')
   await sheet.getByLabel('Resolução').fill('Resolvida')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -263,7 +262,7 @@ test('sem módulo ativo marcado exige marcar outro antes de encerrar', async ({ 
   await page.getByRole('link', { name: contacts[0].name }).click()
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
+  await toggleModules(page, sheet, ['Folha'])
   await sheet.getByLabel('Assunto').fill('Dúvida nova')
   await sheet.getByLabel('Resolução').fill('Resolvida')
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -279,7 +278,7 @@ test('sem módulo ativo marcado exige marcar outro antes de encerrar', async ({ 
   await expect(
     sheet.getByText('Os módulos marcados foram desativados. Marque outro módulo ativo.'),
   ).toBeVisible()
-  await sheet.getByRole('checkbox', { name: 'Patrimônio' }).check()
+  await toggleModules(page, sheet, ['Patrimônio'])
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
   await sheet.getByRole('button', { name: 'Adicionar', exact: true }).click()
   await sheet.getByRole('button', { name: 'Não adicionar' }).click()
@@ -550,7 +549,7 @@ test('o campo Assunto sugere a lista do módulo marcado e um assunto da lista n�
 
   await expect(subject).toHaveValue('')
 
-  await sheet.getByRole('checkbox', { name: 'Folha' }).check()
+  await toggleModules(page, sheet, ['Folha'])
   await subject.fill('contr')
   const options = page.getByRole('option')
   await expect(options).toHaveText(['ContrachequeFolha', 'Contrato de estágioFolha'])
@@ -593,7 +592,7 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
     const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
     await sheet.getByLabel('Assunto').fill(subject)
     await sheet.getByLabel('Resolução').fill('Orientado por telefone.')
-    await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+    await toggleModules(page, sheet, ['Folha'])
     await sheet.getByRole('button', { name: 'Encerrar' }).click()
     return sheet
   }
@@ -607,7 +606,7 @@ test('assunto fora da lista: voltar não salva, adicionar e não adicionar salva
   await sheet.getByRole('button', { name: 'Voltar' }).click()
   await expect(sheet.getByLabel('Assunto')).toHaveValue('  Férias vencidas ')
   await expect(sheet.getByLabel('Resolução')).toHaveValue('Orientado por telefone.')
-  await expect(sheet.getByRole('checkbox', { name: 'Folha' })).toBeChecked()
+  await expect(modulesField(sheet)).toContainText('Folha')
   expect(await subjectNames(baseURL!, sector.id)).toEqual(['Contracheque'])
 
   await sheet.getByRole('button', { name: 'Encerrar' }).click()
@@ -633,7 +632,7 @@ test('a correção só pergunta quando o assunto é alterado', async ({ page, ba
   const closing = page.getByRole('dialog', { name: 'Encerrar chamado' })
   await closing.getByLabel('Assunto').fill('Contracheque')
   await closing.getByLabel('Resolução').fill('Enviada a segunda via.')
-  await closing.getByRole('checkbox', { name: 'Folha' }).click()
+  await toggleModules(page, closing, ['Folha'])
   await closing.getByRole('button', { name: 'Encerrar' }).click()
   await closing.getByRole('button', { name: 'Não adicionar' }).click()
   await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
@@ -910,7 +909,7 @@ async function openClosing(
   await openQueued(page, contact.name, contact.phone)
   await page.getByRole('button', { name: 'Encerrar' }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
-  await sheet.getByRole('checkbox', { name: 'Folha' }).click()
+  await toggleModules(page, sheet, ['Folha'])
   return sheet
 }
 

@@ -12,7 +12,6 @@ import { FormDialog } from '@/components/FormDialog'
 import { LastMessageWarning } from '@/components/LastMessageWarning'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { FieldDescription } from '@/components/ui/field'
 import { useClosingQuestions } from '@/hooks/use-closing-questions'
 import { checkPeriod, closingShape, localInput } from '@/lib/closing'
 import {
@@ -174,11 +173,25 @@ function ClosingFormSheet({
       <dd>{value}</dd>
     </div>
   )
+  const contactRow = (
+    <div>
+      <dt className="label text-ink-soft">Contato</dt>
+      <dd>
+        <span className="block">{ticket.contact.name}</span>
+        {ticket.contact.phone && (
+          <span className="caption mono-num block text-ink-soft">
+            {formatPhone(ticket.contact.phone)}
+          </span>
+        )}
+      </dd>
+    </div>
+  )
 
   return (
     <>
       <FormDialog
         locked
+        className="w-[min(720px,92vw)]"
         open={open}
         onOpenChange={onOpenChange}
         title="Encerrar chamado"
@@ -206,13 +219,8 @@ function ClosingFormSheet({
             </AlertDescription>
           </Alert>
         )}
-        <dl className="grid grid-cols-2 gap-3">
-          {row(
-            'Contato',
-            ticket.contact.phone
-              ? `${ticket.contact.name} · ${formatPhone(ticket.contact.phone)}`
-              : ticket.contact.name,
-          )}
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {contactRow}
           {row('Setor', ticket.sector.name)}
           {row('Atendente', ticket.assignee?.name ?? '')}
         </dl>
@@ -228,9 +236,6 @@ function ClosingFormSheet({
             }
           />
         </FormProvider>
-        <FieldDescription>
-          Alterações de horário ficam registradas no histórico de auditoria.
-        </FieldDescription>
       </FormDialog>
       {registering && (
         <RegisterContactSheet
