@@ -77,8 +77,9 @@ await journey('consult-closed-tickets', async (t) => {
     },
   )
   const { origin, destination, tickets } = data
-  const rows = (page) => page.getByRole('table').locator('tbody').getByRole('row')
-  const column = (page, name) => page.getByRole('table').getByRole('button', { name, exact: true })
+  const closedTable = (page) => page.getByRole('table', { name: 'Atendimentos' })
+  const rows = (page) => closedTable(page).locator('tbody').getByRole('row')
+  const column = (page, name) => closedTable(page).getByRole('button', { name, exact: true })
   const apply = (page) => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
   const agentPage = await t.signIn(origin.agents[0], { viewport: { width: 1440, height: 900 } })
@@ -96,7 +97,7 @@ await journey('consult-closed-tickets', async (t) => {
       await expect(rows(agentPage).nth(1)).toContainText('Cancelado')
       await expect(rows(agentPage).nth(2)).toContainText('Encerrado')
       await expect(rows(agentPage).nth(3)).toContainText('Rita Souza')
-      await expect(agentPage.getByText('Aberto Pereira')).toHaveCount(0)
+      await expect(closedTable(agentPage).getByText('Aberto Pereira')).toHaveCount(0)
       await expect(agentPage.getByRole('combobox', { name: 'Situação' })).toHaveCount(0)
       await expect(agentPage.getByRole('combobox', { name: 'Canal' })).toHaveCount(0)
       await expect(
@@ -235,7 +236,7 @@ await journey('consult-closed-tickets', async (t) => {
     async () => {
       await adminPage.goto('/atendimentos')
       await expect(
-        adminPage.getByRole('table').getByRole('columnheader', { name: 'Setor' }),
+        closedTable(adminPage).getByRole('columnheader', { name: 'Setor' }),
       ).toBeVisible()
       await column(adminPage, 'Responsável').click()
       await expect(adminPage.getByText('Escolha um setor')).toBeVisible()

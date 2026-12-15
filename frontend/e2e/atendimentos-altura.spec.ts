@@ -3,6 +3,7 @@ import { seedSector, signIn, test, unique, userPassword } from './fixtures'
 
 type Ticket = { id: number; contact: { name: string } }
 
+const closedTable = (page: Page) => page.getByRole('table', { name: 'Atendimentos' })
 const PAGE_SIZE = 10
 const CLOSED = PAGE_SIZE + 3
 
@@ -51,7 +52,8 @@ async function seedClosed(page: Page, sectorId: number) {
 async function prepare(page: Page, baseURL: string) {
   const { sector, agent } = await seedSector(baseURL)
   await signIn(page, agent, userPassword)
-  return seedClosed(page, sector.id)
+  const closed = await seedClosed(page, sector.id)
+  return { ...closed, sectorId: sector.id }
 }
 
 async function pageScrolls(page: Page) {
@@ -103,7 +105,7 @@ async function chooseTextSize(page: Page, name: 'Padrão' | 'Grande' | 'Maior') 
 }
 
 async function expectListFixed(page: Page) {
-  const rows = page.getByRole('table').locator('tbody').getByRole('row')
+  const rows = closedTable(page).locator('tbody').getByRole('row')
   await expect(rows).toHaveCount(PAGE_SIZE)
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
   await expect(pagination).toBeVisible()
@@ -128,10 +130,43 @@ test.describe('desktop 1440×900', () => {
     await expectListFixed(page)
 
     await page.getByRole('button', { name: 'Página 2' }).click()
-    const rows = page.getByRole('table').locator('tbody').getByRole('row')
+    const rows = closedTable(page).locator('tbody').getByRole('row')
     await expect(rows).toHaveCount(CLOSED - PAGE_SIZE)
     expect(await pageScrolls(page)).toBe(false)
     await expectInViewport(page, page.getByRole('navigation', { name: 'Paginação' }))
+  })
+
+  test('com o bloco ao vivo aberto ou recolhido, a lista da tabela rola e a paginação fica à vista', async ({
+    page,
+    baseURL,
+  }) => {
+    const { sectorId } = await prepare(page, baseURL!)
+    const { id } = unique()
+    for (let index = 0; index < 5; index++) {
+      await receive(
+        page,
+        sectorId,
+        `5511${id}${index.toString().padStart(2, '0')}`,
+        `Cliente vivo ${id} ${index}`,
+        'Olá',
+      )
+    }
+    await page.goto('/atendimentos')
+    await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+    const block = page.getByRole('region', { name: 'Ao vivo', exact: true })
+    await expect(block).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Recolher Ao vivo' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    await expectListFixed(page)
+
+    await block.getByRole('button', { name: 'Recolher Ao vivo' }).click()
+    await expect(block.getByRole('button', { name: 'Abrir Ao vivo' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    await expectListFixed(page)
   })
 
   test('a ficha do atendimento não rola a página; a conversa rola no painel', async ({
@@ -181,6 +216,8 @@ test.describe('celular 390×844', () => {
       await prepare(page, baseURL!)
       await page.goto('/atendimentos')
       await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+      const block = page.getByRole('region', { name: 'Ao vivo', exact: true })
+      await expect(block).toBeVisible()
       const cards = page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
       await expect(cards).toHaveCount(PAGE_SIZE)
       expect(await pageScrolls(page)).toBe(false)
