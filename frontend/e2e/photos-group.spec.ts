@@ -579,7 +579,10 @@ test('navegar entre fotos do chamado passa por grupos e avulsas, inclui a cópia
   await expect(next).toBeDisabled()
   await expect(prev).toBeEnabled()
   await expect(picture).toHaveAttribute('src', /^blob:/)
-  await expect(dialog.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  const localPill = dialog.getByRole('link', { name: 'Baixar pendente.png' })
+  await expect(localPill).toHaveAttribute('href', /^blob:/)
+  await expect(localPill).toHaveAttribute('download', 'pendente.png')
+  await expect(localPill).toHaveAttribute('title', 'pendente.png')
 
   await prev.focus()
   await page.keyboard.press('ArrowLeft')
@@ -669,7 +672,9 @@ test('a ficha de Atendimentos agrupa e navega igual, com o recorte do atendiment
     'href',
     secondSrc!,
   )
-  await expect(dialog.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  const baixar = dialog.getByRole('link', { name: 'Baixar imagem.png' })
+  await expect(baixar).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(baixar).toHaveAttribute('download', 'imagem.png')
   await dialog.getByRole('button', { name: 'Próxima foto' }).click()
   await expect(dialog.getByLabel('Foto 3 de 4')).toHaveText('3 de 4')
   await dialog.getByRole('button', { name: 'Próxima foto' }).click()

@@ -40,9 +40,9 @@ type View = { scale: number; x: number; y: number }
 
 const initialView: View = { scale: MIN_ZOOM, x: 0, y: 0 }
 
-type ImageDownload = { href: string; name: string }
+export type ImageDownload = { href: string; name: string }
 
-export type GalleryPhoto = { key: string; src: string }
+export type GalleryPhoto = { key: string; src: string; download?: ImageDownload }
 
 type Gallery = {
   openPhoto: (key: string, trigger?: HTMLElement | null) => void
@@ -297,6 +297,28 @@ export function PhotoGalleryProvider({
                         : 'cursor-zoom-in',
                     )}
                   />
+
+                  {photo.download && (
+                    <a
+                      href={photo.download.href}
+                      download={photo.download.name}
+                      title={photo.download.name}
+                      aria-label={`Baixar ${photo.download.name}`}
+                      className={cn(
+                        'absolute left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-line bg-card px-4 font-medium text-foreground shadow-(--shadow) transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay',
+                        isPhone
+                          ? 'bottom-5 h-11 text-[calc(13px*var(--text-scale))]'
+                          : 'bottom-4 h-10 text-[calc(13px*var(--text-scale))]',
+                      )}
+                    >
+                      <Download
+                        strokeWidth={1.7}
+                        className={cn(isPhone ? 'size-[17px]' : 'size-[15px]')}
+                        aria-hidden
+                      />
+                      Baixar
+                    </a>
+                  )}
                 </div>
               </div>
             </PhotoViewerPopup>

@@ -1173,13 +1173,21 @@ function PhotoGroupBubble({
   )
 }
 
+function photoDownload(entry: MessageEntry) {
+  const media = entry.message.media!
+  const serverSrc = `/api/media/${media.id}`
+  const href =
+    media.id > 0 ? `${serverSrc}?download=1` : (entry.localSrc ?? `${serverSrc}?download=1`)
+  return { href, name: imageDownloadName(media) }
+}
+
 function displayedPhotos(entries: ChatEntry[], hideDeleted: boolean): GalleryPhoto[] {
   return entries.flatMap((entry) => {
     if (entry.kind !== 'message') return []
     const message = entry.message
     if (!isPhotoMessage(message)) return []
     if (hideDeleted && isHiddenByXet(message)) return []
-    return [{ key: entry.key, src: photoSrc(entry) }]
+    return [{ key: entry.key, src: photoSrc(entry), download: photoDownload(entry) }]
   })
 }
 

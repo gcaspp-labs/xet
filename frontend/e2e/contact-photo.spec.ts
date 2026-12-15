@@ -312,6 +312,8 @@ test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
     'background-color',
     /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/,
   )
+  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  await expect(viewer.getByText(/Baixar/)).toHaveCount(0)
   const full = viewer.locator('img')
   await expect(full).toHaveAttribute('alt', `Foto de ${photoName}`)
   await expect(viewer.getByText(photoName, { exact: true })).toBeVisible()
