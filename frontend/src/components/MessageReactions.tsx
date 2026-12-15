@@ -44,10 +44,12 @@ export function ReactButton({
   current,
   onReact,
   triggerClassName,
+  visibilityClassName = 'group-hover/msg:opacity-100',
 }: {
   current: string | undefined
   onReact: (emoji: string) => void
   triggerClassName?: string
+  visibilityClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -59,8 +61,8 @@ export function ReactButton({
             size="icon"
             aria-label="Reagir"
             className={cn(
-              'rounded-full focus-visible:opacity-100',
-              !triggerClassName && 'opacity-0 group-hover/msg:opacity-100',
+              'rounded-full opacity-0 focus-visible:opacity-100',
+              visibilityClassName,
               triggerClassName,
               open && 'opacity-100',
             )}

@@ -1089,7 +1089,8 @@ function PhotoTile({
         <ReactButton
           current={reactions.sector?.emoji}
           onReact={actions.onReact}
-          triggerClassName="absolute top-1 right-9 z-10 size-7 border border-transparent bg-(--overlay)/70 text-on-overlay backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 max-md:right-11 max-md:opacity-100 max-md:size-9"
+          visibilityClassName="group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 max-md:opacity-100"
+          triggerClassName="absolute top-1 right-9 z-10 size-7 border border-transparent bg-(--overlay)/70 text-on-overlay backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay max-md:right-11 max-md:size-9"
         />
       )}
     </div>
@@ -1678,54 +1679,46 @@ export function ConversationCard({
   )
   const actionsOf = (entry: MessageEntry): BubbleActions => {
     const { message, local, outbox: localItem, server } = entry
+    const isServer = !local || Boolean(server)
+
+    const onRetry = () => {
+      if (!localItem) return retry.mutate(message.id)
+      if (localItem.serverId !== undefined) return retry.mutate(localItem.serverId)
+      return retryOutbox(user.id, ticket.id, localItem.requestId, queryClient)
+    }
+    const onReact =
+      isServer && canReply
+        ? (emoji: string) => react.mutate({ messageId: message.id, emoji, actor: user })
+        : undefined
+    const onReply = isServer && canReply ? () => setQuoting(message.id) : undefined
+
+    let onEdit: BubbleActions['onEdit']
+    let onDelete: BubbleActions['onDelete']
+    if (localItem && !server) {
+      onEdit = localItem.status === 'confirmed' ? undefined : () => {}
+      if (localItem.status === 'failed') onDelete = () => setLocalDeleting(localItem)
+      else if (localItem.status === 'sending') onDelete = () => {}
+      else onDelete = undefined
+    } else {
+      onEdit = canReply ? () => beginEdit(message.id) : undefined
+      onDelete = canReply ? () => setDeletingId(message.id) : undefined
+    }
+
+    const onTranscribe = localItem && !server ? undefined : () => transcribe.mutate(message.id)
+    const transcribeId = localItem ? server?.id : message.id
+    const transcribing =
+      transcribeId !== undefined && transcribe.isPending && transcribe.variables === transcribeId
+
     return {
       canRetry: canReply,
       retrying: retry.isPending,
-      onRetry: () =>
-        localItem
-          ? localItem.serverId !== undefined
-            ? retry.mutate(localItem.serverId)
-            : retryOutbox(user.id, ticket.id, localItem.requestId, queryClient)
-          : retry.mutate(message.id),
-      onReact:
-        !local || server
-          ? canReply
-            ? (emoji) => react.mutate({ messageId: message.id, emoji, actor: user })
-            : undefined
-          : undefined,
-      onReply: !local || server ? (canReply ? () => setQuoting(message.id) : undefined) : undefined,
-      onEdit: localItem
-        ? server
-          ? canReply
-            ? () => beginEdit(message.id)
-            : undefined
-          : localItem.status === 'confirmed'
-            ? undefined
-            : () => {}
-        : canReply
-          ? () => beginEdit(message.id)
-          : undefined,
-      onDelete: localItem
-        ? server
-          ? canReply
-            ? () => setDeletingId(message.id)
-            : undefined
-          : localItem.status === 'failed'
-            ? () => setLocalDeleting(localItem)
-            : localItem.status === 'sending'
-              ? () => {}
-              : undefined
-        : canReply
-          ? () => setDeletingId(message.id)
-          : undefined,
-      onTranscribe: localItem
-        ? server
-          ? () => transcribe.mutate(message.id)
-          : undefined
-        : () => transcribe.mutate(message.id),
-      transcribing: localItem
-        ? !!server && transcribe.isPending && transcribe.variables === server.id
-        : transcribe.isPending && transcribe.variables === message.id,
+      onRetry,
+      onReact,
+      onReply,
+      onEdit,
+      onDelete,
+      onTranscribe,
+      transcribing,
       hideDeleted: true,
       contactCardActions,
     }
