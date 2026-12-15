@@ -63,10 +63,16 @@ function FloatingCard({
   const [height, setHeight] = useState<number | null>(null)
 
   useLayoutEffect(() => {
-    if (card.current) {
-      setHeight(card.current.offsetHeight)
+    const element = card.current
+    if (!element) {
+      return
     }
-  }, [children, width])
+    const measure = () => setHeight(element.offsetHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [width])
 
   const maxHeight = window.innerHeight - 24
   const top =
@@ -93,17 +99,18 @@ function hasDetail(launch: ClosedTicketLegacyLaunch) {
   return launch.state === 'launched' || launch.state === 'manual'
 }
 
-function detailWhen(launch: ClosedTicketLegacyLaunch) {
+function launchedWhen(launch: ClosedTicketLegacyLaunch) {
   const value = launch.state === 'launched' ? launch.launchedAt : launch.markedAt
-  return value ? formatLaunchedAt(value) : '—'
+  return value ? formatLaunchedAt(value) : null
 }
 
 function detailSrText(launch: ClosedTicketLegacyLaunch) {
+  const when = launchedWhen(launch)
   if (launch.state === 'launched') {
     return [
       'Lançado no legado.',
       launch.legacyNumber && `nº ${launch.legacyNumber}.`,
-      queryWhen(launch),
+      when && `${when}.`,
     ]
       .filter(Boolean)
       .join(' ')
@@ -113,17 +120,12 @@ function detailSrText(launch: ClosedTicketLegacyLaunch) {
       'Lançado manualmente no legado.',
       launch.legacyNumber && `nº ${launch.legacyNumber}.`,
       launch.markedBy && `Marcado por ${launch.markedBy.name}.`,
-      queryWhen(launch),
+      when && `${when}.`,
     ]
       .filter(Boolean)
       .join(' ')
   }
   return ''
-}
-
-function queryWhen(launch: ClosedTicketLegacyLaunch) {
-  const value = launch.state === 'launched' ? launch.launchedAt : launch.markedAt
-  return value ? `${formatLaunchedAt(value)}.` : null
 }
 
 function LaunchDetailBody({ launch }: { launch: ClosedTicketLegacyLaunch }) {
@@ -141,7 +143,7 @@ function LaunchDetailBody({ launch }: { launch: ClosedTicketLegacyLaunch }) {
           Marcado por <span className="font-medium">{launch.markedBy.name}</span>
         </p>
       )}
-      <p className="mono-num text-ink-soft">{detailWhen(launch)}</p>
+      <p className="mono-num text-ink-soft">{launchedWhen(launch) ?? '—'}</p>
     </div>
   )
 }

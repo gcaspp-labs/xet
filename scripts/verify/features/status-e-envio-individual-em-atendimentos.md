@@ -18,7 +18,7 @@ atendimentos que ele encerrou, e ali pode marcar **Lançado manualmente** e, em 
 - [jornada] **Tentar de novo** aparece no menu ⋯ só em **Erro**, leva a linha a **Na fila** e, com a fila pausada, mostra o aviso do `409` com o caminho Configurações › Sistema legado.
 - [jornada] O motivo do erro abre pelo mouse, pelo foco de teclado e pelo clique, fecha ao sair, ao clicar fora e com Esc, e é lido pelo leitor de tela.
 - [jornada] Ao rolar a lista, o cabeçalho fixo fica por cima da coluna **Status no legado**.
-- [jornada] No celular os cartões mostram o estado e as ações no menu ⋯, o toque na etiqueta mostra o detalhe e o toque no **Erro** abre o motivo dentro do próprio cartão.
+- [jornada] No celular os cartões mostram o estado e as ações no menu ⋯, o toque na etiqueta mostra o detalhe e o toque no **Erro** abre o motivo dentro do próprio cartão, que fecha com um segundo toque.
 - [jornada] Clicar no status, no menu ou no cartão não abre a ficha; o resto da linha continua abrindo.
 - [jornada] O administrador vê a coluna no setor do chamado; o atendente vê a coluna só nos chamados que ele encerrou, com **Lançado manualmente** no menu e, em **Erro**, **Tentar de novo**, sem **Colocar na fila** nem **Desfazer**; o Tentar de novo dele com a fila pausada mostra o mesmo aviso do `409`.
 - [não coberto] A recusa de permissão na API para atendente e supervisor de outro setor está em testes de integração do backend, não nesta jornada.
