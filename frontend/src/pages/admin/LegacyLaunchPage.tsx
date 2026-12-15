@@ -10,12 +10,20 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
 import { FormDialog } from '@/components/FormDialog'
+import { LegacyLaunchFilterFields } from '@/components/LegacyLaunchFilterFields'
 import {
   type LegacyLaunchManualTarget,
   MarkLegacyLaunchManualDialog,
 } from '@/components/LegacyLaunchManualDialog'
 import { Pagination } from '@/components/Pagination'
+import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -53,19 +61,29 @@ import { useSectors } from '@/lib/admin'
 import { type Role, useCurrentUser } from '@/lib/auth'
 import { formatDate, formatTime } from '@/lib/format'
 import {
+  cloneLegacyLaunchErrorFilterValues,
+  emptyLegacyLaunchErrorFilterValues,
+  filterLegacyLaunchErrors,
+  isLegacyLaunchErrorFilterActive,
   type LegacyLaunchError,
+  type LegacyLaunchErrorColumnKey,
+  type LegacyLaunchErrorFilterValues,
+  legacyLaunchErrorColumnLabels,
+  legacyLaunchErrorFilterColumns,
+  legacyLaunchErrorFilterTagText,
   type LegacyLaunchFilterUser,
   type LegacyLaunchSettings,
   type LegacyLaunchStatus,
   useEnqueueLegacyLaunchBatch,
   useLegacyLaunchBatchCount,
+  useLegacyLaunchErrorFilters,
   useLegacyLaunchFilterUsers,
   useLegacyLaunchSettings,
   useLegacyLaunchStatus,
   useRetryLegacyLaunch,
   useUpdateLegacyLaunchSettings,
 } from '@/lib/legacy-launch'
-import { positiveId, useQueryState } from '@/lib/paging'
+import { defaultPageSize, parsePageSize, positiveId, useQueryState } from '@/lib/paging'
 import { cn } from '@/lib/utils'
 
 const formatDay = (day: string) => day.split('-').reverse().join('/')
@@ -74,7 +92,6 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 const ordinal = (n: number) => `${n}ª`
 
-const pageSize = 10
 const pageParam = 'pagina'
 const filterParam = 'usuario'
 
@@ -479,10 +496,34 @@ function ErrorsCard({
 }) {
   const isMobile = useIsMobile()
   const { params, update } = useQueryState()
+  const filter = useLegacyLaunchErrorFilters()
+  const [panelOpen, setPanelOpen] = useState(false)
   const asked = Math.max(1, Math.trunc(Number(params.get(pageParam))) || 1)
-  const totalPages = Math.max(1, Math.ceil(errors.length / pageSize))
+  const pageSize = parsePageSize(params.get('tamanho'))
+  const filtered = filterLegacyLaunchErrors(errors, filter.values)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const current = Math.min(asked, totalPages)
-  const shown = errors.slice((current - 1) * pageSize, current * pageSize)
+  const shown = filtered.slice((current - 1) * pageSize, current * pageSize)
+  const activeCount = legacyLaunchErrorFilterColumns.filter((column) =>
+    isLegacyLaunchErrorFilterActive(column, filter.values),
+  ).length
+  const filterConfig: ColumnFilterConfig<
+    LegacyLaunchErrorColumnKey,
+    LegacyLaunchErrorFilterValues,
+    undefined
+  > = {
+    columns: legacyLaunchErrorFilterColumns,
+    sortableColumns: [],
+    labels: legacyLaunchErrorColumnLabels,
+    isActive: isLegacyLaunchErrorFilterActive,
+    tagText: (column, values) => legacyLaunchErrorFilterTagText(column, values),
+    useLookups: () => undefined,
+    empty: emptyLegacyLaunchErrorFilterValues,
+    clone: cloneLegacyLaunchErrorFilterValues,
+    renderFields: (column, values, onChange) => (
+      <LegacyLaunchFilterFields column={column} values={values} onChange={onChange} />
+    ),
+  }
   const retryLabel = (item: LegacyLaunchError) => `Tentar de novo o protocolo ${item.protocol}`
   const manualLabel = (item: LegacyLaunchError) =>
     `Lançado manualmente o protocolo ${item.protocol}`
@@ -512,105 +553,168 @@ function ErrorsCard({
     </div>
   )
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Lançamentos com erro</CardTitle>
-        <CardDescription>
-          {canRetry
-            ? 'Corrija o cadastro e clique em Tentar de novo. O chamado volta para Na fila. Ou marque Lançado manualmente se você já lançou no 4R.'
-            : 'Estes chamados ainda não foram lançados. Se você já lançou no 4R, marque Lançado manualmente. O supervisor resolve os erros de cadastro.'}
-        </CardDescription>
-      </CardHeader>
-      {loading ? (
-        <CardContent className="flex flex-col gap-3">
-          <Skeleton className="h-4 w-48" />
-          <Skeleton className="h-4 w-64" />
-          <Skeleton className="h-4 w-40" />
-        </CardContent>
-      ) : errors.length === 0 ? (
-        <Empty className="py-8">
-          <EmptyMedia>
-            <CheckCircle2 strokeWidth={1.7} aria-hidden />
-          </EmptyMedia>
-          <EmptyDescription>
-            {outdated ? 'A lista de erros não pôde ser atualizada.' : 'Nenhum lançamento com erro.'}
-          </EmptyDescription>
-        </Empty>
-      ) : (
-        <>
-          {isMobile ? (
-            shown.map((item) => (
-              <div
-                key={item.ticketId}
-                className="flex flex-col gap-2 border-b border-line-soft px-4 py-3 last:border-0"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="mono-num body-strong">{item.protocol}</p>
-                    <p className="body">{item.contact}</p>
-                    {item.organization && (
-                      <p className="caption text-ink-faint">{item.organization}</p>
-                    )}
-                    <p className="caption text-ink-faint">Encerrado por {item.closedBy}</p>
+    <>
+      <Card>
+        <CardHeader>
+          <CardTitle>Lançamentos com erro</CardTitle>
+          <CardDescription>
+            {canRetry
+              ? 'Corrija o cadastro e clique em Tentar de novo. O chamado volta para Na fila. Ou marque Lançado manualmente se você já lançou no 4R.'
+              : 'Estes chamados ainda não foram lançados. Se você já lançou no 4R, marque Lançado manualmente. O supervisor resolve os erros de cadastro.'}
+          </CardDescription>
+        </CardHeader>
+        {!loading && (isMobile || activeCount > 0) && (
+          <div className="px-4 pt-3">
+            <ColumnFilterToolbar
+              config={filterConfig}
+              values={filter.values}
+              isMobile={isMobile}
+              onOpenPanel={() => setPanelOpen(true)}
+              onClearFilter={filter.clearFilter}
+              onClearAll={filter.clearAll}
+            />
+          </div>
+        )}
+        {loading ? (
+          <CardContent className="flex flex-col gap-3">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-4 w-64" />
+            <Skeleton className="h-4 w-40" />
+          </CardContent>
+        ) : errors.length === 0 ? (
+          <Empty className="py-8">
+            <EmptyMedia>
+              <CheckCircle2 strokeWidth={1.7} aria-hidden />
+            </EmptyMedia>
+            <EmptyDescription>
+              {outdated
+                ? 'A lista de erros não pôde ser atualizada.'
+                : 'Nenhum lançamento com erro.'}
+            </EmptyDescription>
+          </Empty>
+        ) : (
+          <>
+            {isMobile ? (
+              shown.length === 0 ? (
+                <p className="body px-4 py-8 text-center text-ink-faint">
+                  Nenhum lançamento encontrado.
+                </p>
+              ) : (
+                shown.map((item) => (
+                  <div
+                    key={item.ticketId}
+                    className="flex flex-col gap-2 border-b border-line-soft px-4 py-3 last:border-0"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="mono-num body-strong">{item.protocol}</p>
+                        <p className="body">{item.contact}</p>
+                        {item.organization && (
+                          <p className="caption text-ink-faint">{item.organization}</p>
+                        )}
+                        <p className="caption text-ink-faint">Encerrado por {item.closedBy}</p>
+                      </div>
+                      <p className="caption shrink-0 text-ink-soft">
+                        {item.kind === 'mapping_missing'
+                          ? 'Não tentado'
+                          : plural(item.attempts, 'tentativa', 'tentativas')}
+                      </p>
+                    </div>
+                    <p className="body">{item.reason}</p>
+                    {actions(item)}
                   </div>
-                  <p className="caption shrink-0 text-ink-soft">
-                    {item.kind === 'mapping_missing'
-                      ? 'Não tentado'
-                      : plural(item.attempts, 'tentativa', 'tentativas')}
-                  </p>
-                </div>
-                <p className="body">{item.reason}</p>
-                {actions(item)}
-              </div>
-            ))
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Protocolo</TableHead>
-                  <TableHead>Contato</TableHead>
-                  <TableHead>Motivo</TableHead>
-                  <TableHead className="w-24">Tentativas</TableHead>
-                  <TableHead className="w-0">
-                    <span className="sr-only">Ações</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {shown.map((item) => (
-                  <TableRow key={item.ticketId}>
-                    <TableCell className="mono-num align-top whitespace-nowrap">
-                      {item.protocol}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <p className="body-strong">{item.contact}</p>
-                      {item.organization && (
-                        <p className="caption text-ink-faint">{item.organization}</p>
-                      )}
-                      <p className="caption text-ink-faint">Encerrado por {item.closedBy}</p>
-                    </TableCell>
-                    <TableCell className="min-w-64 whitespace-normal align-top">
-                      {item.reason}
-                    </TableCell>
-                    <TableCell className="mono-num align-top text-ink-soft">
-                      <Attempts item={item} />
-                    </TableCell>
-                    <TableCell className="align-top whitespace-nowrap">{actions(item)}</TableCell>
+                ))
+              )
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {legacyLaunchErrorFilterColumns.map((column) => {
+                      const active = isLegacyLaunchErrorFilterActive(column, filter.values)
+                      return (
+                        <ColumnFilterMenu
+                          key={column}
+                          label={legacyLaunchErrorColumnLabels[column]}
+                          columnKey={column}
+                          active={active}
+                          sortable={false}
+                          canClear={active}
+                          initialDraft={() => cloneLegacyLaunchErrorFilterValues(filter.values)}
+                          onApply={(draft) => filter.applyColumn(column, draft)}
+                          onClear={() => filter.clearFilter(column)}
+                          renderContent={(draft, setDraft) => (
+                            <LegacyLaunchFilterFields
+                              column={column}
+                              values={draft}
+                              onChange={setDraft}
+                            />
+                          )}
+                        />
+                      )
+                    })}
+                    <TableHead>Motivo</TableHead>
+                    <TableHead className="w-24">Tentativas</TableHead>
+                    <TableHead className="w-0">
+                      <span className="sr-only">Ações</span>
+                    </TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          <Pagination
-            page={current}
-            pageSize={pageSize}
-            total={errors.length}
-            noun={['lançamento', 'lançamentos']}
-            onPage={(page) => update({ [pageParam]: page === 1 ? null : String(page) })}
-          />
-        </>
+                </TableHeader>
+                <TableBody>
+                  {shown.length === 0 ? (
+                    <TableEmptyRow colSpan={5}>Nenhum lançamento encontrado.</TableEmptyRow>
+                  ) : (
+                    shown.map((item) => (
+                      <TableRow key={item.ticketId}>
+                        <TableCell className="mono-num align-top whitespace-nowrap">
+                          {item.protocol}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <p className="body-strong">{item.contact}</p>
+                          {item.organization && (
+                            <p className="caption text-ink-faint">{item.organization}</p>
+                          )}
+                          <p className="caption text-ink-faint">Encerrado por {item.closedBy}</p>
+                        </TableCell>
+                        <TableCell className="min-w-64 whitespace-normal align-top">
+                          {item.reason}
+                        </TableCell>
+                        <TableCell className="mono-num align-top text-ink-soft">
+                          <Attempts item={item} />
+                        </TableCell>
+                        <TableCell className="align-top whitespace-nowrap">
+                          {actions(item)}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
+            <Pagination
+              page={current}
+              pageSize={pageSize}
+              total={filtered.length}
+              noun={['lançamento', 'lançamentos']}
+              onPage={(page) => update({ [pageParam]: page === 1 ? null : String(page) })}
+              onPageSize={(size) =>
+                update({
+                  tamanho: size === defaultPageSize ? null : String(size),
+                  [pageParam]: null,
+                })
+              }
+            />
+          </>
+        )}
+      </Card>
+      {panelOpen && (
+        <MobileColumnFilterPanel
+          config={filterConfig}
+          values={filter.values}
+          onApply={filter.applyValues}
+          onClose={() => setPanelOpen(false)}
+        />
       )}
-    </Card>
+    </>
   )
 }
 

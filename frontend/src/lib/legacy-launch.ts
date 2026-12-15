@@ -7,7 +7,14 @@ import {
 } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { closedTicketsKey, type LegacyLaunchRowState } from '@/lib/closed-tickets'
+import {
+  type ColumnFilterRules,
+  columnFilterTagText,
+  isColumnFilterActive,
+  useColumnFilters,
+} from '@/lib/column-filters'
 import { ticketKey } from '@/lib/conversation'
+import { normalizeSearch } from '@/lib/format'
 
 export const legacyLaunchStateMeta: Record<
   LegacyLaunchRowState,
@@ -221,5 +228,97 @@ export function useUpdateLegacyLaunchSettings() {
       queryClient.setQueryData(settingsKey, settings)
       queryClient.invalidateQueries({ queryKey: statusKey })
     },
+  })
+}
+
+export type LegacyLaunchErrorColumnKey = 'protocolo' | 'contato'
+
+export const legacyLaunchErrorFilterColumns: LegacyLaunchErrorColumnKey[] = ['protocolo', 'contato']
+
+export const legacyLaunchErrorColumnLabels: Record<LegacyLaunchErrorColumnKey, string> = {
+  protocolo: 'Protocolo',
+  contato: 'Contato',
+}
+
+export type LegacyLaunchErrorFilterValues = { protocol: string; contact: string }
+
+export function emptyLegacyLaunchErrorFilterValues(): LegacyLaunchErrorFilterValues {
+  return { protocol: '', contact: '' }
+}
+
+export function cloneLegacyLaunchErrorFilterValues(
+  values: LegacyLaunchErrorFilterValues,
+): LegacyLaunchErrorFilterValues {
+  return { ...values }
+}
+
+const legacyLaunchErrorFilterRules: ColumnFilterRules<
+  LegacyLaunchErrorColumnKey,
+  LegacyLaunchErrorFilterValues
+> = {
+  protocolo: {
+    isActive: (values) => values.protocol.trim() !== '',
+    clear: (values) => ({ ...values, protocol: '' }),
+    text: (values) => values.protocol.trim(),
+  },
+  contato: {
+    isActive: (values) => values.contact.trim() !== '',
+    clear: (values) => ({ ...values, contact: '' }),
+    text: (values) => values.contact.trim(),
+  },
+}
+
+export function isLegacyLaunchErrorFilterActive(
+  column: LegacyLaunchErrorColumnKey,
+  values: LegacyLaunchErrorFilterValues,
+) {
+  return isColumnFilterActive(legacyLaunchErrorFilterRules, column, values)
+}
+
+export function legacyLaunchErrorFilterTagText(
+  column: LegacyLaunchErrorColumnKey,
+  values: LegacyLaunchErrorFilterValues,
+) {
+  return columnFilterTagText(legacyLaunchErrorFilterRules, column, values, undefined)
+}
+
+function legacyLaunchErrorValuesFromUrl(params: URLSearchParams): LegacyLaunchErrorFilterValues {
+  return {
+    protocol: params.get('protocolo') ?? '',
+    contact: params.get('contato') ?? '',
+  }
+}
+
+function legacyLaunchErrorValuesToUrl(
+  values: LegacyLaunchErrorFilterValues,
+): Record<string, string | null> {
+  return {
+    protocolo: values.protocol.trim() || null,
+    contato: values.contact.trim() || null,
+  }
+}
+
+export function useLegacyLaunchErrorFilters() {
+  return useColumnFilters<LegacyLaunchErrorColumnKey, LegacyLaunchErrorFilterValues>({
+    rules: legacyLaunchErrorFilterRules,
+    read: legacyLaunchErrorValuesFromUrl,
+    write: legacyLaunchErrorValuesToUrl,
+  })
+}
+
+export function filterLegacyLaunchErrors(
+  errors: LegacyLaunchError[],
+  values: LegacyLaunchErrorFilterValues,
+): LegacyLaunchError[] {
+  const protocol = normalizeSearch(values.protocol.trim())
+  const contact = normalizeSearch(values.contact.trim())
+  return errors.filter((item) => {
+    if (protocol !== '' && !normalizeSearch(item.protocol).includes(protocol)) {
+      return false
+    }
+    if (contact !== '' && !normalizeSearch(item.contact).includes(contact)) {
+      return false
+    }
+    return true
   })
 }
