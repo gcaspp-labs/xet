@@ -3,6 +3,7 @@ package helpdesk_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
@@ -187,5 +188,46 @@ func TestSubjectRequiresModuleOfItsSector(t *testing.T) {
 	}
 	if resp := e.Do(http.MethodPost, subjectsPath(c.sector.ID), c.supToken, map[string]any{"name": " senha ", "moduleId": module.ID}); resp.Status != http.StatusCreated {
 		t.Fatalf("same name in different module: status %d, body %v", resp.Status, resp.Body)
+	}
+}
+
+func TestSubjectListFiltersByMultipleModules(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e, sector := c.e, c.sector.ID
+	iptu, iss := e.subjectModuleNamed(sector, "IPTU"), e.subjectModuleNamed(sector, "ISS")
+	for _, item := range []struct {
+		name     string
+		moduleID int64
+	}{
+		{"IPTU taxa", iptu},
+		{"ISS mensal", iss},
+	} {
+		resp := e.Do(http.MethodPost, subjectsPath(sector), c.supToken, map[string]any{"name": item.name, "moduleId": item.moduleID})
+		if resp.Status != http.StatusCreated {
+			t.Fatalf("create %s: status %d, body %v", item.name, resp.Status, resp.Body)
+		}
+	}
+	if _, err := e.Pool.Exec(t.Context(),
+		`insert into subjects (sector_id, name) values ($1, 'Sem módulo')`, sector); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{fmt.Sprintf("?moduleId=%d,%d", iptu, iss), []string{"IPTU taxa", "ISS mensal"}},
+		{fmt.Sprintf("?moduleId=%d&moduleId=%d", iptu, iss), []string{"IPTU taxa", "ISS mensal"}},
+		{fmt.Sprintf("?moduleId=%d,none", iptu), []string{"IPTU taxa", "Sem módulo"}},
+		{"?moduleId=none", []string{"Sem módulo"}},
+		{fmt.Sprintf("?moduleId=%d,none&q=taxa", iptu), []string{"IPTU taxa"}},
+	} {
+		if got := e.subjectPageNames(sector, c.supToken, tc.query); !slices.Equal(got, tc.want) {
+			t.Errorf("subjects%s: got %v, want %v", tc.query, got, tc.want)
+		}
+	}
+	if resp := e.Do(http.MethodGet, fmt.Sprintf("%s?moduleId=%d,abc", subjectsPath(sector), iptu), c.supToken, nil); resp.Status != http.StatusUnprocessableEntity {
+		t.Errorf("invalid module in list: status %d, want 422", resp.Status)
 	}
 }

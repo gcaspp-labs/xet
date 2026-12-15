@@ -38,6 +38,10 @@ export type Module = {
   legacySector: string | null
 }
 
+export function moduleLabel(module: Pick<Module, 'name' | 'active'>) {
+  return `${module.name}${module.active ? '' : ' (desativado)'}`
+}
+
 export type AdminUser = User & { nickname: string; active: boolean; legacyUser: string | null }
 
 export class ModuleLegacySaveError extends Error {
@@ -662,32 +666,144 @@ export type Subject = {
 const subjectsKey = (sectorId: number) => ['sectors', sectorId, 'subjects']
 
 export type SubjectSort = 'name' | 'module'
+export type SubjectColumnKey = 'assunto' | 'modulo'
 
 export const subjectColumns: Record<string, SubjectSort> = { assunto: 'name', modulo: 'module' }
 export const defaultSubjectColumn = 'assunto'
 
+export const subjectColumnLabels: Record<SubjectColumnKey, string> = {
+  assunto: 'Assunto',
+  modulo: 'Módulo',
+}
+
+export const sortableSubjectColumns: SubjectColumnKey[] = ['assunto', 'modulo']
+
+export type SubjectFilterValues = {
+  name: string
+  modules: string[]
+}
+
+export type SubjectFilterLookups = {
+  modules: Module[]
+  ready: boolean
+}
+
+export function emptySubjectFilterValues(): SubjectFilterValues {
+  return { name: '', modules: [] }
+}
+
+export function cloneSubjectFilterValues(values: SubjectFilterValues): SubjectFilterValues {
+  return { ...values, modules: [...values.modules] }
+}
+
+const subjectModuleLabel = (value: string, lookups: SubjectFilterLookups) => {
+  if (value === 'none') {
+    return 'Sem módulo'
+  }
+  const module = lookups.modules.find((item) => String(item.id) === value)
+  return module ? moduleLabel(module) : ''
+}
+
+const subjectFilterColumns: ColumnFilterRules<
+  SubjectColumnKey,
+  SubjectFilterValues,
+  SubjectFilterLookups
+> = {
+  assunto: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  modulo: {
+    isActive: (values) => values.modules.length > 0,
+    clear: (values) => ({ ...values, modules: [] }),
+    text: (values, lookups) =>
+      lookups.ready
+        ? values.modules
+            .map((value) => subjectModuleLabel(value, lookups))
+            .filter((label) => label !== '')
+            .join(', ')
+        : '',
+  },
+}
+
+export function isSubjectFilterActive(column: SubjectColumnKey, values: SubjectFilterValues) {
+  return isColumnFilterActive(subjectFilterColumns, column, values)
+}
+
+export function subjectFilterTagText(
+  column: SubjectColumnKey,
+  values: SubjectFilterValues,
+  lookups: SubjectFilterLookups,
+) {
+  return columnFilterTagText(subjectFilterColumns, column, values, lookups)
+}
+
+function subjectValuesFromUrl(params: URLSearchParams): SubjectFilterValues {
+  const modules = [
+    ...new Set(
+      commaValues(params, 'modulo')
+        .map((value) => {
+          if (value === 'none') {
+            return 'none'
+          }
+          const id = positiveId(value)
+          return id !== undefined ? String(id) : null
+        })
+        .filter((value): value is string => value !== null),
+    ),
+  ]
+  return {
+    name: params.get('assunto') ?? '',
+    modules,
+  }
+}
+
+function subjectValuesToUrl(values: SubjectFilterValues): Record<string, string | null> {
+  return {
+    assunto: values.name.trim() || null,
+    modulo: values.modules.length > 0 ? values.modules.join(',') : null,
+  }
+}
+
+export function useSubjectsFilter() {
+  return useColumnFilters<SubjectColumnKey, SubjectFilterValues, SubjectFilterLookups>({
+    rules: subjectFilterColumns,
+    read: subjectValuesFromUrl,
+    write: subjectValuesToUrl,
+  })
+}
+
+export type SubjectsFilter = ReturnType<typeof useSubjectsFilter>
+
 export function useSubjects(
   sectorId: number | undefined,
-  filter: { query: string; module: string },
+  filter: { query: string } & SubjectFilterValues,
   request: PageRequest<SubjectSort>,
 ) {
+  const name = filter.name.trim()
   return useQuery({
     queryKey: [
       ...subjectsKey(sectorId ?? 0),
       'page',
       filter.query.trim(),
-      filter.module,
+      name,
+      filter.modules.join(','),
       request.page,
       request.sort,
       request.direction,
+      request.pageSize,
     ],
     queryFn: () => {
       const search = new URLSearchParams(pageParams(request))
       if (filter.query.trim()) {
         search.set('q', filter.query.trim())
       }
-      if (filter.module !== 'all') {
-        search.set('moduleId', filter.module)
+      if (name !== '') {
+        search.set('name', name)
+      }
+      for (const module of filter.modules) {
+        search.append('moduleId', module)
       }
       return api<Page<Subject>>(`/sectors/${sectorId}/subjects?${search}`)
     },

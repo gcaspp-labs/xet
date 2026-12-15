@@ -16,6 +16,7 @@ import {
   unique,
   userPassword,
   chooseAction,
+  openColumnFilter,
   openQueued,
   queuedTicketId,
 } from './fixtures'
@@ -325,16 +326,22 @@ test('página além da última mostra a última válida e grava a página na nav
 
   await signIn(page, supervisor, userPassword)
   await page.goto('/assuntos?busca=Assunto&pagina=9')
-  await expect(page.getByText('Página 2 de 2 · 21 assuntos')).toBeVisible()
+  await expect(page.getByText('Página 3 de 3 · 21 assuntos')).toBeVisible()
   await expect(page).toHaveURL(/busca=Assunto/)
   await expect(page).toHaveURL(/pagina=9/)
   await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1)
 
   await page.getByRole('button', { name: 'Anterior' }).click()
-  await expect(page.getByText('Página 1 de 2 · 21 assuntos')).toBeVisible()
+  await expect(page.getByText('Página 2 de 3 · 21 assuntos')).toBeVisible()
+  await expect(page).toHaveURL(/busca=Assunto/)
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(10)
+
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  await expect(page.getByText('Página 1 de 3 · 21 assuntos')).toBeVisible()
   await expect(page).toHaveURL(/busca=Assunto/)
   await expect(page).not.toHaveURL(/pagina=/)
-  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(20)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(10)
 })
 
 test('assunto novo exige outro módulo quando o escolhido é desativado', async ({
@@ -741,14 +748,16 @@ test('filtro Sem módulo encontra assuntos legados e combina com a busca', async
   await signIn(page, supervisor, userPassword)
   await page.goto('/assuntos')
   const table = page.getByRole('table')
-  const filter = page.getByRole('combobox', { name: 'Filtrar por módulo' })
   const search = page.getByRole('searchbox', { name: 'Buscar assuntos' })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
   await expect(table).toContainText('Classificado folha')
   await expect(table).toContainText('Legado folha')
   await expect(page.getByText('Há assuntos sem módulo')).toHaveCount(0)
 
-  await filter.click()
-  await page.getByRole('option', { name: 'Sem módulo' }).click()
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: 'Sem módulo', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/modulo=none/)
   await expect(table).toContainText('Legado folha')
   await expect(table).toContainText('Legado patrimônio')
   await expect(table).not.toContainText('Classificado folha')
@@ -762,13 +771,21 @@ test('filtro Sem módulo encontra assuntos legados e combina com a busca', async
   await expect(table).not.toContainText('Classificado folha')
 
   await search.fill('')
-  await filter.click()
-  await page.getByRole('option', { name: 'Folha', exact: true }).click()
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: 'Sem módulo', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Folha', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(new RegExp(`modulo=${module.id}`))
+  await expect(page).not.toHaveURL(/modulo=none/)
   await expect(table).toContainText('Classificado folha')
   await expect(table).not.toContainText('Legado folha')
-  await filter.click()
-  await page.getByRole('option', { name: 'Sem módulo' }).click()
-  await expect(filter).toContainText('Sem módulo')
+
+  await openColumnFilter(page, 'Módulo')
+  await page.getByRole('checkbox', { name: 'Folha', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Sem módulo', exact: true }).click()
+  await apply()
+  await expect(page).toHaveURL(/modulo=none/)
+  await expect(page.getByText('Módulo: Sem módulo')).toBeVisible()
   await expect(table).toContainText('Legado patrimônio')
   await expect(table).not.toContainText('Classificado folha')
 })
@@ -1181,8 +1198,8 @@ test('a busca filtra assuntos e soluções sem diferenciar acentos nem maiúscul
   await expect.poll(() => tableRows(page)).toEqual(['# Admissão', 'Documentos conferidos.'])
 
   await search.fill('rescisão')
-  await expect(page.getByRole('table')).toHaveCount(0)
-  await expect(page.getByText('Nenhum assunto encontrado.')).toBeVisible()
+  await expect(page.getByRole('table')).toContainText('Nenhum assunto encontrado.')
+  await expect(page.getByRole('table').getByRole('columnheader', { name: 'Assunto' })).toBeVisible()
 
   await search.fill('')
   await expect.poll(() => tableRows(page)).toHaveLength(8)

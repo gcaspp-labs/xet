@@ -123,27 +123,32 @@ const countSubjects = `-- name: CountSubjects :one
 select count(*)
 from subjects s
 where s.sector_id = $1
-  and ($2::bigint = 0 or s.module_id = $2)
-  and (not $3::bool or s.module_id is null)
+  and ((coalesce(cardinality($2::bigint[]), 0) = 0 and not $3::bool)
+       or s.module_id = any($2::bigint[])
+       or ($3::bool and s.module_id is null))
   and ($4::text = ''
-       or immutable_unaccent(s.name) ilike immutable_unaccent($4)
+       or immutable_unaccent(s.name) ilike immutable_unaccent($4))
+  and ($5::text = ''
+       or immutable_unaccent(s.name) ilike immutable_unaccent($5)
        or exists (select 1 from subject_solutions ss
                   where ss.subject_id = s.id
-                    and immutable_unaccent(ss.body) ilike immutable_unaccent($4)))
+                    and immutable_unaccent(ss.body) ilike immutable_unaccent($5)))
 `
 
 type CountSubjectsParams struct {
 	SectorID      int64
-	ModuleID      int64
+	ModuleIds     []int64
 	Unclassified  bool
+	NamePattern   string
 	SearchPattern string
 }
 
 func (q *Queries) CountSubjects(ctx context.Context, arg CountSubjectsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countSubjects,
 		arg.SectorID,
-		arg.ModuleID,
+		arg.ModuleIds,
 		arg.Unclassified,
+		arg.NamePattern,
 		arg.SearchPattern,
 	)
 	var count int64
@@ -492,27 +497,31 @@ select s.id, s.sector_id, s.name, s.created_at, s.updated_at, s.module_id, m.nam
 from subjects s
 left join modules m on m.id = s.module_id
 where s.sector_id = $1
-  and ($2::bigint = 0 or s.module_id = $2)
-  and (not $3::bool or s.module_id is null)
+  and ((coalesce(cardinality($2::bigint[]), 0) = 0 and not $3::bool)
+       or s.module_id = any($2::bigint[])
+       or ($3::bool and s.module_id is null))
   and ($4::text = ''
-       or immutable_unaccent(s.name) ilike immutable_unaccent($4)
+       or immutable_unaccent(s.name) ilike immutable_unaccent($4))
+  and ($5::text = ''
+       or immutable_unaccent(s.name) ilike immutable_unaccent($5)
        or exists (select 1 from subject_solutions ss
                   where ss.subject_id = s.id
-                    and immutable_unaccent(ss.body) ilike immutable_unaccent($4)))
+                    and immutable_unaccent(ss.body) ilike immutable_unaccent($5)))
 order by
-  case when $5::text = 'module' and not $6::bool then lower(immutable_unaccent(m.name)) end asc nulls last,
-  case when $5::text = 'module' and $6::bool then lower(immutable_unaccent(m.name)) end desc nulls last,
-  case when $5::text = 'name' and not $6::bool then lower(immutable_unaccent(s.name)) end asc,
-  case when $5::text = 'name' and $6::bool then lower(immutable_unaccent(s.name)) end desc,
-  case when not $6::bool then s.id end asc,
-  case when $6::bool then s.id end desc
-limit $8 offset $7
+  case when $6::text = 'module' and not $7::bool then lower(immutable_unaccent(m.name)) end asc nulls last,
+  case when $6::text = 'module' and $7::bool then lower(immutable_unaccent(m.name)) end desc nulls last,
+  case when $6::text = 'name' and not $7::bool then lower(immutable_unaccent(s.name)) end asc,
+  case when $6::text = 'name' and $7::bool then lower(immutable_unaccent(s.name)) end desc,
+  case when not $7::bool then s.id end asc,
+  case when $7::bool then s.id end desc
+limit $9 offset $8
 `
 
 type SearchSubjectsParams struct {
 	SectorID      int64
-	ModuleID      int64
+	ModuleIds     []int64
 	Unclassified  bool
+	NamePattern   string
 	SearchPattern string
 	SortColumn    string
 	Descending    bool
@@ -528,8 +537,9 @@ type SearchSubjectsRow struct {
 func (q *Queries) SearchSubjects(ctx context.Context, arg SearchSubjectsParams) ([]SearchSubjectsRow, error) {
 	rows, err := q.db.Query(ctx, searchSubjects,
 		arg.SectorID,
-		arg.ModuleID,
+		arg.ModuleIds,
 		arg.Unclassified,
+		arg.NamePattern,
 		arg.SearchPattern,
 		arg.SortColumn,
 		arg.Descending,
