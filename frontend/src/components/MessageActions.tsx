@@ -89,6 +89,7 @@ export function MessageMenu({
   onEdit,
   onDelete,
   triggerClassName,
+  visibilityClassName = 'group-hover/msg:opacity-100',
   horizontal = false,
 }: {
   message: Message
@@ -96,6 +97,7 @@ export function MessageMenu({
   onEdit?: () => void
   onDelete?: () => void
   triggerClassName?: string
+  visibilityClassName?: string
   horizontal?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -109,9 +111,10 @@ export function MessageMenu({
             size="icon"
             aria-label="Ações da mensagem"
             className={cn(
-              'rounded-full opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100',
-              open && 'opacity-100',
+              'rounded-full opacity-0 focus-visible:opacity-100',
+              visibilityClassName,
               triggerClassName,
+              open && 'opacity-100',
             )}
           />
         }

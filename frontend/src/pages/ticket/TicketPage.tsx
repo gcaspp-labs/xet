@@ -1082,7 +1082,8 @@ function PhotoTile({
           onEdit={canChange ? actions.onEdit : undefined}
           onDelete={canChange ? actions.onDelete : undefined}
           horizontal
-          triggerClassName="absolute top-1 right-1 z-10 size-7 border border-transparent bg-(--overlay)/70 text-on-overlay backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 max-md:opacity-100 max-md:size-9"
+          visibilityClassName="group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 max-md:opacity-100"
+          triggerClassName="absolute top-1 right-1 z-10 size-7 border border-transparent bg-(--overlay)/70 text-on-overlay backdrop-blur-sm hover:bg-(--overlay) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-overlay max-md:size-9"
         />
       )}
       {canReact && actions.onReact && (
