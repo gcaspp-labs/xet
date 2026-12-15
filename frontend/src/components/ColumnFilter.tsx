@@ -405,8 +405,7 @@ export function ListFilterContent({
   )
 }
 
-export const filterTagSkeletonClass =
-  'h-[calc(12px*var(--text-scale)*1.5)] w-16 shrink-0 rounded-(--radius-6)'
+export const filterTagSkeletonClass = 'h-lh w-16 shrink-0 rounded-(--radius-6)'
 
 export function ColumnFilterTag({
   columnKey,

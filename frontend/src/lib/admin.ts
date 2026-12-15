@@ -5,6 +5,7 @@ import {
   columnFilterTagText,
   type ColumnFilterRules,
   isColumnFilterActive,
+  namesOrLoading,
   useColumnFilters,
 } from '@/lib/column-filters'
 import { commaValues } from '@/lib/filter-helpers'
@@ -346,12 +347,12 @@ const userFilterColumns: ColumnFilterRules<UserColumnKey, UserFilterValues, User
   setor: {
     isActive: (values) => values.sectors.length > 0,
     clear: (values) => ({ ...values, sectors: [] }),
-    text: (values, lookups) => {
-      if (!lookups.ready && values.sectors.some((sector) => sector !== 'none')) {
-        return null
-      }
-      return values.sectors.map((sector) => sectorFilterLabel(sector, lookups)).join(', ')
-    },
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.sectors,
+        lookups.ready || values.sectors.every((sector) => sector === 'none'),
+        (sector) => sectorFilterLabel(sector, lookups),
+      ),
   },
   situacao: {
     isActive: (values) => values.statuses.length > 0,
@@ -719,15 +720,12 @@ const subjectFilterColumns: ColumnFilterRules<
   modulo: {
     isActive: (values) => values.modules.length > 0,
     clear: (values) => ({ ...values, modules: [] }),
-    text: (values, lookups) => {
-      if (!lookups.ready && values.modules.some((value) => value !== 'none')) {
-        return null
-      }
-      return values.modules
-        .map((value) => subjectModuleLabel(value, lookups))
-        .filter((label) => label !== '')
-        .join(', ')
-    },
+    text: (values, lookups) =>
+      namesOrLoading(
+        values.modules,
+        lookups.ready || values.modules.every((value) => value === 'none'),
+        (value) => subjectModuleLabel(value, lookups),
+      ),
   },
 }
 

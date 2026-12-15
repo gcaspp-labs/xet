@@ -11,6 +11,20 @@ export type ColumnFilterRules<Column extends string, Values, Lookups = undefined
   ColumnFilterRule<Values, Lookups>
 >
 
+export function namesOrLoading<Id extends string | number>(
+  ids: readonly Id[],
+  ready: boolean,
+  lookup: (id: Id) => string | undefined,
+): string | null {
+  if (!ready) {
+    return null
+  }
+  return ids
+    .map((id) => lookup(id) ?? `#${id}`)
+    .filter((name) => name !== '')
+    .join(', ')
+}
+
 export function isColumnFilterActive<Column extends string, Values, Lookups>(
   rules: ColumnFilterRules<Column, Values, Lookups>,
   column: Column,

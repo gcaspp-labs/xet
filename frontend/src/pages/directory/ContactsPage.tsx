@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/table'
 import { useMinWidth } from '@/hooks/use-mobile'
 import { useCurrentUser } from '@/lib/auth'
+import { namesOrLoading } from '@/lib/column-filters'
 import {
   type Contact,
   type ContactFilterValues,
@@ -88,31 +89,29 @@ function contactFilterTagText(
 ) {
   switch (column) {
     case 'setor':
-      return lookups.sectorsReady
-        ? values.sectorIds
-            .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`)
-            .join(', ')
-        : null
+      return namesOrLoading(
+        values.sectorIds,
+        lookups.sectorsReady,
+        (id) => lookups.sectors.find((sector) => sector.id === id)?.name,
+      )
     case 'modulo':
-      return lookups.modulesReady
-        ? values.moduleIds
-            .map((id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`)
-            .join(', ')
-        : null
+      return namesOrLoading(
+        values.moduleIds,
+        lookups.modulesReady,
+        (id) => lookups.modules.find((module) => module.id === id)?.name,
+      )
     case 'municipio':
-      return lookups.municipalitiesReady
-        ? values.municipalityIds
-            .map(
-              (id) =>
-                lookups.municipalities.find((municipality) => municipality.id === id)?.name ??
-                `#${id}`,
-            )
-            .join(', ')
-        : null
+      return namesOrLoading(
+        values.municipalityIds,
+        lookups.municipalitiesReady,
+        (id) => lookups.municipalities.find((municipality) => municipality.id === id)?.name,
+      )
     case 'orgao':
-      return lookups.organizationLabelsReady
-        ? values.organizationIds.map((id) => lookups.organizationLabels[id] ?? `#${id}`).join(', ')
-        : null
+      return namesOrLoading(
+        values.organizationIds,
+        lookups.organizationLabelsReady,
+        (id) => lookups.organizationLabels[id],
+      )
     case 'nome':
       return ''
   }

@@ -1,6 +1,7 @@
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { api, isNotFound } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
+import { namesOrLoading } from '@/lib/column-filters'
 import type { HistoryMatch } from '@/lib/conversation'
 import { commaValues } from '@/lib/filter-helpers'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
@@ -193,8 +194,8 @@ export type ClosedTicketFilterLookups = {
   organizationNamesReady: boolean
 }
 
-const fallbackName = (list: { id: number; name: string }[], id: number) =>
-  list.find((item) => item.id === id)?.name ?? `#${id}`
+const lookupName = (list: { id: number; name: string }[], id: number) =>
+  list.find((item) => item.id === id)?.name
 
 type FilterColumn = {
   isActive: (values: ClosedTicketFilterValues) => boolean
@@ -222,25 +223,27 @@ const filterColumns: Record<ClosedTicketColumnKey, FilterColumn> = {
     isActive: (values) => values.organizationIds.length > 0,
     clear: (values) => ({ ...values, organizationIds: [] }),
     text: (values, lookups) =>
-      lookups.organizationNamesReady
-        ? values.organizationIds.map((id) => lookups.organizationNames[id] ?? `#${id}`).join(', ')
-        : null,
+      namesOrLoading(
+        values.organizationIds,
+        lookups.organizationNamesReady,
+        (id) => lookups.organizationNames[id],
+      ),
   },
   setor: {
     isActive: (values) => values.sectorIds.length > 0,
     clear: (values) => ({ ...values, sectorIds: [], assigneeIds: [], modules: [] }),
     text: (values, lookups) =>
-      lookups.sectorsReady
-        ? values.sectorIds.map((id) => fallbackName(lookups.sectors, id)).join(', ')
-        : null,
+      namesOrLoading(values.sectorIds, lookups.sectorsReady, (id) =>
+        lookupName(lookups.sectors, id),
+      ),
   },
   responsavel: {
     isActive: (values) => values.assigneeIds.length > 0,
     clear: (values) => ({ ...values, assigneeIds: [] }),
     text: (values, lookups) =>
-      lookups.assigneesReady
-        ? values.assigneeIds.map((id) => fallbackName(lookups.assignees, id)).join(', ')
-        : null,
+      namesOrLoading(values.assigneeIds, lookups.assigneesReady, (id) =>
+        lookupName(lookups.assignees, id),
+      ),
   },
   assunto: {
     isActive: (values) => values.subjects.length > 0,

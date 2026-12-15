@@ -349,7 +349,7 @@ function useClosedTicketLookups(values: ClosedTicketFilterValues): ClosedTicketF
     assignees: options?.assignees ?? [],
     organizationNames,
     sectorsReady: !sectorsPending,
-    assigneesReady: !optionsPending,
+    assigneesReady: !optionsPending || (isAdmin && values.sectorIds.length === 0),
     organizationNamesReady,
   }
 }

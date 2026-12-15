@@ -14,6 +14,7 @@ import {
   columnFilterTagText,
   type ColumnFilterRules,
   isColumnFilterActive,
+  namesOrLoading,
   useColumnFilters,
 } from '@/lib/column-filters'
 import {
@@ -183,11 +184,11 @@ const organizationFilterColumns: ColumnFilterRules<
     isActive: (values) => values.municipalityIds.length > 0,
     clear: (values) => ({ ...values, municipalityIds: [] }),
     text: (values, lookups) =>
-      lookups.ready
-        ? values.municipalityIds
-            .map((id) => lookups.municipalities.find((item) => item.id === id)?.name ?? `#${id}`)
-            .join(', ')
-        : null,
+      namesOrLoading(
+        values.municipalityIds,
+        lookups.ready,
+        (id) => lookups.municipalities.find((item) => item.id === id)?.name,
+      ),
   },
 }
 
