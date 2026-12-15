@@ -1,7 +1,11 @@
-import { BookUser, ListFilter, Plus } from 'lucide-react'
+import { BookUser, Plus } from 'lucide-react'
 import { type KeyboardEvent, type Ref, useDeferredValue, useState } from 'react'
-import { ColumnFilterMenu, ColumnFilterTag } from '@/components/ColumnFilter'
-import { type ColumnFilterConfig, MobileColumnFilterPanel } from '@/components/ColumnFilterControls'
+import { ColumnFilterMenu } from '@/components/ColumnFilter'
+import {
+  type ColumnFilterConfig,
+  ColumnFilterToolbar,
+  MobileColumnFilterPanel,
+} from '@/components/ColumnFilterControls'
 import { ContactAvatar } from '@/components/ContactAvatar'
 import {
   ContactColumnFilterFields,
@@ -11,9 +15,9 @@ import {
   ContactIdentity,
   ContactOrganization,
   ContactSectors,
+  ContactText,
 } from '@/components/ContactTableCells'
 import { Pagination } from '@/components/Pagination'
-import { SearchBox } from '@/components/SearchBox'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
@@ -26,6 +30,7 @@ import {
   type ContactFilterName,
   type ContactFilterValues,
   type ContactSort,
+  clearContactFilter,
   cloneContactFilterValues,
   contactColumnLabels,
   contactColumns,
@@ -118,15 +123,8 @@ export function ContactSearch({
     reachable: options.reachableOnly,
   })
   const contacts = data?.items ?? []
-  const lookups = useContactFilterLookups(values)
-  const hasAnyFilter =
-    contactFilterColumns.some((column) => isContactFilterActive(column, values)) ||
-    query.trim() !== ''
   const orgaoActive = values.municipalityIds.length > 0 || values.organizationIds.length > 0
   const setoresActive = values.sectorIds.length > 0 || values.moduleIds.length > 0
-  const activeCount = contactFilterColumns.filter((column) =>
-    isContactFilterActive(column, values),
-  ).length
 
   const filterConfig: ColumnFilterConfig<
     ContactFilterColumn,
@@ -162,10 +160,7 @@ export function ContactSearch({
   }
 
   const clearFilter = (name: ContactFilterName) => {
-    if (name === 'setor') setValues({ ...values, sectorIds: [] })
-    else if (name === 'modulo') setValues({ ...values, moduleIds: [] })
-    else if (name === 'municipio') setValues({ ...values, municipalityIds: [] })
-    else setValues({ ...values, organizationIds: [] })
+    setValues(clearContactFilter(name, values))
     setPage(1)
   }
 
@@ -206,89 +201,39 @@ export function ContactSearch({
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <div className={cn('flex min-w-0 items-center gap-2', isMobile ? 'w-full' : 'flex-1')}>
-          <SearchBox
-            value={query}
-            onChange={changeQuery}
-            label="Buscar contato"
-            placeholder="Nome, município, telefone ou CNPJ"
-            autoFocus={options.autoFocus}
-            onClear={query !== '' ? () => changeQuery('') : undefined}
-            className={cn(isMobile && 'min-w-0 max-w-none flex-1')}
-          />
-          {isMobile && (
+      <ColumnFilterToolbar
+        config={filterConfig}
+        values={values}
+        query={query}
+        onQueryChange={changeQuery}
+        searchLabel="Buscar contato"
+        searchPlaceholder="Nome, município, telefone ou CNPJ"
+        isMobile={isMobile}
+        onOpenPanel={() => setPanelOpen(true)}
+        onClearFilter={(column) => {
+          if (column !== 'nome') {
+            clearFilter(column)
+          }
+        }}
+        onClearAll={clearAll}
+        searchAutoFocus={options.autoFocus}
+        searchClearable
+        stackedTags
+        action={
+          onRegister ? (
             <Button
+              type="button"
               variant="outline"
-              onClick={() => setPanelOpen(true)}
-              aria-label={
-                activeCount > 0
-                  ? `Filtros, ${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`
-                  : 'Filtros'
-              }
+              size="sm"
+              className="shrink-0"
+              onClick={onRegister}
             >
-              <ListFilter strokeWidth={1.7} aria-hidden />
-              Filtros
-              {activeCount > 0 && (
-                <span
-                  aria-hidden
-                  className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
-                >
-                  {activeCount}
-                </span>
-              )}
+              <Plus strokeWidth={1.7} aria-hidden />
+              Novo contato
             </Button>
-          )}
-        </div>
-        {onRegister && !isMobile && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            onClick={onRegister}
-          >
-            <Plus strokeWidth={1.7} aria-hidden />
-            Novo contato
-          </Button>
-        )}
-      </div>
-      {onRegister && isMobile && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-start"
-          onClick={onRegister}
-        >
-          <Plus strokeWidth={1.7} aria-hidden />
-          Novo contato
-        </Button>
-      )}
-      {hasAnyFilter && (
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {contactFilterColumns
-            .filter((column) => isContactFilterActive(column, values))
-            .map((column) => {
-              const value = contactFilterTagText(column, values, lookups)
-              if (!value) {
-                return null
-              }
-              return (
-                <ColumnFilterTag
-                  key={column}
-                  columnKey={column}
-                  label={contactColumnLabels[column]}
-                  value={value}
-                  onRemove={() => clearFilter(column)}
-                />
-              )
-            })}
-          <Button variant="ghost" size="sm" onClick={clearAll}>
-            Limpar filtros
-          </Button>
-        </div>
-      )}
+          ) : undefined
+        }
+      />
       <Card className="min-h-0 gap-0 overflow-hidden py-0">
         {contacts.length > 0 ? (
           isMobile ? (
@@ -306,12 +251,15 @@ export function ContactSearch({
                       type="button"
                       disabled={disabled}
                       onClick={() => onChoose(contact)}
-                      className="flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                      className="flex w-full min-w-0 items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                     >
-                      <ContactIdentity contact={contact} />
-                      <div className="flex min-w-0 flex-col gap-1 pl-[42px]">
-                        <ContactOrganization organization={contact.organization} />
-                        <ContactSectors contact={contact} />
+                      <ContactAvatar contact={contact} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-2">
+                        <ContactText contact={contact} />
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <ContactOrganization organization={contact.organization} />
+                          <ContactSectors contact={contact} />
+                        </div>
                       </div>
                     </button>
                   </li>

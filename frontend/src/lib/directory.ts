@@ -459,19 +459,48 @@ export const contactColumnLabels: Record<ContactFilterColumn, string> = {
 
 export type ContactFilterLookups = ReturnType<typeof useContactFilterLookups>
 
+function lookupName<T extends { id: number; name: string }>(items: T[], id: number) {
+  return items.find((item) => item.id === id)?.name ?? `#${id}`
+}
+
+const contactFilterRules: ColumnFilterRules<
+  ContactFilterColumn,
+  ContactFilterValues,
+  ContactFilterLookups
+> = {
+  nome: {
+    isActive: () => false,
+    clear: (values) => values,
+    text: () => '',
+  },
+  setor: {
+    isActive: (values) => values.sectorIds.length > 0,
+    clear: (values) => ({ ...values, sectorIds: [] }),
+    text: (values, lookups) =>
+      values.sectorIds.map((id) => lookupName(lookups.sectors, id)).join(', '),
+  },
+  modulo: {
+    isActive: (values) => values.moduleIds.length > 0,
+    clear: (values) => ({ ...values, moduleIds: [] }),
+    text: (values, lookups) =>
+      values.moduleIds.map((id) => lookupName(lookups.modules, id)).join(', '),
+  },
+  municipio: {
+    isActive: (values) => values.municipalityIds.length > 0,
+    clear: (values) => ({ ...values, municipalityIds: [] }),
+    text: (values, lookups) =>
+      values.municipalityIds.map((id) => lookupName(lookups.municipalities, id)).join(', '),
+  },
+  orgao: {
+    isActive: (values) => values.organizationIds.length > 0,
+    clear: (values) => ({ ...values, organizationIds: [] }),
+    text: (values, lookups) =>
+      values.organizationIds.map((id) => lookups.organizationLabels[id] ?? `#${id}`).join(', '),
+  },
+}
+
 export function isContactFilterActive(column: ContactFilterColumn, values: ContactFilterValues) {
-  switch (column) {
-    case 'setor':
-      return values.sectorIds.length > 0
-    case 'modulo':
-      return values.moduleIds.length > 0
-    case 'municipio':
-      return values.municipalityIds.length > 0
-    case 'orgao':
-      return values.organizationIds.length > 0
-    case 'nome':
-      return false
-  }
+  return isColumnFilterActive(contactFilterRules, column, values)
 }
 
 export function contactFilterTagText(
@@ -479,29 +508,11 @@ export function contactFilterTagText(
   values: ContactFilterValues,
   lookups: ContactFilterLookups,
 ) {
-  switch (column) {
-    case 'setor':
-      return values.sectorIds
-        .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`)
-        .join(', ')
-    case 'modulo':
-      return values.moduleIds
-        .map((id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`)
-        .join(', ')
-    case 'municipio':
-      return values.municipalityIds
-        .map(
-          (id) =>
-            lookups.municipalities.find((municipality) => municipality.id === id)?.name ?? `#${id}`,
-        )
-        .join(', ')
-    case 'orgao':
-      return values.organizationIds
-        .map((id) => lookups.organizationLabels[id] ?? `#${id}`)
-        .join(', ')
-    case 'nome':
-      return ''
-  }
+  return columnFilterTagText(contactFilterRules, column, values, lookups)
+}
+
+export function clearContactFilter(column: ContactFilterName, values: ContactFilterValues) {
+  return contactFilterRules[column].clear(values)
 }
 
 export const allContactSectors = 'todos'
@@ -572,15 +583,8 @@ export function useContactListFilter() {
     setQuery: (value: string) => update({ busca: value === '' ? null : value, pagina: null }, true),
     applyValues: (next: ContactFilterValues, extra?: Record<string, string | null>) =>
       writeFilters(next, false, extra),
-    clearFilter: (name: 'setor' | 'modulo' | 'municipio' | 'orgao') => {
-      const cleared: ContactFilterValues = {
-        ...values,
-        ...(name === 'setor' ? { sectorIds: [] } : {}),
-        ...(name === 'modulo' ? { moduleIds: [] } : {}),
-        ...(name === 'municipio' ? { municipalityIds: [] } : {}),
-        ...(name === 'orgao' ? { organizationIds: [] } : {}),
-      }
-      writeFilters(cleared)
+    clearFilter: (name: ContactFilterName) => {
+      writeFilters(clearContactFilter(name, values))
     },
     clearColumn: (column: 'orgao' | 'setores') => {
       writeFilters(

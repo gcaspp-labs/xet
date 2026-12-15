@@ -11,10 +11,12 @@ import {
   MobileColumnFilterPanel,
 } from '@/components/ColumnFilterControls'
 import { ContactSheet } from '@/components/ContactSheet'
+import { ContactAvatar } from '@/components/ContactAvatar'
 import {
   ContactIdentity,
   ContactOrganization,
   ContactSectors,
+  ContactText,
 } from '@/components/ContactTableCells'
 import { ImportContactsSheet } from '@/components/ImportContactsSheet'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
@@ -113,16 +115,19 @@ function ContactCard({
   actions: ContactActionHandlers | null
 }) {
   return (
-    <li className="flex flex-col gap-2 border-b border-line-soft px-4 py-3 last:border-0">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-        <div className="min-w-[10rem] flex-1">
-          <ContactIdentity contact={contact} />
+    <li className="flex min-w-0 items-start gap-2.5 border-b border-line-soft px-4 py-3 last:border-0">
+      <ContactAvatar contact={contact} />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+          <div className="min-w-[10rem] flex-1">
+            <ContactText contact={contact} />
+          </div>
+          <ContactActions contact={contact} actions={actions} />
         </div>
-        <ContactActions contact={contact} actions={actions} />
-      </div>
-      <div className="flex min-w-0 flex-col gap-1 pl-[42px]">
-        <ContactOrganization organization={contact.organization} />
-        <ContactSectors contact={contact} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <ContactOrganization organization={contact.organization} />
+          <ContactSectors contact={contact} />
+        </div>
       </div>
     </li>
   )

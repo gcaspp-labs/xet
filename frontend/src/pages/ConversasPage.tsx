@@ -819,7 +819,7 @@ export default function ConversasPage() {
                   {currentTab !== 'queue' && queue.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                     >
                       {queue.length}
                     </span>
@@ -836,7 +836,7 @@ export default function ConversasPage() {
                   {currentTab !== 'pending' && pendings.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                     >
                       {pendings.length}
                     </span>

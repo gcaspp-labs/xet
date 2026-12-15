@@ -41,6 +41,7 @@
   --breakpoint-md: 760px;
 
   /* Os tamanhos do Tailwind em uso acompanham o tamanho do texto escolhido. */
+  --text-2xs: calc(10px * var(--text-scale));
   --text-xs: calc(0.75rem * var(--text-scale));
   --text-sm: calc(0.875rem * var(--text-scale));
   --text-base: calc(1rem * var(--text-scale));

@@ -3,16 +3,22 @@ import { Badge } from '@/components/ui/badge'
 import type { Contact } from '@/lib/directory'
 import { formatCnpj, formatPhone } from '@/lib/format'
 
+export function ContactText({ contact }: { contact: Contact }) {
+  return (
+    <div className="min-w-0">
+      <p className="body-strong break-words">{contact.name}</p>
+      <p className="mono-num caption text-ink-faint">
+        {contact.phone ? formatPhone(contact.phone) : 'Sem telefone'}
+      </p>
+    </div>
+  )
+}
+
 export function ContactIdentity({ contact }: { contact: Contact }) {
   return (
-    <div className="flex items-start gap-2.5">
+    <div className="flex min-w-0 items-start gap-2.5">
       <ContactAvatar contact={contact} />
-      <div className="min-w-0">
-        <p className="body-strong break-words">{contact.name}</p>
-        <p className="mono-num caption text-ink-faint">
-          {contact.phone ? formatPhone(contact.phone) : 'Sem telefone'}
-        </p>
-      </div>
+      <ContactText contact={contact} />
     </div>
   )
 }
