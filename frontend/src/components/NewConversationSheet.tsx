@@ -21,6 +21,7 @@ import { useCurrentUser } from '@/lib/auth'
 import { newRequestId } from '@/lib/conversation'
 import { type Contact } from '@/lib/directory'
 import {
+  defaultTicketPath,
   openTicketNotice,
   openTicketOf,
   openTicketState,
@@ -30,7 +31,6 @@ import {
 
 const noPhoneNotice =
   'Este contato não tem telefone. Cadastre o telefone no contato para iniciar o chamado.'
-const defaultTicketPath = (ticketId: number) => `/chamados/${ticketId}`
 
 export function NewConversationSheet({
   sectorId: fixedSectorId,

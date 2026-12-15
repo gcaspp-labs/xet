@@ -1,4 +1,4 @@
-import { Copy, Loader2 } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ContactAvatar } from '@/components/ContactAvatar'
@@ -6,6 +6,7 @@ import { ContactSheet, type ContactDraft } from '@/components/ContactSheet'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { copyPhone } from '@/components/PhoneCopy'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ContactCard } from '@/lib/conversation'
 import {
@@ -21,6 +22,7 @@ export type ContactCardActions = {
   sectorId: number
   userId: number
   canStart: boolean
+  ticketPath?: (ticketId: number) => string
 }
 
 type PhoneItem = { phone: string; saved: boolean }
@@ -98,11 +100,7 @@ function NumberList({
                 >
                   <span className="mono-num">{label}</span>
                   {checking && checkingPhone === item.phone ? (
-                    <Loader2
-                      strokeWidth={1.7}
-                      className="size-[15px] shrink-0 animate-spin"
-                      aria-hidden
-                    />
+                    <Spinner />
                   ) : (
                     item.saved && <span className="caption text-ink-soft">Salvo</span>
                   )}
@@ -130,7 +128,7 @@ export function ContactCardItem({
 }) {
   const lookups = useContactsByPhone(card.phones.map((entry) => entry.phone))
   const { organization, ready: organizationReady } = useOrganizationMatch(card.organization)
-  const beforeNewConversation = useBeforeNewConversation()
+  const beforeNewConversation = useBeforeNewConversation(actions?.ticketPath)
   const [open, setOpen] = useState<OpenMode | null>(null)
   const [registering, setRegistering] = useState<{ phone: string; chain: boolean } | null>(null)
   const [starting, setStarting] = useState<ContactRecord | null>(null)
@@ -253,9 +251,7 @@ export function ContactCardItem({
             pickers[mode](phones[0].phone)
           }}
         >
-          {checking && (
-            <Loader2 strokeWidth={1.7} className="size-[15px] shrink-0 animate-spin" aria-hidden />
-          )}
+          {checking && <Spinner />}
           {text}
         </button>
       )
@@ -347,6 +343,7 @@ export function ContactCardItem({
         <NewConversationSheet
           sectorId={actions.sectorId}
           initialContact={starting}
+          ticketPath={actions.ticketPath}
           open
           onOpenChange={(next) => {
             if (!next) {

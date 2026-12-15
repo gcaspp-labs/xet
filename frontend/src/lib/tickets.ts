@@ -228,7 +228,11 @@ export function openTicketOf(sectorId: number, contactId: number) {
   return api<OpenTicketInfo>(`/sectors/${sectorId}/contacts/${contactId}/open-ticket`)
 }
 
-export function useBeforeNewConversation() {
+export const defaultTicketPath = (ticketId: number) => `/chamados/${ticketId}`
+
+export function useBeforeNewConversation(
+  ticketPath: (ticketId: number) => string = defaultTicketPath,
+) {
   const navigate = useNavigate()
   return useCallback(
     async (sectorId: number, contactId: number, userId: number): Promise<boolean> => {
@@ -241,10 +245,10 @@ export function useBeforeNewConversation() {
         return false
       }
       toast(openTicketNotice)
-      void navigate(`/chamados/${state.ticketId}`)
+      void navigate(ticketPath(state.ticketId))
       return false
     },
-    [navigate],
+    [navigate, ticketPath],
   )
 }
 

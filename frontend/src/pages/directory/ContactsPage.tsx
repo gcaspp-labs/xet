@@ -1,4 +1,4 @@
-import { BookUser, Download, Loader2, Plus } from 'lucide-react'
+import { BookUser, Download, Plus } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -26,6 +26,7 @@ import { TableEmptyRow } from '@/components/TableEmptyRow'
 import { HistorySheet, useHistoryTarget } from '@/components/TicketHistory'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { Card } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import {
@@ -91,9 +92,7 @@ function ContactActions({
           disabled={checking}
           onClick={() => onNew(contact)}
         >
-          {checking && (
-            <Loader2 strokeWidth={1.7} className="size-[15px] shrink-0 animate-spin" aria-hidden />
-          )}
+          {checking && <Spinner />}
           Novo chamado
         </Button>
       )}
