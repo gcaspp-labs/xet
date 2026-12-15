@@ -1,16 +1,14 @@
 // PROTÓTIPO #886 — descartável, não vai para a main.
-// Coluna "Status no legado" da lista de Atendimentos: três versões para não empilhar
-// etiqueta e botões um embaixo do outro, com o detalhe (nº no legado, data, quem marcou)
-// saindo da célula e aparecendo ao passar o mouse / focar / clicar na etiqueta; no celular,
-// ao tocar nela. O motivo do Erro continua como hoje.
+// Coluna "Status no legado" da lista de Atendimentos (versão A aprovada): etiqueta + menu ⋯,
+// sem empilhar etiqueta e botões; o detalhe (nº no legado, data, quem marcou) sai da célula e
+// aparece ao passar o mouse / focar / clicar na etiqueta; no celular, ao tocar nela. O motivo do
+// Erro continua como hoje.
 // Ver: https://github.com/gcaspp-labs/xet/issues/886
 //
-// Parâmetros: ?prototype=886&variant=A|B|C&modo=celular&tema=claro|escuro&captura=1
+// Parâmetros: ?prototype=886&modo=celular&tema=claro|escuro
 // Dados fictícios (o repositório é público).
 import {
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   CircleCheck,
   Ellipsis,
   Funnel,
@@ -33,29 +31,20 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 
 // --- parâmetros -------------------------------------------------------------
 
-type Variant = 'A' | 'B' | 'C'
 type Tema = 'claro' | 'escuro'
 
 const params = new URLSearchParams(window.location.search)
-const captura = params.get('captura') === '1'
 const tema = (params.get('tema') ?? 'claro') as Tema
 const modoCelular = params.get('modo') === 'celular'
 
 if (typeof document !== 'undefined') {
   document.documentElement.dataset.theme = tema === 'escuro' ? 'dark' : 'light'
   document.title = 'Protótipo #886 — Status no legado'
-}
-
-const variants: Record<Variant, string> = {
-  A: 'Etiqueta + menu ⋯',
-  B: 'Etiqueta + ícones de ação',
-  C: 'Etiqueta + botões lado a lado',
 }
 
 // --- dados fictícios --------------------------------------------------------
@@ -699,9 +688,9 @@ function BadgeDetail({
   )
 }
 
-// --- versão A: etiqueta + menu ⋯ -------------------------------------------
+// --- versão A aprovada: etiqueta + menu ⋯ -----------------------------------
 
-function VariantACell({ ticket, mobile }: { ticket: FakeTicket; mobile?: boolean }) {
+function LegacyStatusCell({ ticket, mobile }: { ticket: FakeTicket; mobile?: boolean }) {
   const detail = useLegacyDetail(ticket)
   const actions = actionsFor(ticket)
   return (
@@ -746,106 +735,6 @@ function VariantACell({ ticket, mobile }: { ticket: FakeTicket; mobile?: boolean
   )
 }
 
-// --- versão B: etiqueta + ícones de ação ------------------------------------
-
-function VariantBCell({ ticket, mobile }: { ticket: FakeTicket; mobile?: boolean }) {
-  const detail = useLegacyDetail(ticket)
-  const actions = actionsFor(ticket)
-  return (
-    <div ref={detail.cell} className="relative flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-1">
-        <MobileLabel mobile={mobile} />
-        <BadgeButton
-          ticket={ticket}
-          detail={detail}
-          open={detail.open}
-          show={detail.show}
-          setOpen={detail.setOpen}
-          mobile={mobile}
-        />
-        {actions.map((action) => (
-          <Tooltip key={action.key}>
-            <TooltipTrigger
-              delay={0}
-              render={
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={action.label}
-                  data-action={action.key}
-                  onClick={() => runPrototypeAction(action.label)}
-                />
-              }
-            >
-              <action.icon strokeWidth={1.7} aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent side="top">{action.label}</TooltipContent>
-          </Tooltip>
-        ))}
-      </div>
-      <BadgeDetail ticket={ticket} detail={detail} mobile={Boolean(mobile)} />
-    </div>
-  )
-}
-
-// --- versão C: etiqueta em cima, botões de texto lado a lado ----------------
-
-function VariantCCell({ ticket, mobile }: { ticket: FakeTicket; mobile?: boolean }) {
-  const detail = useLegacyDetail(ticket)
-  const actions = actionsFor(ticket)
-  return (
-    <div ref={detail.cell} className="relative flex flex-col items-start gap-1.5">
-      <div className="flex flex-wrap items-center gap-1">
-        <MobileLabel mobile={mobile} />
-        <BadgeButton
-          ticket={ticket}
-          detail={detail}
-          open={detail.open}
-          show={detail.show}
-          setOpen={detail.setOpen}
-          mobile={mobile}
-        />
-      </div>
-      {actions.length > 0 && (
-        <div className="flex flex-nowrap items-center gap-1.5">
-          {actions.map((action) => (
-            <Button
-              key={action.key}
-              size="sm"
-              variant={action.variant ?? 'outline'}
-              aria-label={action.label}
-              data-action={action.key}
-              onClick={() => runPrototypeAction(action.label)}
-            >
-              <action.icon strokeWidth={1.7} aria-hidden />
-              {action.label}
-            </Button>
-          ))}
-        </div>
-      )}
-      <BadgeDetail ticket={ticket} detail={detail} mobile={Boolean(mobile)} />
-    </div>
-  )
-}
-
-function VariantCell({
-  variant,
-  ticket,
-  mobile,
-}: {
-  variant: Variant
-  ticket: FakeTicket
-  mobile?: boolean
-}) {
-  if (variant === 'B') {
-    return <VariantBCell ticket={ticket} mobile={mobile} />
-  }
-  if (variant === 'C') {
-    return <VariantCCell ticket={ticket} mobile={mobile} />
-  }
-  return <VariantACell ticket={ticket} mobile={mobile} />
-}
-
 // --- tela -------------------------------------------------------------------
 
 const columnLabels = [
@@ -877,7 +766,7 @@ function FilterHead({ label, align }: { label: string; align?: 'end' }) {
   )
 }
 
-function TicketsTable({ variant }: { variant: Variant }) {
+function TicketsTable() {
   return (
     <Card className="min-h-0 flex-1 gap-0 py-0">
       <Table containerClassName="min-h-0 flex-1 overflow-y-auto">
@@ -938,7 +827,7 @@ function TicketsTable({ variant }: { variant: Variant }) {
                 </Badge>
               </TableCell>
               <TableCell className="align-top">
-                <VariantCell variant={variant} ticket={ticket} />
+                <LegacyStatusCell ticket={ticket} />
               </TableCell>
             </TableRow>
           ))}
@@ -948,7 +837,7 @@ function TicketsTable({ variant }: { variant: Variant }) {
   )
 }
 
-function TicketsCards({ variant }: { variant: Variant }) {
+function TicketsCards() {
   return (
     <Card className="min-h-0 flex-1 gap-0 overflow-y-auto py-0">
       <ul aria-label="Atendimentos">
@@ -984,7 +873,7 @@ function TicketsCards({ variant }: { variant: Variant }) {
             </div>
             <p className="body-sm">{ticket.subject}</p>
             <div className="mt-1 flex flex-col gap-2 border-t border-line-soft pt-2">
-              <VariantCell variant={variant} ticket={ticket} mobile />
+              <LegacyStatusCell ticket={ticket} mobile />
             </div>
           </li>
         ))}
@@ -993,71 +882,11 @@ function TicketsCards({ variant }: { variant: Variant }) {
   )
 }
 
-function PrototypeSwitcher({ variant, onChange }: { variant: Variant; onChange: (v: Variant) => void }) {
-  if (captura) {
-    return null
-  }
-  const order: Variant[] = ['A', 'B', 'C']
-  const index = order.indexOf(variant)
-  const cycle = (delta: number) => {
-    const next = order[(index + delta + order.length) % order.length]
-    onChange(next)
-  }
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target?.matches('input, textarea, [contenteditable]')) {
-        return
-      }
-      if (event.key === 'ArrowLeft') {
-        onChange(order[(order.indexOf(variant) - 1 + order.length) % order.length])
-      }
-      if (event.key === 'ArrowRight') {
-        onChange(order[(order.indexOf(variant) + 1) % order.length])
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [variant, onChange])
-  return (
-    <div className="fixed bottom-5 left-1/2 z-[100] flex -translate-x-1/2 items-center gap-1 rounded-full bg-foreground px-1.5 py-1.5 text-background shadow-lg">
-      <button
-        type="button"
-        aria-label="Versão anterior"
-        onClick={() => cycle(-1)}
-        className="grid size-8 place-items-center rounded-full hover:bg-background/15"
-      >
-        <ChevronLeft strokeWidth={1.7} className="size-4" />
-      </button>
-      <span className="min-w-56 px-2 text-center text-xs font-medium">
-        {variant} · {variants[variant]}
-      </span>
-      <button
-        type="button"
-        aria-label="Próxima versão"
-        onClick={() => cycle(1)}
-        className="grid size-8 place-items-center rounded-full hover:bg-background/15"
-      >
-        <ChevronRight strokeWidth={1.7} className="size-4" />
-      </button>
-    </div>
-  )
-}
-
 const sidebarItems = ['Atendimentos', 'Chamados', 'Dashboard', 'Contatos', 'Órgãos', 'Módulos', 'Assuntos', 'Setores']
 
 export default function Prototype886() {
-  const initial = (params.get('variant')?.toUpperCase() as Variant) || 'A'
-  const [variant, setVariant] = useState<Variant>(['A', 'B', 'C'].includes(initial) ? initial : 'A')
   const isMobile = useIsMobile()
   const mobile = isMobile || modoCelular
-
-  function changeVariant(next: Variant) {
-    setVariant(next)
-    const url = new URL(window.location.href)
-    url.searchParams.set('variant', next)
-    window.history.replaceState(null, '', url.toString())
-  }
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
@@ -1119,11 +948,10 @@ export default function Prototype886() {
                 </Button>
               )}
             </div>
-            {mobile ? <TicketsCards variant={variant} /> : <TicketsTable variant={variant} />}
+            {mobile ? <TicketsCards /> : <TicketsTable />}
           </div>
         </div>
       </div>
-      <PrototypeSwitcher variant={variant} onChange={changeVariant} />
     </div>
   )
 }
