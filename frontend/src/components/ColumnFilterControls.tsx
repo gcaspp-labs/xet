@@ -29,14 +29,14 @@ export type ColumnFilterConfig<Column extends string, Values, Lookups> = {
   useLookups: (values: Values) => Lookups
   empty: () => Values
   clone: (values: Values) => Values
-  defaultSort: { column: Column; direction: SortDirection }
+  defaultSort?: { column: Column; direction: SortDirection }
   renderFields: (column: Column, values: Values, onChange: (values: Values) => void) => ReactNode
 }
 
 export function ColumnFilterToolbar<Column extends string, Values, Lookups>({
   config,
   values,
-  query,
+  query = '',
   onQueryChange,
   searchLabel,
   searchPlaceholder,
@@ -47,10 +47,10 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>({
 }: {
   config: ColumnFilterConfig<Column, Values, Lookups>
   values: Values
-  query: string
-  onQueryChange: (value: string) => void
-  searchLabel: string
-  searchPlaceholder: string
+  query?: string
+  onQueryChange?: (value: string) => void
+  searchLabel?: string
+  searchPlaceholder?: string
   isMobile: boolean
   onOpenPanel: () => void
   onClearFilter: (column: Column) => void
@@ -64,37 +64,41 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>({
   return (
     <div className="flex shrink-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <div className={cn('flex items-center gap-2', isMobile && 'w-full')}>
-          <SearchBox
-            value={query}
-            onChange={onQueryChange}
-            label={searchLabel}
-            placeholder={searchPlaceholder}
-            className={cn(isMobile && 'min-w-0 max-w-none flex-1')}
-          />
-          {isMobile && (
-            <Button
-              variant="outline"
-              onClick={onOpenPanel}
-              aria-label={
-                activeCount > 0
-                  ? `Filtros, ${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`
-                  : 'Filtros'
-              }
-            >
-              <ListFilter strokeWidth={1.7} aria-hidden />
-              Filtros
-              {activeCount > 0 && (
-                <span
-                  aria-hidden
-                  className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
-                >
-                  {activeCount}
-                </span>
-              )}
-            </Button>
-          )}
-        </div>
+        {(onQueryChange || isMobile) && (
+          <div className={cn('flex items-center gap-2', isMobile && 'w-full')}>
+            {onQueryChange && searchLabel && searchPlaceholder && (
+              <SearchBox
+                value={query}
+                onChange={onQueryChange}
+                label={searchLabel}
+                placeholder={searchPlaceholder}
+                className={cn(isMobile && 'min-w-0 max-w-none flex-1')}
+              />
+            )}
+            {isMobile && (
+              <Button
+                variant="outline"
+                onClick={onOpenPanel}
+                aria-label={
+                  activeCount > 0
+                    ? `Filtros, ${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`
+                    : 'Filtros'
+                }
+              >
+                <ListFilter strokeWidth={1.7} aria-hidden />
+                Filtros
+                {activeCount > 0 && (
+                  <span
+                    aria-hidden
+                    className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[calc(10px*var(--text-scale))] leading-none font-medium text-primary-foreground"
+                  >
+                    {activeCount}
+                  </span>
+                )}
+              </Button>
+            )}
+          </div>
+        )}
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {columns
             .filter((column) => isActive(column, values))
@@ -134,7 +138,7 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
 }: {
   config: ColumnFilterConfig<Column, Values, Lookups>
   values: Values
-  list: PagedList
+  list?: PagedList
   onApply: (values: Values, sort: Record<string, string | null>) => void
   onClose: () => void
 }) {
@@ -150,20 +154,26 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
     renderFields,
   } = config
   const [draft, setDraft] = useState<Values>(() => clone(values))
-  const [order, setOrder] = useState<{ column: Column; direction: SortDirection }>(() => ({
-    column: sortableColumns.includes(list.column as Column)
-      ? (list.column as Column)
-      : defaultSort.column,
-    direction: list.direction,
+  const canSort = sortableColumns.length > 0 && defaultSort !== undefined
+  const [order, setOrder] = useState<{ column: Column | null; direction: SortDirection }>(() => ({
+    column: canSort
+      ? list !== undefined && sortableColumns.includes(list.column as Column)
+        ? (list.column as Column)
+        : (defaultSort?.column ?? null)
+      : null,
+    direction: list?.direction ?? 'asc',
   }))
   const [expanded, setExpanded] = useState<Column | null>(null)
   const lookups = config.useLookups(draft)
   const activeCount = columns.filter((column) => isActive(column, draft)).length
+  const sortColumn = order.column ?? sortableColumns[0] ?? null
 
   const apply = () => {
     onApply(
       draft,
-      sortParamsFor(defaultSort.column, defaultSort.direction, order.column, order.direction),
+      canSort && defaultSort && order.column
+        ? sortParamsFor(defaultSort.column, defaultSort.direction, order.column, order.direction)
+        : {},
     )
     onClose()
   }
@@ -180,50 +190,52 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
           </p>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="flex flex-col gap-2 pb-3">
-            <p className="overline text-ink-faint">Ordenar por</p>
-            <div className="flex gap-2">
-              <Select
-                items={sortableColumns.map((column) => ({
-                  value: column,
-                  label: labels[column],
-                }))}
-                value={order.column}
-                onValueChange={(value) =>
-                  value && setOrder((current) => ({ ...current, column: value as Column }))
-                }
-              >
-                <SelectTrigger className="min-w-0 flex-1" aria-label="Ordenar por">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sortableColumns.map((column) => (
-                    <SelectItem key={column} value={column}>
-                      {labels[column]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
-                title={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
-                onClick={() =>
-                  setOrder((current) => ({
-                    ...current,
-                    direction: current.direction === 'asc' ? 'desc' : 'asc',
-                  }))
-                }
-              >
-                {order.direction === 'asc' ? (
-                  <ArrowUp strokeWidth={1.7} aria-hidden />
-                ) : (
-                  <ArrowDown strokeWidth={1.7} aria-hidden />
-                )}
-              </Button>
+          {canSort && sortColumn !== null && (
+            <div className="flex flex-col gap-2 pb-3">
+              <p className="overline text-ink-faint">Ordenar por</p>
+              <div className="flex gap-2">
+                <Select
+                  items={sortableColumns.map((column) => ({
+                    value: column,
+                    label: labels[column],
+                  }))}
+                  value={sortColumn}
+                  onValueChange={(value) =>
+                    value && setOrder((current) => ({ ...current, column: value as Column }))
+                  }
+                >
+                  <SelectTrigger className="min-w-0 flex-1" aria-label="Ordenar por">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sortableColumns.map((column) => (
+                      <SelectItem key={column} value={column}>
+                        {labels[column]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
+                  title={order.direction === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
+                  onClick={() =>
+                    setOrder((current) => ({
+                      ...current,
+                      direction: current.direction === 'asc' ? 'desc' : 'asc',
+                    }))
+                  }
+                >
+                  {order.direction === 'asc' ? (
+                    <ArrowUp strokeWidth={1.7} aria-hidden />
+                  ) : (
+                    <ArrowDown strokeWidth={1.7} aria-hidden />
+                  )}
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
           <div className="flex flex-col">
             {columns.map((column) => {
               const open = expanded === column
