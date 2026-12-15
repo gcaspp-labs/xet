@@ -432,8 +432,7 @@ export default function UsersPage() {
       />
       <PageContent>
         <ColumnFilterToolbar
-          config={filterConfig}
-          useLookups={useUserFilterLookups}
+          controls={{ config: filterConfig, useLookups: useUserFilterLookups }}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -553,8 +552,7 @@ export default function UsersPage() {
       />
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
-          useLookups={useUserFilterLookups}
+          controls={{ config: filterConfig, useLookups: useUserFilterLookups }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

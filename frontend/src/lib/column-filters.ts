@@ -1,5 +1,7 @@
 import { useQueryState } from '@/lib/paging'
 
+export const noLookups = (): undefined => undefined
+
 export type ColumnFilterRule<Values, Lookups = undefined> = {
   isActive: (values: Values) => boolean
   clear: (values: Values) => Values

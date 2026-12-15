@@ -372,8 +372,7 @@ export default function ContactsPage() {
       />
       <PageContent>
         <ColumnFilterToolbar
-          config={filterConfig}
-          useLookups={useContactFilterLookups}
+          controls={{ config: filterConfig, useLookups: useContactFilterLookups }}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -511,8 +510,7 @@ export default function ContactsPage() {
       ) : null}
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
-          useLookups={useContactFilterLookups}
+          controls={{ config: filterConfig, useLookups: useContactFilterLookups }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

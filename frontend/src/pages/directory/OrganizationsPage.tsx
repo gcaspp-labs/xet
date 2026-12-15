@@ -282,8 +282,7 @@ export default function OrganizationsPage() {
       />
       <PageContent>
         <ColumnFilterToolbar
-          config={filterConfig}
-          useLookups={useOrganizationFilterLookups}
+          controls={{ config: filterConfig, useLookups: useOrganizationFilterLookups }}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -409,8 +408,7 @@ export default function OrganizationsPage() {
       <HistorySheet target={history.target} onClose={history.close} />
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
-          useLookups={useOrganizationFilterLookups}
+          controls={{ config: filterConfig, useLookups: useOrganizationFilterLookups }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

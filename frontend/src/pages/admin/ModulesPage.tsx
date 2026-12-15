@@ -63,6 +63,7 @@ import {
   useSectors,
 } from '@/lib/admin'
 import { useCurrentUser } from '@/lib/auth'
+import { noLookups } from '@/lib/column-filters'
 import { usePagedList } from '@/lib/paging'
 
 const schema = z.object({
@@ -295,8 +296,7 @@ export default function ModulesPage() {
         )}
         {sectorId !== undefined && (
           <ColumnFilterToolbar
-            config={filterConfig}
-            useLookups={() => undefined}
+            controls={{ config: filterConfig, useLookups: noLookups }}
             values={filter.values}
             query={filter.query}
             onQueryChange={filter.setQuery}
@@ -400,8 +400,7 @@ export default function ModulesPage() {
       )}
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
-          useLookups={() => undefined}
+          controls={{ config: filterConfig, useLookups: noLookups }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

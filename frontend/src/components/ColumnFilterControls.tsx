@@ -35,9 +35,13 @@ export type ColumnFilterConfig<Column extends string, Values, Lookups> = {
   renderFields: (column: Column, values: Values, onChange: (values: Values) => void) => ReactNode
 }
 
-type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
+export type ColumnFilterControls<Column extends string, Values, Lookups> = {
   config: ColumnFilterConfig<Column, Values, Lookups>
   useLookups: ColumnFilterLookupsHook<Values, Lookups>
+}
+
+type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
+  controls: ColumnFilterControls<Column, Values, Lookups>
   values: Values
   query?: string
   isMobile: boolean
@@ -60,16 +64,8 @@ type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
 export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
   props: ColumnFilterToolbarProps<Column, Values, Lookups>,
 ) {
-  const {
-    config,
-    useLookups,
-    values,
-    query = '',
-    isMobile,
-    onOpenPanel,
-    onClearFilter,
-    onClearAll,
-  } = props
+  const { controls, values, query = '', isMobile, onOpenPanel, onClearFilter, onClearAll } = props
+  const { config, useLookups } = controls
   const { columns, labels, isActive, tagText } = config
   const lookups = useLookups(values)
   const activeCount = columns.filter((column) => isActive(column, values)).length
@@ -152,20 +148,19 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
 }
 
 export function MobileColumnFilterPanel<Column extends string, Values, Lookups>({
-  config,
-  useLookups,
+  controls,
   values,
   list,
   onApply,
   onClose,
 }: {
-  config: ColumnFilterConfig<Column, Values, Lookups>
-  useLookups: ColumnFilterLookupsHook<Values, Lookups>
+  controls: ColumnFilterControls<Column, Values, Lookups>
   values: Values
   list?: PagedList
   onApply: (values: Values, sort: Record<string, string | null>) => void
   onClose: () => void
 }) {
+  const { config, useLookups } = controls
   const {
     columns,
     sortableColumns,

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Tags } from 'lucide-react'
-import { type FormEvent, Fragment, useDeferredValue, useState } from 'react'
+import { type FormEvent, Fragment, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -379,7 +379,11 @@ export default function SubjectsPage() {
   const isMobile = useIsMobile()
   const [panelOpen, setPanelOpen] = useState(false)
   const columns = sortableSubjectColumns
-  const subjectLookups: SubjectFilterLookups = { modules, ready: !modulesPending }
+  const subjectLookups = useMemo<SubjectFilterLookups>(
+    () => ({ modules, ready: !modulesPending }),
+    [modules, modulesPending],
+  )
+  const subjectLookupsHook = useCallback(() => subjectLookups, [subjectLookups])
   const hasAnyFilter =
     columns.some((column) => isSubjectFilterActive(column, filter.values)) ||
     filter.query.trim() !== ''
@@ -499,8 +503,7 @@ export default function SubjectsPage() {
         )}
         {sectorId !== undefined && (
           <ColumnFilterToolbar
-            config={filterConfig}
-            useLookups={() => subjectLookups}
+            controls={{ config: filterConfig, useLookups: subjectLookupsHook }}
             values={filter.values}
             query={filter.query}
             onQueryChange={filter.setQuery}
@@ -660,8 +663,7 @@ export default function SubjectsPage() {
       </PageContent>
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
-          useLookups={() => subjectLookups}
+          controls={{ config: filterConfig, useLookups: subjectLookupsHook }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}
