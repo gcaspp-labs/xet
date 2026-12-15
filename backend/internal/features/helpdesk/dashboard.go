@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -242,33 +241,87 @@ func dashboardChannel(channel *db.TicketChannel) db.NullTicketChannel {
 	return db.NullTicketChannel{TicketChannel: *channel, Valid: true}
 }
 
-func (s *Service) CheckDashboardFilter(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardFilter, error) {
+func (s *Service) checkDashboardSectors(ctx context.Context, actor auth.User, sectorIDs []int64) ([]int64, error) {
 	if !actor.HasRole(db.UserRoleAdmin) {
-		if filter.SectorID != nil && !actor.CanAccessSector(*filter.SectorID) {
-			return filter, ErrForbidden
+		for _, sectorID := range sectorIDs {
+			if !actor.CanAccessSector(sectorID) {
+				return nil, ErrForbidden
+			}
 		}
 		if actor.SectorID == nil {
-			return filter, ErrForbidden
+			return nil, ErrForbidden
 		}
-		filter.SectorID = actor.SectorID
+		sectorIDs = []int64{*actor.SectorID}
 	}
-	if filter.SectorID == nil {
+	for _, sectorID := range sectorIDs {
+		if _, err := s.q.GetSector(ctx, sectorID); errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalidDashboardFilter
+		} else if err != nil {
+			return nil, fmt.Errorf("get sector: %w", err)
+		}
+	}
+	return sectorIDs, nil
+}
+
+func (s *Service) checkDashboardAssignees(ctx context.Context, sectorIDs, assigneeIDs []int64) error {
+	if len(assigneeIDs) == 0 {
+		return nil
+	}
+	if len(sectorIDs) == 0 {
+		return ErrInvalidDashboardFilter
+	}
+	allowed := make(map[int64]bool)
+	for _, sectorID := range sectorIDs {
+		assignees, err := s.q.ListDashboardAssignees(ctx, sectorID)
+		if err != nil {
+			return fmt.Errorf("list dashboard assignees: %w", err)
+		}
+		for _, a := range assignees {
+			allowed[a.ID] = true
+		}
+	}
+	for _, assigneeID := range assigneeIDs {
+		if !allowed[assigneeID] {
+			return ErrInvalidDashboardFilter
+		}
+	}
+	return nil
+}
+
+func (s *Service) checkDashboardOrganizations(ctx context.Context, organizationIDs []int64) error {
+	for _, organizationID := range organizationIDs {
+		if _, err := s.q.GetOrganization(ctx, organizationID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidDashboardFilter
+		} else if err != nil {
+			return fmt.Errorf("get organization: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) CheckDashboardFilter(ctx context.Context, actor auth.User, filter DashboardFilter) (DashboardFilter, error) {
+	var sectorIDs []int64
+	if filter.SectorID != nil {
+		sectorIDs = []int64{*filter.SectorID}
+	}
+	sectorIDs, err := s.checkDashboardSectors(ctx, actor, sectorIDs)
+	if err != nil {
+		return filter, err
+	}
+	if len(sectorIDs) == 0 {
+		filter.SectorID = nil
 		if filter.AssigneeID != nil || filter.ModuleID != nil {
 			return filter, ErrInvalidDashboardFilter
 		}
-	} else if _, err := s.q.GetSector(ctx, *filter.SectorID); errors.Is(err, pgx.ErrNoRows) {
-		return filter, ErrInvalidDashboardFilter
-	} else if err != nil {
-		return filter, fmt.Errorf("get sector: %w", err)
+	} else {
+		filter.SectorID = &sectorIDs[0]
 	}
+	var assigneeIDs []int64
 	if filter.AssigneeID != nil {
-		assignees, err := s.q.ListDashboardAssignees(ctx, *filter.SectorID)
-		if err != nil {
-			return filter, fmt.Errorf("list dashboard assignees: %w", err)
-		}
-		if !slices.ContainsFunc(assignees, func(a db.ListDashboardAssigneesRow) bool { return a.ID == *filter.AssigneeID }) {
-			return filter, ErrInvalidDashboardFilter
-		}
+		assigneeIDs = []int64{*filter.AssigneeID}
+	}
+	if err := s.checkDashboardAssignees(ctx, sectorIDs, assigneeIDs); err != nil {
+		return filter, err
 	}
 	if filter.ModuleID != nil {
 		found, err := s.q.DashboardModuleInSector(ctx, db.DashboardModuleInSectorParams{ID: *filter.ModuleID, SectorID: *filter.SectorID})
@@ -279,12 +332,12 @@ func (s *Service) CheckDashboardFilter(ctx context.Context, actor auth.User, fil
 			return filter, ErrInvalidDashboardFilter
 		}
 	}
+	var organizationIDs []int64
 	if filter.OrganizationID != nil {
-		if _, err := s.q.GetOrganization(ctx, *filter.OrganizationID); errors.Is(err, pgx.ErrNoRows) {
-			return filter, ErrInvalidDashboardFilter
-		} else if err != nil {
-			return filter, fmt.Errorf("get organization: %w", err)
-		}
+		organizationIDs = []int64{*filter.OrganizationID}
+	}
+	if err := s.checkDashboardOrganizations(ctx, organizationIDs); err != nil {
+		return filter, err
 	}
 	return filter, nil
 }
@@ -303,50 +356,16 @@ func (s *Service) DashboardAssignees(ctx context.Context, sectorID int64) ([]db.
 }
 
 func (s *Service) CheckDashboardListFilter(ctx context.Context, actor auth.User, filter DashboardListFilter) (DashboardListFilter, error) {
-	if !actor.HasRole(db.UserRoleAdmin) {
-		for _, sectorID := range filter.SectorIDs {
-			if !actor.CanAccessSector(sectorID) {
-				return filter, ErrForbidden
-			}
-		}
-		if actor.SectorID == nil {
-			return filter, ErrForbidden
-		}
-		filter.SectorIDs = []int64{*actor.SectorID}
+	sectorIDs, err := s.checkDashboardSectors(ctx, actor, filter.SectorIDs)
+	if err != nil {
+		return filter, err
 	}
-	for _, sectorID := range filter.SectorIDs {
-		if _, err := s.q.GetSector(ctx, sectorID); errors.Is(err, pgx.ErrNoRows) {
-			return filter, ErrInvalidDashboardFilter
-		} else if err != nil {
-			return filter, fmt.Errorf("get sector: %w", err)
-		}
+	filter.SectorIDs = sectorIDs
+	if err := s.checkDashboardAssignees(ctx, filter.SectorIDs, filter.AssigneeIDs); err != nil {
+		return filter, err
 	}
-	if len(filter.AssigneeIDs) > 0 {
-		if len(filter.SectorIDs) == 0 {
-			return filter, ErrInvalidDashboardFilter
-		}
-		allowed := make(map[int64]bool)
-		for _, sectorID := range filter.SectorIDs {
-			assignees, err := s.q.ListDashboardAssignees(ctx, sectorID)
-			if err != nil {
-				return filter, fmt.Errorf("list dashboard assignees: %w", err)
-			}
-			for _, a := range assignees {
-				allowed[a.ID] = true
-			}
-		}
-		for _, assigneeID := range filter.AssigneeIDs {
-			if !allowed[assigneeID] {
-				return filter, ErrInvalidDashboardFilter
-			}
-		}
-	}
-	for _, organizationID := range filter.OrganizationIDs {
-		if _, err := s.q.GetOrganization(ctx, organizationID); errors.Is(err, pgx.ErrNoRows) {
-			return filter, ErrInvalidDashboardFilter
-		} else if err != nil {
-			return filter, fmt.Errorf("get organization: %w", err)
-		}
+	if err := s.checkDashboardOrganizations(ctx, filter.OrganizationIDs); err != nil {
+		return filter, err
 	}
 	return filter, nil
 }

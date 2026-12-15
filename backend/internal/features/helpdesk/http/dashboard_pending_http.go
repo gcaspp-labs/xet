@@ -27,7 +27,7 @@ type dashboardPendingTicketResponse struct {
 }
 
 func (h *Handler) dashboardPending(w http.ResponseWriter, r *http.Request) {
-	sector, ok := dashboardFilterIDs(r, "sectorId")
+	sector, ok := filterIDs(r.URL.Query()["sectorId"])
 	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return

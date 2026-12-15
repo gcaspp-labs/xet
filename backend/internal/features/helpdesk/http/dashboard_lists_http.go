@@ -16,9 +16,9 @@ type dashboardTicketResponse struct {
 }
 
 func (h *Handler) dashboardTickets(w http.ResponseWriter, r *http.Request) {
-	sector, a := dashboardFilterIDs(r, "sectorId")
-	assignee, b := dashboardFilterIDs(r, "assigneeId")
-	organization, c := dashboardFilterIDs(r, "organizationId")
+	sector, a := filterIDs(r.URL.Query()["sectorId"])
+	assignee, b := filterIDs(r.URL.Query()["assigneeId"])
+	organization, c := filterIDs(r.URL.Query()["organizationId"])
 	if !a || !b || !c {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return

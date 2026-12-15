@@ -135,10 +135,6 @@ func dashboardFilterID(r *http.Request, name string) (*int64, bool) {
 	return &id, true
 }
 
-func dashboardFilterIDs(r *http.Request, name string) ([]int64, bool) {
-	return closedTicketIDs(r.URL.Query()[name])
-}
-
 func dashboardFilterChannel(r *http.Request) (*db.TicketChannel, bool) {
 	raw := r.URL.Query().Get("channel")
 	if raw == "" {

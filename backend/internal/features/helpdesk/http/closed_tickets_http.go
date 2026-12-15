@@ -100,15 +100,15 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 }
 
 func applyClosedTicketListFilters(query url.Values, filter *helpdesk.ClosedTicketsFilter) bool {
-	sectorIDs, ok := closedTicketIDs(query["sectorId"])
+	sectorIDs, ok := filterIDs(query["sectorId"])
 	if !ok {
 		return false
 	}
-	assigneeIDs, ok := closedTicketIDs(query["assigneeId"])
+	assigneeIDs, ok := filterIDs(query["assigneeId"])
 	if !ok {
 		return false
 	}
-	organizationIDs, ok := closedTicketIDs(query["organizationId"])
+	organizationIDs, ok := filterIDs(query["organizationId"])
 	if !ok {
 		return false
 	}
@@ -137,7 +137,7 @@ func closedTicketList(values []string) []string {
 	return out
 }
 
-func closedTicketIDs(values []string) ([]int64, bool) {
+func filterIDs(values []string) ([]int64, bool) {
 	out := make([]int64, 0, len(values))
 	for _, value := range closedTicketList(values) {
 		id, err := strconv.ParseInt(value, 10, 64)
