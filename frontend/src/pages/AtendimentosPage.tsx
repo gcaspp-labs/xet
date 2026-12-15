@@ -447,7 +447,7 @@ export default function AtendimentosPage() {
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
-        <Card className="min-h-[180px] flex-1 gap-0 py-0">
+        <Card className="min-h-[160px] flex-1 gap-0 py-0">
           {tickets &&
             (isMobile ? (
               tickets.length > 0 ? (
