@@ -1291,7 +1291,7 @@ export function ConversationCard({
   const list = useRef<HTMLDivElement>(null)
   const canReply = conducts(ticket, user)
   const contactCardActions = useMemo<ContactCardActions>(
-    () => ({ sectorId: ticket.sector.id, canStart: worksIn(ticket, user) }),
+    () => ({ sectorId: ticket.sector.id, userId: user.id, canStart: worksIn(ticket, user) }),
     [ticket, user],
   )
   const pendings = ticket.pendingTickets ?? []

@@ -21,11 +21,20 @@ type startConversationRequest struct {
 type startResponse struct {
 	TicketID int64                `json:"ticketId"`
 	Existing bool                 `json:"existing"`
+	Assignee *httpx.Ref           `json:"assignee"`
 	Message  *sentMessageResponse `json:"message"`
 }
 
 type openTicketResponse struct {
-	TicketID *int64 `json:"ticketId"`
+	TicketID *int64     `json:"ticketId"`
+	Assignee *httpx.Ref `json:"assignee"`
+}
+
+func assigneeRef(assignee *helpdesk.TicketAssignee) *httpx.Ref {
+	if assignee == nil {
+		return nil
+	}
+	return &httpx.Ref{ID: assignee.ID, Name: assignee.Name}
 }
 
 func (h *Handler) startConversation(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +70,11 @@ func (h *Handler) startConversation(w http.ResponseWriter, r *http.Request) {
 		h.ticketError(w, r, err)
 		return
 	}
-	out := startResponse{TicketID: started.TicketID, Existing: started.Existing}
+	out := startResponse{
+		TicketID: started.TicketID,
+		Existing: started.Existing,
+		Assignee: assigneeRef(started.Assignee),
+	}
 	status := http.StatusOK
 	if started.Message != nil {
 		msg := toSentMessageResponse(*started.Message)
@@ -80,10 +93,16 @@ func (h *Handler) openTicket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := h.service.OpenTicketID(r.Context(), sectorID, contactID)
+	open, err := h.service.OpenTicket(r.Context(), sectorID, contactID)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, openTicketResponse{TicketID: id})
+	var out openTicketResponse
+	if open != nil {
+		id := open.ID
+		out.TicketID = &id
+		out.Assignee = assigneeRef(open.Assignee)
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }

@@ -1,5 +1,6 @@
-import { BookUser, Download, Plus } from 'lucide-react'
+import { BookUser, Download, Loader2, Plus } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
+import { toast } from 'sonner'
 import {
   ContactColumnFilterFields,
   ContactFilterField,
@@ -56,6 +57,7 @@ import {
   useContacts,
 } from '@/lib/directory'
 import { usePagedList } from '@/lib/paging'
+import { useBeforeNewConversation } from '@/lib/tickets'
 
 const TABLE_BREAKPOINT = 1080
 
@@ -63,6 +65,7 @@ type ContactActionHandlers = {
   onNew?: (contact: Contact) => void
   onHistory: (contact: Contact) => void
   onEdit: (contact: Contact) => void
+  checkingNewId?: number | null
 }
 
 function ContactActions({
@@ -76,6 +79,7 @@ function ContactActions({
     return null
   }
   const { onNew } = actions
+  const checking = actions.checkingNewId === contact.id
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
       {onNew && (
@@ -83,8 +87,13 @@ function ContactActions({
           variant="outline"
           size="sm"
           aria-label={`Novo chamado para ${contact.name}`}
+          aria-busy={checking || undefined}
+          disabled={checking}
           onClick={() => onNew(contact)}
         >
+          {checking && (
+            <Loader2 strokeWidth={1.7} className="size-[15px] shrink-0 animate-spin" aria-hidden />
+          )}
           Novo chamado
         </Button>
       )}
@@ -167,6 +176,8 @@ export default function ContactsPage() {
   const [newContact, setNewContact] = useState<Contact | null>(null)
   const [newOpen, setNewOpen] = useState(false)
   const [newKey, setNewKey] = useState(0)
+  const [checkingNewId, setCheckingNewId] = useState<number | null>(null)
+  const beforeNewConversation = useBeforeNewConversation()
   const [panelOpen, setPanelOpen] = useState(false)
   const hasAnyFilter =
     contactFilterColumns.some((column) => isContactFilterActive(column, filter.values)) ||
@@ -200,7 +211,21 @@ export default function ContactsPage() {
     setOpen(true)
   }
 
-  const openNewConversation = (contact: Contact) => {
+  const openNewConversation = async (contact: Contact) => {
+    if (user && user.role !== 'admin' && startSectorId !== undefined) {
+      setCheckingNewId(contact.id)
+      try {
+        const proceed = await beforeNewConversation(startSectorId, contact.id, user.id)
+        if (!proceed) {
+          return
+        }
+      } catch (err) {
+        toast.error((err as Error).message)
+        return
+      } finally {
+        setCheckingNewId(null)
+      }
+    }
     setNewContact(contact)
     setNewKey((key) => key + 1)
     setNewOpen(true)
@@ -216,6 +241,7 @@ export default function ContactsPage() {
         onNew: canStartConversation ? openNewConversation : undefined,
         onHistory: openHistory,
         onEdit: openSheet,
+        checkingNewId,
       }
   const hasContacts = contacts !== undefined && contacts.length > 0
   const view: 'table' | 'cards' | 'empty' =

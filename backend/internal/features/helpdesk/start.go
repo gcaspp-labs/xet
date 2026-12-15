@@ -15,21 +15,36 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 )
 
+type TicketAssignee struct {
+	ID   int64
+	Name string
+}
+
+type OpenTicket struct {
+	ID       int64
+	Assignee *TicketAssignee
+}
+
 type Started struct {
 	TicketID int64
 	Existing bool
+	Assignee *TicketAssignee
 	Message  *db.Message
 }
 
-func (s *Service) OpenTicketID(ctx context.Context, sectorID, contactID int64) (*int64, error) {
-	id, err := s.q.GetOpenTicketID(ctx, db.GetOpenTicketIDParams{SectorID: sectorID, ContactID: contactID})
+func (s *Service) OpenTicket(ctx context.Context, sectorID, contactID int64) (*OpenTicket, error) {
+	row, err := s.q.GetOpenTicketOfContactInSector(ctx, db.GetOpenTicketOfContactInSectorParams{SectorID: sectorID, ContactID: contactID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get open ticket: %w", err)
 	}
-	return &id, nil
+	open := &OpenTicket{ID: row.ID}
+	if row.AssigneeID != nil && row.AssigneeName != nil {
+		open.Assignee = &TicketAssignee{ID: *row.AssigneeID, Name: *row.AssigneeName}
+	}
+	return open, nil
 }
 
 func (s *Service) Start(ctx context.Context, provider messaging.Provider, actor auth.User, sectorID, contactID int64, requestID pgtype.UUID, body string) (Started, error) {
@@ -128,7 +143,15 @@ func (s *Service) Start(ctx context.Context, provider messaging.Provider, actor 
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return Started{}, fmt.Errorf("get message by request: %w", err)
 		}
-		return Started{TicketID: existing, Existing: true}, nil
+		started := Started{TicketID: existing, Existing: true}
+		open, err := s.OpenTicket(ctx, sectorID, contactID)
+		if err != nil {
+			return Started{}, err
+		}
+		if open != nil && open.ID == existing {
+			started.Assignee = open.Assignee
+		}
+		return started, nil
 	case errors.Is(err, errDuplicate):
 		m, err := s.q.GetMessageByClientRequestID(ctx, requestID)
 		if err != nil {
