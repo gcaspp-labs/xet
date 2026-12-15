@@ -8,6 +8,7 @@ import {
 import {
   admin,
   agentDisplayName,
+  seedDirectory,
   seedSector,
   signIn,
   test,
@@ -520,6 +521,232 @@ test('a imagem abre por cima da conversa, com zoom, arrastar e abrir o original'
   await expect(viewer).toBeHidden()
   expect(page.url()).toBe(chamado)
   expect(popups).toHaveLength(0)
+})
+
+test('foto ampliada fecha no computador pelo Voltar, X, Esc e área escura, mantendo o chamado aberto', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    type: 'image',
+    body: 'Foto do recibo',
+    media: { data: largePng, mimeType: 'image/png' },
+  })
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const chamado = page.url()
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  const overlay = page.locator('[data-slot="photo-viewer-overlay"]')
+  const thumbnail = page.getByRole('button', { name: 'Ampliar imagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const open = async () => {
+    await thumbnail.click()
+    await expect(viewer).toBeVisible()
+  }
+
+  await open()
+  const voltar = viewer.getByRole('button', { name: 'Voltar' })
+  const fechar = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(voltar).toBeVisible()
+  await expect(fechar).toBeVisible()
+  await expect(voltar).toBeFocused()
+  await expect(overlay).toHaveCSS('background-color', /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/)
+
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await fechar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await page.mouse.click(20, 600)
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+})
+
+test('no celular a foto ampliada fecha pelo Voltar, X, área escura e voltar do aparelho sem sair do chamado', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    type: 'image',
+    body: 'Foto do recibo',
+    media: { data: largePng, mimeType: 'image/png' },
+  })
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const chamado = page.url()
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  const thumbnail = page.getByRole('button', { name: 'Ampliar imagem' })
+  const open = async () => {
+    await thumbnail.click()
+    await expect(viewer).toBeVisible()
+  }
+
+  await open()
+  const voltar = viewer.getByRole('button', { name: 'Voltar' })
+  const fechar = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(voltar).toBeVisible()
+  await expect(fechar).toBeVisible()
+  await expect(voltar).toBeFocused()
+  await expect(page.locator('[data-slot="photo-viewer-overlay"]')).toHaveCSS(
+    'background-color',
+    /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/,
+  )
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await fechar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await page.mouse.click(8, 500)
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await page.goBack()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+})
+
+test('na ficha de Atendimentos, a foto ampliada fecha sem sair da ficha', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number, id } = unique()
+  const contactName = `Rita ${id}`
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: contactName, phone: number, organization: 0, sector: sector.id }],
+  )
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${id}`,
+    phone: number,
+    contactName,
+    type: 'image',
+    body: 'Foto do recibo',
+    media: { data: png, mimeType: 'image/png' },
+  })
+  const api = await apiRequest.newContext({ baseURL })
+  expect(
+    (await api.post('/api/auth/login', { data: { email: agent, password: userPassword } })).ok(),
+  ).toBeTruthy()
+  const [ticket] = (await (await api.get(`/api/sectors/${sector.id}/tickets`)).json()) as {
+    id: number
+  }[]
+  expect((await api.post(`/api/tickets/${ticket.id}/assign`)).ok()).toBeTruthy()
+  const adminApi = await apiRequest.newContext({ baseURL })
+  expect(
+    (
+      await adminApi.post('/api/auth/login', {
+        data: { email: admin.email, password: admin.password },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  const module = (await (
+    await adminApi.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Certidões ${id}` } })
+  ).json()) as { id: number }
+  await adminApi.dispose()
+  expect(
+    (
+      await api.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: 'Certidão',
+          resolution: 'Emitida a segunda via.',
+          moduleIds: [module.id],
+          organizationId: organization.id,
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await api.dispose()
+
+  await signIn(page, agent, userPassword)
+  const ficha = `/atendimentos/${ticket.id}`
+  await page.goto(ficha)
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  const thumbnail = page.getByRole('button', { name: 'Ampliar imagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const open = async () => {
+    await thumbnail.click()
+    await expect(viewer).toBeVisible()
+  }
+
+  await open()
+  const voltar = viewer.getByRole('button', { name: 'Voltar' })
+  const fechar = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(voltar).toBeVisible()
+  await expect(fechar).toBeVisible()
+  await expect(page.locator('[data-slot="photo-viewer-overlay"]')).toHaveCSS(
+    'background-color',
+    /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/,
+  )
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await fechar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+
+  await open()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+  await expect(conversation).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open()
+  await page.goBack()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+  await expect(conversation).toBeVisible()
 })
 
 test('documento recebido tem Visualizar e Baixar, e o .docx só Baixar', async ({
