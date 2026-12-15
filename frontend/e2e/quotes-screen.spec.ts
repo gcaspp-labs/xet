@@ -135,7 +135,9 @@ test('a citação aparece dentro do balão, nas recebidas e nas enviadas, e cont
   await pressReply(bubbleOf(conversation, first))
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('O prazo é sexta-feira')
   await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
-  await expect(bubbleOf(conversation, 'O prazo é sexta-feira')).toContainText('Enviada')
+  await expect(
+    bubbleOf(conversation, 'O prazo é sexta-feira').locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
 
   const citationOfFirst = { name: `Citação de Cliente: ${first}` }
   const expectScreen = async (scope: Locator) => {
@@ -218,7 +220,10 @@ test('o responsável responde citando texto, arquivo e áudio, e cancelar envia 
   await input.fill('Sem citação')
   await input.press('Enter')
   const plain = bubbleOf(conversation, 'Sem citação')
-  await expect(plain).toContainText('Enviada')
+  await expect(plain.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(plain.getByRole('button', { name: /^Citação/ })).toHaveCount(0)
   expect((await stored('Sem citação'))?.quote).toBeNull()
 
@@ -226,7 +231,10 @@ test('o responsável responde citando texto, arquivo e áudio, e cancelar envia 
   await input.fill('Respondendo por texto')
   await input.press('Enter')
   const byText = bubbleOf(conversation, 'Respondendo por texto')
-  await expect(byText).toContainText('Enviada')
+  await expect(byText.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(draft).toHaveCount(0)
   await expect(byText.getByRole('button', { name: `Citação de Cliente: ${first}` })).toBeVisible()
   expect((await stored('Respondendo por texto'))?.quote).toEqual({
@@ -247,7 +255,10 @@ test('o responsável responde citando texto, arquivo e áudio, e cancelar envia 
   await page.getByRole('textbox', { name: 'Legenda do arquivo' }).fill('Segue o arquivo')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   const byFile = bubbleOf(conversation, 'Segue o arquivo')
-  await expect(byFile).toContainText('Enviada')
+  await expect(byFile.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(own).toHaveCount(0)
   await expect(
     byFile.getByRole('button', { name: /^Citação de agent \d+: Respondendo por texto$/ }),
@@ -314,7 +325,10 @@ test('sem o botão de responder para mensagem com falha ou não suportada; arqui
   await input.fill('Esta vai falhar')
   await input.press('Enter')
   const failed = bubbleOf(conversation, 'Esta vai falhar')
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await failed.hover()
   await expect(reply(failed)).toHaveCount(0)
 })
@@ -336,13 +350,19 @@ test('Reenviar de uma resposta citada que falhou repete a mesma citação', asyn
   await input.fill('Resposta que falha')
   await input.press('Enter')
   const message = bubbleOf(conversation, 'Resposta que falha')
-  await expect(message).toContainText('Falhou')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(message.getByRole('button', { name: `Citação de Cliente: ${first}` })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Respondendo a Cliente' })).toHaveCount(0)
 
   await connectSector(baseURL!, sector.id)
   await message.getByRole('button', { name: 'Reenviar' }).click()
-  await expect(message).toContainText('Enviada')
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(message.getByRole('button', { name: `Citação de Cliente: ${first}` })).toBeVisible()
   const sent = (await listMessages(page, ticketId)).filter((m) => m.direction === 'outbound')
   expect(sent).toHaveLength(1)
@@ -552,7 +572,10 @@ test('Responder num cartão mostra "👤 Nome" na citação em preparo e na resp
   await input.fill('Fale com ele')
   await input.press('Enter')
   const reply = bubbleOf(conversation, 'Fale com ele')
-  await expect(reply).toContainText('Enviada')
+  await expect(reply.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(draft).toHaveCount(0)
   await expect(
     reply.getByRole('button', { name: 'Citação de Cliente: 👤 João Silva' }),
@@ -608,7 +631,10 @@ test('o cartão enviado pela janela vai como resposta citada, a citação sai do
   await expect(draft).toBeVisible()
   await sendContact(page, name)
   const card = cardBubble(conversation, 'Mensagem enviada', name)
-  await expect(card).toContainText('Enviada')
+  await expect(card.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(draft).toHaveCount(0)
   await expect(card.getByRole('button', { name: `Citação de Cliente: ${first}` })).toBeVisible()
   const contacts = async () =>
@@ -634,14 +660,20 @@ test('o cartão enviado pela janela vai como resposta citada, a citação sai do
   await pressReply(bubbleOf(conversation, first))
   await sendContact(page, other)
   const failed = cardBubble(conversation, 'Mensagem enviada', other)
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await expect(draft).toHaveCount(0)
   await expect(failed.getByRole('button', { name: `Citação de Cliente: ${first}` })).toBeVisible()
   expect(await cardsSentToProvider(request, sector.id, other)).toHaveLength(0)
 
   await connectSector(baseURL!, sector.id)
   await failed.getByRole('button', { name: 'Reenviar' }).click()
-  await expect(failed).toContainText('Enviada')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   const sent = await contacts()
   expect(sent).toHaveLength(2)
   expect(sent[1].quote?.messageId).toBe(target)
@@ -674,7 +706,10 @@ test('Responder pelo menu de um cartão enviado mostra "👤 Nome", e o cliente 
 
   await sendContact(page, name)
   const card = cardBubble(conversation, 'Mensagem enviada', name)
-  await expect(card).toContainText('Enviada')
+  await expect(card.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect
     .poll(async () => (await cardsSentToProvider(request, sector.id, name)).length)
     .toBe(1)
@@ -694,7 +729,10 @@ test('Responder pelo menu de um cartão enviado mostra "👤 Nome", e o cliente 
   await input.fill('Falo com ela')
   await input.press('Enter')
   const reply = bubbleOf(conversation, 'Falo com ela')
-  await expect(reply).toContainText('Enviada')
+  await expect(reply.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(draft).toHaveCount(0)
   const citation = { name: new RegExp(`^Citação de agent \\d+: 👤 ${name}$`) }
   await expect(reply.getByRole('button', citation)).toBeVisible()
@@ -733,7 +771,10 @@ test('em janela de 1280px, o cartão enviado cabe na conversa e o mouse alcança
   const conversation = await openAssigned(page, agent, 'Clara Cita', number)
   await sendContact(page, name)
   const card = cardBubble(conversation, 'Mensagem enviada', name)
-  await expect(card).toContainText('Enviada')
+  await expect(card.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
 
   const column = (await conversation.boundingBox())!
   await card.hover()
@@ -831,7 +872,10 @@ test('cartão enviando ou com falha não oferece reação nem Responder', async 
 
   await page.reload()
   const pending = cardBubble(conversation, 'Mensagem enviada', sending)
-  await expect(pending).toContainText('Enviando')
+  await expect(pending.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   await noActions(pending)
 
   await phone(request, sector.id, 'release')
@@ -841,12 +885,18 @@ test('cartão enviando ou com falha não oferece reação nem Responder', async 
 
   await page.reload()
   const sent = cardBubble(conversation, 'Mensagem enviada', sending)
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(sent.getByRole('button', { name: 'Reagir', exact: true })).toBeAttached()
 
   await phone(request, sector.id, 'drop')
   await sendContact(page, failing)
   const failed = cardBubble(conversation, 'Mensagem enviada', failing)
-  await expect(failed).toContainText('Falhou')
+  await expect(failed.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Falhou',
+  )
   await noActions(failed)
 })

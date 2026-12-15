@@ -142,8 +142,11 @@ test('avisa sobre a última mensagem de saída que falhou nas janelas', async ({
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Resposta')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
   await expect(
-    page.getByRole('listitem', { name: 'Mensagem enviada' }).filter({ hasText: 'Resposta' }),
-  ).toContainText('Falhou')
+    page
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Resposta' })
+      .locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Falhou')
   expect((await receive('Outra pergunta')).ok()).toBeTruthy()
 
   await page.getByRole('button', { name: 'Encerrar' }).click()
@@ -181,11 +184,15 @@ test('enquanto envia, avisa nas três janelas; Enviada, Entregue e Lida não avi
   const { control } = await openAssigned(page, request, baseURL!)
   expect((await control('hold')).ok()).toBeTruthy()
   const clientRequestId = await reply(page, 'Resposta lenta')
-  await expect(sentMessage(page, 'Resposta lenta')).toContainText('Enviando')
+  await expect(
+    sentMessage(page, 'Resposta lenta').locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviando')
   await expectDialogs(page, sendingWarning)
 
   expect((await control('release')).ok()).toBeTruthy()
-  await expect(sentMessage(page, 'Resposta lenta')).toContainText('Enviada')
+  await expect(
+    sentMessage(page, 'Resposta lenta').locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Enviada')
   await expectDialogs(page, null)
 
   for (const [status, label] of [
@@ -200,7 +207,9 @@ test('enquanto envia, avisa nas três janelas; Enviada, Entregue e Lida não avi
         })
       ).ok(),
     ).toBeTruthy()
-    await expect(sentMessage(page, 'Resposta lenta')).toContainText(label)
+    await expect(
+      sentMessage(page, 'Resposta lenta').locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', label)
     await expectDialogs(page, null)
   }
 })
@@ -212,7 +221,9 @@ async function failLastMessage(
   expect((await control('drop')).ok()).toBeTruthy()
   await page.getByRole('textbox', { name: 'Mensagem' }).fill('Resposta que falha')
   await page.getByRole('button', { name: 'Enviar mensagem' }).click()
-  await expect(sentMessage(page, 'Resposta que falha')).toContainText('Falhou')
+  await expect(
+    sentMessage(page, 'Resposta que falha').locator('[data-slot="message-status"]'),
+  ).toHaveAttribute('aria-label', 'Falhou')
 }
 
 test('com a última mensagem em Falhou, encerra o chamado', async ({ page, request, baseURL }) => {

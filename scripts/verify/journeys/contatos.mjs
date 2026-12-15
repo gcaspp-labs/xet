@@ -168,8 +168,9 @@ await journey('contatos', async (t) => {
         page
           .getByRole('region', { name: 'Conversa', exact: true })
           .getByRole('listitem', { name: 'Mensagem enviada' })
-          .filter({ hasText: body }),
-      ).toContainText('Enviada')
+          .filter({ hasText: body })
+          .locator('[data-slot="message-status"]'),
+      ).toHaveAttribute('aria-label', 'Enviada')
       await t.shot(page, 'chamado-apos-envio')
       return { body, url: page.url() }
     },

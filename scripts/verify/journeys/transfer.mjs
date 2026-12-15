@@ -88,8 +88,9 @@ await journey('transfer', async (t) => {
     await expect(
       colleagueConversation
         .getByRole('listitem', { name: 'Mensagem enviada' })
-        .filter({ hasText: 'Assumi o seu atendimento.' }),
-    ).toContainText('Enviada')
+        .filter({ hasText: 'Assumi o seu atendimento.' })
+        .locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', 'Enviada')
     await expect(conversation).toContainText('Assumi o seu atendimento.')
     await t.shot(colleaguePage, 'novo-responsavel-responde')
   })
@@ -219,8 +220,9 @@ await journey('transfer', async (t) => {
     await expect(
       destinationConversation
         .getByRole('listitem', { name: 'Mensagem enviada' })
-        .filter({ hasText: 'Olá, aqui é o setor de destino.' }),
-    ).toContainText('Enviada')
+        .filter({ hasText: 'Olá, aqui é o setor de destino.' })
+        .locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', 'Enviada')
     await t.shot(destinationPage, 'destino-responde')
   })
 

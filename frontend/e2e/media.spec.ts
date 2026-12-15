@@ -177,12 +177,19 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   await page.getByRole('button', { name: 'Enviar áudio' }).click()
 
   const voice = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
-  await expect(voice).toContainText('Enviando')
+  await expect(voice.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   const localSrc = await voice.locator('audio').getAttribute('src')
   expect(localSrc).toMatch(/^blob:/)
 
   release()
-  await expect(voice).toContainText('Enviada', { timeout: 15_000 })
+  await expect(voice.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+    { timeout: 15_000 },
+  )
   await expect(voice.getByText(agentName, { exact: true })).toBeVisible()
   await expect(voice.getByLabel('Duração do áudio')).toHaveText(/^0:0[12]$/)
   // A confirmação não pode trocar a fonte do player nem baixar o áudio de novo do servidor.
@@ -251,14 +258,21 @@ test('imagem enviada mostra Baixar com a URL local enquanto envia e a rota da m�
 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   const sent = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
-  await expect(sent).toContainText('Enviando')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviando',
+  )
   const localDownload = sent.getByRole('link', { name: `Baixar ${name}` })
   await expect(localDownload).toHaveAttribute('download', name)
   await expect(localDownload).toHaveAttribute('title', name)
   await expect(localDownload).toHaveAttribute('href', /^blob:/)
 
   release()
-  await expect(sent).toContainText('Enviada', { timeout: 15_000 })
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+    { timeout: 15_000 },
+  )
   const download = sent.getByRole('link', { name: `Baixar ${name}` })
   await expect(download).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
   await expect(download).toHaveAttribute('download', name)
@@ -347,7 +361,11 @@ test('player de áudio toca, avança e responde ao teclado na gravação e nas m
   await sendAudio.click()
 
   const sent = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
-  await expect(sent).toContainText('Enviada', { timeout: 15_000 })
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+    { timeout: 15_000 },
+  )
   const sentPlayer = sent.getByRole('group', { name: 'Áudio' })
   await playAndPause(sentPlayer)
 

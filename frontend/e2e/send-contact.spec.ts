@@ -206,7 +206,10 @@ test('o responsável abre o menu, escolhe Contato, busca por nome, telefone, ór
   await dialog(page).getByRole('button', { name: 'Enviar' }).click()
   await expect(dialog(page)).toHaveCount(0)
   const ticketCard = sentCard(page, names.alves)
-  await expect(ticketCard).toContainText('Enviada')
+  await expect(ticketCard.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(ticketCard.getByRole('group', { name: `Contato: ${names.alves}` })).toContainText(
     names.alves,
   )
@@ -471,7 +474,10 @@ test('o fluxo inteiro funciona pelo teclado, com nomes acessíveis', async ({
   await expect(dialog(page).getByRole('button', { name: 'Enviar' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(dialog(page)).toHaveCount(0)
-  await expect(sentCard(page, name)).toContainText('Enviada')
+  await expect(sentCard(page, name).locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeFocused()
 })
 

@@ -166,7 +166,10 @@ test('link e e-mail no balão abrem como no WhatsApp Web, e o resto do texto fic
   const sent = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'O balancete está' })
-  await expect(sent).toContainText('Enviada')
+  await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
   await expect(sent.locator('strong')).toHaveText(/agent \d+:/)
   await expect(sent.locator('p.whitespace-pre-wrap')).toHaveText(
     /agent \d+:\nO balancete está em https:\/\/exemplo\.com\/balancete\.pdf\./,

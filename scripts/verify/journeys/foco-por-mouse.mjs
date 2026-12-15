@@ -71,7 +71,9 @@ await journey('foco-por-mouse', async (t) => {
   await t.step('Atendente responde', async () => {
     await composer.fill('Segue a orientação')
     await composer.press('Enter')
-    await expect(sent.filter({ hasText: 'Segue a orientação' })).toContainText('Enviada')
+    await expect(
+      sent.filter({ hasText: 'Segue a orientação' }).locator('[data-slot="message-status"]'),
+    ).toHaveAttribute('aria-label', 'Enviada')
   })
 
   await t.step('Abrir a edição pelo mouse deixa o campo focado, com o cursor no fim', async () => {

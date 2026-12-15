@@ -118,7 +118,11 @@ test.describe('balão do áudio recebido', () => {
     await page.getByRole('button', { name: 'Concluir gravação' }).click()
     await page.getByRole('button', { name: 'Enviar áudio' }).click()
     const sent = conversation.getByRole('listitem', { name: 'Mensagem enviada' })
-    await expect(sent).toContainText('Enviada', { timeout: 15_000 })
+    await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
+      'aria-label',
+      'Enviada',
+      { timeout: 15_000 },
+    )
     await expect(sent.getByRole('button', { name: 'Transcrever' })).toHaveCount(0)
     await expect(sent).not.toContainText('Transcrição')
   })
