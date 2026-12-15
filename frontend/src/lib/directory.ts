@@ -146,9 +146,7 @@ export type OrganizationFilterLookups = {
   ready: boolean
 }
 
-export function useOrganizationFilterLookups(
-  _values: OrganizationFilterValues,
-): OrganizationFilterLookups {
+export function useOrganizationFilterLookups(): OrganizationFilterLookups {
   const { data: municipalities, isPending } = useOrganizationMunicipalities()
   return { municipalities: municipalities ?? [], ready: !isPending }
 }

@@ -252,7 +252,6 @@ export default function OrganizationsPage() {
     labels: organizationColumnLabels,
     isActive: isOrganizationFilterActive,
     tagText: organizationFilterTagText,
-    useLookups: useOrganizationFilterLookups,
     empty: emptyOrganizationFilterValues,
     clone: cloneOrganizationFilterValues,
     defaultSort: { column: defaultOrganizationColumn, direction: 'asc' },
@@ -284,6 +283,7 @@ export default function OrganizationsPage() {
       <PageContent>
         <ColumnFilterToolbar
           config={filterConfig}
+          useLookups={useOrganizationFilterLookups}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -410,6 +410,7 @@ export default function OrganizationsPage() {
       {panelOpen && (
         <MobileColumnFilterPanel
           config={filterConfig}
+          useLookups={useOrganizationFilterLookups}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

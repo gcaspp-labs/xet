@@ -517,7 +517,6 @@ function ErrorsCard({
     labels: legacyLaunchErrorColumnLabels,
     isActive: isLegacyLaunchErrorFilterActive,
     tagText: (column, values) => legacyLaunchErrorFilterTagText(column, values),
-    useLookups: () => undefined,
     empty: emptyLegacyLaunchErrorFilterValues,
     clone: cloneLegacyLaunchErrorFilterValues,
     renderFields: (column, values, onChange) => (
@@ -567,6 +566,7 @@ function ErrorsCard({
           <div className="px-4 pt-3">
             <ColumnFilterToolbar
               config={filterConfig}
+              useLookups={() => undefined}
               values={filter.values}
               isMobile={isMobile}
               onOpenPanel={() => setPanelOpen(true)}
@@ -709,6 +709,7 @@ function ErrorsCard({
       {panelOpen && (
         <MobileColumnFilterPanel
           config={filterConfig}
+          useLookups={() => undefined}
           values={filter.values}
           onApply={filter.applyValues}
           onClose={() => setPanelOpen(false)}

@@ -180,7 +180,6 @@ export default function SectorsPage() {
     labels: sectorColumnLabels,
     isActive: isSectorFilterActive,
     tagText: (column, values) => sectorFilterTagText(column, values),
-    useLookups: () => undefined,
     empty: emptySectorFilterValues,
     clone: cloneSectorFilterValues,
     defaultSort: { column: defaultSectorColumn, direction: 'asc' },
@@ -212,6 +211,7 @@ export default function SectorsPage() {
       <PageContent>
         <ColumnFilterToolbar
           config={filterConfig}
+          useLookups={() => undefined}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -324,6 +324,7 @@ export default function SectorsPage() {
       {panelOpen && (
         <MobileColumnFilterPanel
           config={filterConfig}
+          useLookups={() => undefined}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

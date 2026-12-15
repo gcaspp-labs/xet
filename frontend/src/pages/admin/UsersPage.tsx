@@ -401,7 +401,6 @@ export default function UsersPage() {
     labels: userColumnLabels,
     isActive: isUserFilterActive,
     tagText: userFilterTagText,
-    useLookups: useUserFilterLookups,
     empty: emptyUserFilterValues,
     clone: cloneUserFilterValues,
     defaultSort: { column: defaultUserColumn, direction: 'asc' },
@@ -434,6 +433,7 @@ export default function UsersPage() {
       <PageContent>
         <ColumnFilterToolbar
           config={filterConfig}
+          useLookups={useUserFilterLookups}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -554,6 +554,7 @@ export default function UsersPage() {
       {panelOpen && (
         <MobileColumnFilterPanel
           config={filterConfig}
+          useLookups={useUserFilterLookups}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

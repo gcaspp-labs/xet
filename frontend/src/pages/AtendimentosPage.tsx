@@ -379,7 +379,6 @@ export default function AtendimentosPage() {
     labels: closedTicketColumnLabels,
     isActive: isFilterActive,
     tagText: filterTagText,
-    useLookups: useClosedTicketLookups,
     empty: emptyFilterValues,
     clone: cloneFilterValues,
     defaultSort: { column: defaultClosedTicketColumn, direction: 'desc' },
@@ -422,6 +421,7 @@ export default function AtendimentosPage() {
       <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
         <ColumnFilterToolbar
           config={filterConfig}
+          useLookups={useClosedTicketLookups}
           values={filter.values}
           query={filter.query}
           onQueryChange={filter.setQuery}
@@ -536,6 +536,7 @@ export default function AtendimentosPage() {
       {panelOpen && (
         <MobileColumnFilterPanel
           config={filterConfig}
+          useLookups={useClosedTicketLookups}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

@@ -243,7 +243,6 @@ export default function ModulesPage() {
     labels: moduleColumnLabels,
     isActive: isModuleFilterActive,
     tagText: (column, values) => moduleFilterTagText(column, values),
-    useLookups: () => undefined,
     empty: emptyModuleFilterValues,
     clone: cloneModuleFilterValues,
     defaultSort: { column: defaultModuleColumn, direction: 'asc' },
@@ -297,6 +296,7 @@ export default function ModulesPage() {
         {sectorId !== undefined && (
           <ColumnFilterToolbar
             config={filterConfig}
+            useLookups={() => undefined}
             values={filter.values}
             query={filter.query}
             onQueryChange={filter.setQuery}
@@ -401,6 +401,7 @@ export default function ModulesPage() {
       {panelOpen && (
         <MobileColumnFilterPanel
           config={filterConfig}
+          useLookups={() => undefined}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}

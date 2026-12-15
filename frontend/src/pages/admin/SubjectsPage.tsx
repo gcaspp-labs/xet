@@ -405,7 +405,6 @@ export default function SubjectsPage() {
     labels: subjectColumnLabels,
     isActive: isSubjectFilterActive,
     tagText: subjectFilterTagText,
-    useLookups: () => subjectLookups,
     empty: emptySubjectFilterValues,
     clone: cloneSubjectFilterValues,
     defaultSort: { column: defaultSubjectColumn, direction: 'asc' },
@@ -501,6 +500,7 @@ export default function SubjectsPage() {
         {sectorId !== undefined && (
           <ColumnFilterToolbar
             config={filterConfig}
+            useLookups={() => subjectLookups}
             values={filter.values}
             query={filter.query}
             onQueryChange={filter.setQuery}
@@ -661,6 +661,7 @@ export default function SubjectsPage() {
       {panelOpen && (
         <MobileColumnFilterPanel
           config={filterConfig}
+          useLookups={() => subjectLookups}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}
