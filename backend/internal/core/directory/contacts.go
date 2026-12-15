@@ -69,6 +69,7 @@ type ContactFilter struct {
 	ModuleIDs       []int64
 	MunicipalityIDs []int64
 	OrganizationIDs []int64
+	ReachableOnly   bool
 }
 
 const (
@@ -94,6 +95,7 @@ func (s *Service) SearchContacts(ctx context.Context, filter ContactFilter, page
 		ModuleIds:       moduleIDs,
 		MunicipalityIds: municipalityIDs,
 		OrganizationIds: organizationIDs,
+		ReachableOnly:   filter.ReachableOnly,
 	})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count contacts: %w", err)
@@ -107,6 +109,7 @@ func (s *Service) SearchContacts(ctx context.Context, filter ContactFilter, page
 		ModuleIds:       moduleIDs,
 		MunicipalityIds: municipalityIDs,
 		OrganizationIds: organizationIDs,
+		ReachableOnly:   filter.ReachableOnly,
 		SortColumn:      page.Sort,
 		Descending:      page.Descending,
 		PageOffset:      page.Offset(),

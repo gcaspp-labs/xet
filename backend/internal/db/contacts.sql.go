@@ -58,6 +58,7 @@ where ($1::text = ''
        select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any($5::bigint[])))
   and (cardinality($6::bigint[]) = 0 or o.municipality_id = any($6::bigint[]))
   and (cardinality($7::bigint[]) = 0 or c.organization_id = any($7::bigint[]))
+  and (not $8::bool or (c.registered and c.phone is not null))
 `
 
 type CountContactsParams struct {
@@ -68,6 +69,7 @@ type CountContactsParams struct {
 	ModuleIds       []int64
 	MunicipalityIds []int64
 	OrganizationIds []int64
+	ReachableOnly   bool
 }
 
 func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (int64, error) {
@@ -79,6 +81,7 @@ func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (i
 		arg.ModuleIds,
 		arg.MunicipalityIds,
 		arg.OrganizationIds,
+		arg.ReachableOnly,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -479,16 +482,17 @@ where ($1::text = ''
        select 1 from contact_modules cm where cm.contact_id = c.id and cm.module_id = any($5::bigint[])))
   and (cardinality($6::bigint[]) = 0 or o.municipality_id = any($6::bigint[]))
   and (cardinality($7::bigint[]) = 0 or c.organization_id = any($7::bigint[]))
+  and (not $8::bool or (c.registered and c.phone is not null))
 order by
-  case when $8::text = 'organization' and not $9::bool
+  case when $9::text = 'organization' and not $10::bool
        then lower(immutable_unaccent(o.name)) end asc nulls last,
-  case when $8::text = 'organization' and $9::bool
+  case when $9::text = 'organization' and $10::bool
        then lower(immutable_unaccent(o.name)) end desc nulls last,
-  case when not $9::bool then lower(immutable_unaccent(c.name)) end asc,
-  case when $9::bool then lower(immutable_unaccent(c.name)) end desc,
-  case when not $9::bool then c.id end asc,
-  case when $9::bool then c.id end desc
-limit $11 offset $10
+  case when not $10::bool then lower(immutable_unaccent(c.name)) end asc,
+  case when $10::bool then lower(immutable_unaccent(c.name)) end desc,
+  case when not $10::bool then c.id end asc,
+  case when $10::bool then c.id end desc
+limit $12 offset $11
 `
 
 type SearchContactsParams struct {
@@ -499,6 +503,7 @@ type SearchContactsParams struct {
 	ModuleIds       []int64
 	MunicipalityIds []int64
 	OrganizationIds []int64
+	ReachableOnly   bool
 	SortColumn      string
 	Descending      bool
 	PageOffset      int32
@@ -522,6 +527,7 @@ func (q *Queries) SearchContacts(ctx context.Context, arg SearchContactsParams) 
 		arg.ModuleIds,
 		arg.MunicipalityIds,
 		arg.OrganizationIds,
+		arg.ReachableOnly,
 		arg.SortColumn,
 		arg.Descending,
 		arg.PageOffset,

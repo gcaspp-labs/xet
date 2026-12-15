@@ -45,7 +45,7 @@ export function SendContactDialog({
   const [step, setStep] = useState<'search' | 'preview'>('search')
   const [contact, setContact] = useState<Contact | null>(null)
   const requestId = useRef<string | null>(null)
-  const chosenRow = useRef<HTMLButtonElement>(null)
+  const chosenRow = useRef<HTMLElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const bodyScroll = useRef(0)
   const returning = useRef(false)
@@ -101,6 +101,7 @@ export function SendContactDialog({
   return (
     <FormDialog
       open
+      className="w-[min(880px,92vw)]"
       onOpenChange={(next) => {
         if (!next && !send.isPending) onClose()
       }}

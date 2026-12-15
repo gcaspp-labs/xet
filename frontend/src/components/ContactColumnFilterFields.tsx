@@ -1,7 +1,15 @@
-import { type ReactNode, type UIEventHandler, useDeferredValue, useState } from 'react'
+import {
+  type ComponentType,
+  type ReactNode,
+  type UIEventHandler,
+  useDeferredValue,
+  useState,
+} from 'react'
 import { ListFilterContent } from '@/components/ColumnFilter'
 import { useSectors } from '@/lib/admin'
 import {
+  type ContactFilterColumn,
+  type ContactFilterName,
   type ContactFilterValues,
   type Organization,
   useActiveModulesOf,
@@ -241,4 +249,25 @@ export function ContactColumnFilterFields({
       </FieldSection>
     </div>
   )
+}
+
+const contactFilterFields: Record<ContactFilterName, ComponentType<FilterFieldProps>> = {
+  setor: SectorFilterField,
+  modulo: ModuleFilterField,
+  municipio: MunicipalityFilterField,
+  orgao: OrganizationFilterField,
+}
+
+export function ContactFilterField({
+  column,
+  values,
+  onChange,
+}: {
+  column: ContactFilterColumn
+  values: ContactFilterValues
+  onChange: (values: ContactFilterValues) => void
+}) {
+  if (column === 'nome') return null
+  const Field = contactFilterFields[column]
+  return <Field values={values} onChange={onChange} />
 }

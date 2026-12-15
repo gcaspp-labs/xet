@@ -176,6 +176,7 @@ export function PhoneRegistrationSheet({
       {loading ? (
         <FormDialog
           locked
+          className="w-[min(880px,92vw)]"
           open={open}
           onOpenChange={onOpenChange}
           title="Registrar atendimento avulso"
@@ -313,6 +314,7 @@ function PhoneFormDialog({
   return (
     <FormDialog
       locked
+      className="w-[min(880px,92vw)]"
       open={open}
       onOpenChange={onOpenChange}
       title="Registrar atendimento avulso"

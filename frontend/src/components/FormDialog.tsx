@@ -37,6 +37,7 @@ export function FormDialog({
   back,
   locked = false,
   question,
+  className,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -53,6 +54,7 @@ export function FormDialog({
   back?: { label: string; onClick: () => void }
   locked?: boolean
   question?: FormQuestion | null
+  className?: string
 }) {
   const formId = useId()
   const questionRef = useRef<HTMLDivElement>(null)
@@ -76,6 +78,7 @@ export function FormDialog({
       }}
     >
       <DialogContent
+        className={className}
         showCloseButton={!locked}
         onKeyDown={(event) => locked && event.key === 'Escape' && event.preventDefault()}
       >

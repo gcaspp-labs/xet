@@ -12,7 +12,7 @@ Na tela Chamados, o responsável edita uma mensagem e escolhe um contato para en
 ## How to get to it
 
 1. Na tela Chamados, com o chamado aberto pelo responsável e uma mensagem enviada pelo XET, passe o mouse na mensagem e use Ações da mensagem › Editar.
-2. No mesmo chamado, clique em Anexar arquivo e escolha Contato. A janela Enviar contato abre com a busca; escolha um contato cadastrado com telefone na lista.
+2. No mesmo chamado, clique em Anexar arquivo e escolha Contato. A janela Enviar contato abre com a busca; escolha um contato cadastrado com telefone na tabela.
 
 ## Driving it
 
@@ -22,7 +22,7 @@ scripts/verify/scripts/drive.sh foco-por-mouse
 
 - Mensagem enviada: `getByRole('region', { name: 'Conversa', exact: true }).getByRole('listitem', { name: 'Mensagem enviada' })`; o menu é o botão "Ações da mensagem" dentro dela.
 - Edição: campo `getByRole('textbox', { name: 'Editar mensagem' })`, faixa `getByRole('group', { name: 'Editando mensagem' })` e botão Cancelar.
-- Envio de contato: janela `getByRole('dialog', { name: 'Enviar contato' })`, busca `getByRole('searchbox', { name: 'Buscar contato' })`, lista `getByRole('list', { name: 'Contatos' })` e prévia `[data-slot="contact-preview"]`.
+- Envio de contato: janela `getByRole('dialog', { name: 'Enviar contato' })`, busca `getByRole('searchbox', { name: 'Buscar contato' })`, tabela de contatos (linha `getByRole('row', { name })`) e prévia `[data-slot="contact-preview"]`.
 
 ## Gotchas
 

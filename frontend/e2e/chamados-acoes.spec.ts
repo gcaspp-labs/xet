@@ -189,7 +189,7 @@ test('o "+" de Meus chamados abre Novo chamado, e o botão do topo saiu', async 
 
   await open.click()
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
-  await sheet.getByRole('button', { name: new RegExp(name) }).click()
+  await sheet.getByRole('row', { name: new RegExp(name) }).click()
   await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Primeira mensagem')
   await sheet.getByRole('button', { name: 'Enviar' }).click()
   await expect(page).toHaveURL(/\/chamados\/\d+$/)

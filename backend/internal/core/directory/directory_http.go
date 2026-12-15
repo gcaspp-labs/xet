@@ -274,6 +274,17 @@ func filterIDs(values []string) ([]int64, bool) {
 	return out, true
 }
 
+func parseBool(raw string) (bool, bool) {
+	switch raw {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
 func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	sectorIDs, okSector := filterIDs(query["sectorId"])
@@ -284,6 +295,15 @@ func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
 		return
 	}
+	reachableOnly := false
+	if raw := query.Get("reachable"); raw != "" {
+		parsed, okReachable := parseBool(raw)
+		if !okReachable {
+			httpx.WriteError(w, http.StatusUnprocessableEntity, "Filtro inválido.")
+			return
+		}
+		reachableOnly = parsed
+	}
 	page, okPage := paging.Parse(r, ContactSortColumns, paging.PageSizes, ContactDefaultPageSize, SortContactName, false)
 	if !okPage {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
@@ -292,6 +312,7 @@ func (h *Handler) listContacts(w http.ResponseWriter, r *http.Request) {
 	contacts, total, page, err := h.service.SearchContacts(r.Context(), ContactFilter{
 		Query: r.URL.Query().Get("q"), SectorIDs: sectorIDs, ModuleIDs: moduleIDs,
 		MunicipalityIDs: municipalityIDs, OrganizationIDs: organizationIDs,
+		ReachableOnly: reachableOnly,
 	}, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
