@@ -21,21 +21,27 @@ import {
 import { type PagedList, sortParamsFor, type SortDirection } from '@/lib/paging'
 import { cn } from '@/lib/utils'
 
+export type ColumnFilterLookupsHook<Values, Lookups> = (values: Values) => Lookups
+
 export type ColumnFilterConfig<Column extends string, Values, Lookups> = {
   columns: readonly Column[]
   sortableColumns: readonly Column[]
   labels: Record<Column, string>
   isActive: (column: Column, values: Values) => boolean
   tagText: (column: Column, values: Values, lookups: Lookups) => string | null
-  useLookups: (values: Values) => Lookups
   empty: () => Values
   clone: (values: Values) => Values
   defaultSort?: { column: Column; direction: SortDirection }
   renderFields: (column: Column, values: Values, onChange: (values: Values) => void) => ReactNode
 }
 
-type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
+export type ColumnFilterControls<Column extends string, Values, Lookups> = {
   config: ColumnFilterConfig<Column, Values, Lookups>
+  useLookups: ColumnFilterLookupsHook<Values, Lookups>
+}
+
+type ColumnFilterToolbarProps<Column extends string, Values, Lookups> = {
+  controls: ColumnFilterControls<Column, Values, Lookups>
   values: Values
   query?: string
   isMobile: boolean
@@ -63,7 +69,7 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
   props: ColumnFilterToolbarProps<Column, Values, Lookups>,
 ) {
   const {
-    config,
+    controls,
     values,
     query = '',
     isMobile,
@@ -75,8 +81,9 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
     stackedTags = false,
     action,
   } = props
+  const { config, useLookups } = controls
   const { columns, labels, isActive, tagText } = config
-  const lookups = config.useLookups(values)
+  const lookups = useLookups(values)
   const activeCount = columns.filter((column) => isActive(column, values)).length
   const hasAnyFilter = activeCount > 0 || query.trim() !== ''
   const search =
@@ -168,18 +175,19 @@ export function ColumnFilterToolbar<Column extends string, Values, Lookups>(
 }
 
 export function MobileColumnFilterPanel<Column extends string, Values, Lookups>({
-  config,
+  controls,
   values,
   list,
   onApply,
   onClose,
 }: {
-  config: ColumnFilterConfig<Column, Values, Lookups>
+  controls: ColumnFilterControls<Column, Values, Lookups>
   values: Values
   list?: Pick<PagedList, 'column' | 'direction'>
   onApply: (values: Values, sort: Record<string, string | null>) => void
   onClose: () => void
 }) {
+  const { config, useLookups } = controls
   const {
     columns,
     sortableColumns,
@@ -202,7 +210,7 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
     direction: list?.direction ?? 'asc',
   }))
   const [expanded, setExpanded] = useState<Column | null>(null)
-  const lookups = config.useLookups(draft)
+  const lookups = useLookups(draft)
   const activeCount = columns.filter((column) => isActive(column, draft)).length
 
   const apply = () => {

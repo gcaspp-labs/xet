@@ -136,7 +136,6 @@ export function ContactSearch({
     labels: contactColumnLabels,
     isActive: isContactFilterActive,
     tagText: contactFilterTagText,
-    useLookups: useContactFilterLookups,
     empty: emptyContactFilterValues,
     clone: cloneContactFilterValues,
     defaultSort: { column: 'nome', direction: 'asc' },
@@ -202,7 +201,7 @@ export function ContactSearch({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <ColumnFilterToolbar
-        config={filterConfig}
+        controls={{ config: filterConfig, useLookups: useContactFilterLookups }}
         values={values}
         query={query}
         onQueryChange={changeQuery}
@@ -393,7 +392,7 @@ export function ContactSearch({
       </Card>
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
+          controls={{ config: filterConfig, useLookups: useContactFilterLookups }}
           values={values}
           list={sort}
           onApply={applyPanel}

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Tags } from 'lucide-react'
-import { type FormEvent, Fragment, useDeferredValue, useState } from 'react'
+import { type FormEvent, Fragment, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -42,6 +42,7 @@ import {
   defaultSubjectColumn,
   emptySubjectFilterValues,
   isSubjectFilterActive,
+  type Module,
   moduleLabel,
   type Solution,
   type Subject,
@@ -65,6 +66,8 @@ import { useCurrentUser } from '@/lib/auth'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
 import { usePagedList, useQueryState } from '@/lib/paging'
 
+const emptyModules: Module[] = []
+
 const schema = z.object({
   moduleId: z.string().min(1, 'Escolha o módulo.'),
   name: z.string().trim().min(1, 'Informe o nome do assunto.'),
@@ -84,7 +87,7 @@ function SubjectSheet({
   onOpenChange: (open: boolean) => void
 }) {
   const save = useSaveSubject(sectorId)
-  const { data: modules = [], refetch: refetchModules } = useModules(sectorId)
+  const { data: modules = emptyModules, refetch: refetchModules } = useModules(sectorId)
   const availableModules = modules.filter(
     (module) => module.active || module.id === subject?.moduleId,
   )
@@ -374,12 +377,16 @@ export default function SubjectsPage() {
     { query: deferredQuery, name: filter.values.name, modules: filter.values.modules },
     list.request,
   )
-  const { data: modules = [], isPending: modulesPending } = useModules(sectorId)
+  const { data: modules = emptyModules, isPending: modulesPending } = useModules(sectorId)
   const subjects = data?.items ?? []
   const isMobile = useIsMobile()
   const [panelOpen, setPanelOpen] = useState(false)
   const columns = sortableSubjectColumns
-  const subjectLookups: SubjectFilterLookups = { modules, ready: !modulesPending }
+  const subjectLookups = useMemo<SubjectFilterLookups>(
+    () => ({ modules, ready: !modulesPending }),
+    [modules, modulesPending],
+  )
+  const subjectLookupsHook = useCallback(() => subjectLookups, [subjectLookups])
   const hasAnyFilter =
     columns.some((column) => isSubjectFilterActive(column, filter.values)) ||
     filter.query.trim() !== ''
@@ -405,7 +412,6 @@ export default function SubjectsPage() {
     labels: subjectColumnLabels,
     isActive: isSubjectFilterActive,
     tagText: subjectFilterTagText,
-    useLookups: () => subjectLookups,
     empty: emptySubjectFilterValues,
     clone: cloneSubjectFilterValues,
     defaultSort: { column: defaultSubjectColumn, direction: 'asc' },
@@ -500,7 +506,7 @@ export default function SubjectsPage() {
         )}
         {sectorId !== undefined && (
           <ColumnFilterToolbar
-            config={filterConfig}
+            controls={{ config: filterConfig, useLookups: subjectLookupsHook }}
             values={filter.values}
             query={filter.query}
             onQueryChange={filter.setQuery}
@@ -660,7 +666,7 @@ export default function SubjectsPage() {
       </PageContent>
       {panelOpen && (
         <MobileColumnFilterPanel
-          config={filterConfig}
+          controls={{ config: filterConfig, useLookups: subjectLookupsHook }}
           values={filter.values}
           list={list}
           onApply={filter.applyValues}
