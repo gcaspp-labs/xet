@@ -168,6 +168,14 @@ const messageStatusIcons: Record<MessageStatus, LucideIcon> = {
   failed: CircleAlert,
 }
 
+const messageStatusTones: Record<MessageStatus, string> = {
+  pending: 'text-primary-foreground/70',
+  sent: 'text-primary-foreground/70',
+  delivered: 'text-primary-foreground/70',
+  read: 'text-success-soft',
+  failed: 'text-danger',
+}
+
 const backToList = { to: '/atendimentos', label: 'Voltar à lista' }
 
 const NEAR_END_PX = 48
@@ -580,11 +588,7 @@ function StatusMark({
             className={cn(
               'inline-grid size-[15px] shrink-0 place-items-center leading-none focus-visible:outline-2 focus-visible:outline-offset-2',
               status === 'failed' ? 'outline-focus' : 'outline-primary-foreground',
-              status === 'read'
-                ? 'text-success-soft'
-                : status === 'failed'
-                  ? 'text-danger'
-                  : 'text-primary-foreground/70',
+              messageStatusTones[status],
             )}
           />
         }
@@ -678,10 +682,9 @@ function MessageBubble({
   const failed = modernOutbound && state === 'failed'
   const showRetry = failed && !message.deletion && message.origin === 'agent' && canRetry
   const failureReason = message.failureReason
-  const statusLabel =
-    failed && !showRetry && failureReason ? `Falhou. ${failureReason}` : (status?.label ?? '')
-  const statusTooltip =
-    failed && !showRetry && failureReason ? failureReason : (status?.label ?? '')
+  const failedReason = failed && !showRetry ? failureReason : null
+  const statusLabel = failedReason ? `Falhou. ${failedReason}` : (status?.label ?? '')
+  const statusTooltip = failedReason ?? status?.label ?? ''
   const failureTooltip = useTouchTooltip()
   const hidden = hideDeleted && isHiddenByXet(message)
   const author =
@@ -837,7 +840,7 @@ function MessageBubble({
               >
                 {formatMessageTime(message.sentAt)}
               </span>
-              {status && modernOutbound && state && message.status ? (
+              {modernOutbound && message.status ? (
                 <StatusMark
                   status={message.status}
                   label={statusLabel}

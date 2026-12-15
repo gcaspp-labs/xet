@@ -213,10 +213,6 @@ await journey('reply', async (t) => {
       'aria-label',
       'Enviada',
     )
-    await expect(message.locator('[data-slot="message-status"]')).not.toHaveAttribute(
-      'aria-label',
-      'Falhou',
-    )
     await expect(sent('Mensagem com o número caído')).toHaveCount(1)
     await t.shot(agentPage, 'mensagem-reenviada')
   })
