@@ -42,10 +42,10 @@ test('atendente busca um contato e inicia o chamado pelo número do setor', asyn
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
-  await expect(sheet.getByRole('button', { name: new RegExp(name) })).toContainText(
-    `Prefeitura ${id} — ${defaultMunicipality}`,
-  )
-  await sheet.getByRole('button', { name: new RegExp(name) }).click()
+  const row = sheet.getByRole('row', { name: new RegExp(name) })
+  await expect(row).toContainText(`Prefeitura ${id}`)
+  await expect(row).toContainText(defaultMunicipality)
+  await sheet.getByRole('row', { name: new RegExp(name) }).click()
   await sheet.getByRole('textbox', { name: 'Mensagem' }).fill('Bom dia, sua guia está pronta.')
   await sheet.getByRole('button', { name: 'Enviar' }).click()
 
@@ -77,7 +77,7 @@ test('atendente busca um contato e inicia o chamado pelo número do setor', asyn
   await other.getByRole('button', { name: 'Novo chamado' }).click()
   const otherSheet = other.getByRole('dialog', { name: 'Novo chamado' })
   await otherSheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
-  await otherSheet.getByRole('button', { name: new RegExp(name) }).click()
+  await otherSheet.getByRole('row', { name: new RegExp(name) }).click()
   await expect(other).toHaveURL(ticketUrl)
   await expect(other.getByText('O contato já tem um chamado aberto no setor.')).toBeVisible()
   await expect(other.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
@@ -113,7 +113,7 @@ test('contato com chamado na fila leva ao chamado existente', async ({
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(phone)
-  await sheet.getByRole('button', { name: new RegExp(name) }).click()
+  await sheet.getByRole('row', { name: new RegExp(name) }).click()
 
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
@@ -192,7 +192,7 @@ test('atendente cadastra o contato em "Novo chamado" e envia a primeira mensagem
   ).toContainText('Enviada')
 })
 
-test('a busca de Novo chamado abre em "Meu setor", com opção de ver todos', async ({
+test('a busca de Novo chamado abre no setor de quem usa, com a etiqueta, e remover o filtro mostra todos', async ({
   page,
   baseURL,
 }) => {
@@ -210,16 +210,30 @@ test('a busca de Novo chamado abre em "Meu setor", com opção de ver todos', as
   await signIn(page, own.agent, userPassword)
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
-  await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(id)
-  await expect(sheet.getByRole('button', { name: new RegExp(`Iara ${id}`) })).toBeVisible()
-  await expect(sheet.getByRole('button', { name: new RegExp(`Jonas ${id}`) })).toHaveCount(0)
+  const search = sheet.getByRole('searchbox', { name: 'Buscar contato' })
+  await search.fill(id)
+  await expect(sheet.getByRole('row', { name: new RegExp(`Iara ${id}`) })).toBeVisible()
+  await expect(sheet.getByRole('row', { name: new RegExp(`Jonas ${id}`) })).toHaveCount(0)
+  const setorTag = sheet.locator('[data-filter-tag="setor"]')
+  await expect(setorTag).toContainText(`Setor: ${own.sector.name}`)
 
-  await sheet.getByRole('combobox', { name: 'Filtrar por setor' }).click()
-  await page.getByRole('option', { name: 'Todos os setores' }).click()
-  await expect(sheet.getByRole('button', { name: new RegExp(`Jonas ${id}`) })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await expect(sheet.locator('[data-filter-tag="setor"]')).toHaveCount(0)
+  await expect(sheet.getByRole('row', { name: new RegExp(`Jonas ${id}`) })).toBeVisible()
+
+  await sheet.getByRole('button', { name: 'Cancelar' }).click()
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const reopened = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(reopened.getByRole('searchbox', { name: 'Buscar contato' })).toHaveValue('')
+  await expect(reopened.locator('[data-filter-tag="setor"]')).toContainText(
+    `Setor: ${own.sector.name}`,
+  )
 })
 
-test('a busca de Novo chamado filtra por município e órgão', async ({ page, baseURL }) => {
+test('a busca de Novo chamado filtra por município e órgão no cabeçalho, somando com a busca', async ({
+  page,
+  baseURL,
+}) => {
   const { sector, agent } = await seedSector(baseURL!)
   const { id } = unique()
   await seedDirectory(
@@ -238,35 +252,49 @@ test('a busca de Novo chamado filtra por município e órgão', async ({ page, b
   await signIn(page, agent, userPassword)
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
-  const contacts = sheet.getByRole('list', { name: 'Contatos' }).getByRole('button')
-  const results = contacts.filter({ hasText: id })
-  await expect(results).toHaveCount(3)
+  const rows = sheet.getByRole('row').filter({ hasText: id })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  const menu = (name: string) => sheet.getByRole('table').getByRole('button', { name, exact: true })
+  await expect(rows).toHaveCount(3)
 
-  await sheet.getByRole('combobox', { name: 'Filtrar por município' }).fill('iacanga')
-  await page.getByRole('option', { name: 'Iacanga', exact: true }).click()
-  await expect(results).toHaveCount(2)
-  await expect(results.filter({ hasText: `Nina ${id}` })).toHaveCount(0)
+  await menu('Órgão').click()
+  const municipalitySearch = page.getByRole('searchbox', { name: 'Buscar valor de Município' })
+  await municipalitySearch.fill('iacanga')
+  await page.getByRole('checkbox', { name: 'Iacanga', exact: true }).click()
+  await apply()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: `Nina ${id}` })).toHaveCount(0)
+  await expect(sheet.locator('[data-filter-tag="municipio"]')).toContainText('Município: Iacanga')
+  await expect(menu('Órgão')).toHaveAttribute('data-filtered', 'true')
 
-  await sheet.getByRole('combobox', { name: 'Filtrar por órgão' }).fill(id)
-  await expect(page.getByRole('option')).toHaveCount(2)
-  await page.getByRole('option', { name: new RegExp(`Prefeitura ${id}\\s*Iacanga`) }).click()
-  await expect(results).toHaveCount(1)
-  await expect(results.first()).toContainText(`Léo ${id}`)
+  await menu('Órgão').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(id)
+  await page.getByRole('checkbox', { name: `Prefeitura ${id} — Iacanga`, exact: true }).click()
+  await apply()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(`Léo ${id}`)
+  await expect(sheet.locator('[data-filter-tag="orgao"]')).toContainText(
+    `Órgão: Prefeitura ${id} — Iacanga`,
+  )
 
   const search = sheet.getByRole('searchbox', { name: 'Buscar contato' })
   await search.fill(`Kátia ${id}`)
-  await expect(results).toHaveCount(0)
+  await expect(rows).toHaveCount(0)
   await search.fill(`Léo ${id}`)
-  await expect(results).toHaveCount(1)
-
+  await expect(rows).toHaveCount(1)
   await search.fill('iacanga')
-  await sheet.getByRole('button', { name: 'Limpar órgão' }).click()
-  await sheet.getByRole('button', { name: 'Limpar município' }).click()
-  await expect(results).toHaveCount(2)
-  await expect(results.filter({ hasText: `Nina ${id}` })).toHaveCount(0)
+  await expect(rows).toHaveCount(1)
+
+  await sheet.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: `Nina ${id}` })).toHaveCount(0)
+  await expect(sheet.locator('[data-filter-tag="municipio"]')).toContainText('Município: Iacanga')
+  await sheet.getByRole('button', { name: 'Remover filtro Município' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: `Nina ${id}` })).toHaveCount(0)
 })
 
-test('a lista de Novo chamado carrega o resto dos contatos ao rolar até o fim', async ({
+test('a lista de Novo chamado pagina de 10 em 10, e mudar busca, filtro ou tamanho volta à página 1', async ({
   page,
   baseURL,
 }) => {
@@ -290,41 +318,52 @@ test('a lista de Novo chamado carrega o resto dos contatos ao rolar até o fim',
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   const search = sheet.getByRole('searchbox', { name: 'Buscar contato' })
-  const contacts = sheet.getByRole('list', { name: 'Contatos' }).getByRole('button')
-  const results = contacts.filter({ hasText: id })
-  const body = sheet.locator('[data-slot="dialog-body"]')
-  const scrollToEnd = () =>
-    body.evaluate((element) => element.scrollTo({ top: element.scrollHeight }))
+  const rows = sheet.getByRole('row').filter({ hasText: id })
+  const pagination = sheet.getByRole('navigation', { name: 'Paginação' })
+  const sizeSelect = () => sheet.getByRole('combobox', { name: 'Por página' })
+  const chooseSize = async (size: number) => {
+    await sizeSelect().click()
+    await page.getByRole('option', { name: String(size), exact: true }).click()
+  }
 
   await search.fill(id)
-  await expect(results).toHaveCount(20)
-  await expect(results.last()).toContainText(names[19])
-  await expect(sheet.getByText(/Mostrando \d+ de/)).toHaveCount(0)
-  await expect(sheet.getByText(/refinar/i)).toHaveCount(0)
+  await expect(rows).toHaveCount(10)
+  await expect(rows.last()).toContainText(names[9])
+  await expect(sheet.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
+  await expect(sizeSelect()).toContainText('10')
 
-  await scrollToEnd()
-  await expect(results).toHaveCount(23)
-  await expect(results.last()).toContainText(names[22])
-  await expect(sheet.getByText(/Mostrando \d+ de/)).toHaveCount(0)
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  await expect(rows.first()).toContainText(names[10])
+
+  await chooseSize(20)
+  await expect(rows).toHaveCount(20)
+  await expect(sheet.getByText('Página 1 de 2 · 23 contatos')).toBeVisible()
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.last()).toContainText(names[22])
 
   await search.fill(`${id} 0`)
-  await expect(results).toHaveCount(9)
-  await search.fill(id)
-  await expect(results).toHaveCount(20)
-  expect(await body.evaluate((element) => element.scrollTop)).toBe(0)
+  await expect(rows).toHaveCount(9)
+  await expect(sheet.getByText('Página 1 de 1 · 9 contatos')).toBeVisible()
 
-  await scrollToEnd()
-  await expect(results).toHaveCount(23)
-  await sheet.getByRole('combobox', { name: 'Filtrar por município' }).fill('iacanga')
-  await page.getByRole('option', { name: 'Iacanga', exact: true }).click()
-  await expect(results).toHaveCount(1)
-  await expect(results.first()).toContainText(names[22])
-  await sheet.getByRole('button', { name: 'Limpar município' }).click()
-  await expect(results).toHaveCount(20)
-  expect(await body.evaluate((element) => element.scrollTop)).toBe(0)
+  await chooseSize(10)
+  await search.fill(id)
+  await expect(sheet.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+  await sheet
+    .getByRole('table')
+    .getByRole('button', { name: 'Setores e módulos', exact: true })
+    .click()
+  await page.getByRole('checkbox', { name: sector.name, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(sheet.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
+  await expect(sheet.locator('[data-filter-tag="setor"]')).toHaveCount(0)
 })
 
-test('Novo chamado alcança e escolhe um contato depois do 20º só pelo teclado', async ({
+test('Novo chamado escolhe o contato e abre o menu da coluna pelo teclado, com Enter, Espaço e Esc', async ({
   page,
   baseURL,
 }) => {
@@ -348,39 +387,273 @@ test('Novo chamado alcança e escolhe um contato depois do 20º só pelo teclado
   await page.getByRole('button', { name: 'Novo chamado' }).click()
   const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
   const search = sheet.getByRole('searchbox', { name: 'Buscar contato' })
-  const contacts = sheet.getByRole('list', { name: 'Contatos' }).getByRole('button')
-  const results = contacts.filter({ hasText: id })
   await search.fill(id)
-  await expect(results).toHaveCount(20)
+  await expect(sheet.getByRole('row').filter({ hasText: id })).toHaveCount(10)
+  await sheet.getByRole('combobox', { name: 'Por página' }).click()
+  await page.getByRole('option', { name: '100', exact: true }).click()
+  const rows = sheet.getByRole('row').filter({ hasText: id })
+  await expect(rows).toHaveCount(23)
+  const last = rows.filter({ hasText: names[22] })
 
   await search.focus()
-  for (
-    let i = 0;
-    i < 20 && !(await results.first().evaluate((el) => el === document.activeElement));
-    i++
-  ) {
+  for (let i = 0; i < 60 && !(await last.evaluate((el) => el === document.activeElement)); i++) {
     await page.keyboard.press('Tab')
   }
-  await expect(results.first()).toBeFocused()
-  await page.keyboard.press('ArrowDown')
-  await expect(results.nth(1)).toBeFocused()
-  await page.keyboard.press('ArrowUp')
-  await expect(results.first()).toBeFocused()
+  await expect(last).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(sheet.getByRole('button', { name: 'Trocar' })).toBeVisible()
+  await expect(sheet).toContainText(names[22])
 
-  for (let i = 0; i < 19; i++) {
-    await page.keyboard.press('ArrowDown')
-  }
-  await expect(results.nth(19)).toBeFocused()
-  await expect(results).toHaveCount(23)
-  await page.keyboard.press('ArrowDown')
-  await expect(results.nth(20)).toBeFocused()
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('ArrowDown')
-  await expect(results.nth(22)).toBeFocused()
+  await sheet.getByRole('button', { name: 'Trocar' }).click()
+  const menu = sheet
+    .getByRole('table')
+    .getByRole('button', { name: 'Setores e módulos', exact: true })
+  await menu.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('checkbox', { name: sector.name, exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('checkbox', { name: sector.name, exact: true })).toHaveCount(0)
+  await expect(menu).toBeFocused()
 
   await page.keyboard.press('Enter')
-  await expect(sheet.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
-  await expect(sheet.getByText(names[22])).toBeVisible()
+  const sectorCheckbox = page.getByRole('checkbox', { name: sector.name, exact: true })
+  await sectorCheckbox.focus()
+  await page.keyboard.press('Enter')
+  await expect(sectorCheckbox).toHaveAttribute('aria-checked', 'false')
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(sheet.locator('[data-filter-tag="setor"]')).toHaveCount(0)
+})
+
+test('o filtro no cabeçalho de Setores e módulos vale OU dentro da lista e E entre listas, sem reordenar', async ({
+  page,
+  baseURL,
+}) => {
+  const first = await seedSector(baseURL!)
+  const second = await seedSector(baseURL!)
+  const third = await seedSector(baseURL!)
+  const { id } = unique()
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Órgão A ${id}` }, { name: `Órgão B ${id}` }],
+    [
+      { name: `Ana ${id}`, phone: `5511${id}`, organization: 0, sector: first.sector.id },
+      { name: `Bia ${id}`, phone: `5521${id}`, organization: 0, sector: second.sector.id },
+      { name: `Caio ${id}`, phone: `5531${id}`, organization: 1, sector: first.sector.id },
+      { name: `Dani ${id}`, phone: `5541${id}`, organization: 1, sector: third.sector.id },
+    ],
+  )
+  await signIn(page, admin.email, admin.password)
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await sheet.getByRole('combobox', { name: 'Setor' }).click()
+  await page.getByRole('option', { name: first.sector.name, exact: true }).click()
+  await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(id)
+  const rows = sheet.getByRole('row').filter({ hasText: id })
+  await expect(rows).toHaveCount(4)
+  await expect(sheet.locator('[data-filter-tag="setor"]')).toHaveCount(0)
+
+  await sheet.getByRole('table').getByRole('button', { name: 'Contato', exact: true }).click()
+  await page.getByRole('radio', { name: 'Decrescente', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(rows).toHaveText([
+    new RegExp(`Dani ${id}`),
+    new RegExp(`Caio ${id}`),
+    new RegExp(`Bia ${id}`),
+    new RegExp(`Ana ${id}`),
+  ])
+
+  const menu = (name: string) => sheet.getByRole('table').getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await menu('Setores e módulos').click()
+  await page.getByRole('checkbox', { name: first.sector.name, exact: true }).click()
+  await page.getByRole('checkbox', { name: second.sector.name, exact: true }).click()
+  await apply()
+  await expect(rows).toHaveText([
+    new RegExp(`Caio ${id}`),
+    new RegExp(`Bia ${id}`),
+    new RegExp(`Ana ${id}`),
+  ])
+  await expect(sheet.locator('[data-filter-tag="setor"]')).toContainText(first.sector.name)
+  await expect(sheet.locator('[data-filter-tag="setor"]')).toContainText(second.sector.name)
+
+  await menu('Órgão').click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(id)
+  await page
+    .getByRole('checkbox', { name: `Órgão A ${id} — ${defaultMunicipality}`, exact: true })
+    .click()
+  await apply()
+  await expect(rows).toHaveText([new RegExp(`Bia ${id}`), new RegExp(`Ana ${id}`)])
+  await expect(sheet.locator('[data-filter-tag="orgao"]')).toContainText(`Órgão: Órgão A ${id}`)
+
+  await sheet.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await expect(sheet.locator('[data-filter-tag="setor"]')).toHaveCount(0)
+  await expect(sheet.locator('[data-filter-tag="orgao"]')).toContainText(`Órgão: Órgão A ${id}`)
+  await expect(rows).toHaveText([new RegExp(`Bia ${id}`), new RegExp(`Ana ${id}`)])
+
+  await sheet.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(rows).toHaveCount(4)
+  await expect(rows).toHaveText([
+    new RegExp(`Dani ${id}`),
+    new RegExp(`Caio ${id}`),
+    new RegExp(`Bia ${id}`),
+    new RegExp(`Ana ${id}`),
+  ])
+})
+
+test('a tabela de Novo chamado mostra foto, colunas sem Ações, resumo com foto e a janela de 880px com rolagem', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 15 },
+    (_, i) => `Pessoa ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    names.map((name, i) => ({
+      name,
+      phone: `5511${id.slice(0, 7)}${String(i).padStart(2, '0')}`,
+      organization: 0,
+      sector: sector.id,
+    })),
+  )
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  )
+  await page.route('**/api/contacts?**', async (route) => {
+    try {
+      const response = await route.fetch()
+      const body = (await response.json()) as {
+        items: { name: string; photoVersion: string | null }[]
+      }
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: body.items.map((item) => ({ ...item, photoVersion: 'e2e-853' })),
+        },
+      })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  await page.route('**/api/contacts/*/photo/thumbnail*', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: png }),
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(id)
+  const box = await sheet.boundingBox()
+  expect(box!.width).toBeCloseTo(880, 0)
+  await expect(sheet.getByRole('columnheader', { name: 'Contato' })).toBeVisible()
+  await expect(sheet.getByRole('columnheader', { name: 'Órgão' })).toBeVisible()
+  await expect(sheet.getByRole('columnheader', { name: 'Setores e módulos' })).toBeVisible()
+  await expect(sheet.getByRole('columnheader', { name: 'Ações' })).toHaveCount(0)
+  await expect(sheet.getByRole('table')).toBeVisible()
+  const avatar = sheet.getByTestId('contact-avatar').first()
+  await expect(avatar).toHaveAttribute('data-kind', 'photo')
+  const container = sheet.locator('[data-slot="table-container"]')
+  const scroll = await container.evaluate((el) => ({
+    scrollable: el.scrollHeight > el.clientHeight,
+    maxHeight: getComputedStyle(el).maxHeight,
+    sticky: getComputedStyle(el.querySelector('thead')!).position,
+  }))
+  expect(scroll.scrollable).toBe(true)
+  expect(scroll.sticky).toBe('sticky')
+  await expect(sheet.getByRole('navigation', { name: 'Paginação' })).toBeVisible()
+
+  await sheet.getByRole('row').filter({ hasText: names[0] }).click()
+  await expect(sheet.getByRole('button', { name: 'Trocar' })).toBeVisible()
+  const summaryAvatar = sheet.getByTestId('contact-avatar')
+  await expect(summaryAvatar).toHaveAttribute('data-kind', 'photo')
+  await expect(sheet.getByTestId('contact-avatar').locator('img')).toHaveAttribute('alt', names[0])
+})
+
+test('no celular o seletor de contato vira cartões com foto e o painel Filtros em acordeão', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [
+      { name: `Marta ${id}`, phone: `5511${id}`, organization: 0, sector: sector.id },
+      { name: `Nara ${id}`, phone: `5521${id}`, organization: 0, sector: sector.id },
+    ],
+  )
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, agent, userPassword)
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(sheet.getByRole('table')).toHaveCount(0)
+  const cards = sheet.getByRole('list', { name: 'Contatos' })
+  await expect(cards.getByRole('button')).toHaveCount(2)
+  await expect(cards.getByTestId('contact-avatar').first()).toBeVisible()
+
+  const filterButton = sheet.getByRole('button', { name: /^Filtros/ })
+  await expect(filterButton).toHaveAccessibleName('Filtros, 1 ativo')
+  await filterButton.click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(panel.getByRole('combobox', { name: 'Ordenar por' })).toBeVisible()
+  for (const name of ['Setor', 'Módulo', 'Município', 'Órgão']) {
+    await expect(panel.getByRole('button', { name: new RegExp(`^${name}`) })).toBeVisible()
+  }
+  await panel.getByRole('button', { name: /^Setor/ }).click()
+  await expect(panel.getByRole('checkbox', { name: sector.name, exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(panel).toHaveCount(0)
+
+  await cards.getByRole('button', { name: new RegExp(`Marta ${id}`) }).click()
+  await expect(sheet.getByRole('button', { name: 'Trocar' })).toBeVisible()
+  await expect(sheet.getByTestId('contact-avatar')).toBeVisible()
+})
+
+test('contato sem telefone fica desabilitado no seletor de Novo chamado', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const name = `Sem telefone ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
+  )
+  await page.route('**/api/contacts?**', async (route) => {
+    try {
+      const response = await route.fetch()
+      const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+        },
+      })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  await signIn(page, agent, userPassword)
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
+  const row = sheet.getByRole('row').filter({ hasText: name })
+  await expect(row).toHaveAttribute('aria-disabled', 'true')
+  await expect(row).toHaveAttribute('tabindex', '-1')
+  await row.click({ force: true })
+  await expect(sheet.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
 })
 
 test('atendente inicia o chamado pela linha da lista de Contatos, com o setor próprio', async ({
@@ -543,7 +816,7 @@ test('administrador troca o setor em Chamados mantendo o contato escolhido', asy
   await sectorSelect.click()
   await page.getByRole('option', { name: first.sector.name, exact: true }).click()
   await sheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
-  await sheet.getByRole('button', { name: new RegExp(name) }).click()
+  await sheet.getByRole('row', { name: new RegExp(name) }).click()
   await expect(sheet.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeEnabled()
 

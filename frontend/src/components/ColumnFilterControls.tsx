@@ -148,7 +148,7 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
 }: {
   config: ColumnFilterConfig<Column, Values, Lookups>
   values: Values
-  list?: PagedList
+  list?: Pick<PagedList, 'column' | 'direction'>
   onApply: (values: Values, sort: Record<string, string | null>) => void
   onClose: () => void
 }) {

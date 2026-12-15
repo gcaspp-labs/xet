@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useId, useEffect, useRef, useState } from 'react'
+import { useId } from 'react'
 import { type Module, useSectors } from '@/lib/admin'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
@@ -64,13 +64,6 @@ export type ContactInput = {
   organizationId: number
   sectorIds: number[]
   moduleIds: number[]
-}
-
-export type ContactFilter = {
-  sectorId?: number
-  moduleId?: number
-  municipalityId?: number
-  organizationId?: number
 }
 
 export type ContactFilterValues = {
@@ -341,19 +334,6 @@ export function useSaveOrganization() {
   })
 }
 
-export type ContactFilterState = {
-  ownSector: number | undefined
-  sector: string
-  module: string
-  municipality: MunicipalityRef | null
-  organization: Organization | null
-  filter: ContactFilter
-  setSector: (value: string) => void
-  setModule: (value: string) => void
-  setMunicipality: (value: MunicipalityRef | null) => void
-  setOrganization: (value: Organization | null) => void
-}
-
 export type ContactSort = 'name' | 'organization'
 export const contactColumns: Record<string, ContactSort> = { nome: 'name', orgao: 'organization' }
 export const defaultContactColumn = 'nome'
@@ -381,8 +361,12 @@ export function useContacts(
   query: string,
   filter: ContactFilterValues,
   request: PageRequest<ContactSort> = { page: 1, sort: 'name', direction: 'asc' },
+  options: { reachable?: boolean } = {},
 ) {
   const params = contactListSearch(query, filter)
+  if (options.reachable) {
+    params.set('reachable', 'true')
+  }
   for (const [name, value] of Object.entries(pageParams(request))) {
     params.set(name, value)
   }
@@ -390,38 +374,6 @@ export function useContacts(
     queryKey: [...contactsKey, 'list', params.toString()],
     queryFn: () => api<Page<Contact>>(`/contacts?${params.toString()}`),
     placeholderData: keepPreviousData,
-  })
-}
-
-export function useContactOptions(query: string, filter: ContactFilter = {}) {
-  const picker = useId()
-  return useInfiniteQuery({
-    queryKey: [
-      ...contactsKey,
-      'options',
-      picker,
-      query.trim(),
-      filter.sectorId,
-      filter.moduleId,
-      filter.municipalityId,
-      filter.organizationId,
-    ],
-    initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      api<Page<Contact>>(
-        searchPath(
-          '/contacts',
-          query,
-          filter,
-          pageParams({ page: pageParam, pageSize: 20, sort: 'name', direction: 'asc' }),
-        ),
-      ),
-    getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((total, page) => total + page.items.length, 0)
-      return loaded < last.total && last.items.length > 0 ? last.page + 1 : undefined
-    },
-    placeholderData: keepPreviousData,
-    gcTime: 0,
   })
 }
 
@@ -482,51 +434,6 @@ export function useOrganizationMatch(text: string | null) {
   return { organization: query.data ?? null, ready: namePart === '' || query.isFetched }
 }
 
-export function useContactPagination({
-  query,
-  filter = {},
-  hasNextPage,
-  isFetchingNextPage,
-  fetchNextPage,
-  itemCount,
-}: {
-  query: string
-  filter?: ContactFilter
-  hasNextPage: boolean
-  isFetchingNextPage: boolean
-  fetchNextPage: () => unknown
-  itemCount: number
-}) {
-  const end = useRef<HTMLDivElement>(null)
-  const resetKey = [
-    query,
-    filter.sectorId,
-    filter.moduleId,
-    filter.municipalityId,
-    filter.organizationId,
-  ].join('\u0000')
-
-  useEffect(() => {
-    end.current?.closest('[data-slot="dialog-body"]')?.scrollTo({ top: 0 })
-  }, [resetKey])
-
-  useEffect(() => {
-    const target = end.current
-    if (!target || !hasNextPage || isFetchingNextPage) {
-      return
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        void fetchNextPage()
-      }
-    })
-    observer.observe(target)
-    return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, itemCount])
-
-  return end
-}
-
 export function useContact(id: number, enabled: boolean) {
   return useQuery({
     queryKey: [...contactsKey, 'detail', id],
@@ -537,39 +444,63 @@ export function useContact(id: number, enabled: boolean) {
 
 export const allContacts = 'all'
 
-export function useContactFilter(): ContactFilterState {
-  const { data: user } = useCurrentUser()
-  const ownSector = user?.role === 'admin' ? undefined : (user?.sectorId ?? undefined)
-  const [chosenSector, setChosenSector] = useState<string | null>(null)
-  const [chosenModule, setChosenModule] = useState(allContacts)
-  const [municipality, setChosenMunicipality] = useState<MunicipalityRef | null>(null)
-  const [organization, setOrganization] = useState<Organization | null>(null)
-  const sector = chosenSector ?? (ownSector !== undefined ? String(ownSector) : allContacts)
-  const filter: ContactFilter = {
-    sectorId: sector === allContacts ? undefined : Number(sector),
-    moduleId: chosenModule === allContacts ? undefined : Number(chosenModule),
-    municipalityId: municipality?.id,
-    organizationId: organization?.id,
+export type ContactFilterName = 'setor' | 'modulo' | 'municipio' | 'orgao'
+export type ContactFilterColumn = ContactFilterName | 'nome'
+
+export const contactFilterColumns: ContactFilterName[] = ['setor', 'modulo', 'municipio', 'orgao']
+export const contactSortableColumns: ContactFilterColumn[] = ['nome', 'orgao']
+export const contactColumnLabels: Record<ContactFilterColumn, string> = {
+  nome: 'Contato',
+  setor: 'Setor',
+  modulo: 'Módulo',
+  municipio: 'Município',
+  orgao: 'Órgão',
+}
+
+export type ContactFilterLookups = ReturnType<typeof useContactFilterLookups>
+
+export function isContactFilterActive(column: ContactFilterColumn, values: ContactFilterValues) {
+  switch (column) {
+    case 'setor':
+      return values.sectorIds.length > 0
+    case 'modulo':
+      return values.moduleIds.length > 0
+    case 'municipio':
+      return values.municipalityIds.length > 0
+    case 'orgao':
+      return values.organizationIds.length > 0
+    case 'nome':
+      return false
   }
-  return {
-    ownSector,
-    sector,
-    module: chosenModule,
-    municipality,
-    organization,
-    filter,
-    setSector: (value: string) => {
-      setChosenSector(value)
-      setChosenModule(allContacts)
-    },
-    setModule: setChosenModule,
-    setMunicipality: (value: MunicipalityRef | null) => {
-      setChosenMunicipality(value)
-      if (value && organization?.municipality.id !== value.id) {
-        setOrganization(null)
-      }
-    },
-    setOrganization,
+}
+
+export function contactFilterTagText(
+  column: ContactFilterColumn,
+  values: ContactFilterValues,
+  lookups: ContactFilterLookups,
+) {
+  switch (column) {
+    case 'setor':
+      return values.sectorIds
+        .map((id) => lookups.sectors.find((sector) => sector.id === id)?.name ?? `#${id}`)
+        .join(', ')
+    case 'modulo':
+      return values.moduleIds
+        .map((id) => lookups.modules.find((module) => module.id === id)?.name ?? `#${id}`)
+        .join(', ')
+    case 'municipio':
+      return values.municipalityIds
+        .map(
+          (id) =>
+            lookups.municipalities.find((municipality) => municipality.id === id)?.name ?? `#${id}`,
+        )
+        .join(', ')
+    case 'orgao':
+      return values.organizationIds
+        .map((id) => lookups.organizationLabels[id] ?? `#${id}`)
+        .join(', ')
+    case 'nome':
+      return ''
   }
 }
 
