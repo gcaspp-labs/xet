@@ -1560,9 +1560,12 @@ test('etiquetas de Atendimentos mostram esqueleto enquanto o nome carrega', asyn
   await expect(row).toContainText('Órgão')
   await expect(row.locator('[data-slot="skeleton"]')).toHaveCount(1)
   await expect(row).not.toContainText(`#${organization.id}`)
+  const mobileLoadingBox = await row.boundingBox()
   mobileHold.release()
   await expect(row).toContainText(organizationName)
   await expect(row.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  const mobileLoadedBox = await row.boundingBox()
+  expect(Math.abs(mobileLoadedBox!.height - mobileLoadingBox!.height)).toBeLessThan(0.5)
 })
 
 test('remover pelo ✕ a etiqueta de Setor funciona durante o carregamento', async ({

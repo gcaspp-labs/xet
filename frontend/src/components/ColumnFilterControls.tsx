@@ -266,7 +266,9 @@ export function MobileColumnFilterPanel<Column extends string, Values, Lookups>(
                         {labels[column]}
                       </span>
                       {loading ? (
-                        <Skeleton aria-hidden className={filterTagSkeletonClass} />
+                        <span className="caption block">
+                          <Skeleton aria-hidden className={filterTagSkeletonClass} />
+                        </span>
                       ) : summary ? (
                         <span className="caption block truncate text-accent-strong">{summary}</span>
                       ) : null}
