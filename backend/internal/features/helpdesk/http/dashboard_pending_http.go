@@ -27,12 +27,12 @@ type dashboardPendingTicketResponse struct {
 }
 
 func (h *Handler) dashboardPending(w http.ResponseWriter, r *http.Request) {
-	sector, ok := dashboardFilterID(r, "sectorId")
+	sector, ok := dashboardFilterIDs(r, "sectorId")
 	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
 		return
 	}
-	filter, err := h.service.CheckDashboardFilter(r.Context(), auth.CurrentUser(r.Context()), helpdesk.DashboardFilter{SectorID: sector})
+	filter, err := h.service.CheckDashboardListFilter(r.Context(), auth.CurrentUser(r.Context()), helpdesk.DashboardListFilter{SectorIDs: sector})
 	switch {
 	case errors.Is(err, helpdesk.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "Você não tem acesso a este setor.")
@@ -44,7 +44,7 @@ func (h *Handler) dashboardPending(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(h.logger, w, r, err)
 		return
 	}
-	count, rows, err := h.service.DashboardPendingTickets(r.Context(), filter.SectorID)
+	count, rows, err := h.service.DashboardPendingTickets(r.Context(), filter.SectorIDs)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return

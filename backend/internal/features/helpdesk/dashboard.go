@@ -43,6 +43,12 @@ type DashboardFilter struct {
 	Channel        *db.TicketChannel
 }
 
+type DashboardListFilter struct {
+	SectorIDs       []int64
+	AssigneeIDs     []int64
+	OrganizationIDs []int64
+}
+
 func DashboardDays(period DashboardPeriod) (from, to time.Time, ok bool) {
 	days, ok := period.Days()
 	if !ok {
@@ -296,11 +302,60 @@ func (s *Service) DashboardAssignees(ctx context.Context, sectorID int64) ([]db.
 	return rows, nil
 }
 
-func (s *Service) DashboardTickets(ctx context.Context, filter DashboardFilter) ([]db.ListDashboardTicketsRow, error) {
+func (s *Service) CheckDashboardListFilter(ctx context.Context, actor auth.User, filter DashboardListFilter) (DashboardListFilter, error) {
+	if !actor.HasRole(db.UserRoleAdmin) {
+		for _, sectorID := range filter.SectorIDs {
+			if !actor.CanAccessSector(sectorID) {
+				return filter, ErrForbidden
+			}
+		}
+		if actor.SectorID == nil {
+			return filter, ErrForbidden
+		}
+		filter.SectorIDs = []int64{*actor.SectorID}
+	}
+	for _, sectorID := range filter.SectorIDs {
+		if _, err := s.q.GetSector(ctx, sectorID); errors.Is(err, pgx.ErrNoRows) {
+			return filter, ErrInvalidDashboardFilter
+		} else if err != nil {
+			return filter, fmt.Errorf("get sector: %w", err)
+		}
+	}
+	if len(filter.AssigneeIDs) > 0 {
+		if len(filter.SectorIDs) == 0 {
+			return filter, ErrInvalidDashboardFilter
+		}
+		allowed := make(map[int64]bool)
+		for _, sectorID := range filter.SectorIDs {
+			assignees, err := s.q.ListDashboardAssignees(ctx, sectorID)
+			if err != nil {
+				return filter, fmt.Errorf("list dashboard assignees: %w", err)
+			}
+			for _, a := range assignees {
+				allowed[a.ID] = true
+			}
+		}
+		for _, assigneeID := range filter.AssigneeIDs {
+			if !allowed[assigneeID] {
+				return filter, ErrInvalidDashboardFilter
+			}
+		}
+	}
+	for _, organizationID := range filter.OrganizationIDs {
+		if _, err := s.q.GetOrganization(ctx, organizationID); errors.Is(err, pgx.ErrNoRows) {
+			return filter, ErrInvalidDashboardFilter
+		} else if err != nil {
+			return filter, fmt.Errorf("get organization: %w", err)
+		}
+	}
+	return filter, nil
+}
+
+func (s *Service) DashboardTickets(ctx context.Context, filter DashboardListFilter) ([]db.ListDashboardTicketsRow, error) {
 	rows, err := s.q.ListDashboardTickets(ctx, db.ListDashboardTicketsParams{
-		SectorID:       filter.SectorID,
-		AssigneeID:     filter.AssigneeID,
-		OrganizationID: filter.OrganizationID,
+		SectorIds:       filter.SectorIDs,
+		AssigneeIds:     filter.AssigneeIDs,
+		OrganizationIds: filter.OrganizationIDs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list dashboard tickets: %w", err)
@@ -308,12 +363,12 @@ func (s *Service) DashboardTickets(ctx context.Context, filter DashboardFilter) 
 	return rows, nil
 }
 
-func (s *Service) DashboardPendingTickets(ctx context.Context, sectorID *int64) (int64, []db.ListDashboardPendingTicketsRow, error) {
-	count, err := s.q.CountDashboardPendingTickets(ctx, sectorID)
+func (s *Service) DashboardPendingTickets(ctx context.Context, sectorIDs []int64) (int64, []db.ListDashboardPendingTicketsRow, error) {
+	count, err := s.q.CountDashboardPendingTickets(ctx, sectorIDs)
 	if err != nil {
 		return 0, nil, fmt.Errorf("count dashboard pending tickets: %w", err)
 	}
-	rows, err := s.q.ListDashboardPendingTickets(ctx, sectorID)
+	rows, err := s.q.ListDashboardPendingTickets(ctx, sectorIDs)
 	if err != nil {
 		return 0, nil, fmt.Errorf("list dashboard pending tickets: %w", err)
 	}
