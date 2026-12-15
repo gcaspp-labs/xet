@@ -24,7 +24,7 @@ export default function AgentDashboardPage() {
           error={error}
           pending={pending}
           user={user}
-          showSector={false}
+          view={{ showSector: false, fill: false }}
           listLabel="Listas do setor"
         />
         <p className="caption text-ink-faint">

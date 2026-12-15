@@ -56,7 +56,15 @@ export function EmptyList({ icon: Icon, text }: { icon: LucideIcon; text: string
   )
 }
 
-export function FillerRows({ rows, action }: { rows: number; action?: boolean }) {
+export function FillerRows({
+  rows,
+  action,
+  progress = false,
+}: {
+  rows: number
+  action?: boolean
+  progress?: boolean
+}) {
   return Array.from({ length: rows }, (_, index) => (
     <TableRow
       key={`filler-${index}`}
@@ -71,7 +79,15 @@ export function FillerRows({ rows, action }: { rows: number; action?: boolean })
       </TableCell>
       <TableCell className="whitespace-nowrap text-right">
         <p className="mono-num">&nbsp;</p>
-        <p className="caption text-ink-faint">&nbsp;</p>
+        <p className="caption text-ink-faint">
+          {progress ? (
+            <>
+              há <span className="mono-num">&nbsp;</span>
+            </>
+          ) : (
+            <>&nbsp;</>
+          )}
+        </p>
       </TableCell>
       {action && <TableCell className="w-0" />}
     </TableRow>

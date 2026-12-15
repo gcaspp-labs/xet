@@ -47,6 +47,9 @@ import { cn } from '@/lib/utils'
 
 export type LiveTab = 'fila' | 'atendimento' | 'pendentes'
 
+// Opções comuns às três listas: quem vê o setor e se a lista ocupa a altura da página.
+type LiveListView = { showSector: boolean; fill: boolean }
+
 export function useLiveTab() {
   const { params, update } = useQueryState()
   const raw = params.get('aba')
@@ -55,15 +58,8 @@ export function useLiveTab() {
   return { tab, setTab }
 }
 
-function Fila({
-  tickets,
-  showSector,
-  fill,
-}: {
-  tickets: LiveTicket[]
-  showSector: boolean
-  fill: boolean
-}) {
+function Fila({ tickets, view }: { tickets: LiveTicket[]; view: LiveListView }) {
+  const { showSector, fill } = view
   const { assign, assume, cancel, dialog } = useQueueActions()
   const { sorted, current, shown, setPage } = useLivePage(tickets, livePageParams.queue)
   return (
@@ -151,32 +147,13 @@ function Fila({
   )
 }
 
-function ProgressFillerRows({ rows }: { rows: number }) {
-  return Array.from({ length: rows }, (_, index) => (
-    <TableRow
-      key={`filler-${index}`}
-      aria-hidden
-      className="border-b border-transparent hover:bg-transparent"
-    >
-      <TableCell className="w-full max-w-0 whitespace-normal">
-        <span className="body-strong">&nbsp;</span>
-        <p className="caption truncate text-ink-faint">
-          <span className="mono-num">&nbsp;</span>
-        </p>
-      </TableCell>
-      <TableCell className="whitespace-nowrap text-right">
-        <p className="flex h-[calc(19.5px*var(--text-scale))] items-center justify-end">&nbsp;</p>
-        <p className="caption text-ink-faint">
-          há <span className="mono-num">&nbsp;</span>
-        </p>
-      </TableCell>
-    </TableRow>
-  ))
-}
+// Altura de uma linha do corpo da tabela (body-sm: 13px × 1.5 com o --text-scale),
+// a mesma do filler e da linha de cima, para as linhas das três listas baterem.
+const tableRowLine = 'flex h-[1lh] items-center justify-end'
 
 function assigneeLabel(ticket: LiveTicket, user: User) {
   return (
-    <p className="flex h-[calc(19.5px*var(--text-scale))] items-center justify-end">
+    <p className={tableRowLine}>
       {ticket.assignee?.id === user.id ? (
         <Badge tone="success">Você</Badge>
       ) : (
@@ -189,14 +166,13 @@ function assigneeLabel(ticket: LiveTicket, user: User) {
 function EmAtendimento({
   tickets,
   user,
-  showSector,
-  fill,
+  view,
 }: {
   tickets: LiveTicket[]
   user: User
-  showSector: boolean
-  fill: boolean
+  view: LiveListView
 }) {
+  const { showSector, fill } = view
   const { sorted, current, shown, setPage } = useLivePage(tickets, livePageParams.progress)
   return (
     <Card className={cn(fill && 'min-h-0 flex-1')}>
@@ -229,7 +205,7 @@ function EmAtendimento({
                     </TableCell>
                   </TableRow>
                 ))}
-                <ProgressFillerRows rows={livePageSize - shown.length} />
+                <FillerRows rows={livePageSize - shown.length} progress />
               </TableBody>
             </Table>
           </div>
@@ -276,13 +252,12 @@ function EmAtendimento({
 
 function Pendentes({
   board,
-  showSector,
-  fill,
+  view,
 }: {
   board: ReturnType<typeof useDashboardPending>
-  showSector: boolean
-  fill: boolean
+  view: LiveListView
 }) {
+  const { showSector, fill } = view
   const { data, error } = board
   const tickets = data?.tickets ?? []
   return (
@@ -367,9 +342,8 @@ export function LiveTabs({
   error,
   pending,
   user,
-  showSector,
+  view,
   listLabel,
-  fill = false,
 }: {
   tab: LiveTab
   onTabChange: (value: string) => void
@@ -377,10 +351,10 @@ export function LiveTabs({
   error: ReturnType<typeof useDashboardTickets>['error']
   pending: ReturnType<typeof useDashboardPending>
   user: User
-  showSector: boolean
+  view: LiveListView
   listLabel: string
-  fill?: boolean
 }) {
+  const { fill } = view
   return (
     <Tabs value={tab} onValueChange={onTabChange} className={cn(fill && 'min-h-0 flex-1')}>
       <TabsList aria-label={listLabel} className="shrink-0">
@@ -401,20 +375,13 @@ export function LiveTabs({
         </Alert>
       )}
       <TabsContent value="fila" className={cn(fill && 'flex min-h-0 flex-col')}>
-        {data && <Fila tickets={data.queued} showSector={showSector} fill={fill} />}
+        {data && <Fila tickets={data.queued} view={view} />}
       </TabsContent>
       <TabsContent value="atendimento" className={cn(fill && 'flex min-h-0 flex-col')}>
-        {data && (
-          <EmAtendimento
-            tickets={data.inProgress}
-            user={user}
-            showSector={showSector}
-            fill={fill}
-          />
-        )}
+        {data && <EmAtendimento tickets={data.inProgress} user={user} view={view} />}
       </TabsContent>
       <TabsContent value="pendentes" className={cn(fill && 'flex min-h-0 flex-col')}>
-        <Pendentes board={pending} showSector={showSector} fill={fill} />
+        <Pendentes board={pending} view={view} />
       </TabsContent>
     </Tabs>
   )
@@ -439,7 +406,9 @@ function writeCollapsed(collapsed: boolean) {
     } else {
       localStorage.removeItem(collapsedKey)
     }
-  } catch {}
+  } catch {
+    // Sem localStorage (bloqueado ou privado): o recolhimento vale só nesta aba.
+  }
 }
 
 function useLiveCollapsed() {
@@ -496,9 +465,8 @@ export function LiveBlock() {
           error={error}
           pending={pending}
           user={user}
-          showSector={showSector}
+          view={{ showSector, fill: true }}
           listLabel="Listas ao vivo"
-          fill
         />
       )}
     </section>
