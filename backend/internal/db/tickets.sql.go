@@ -389,7 +389,9 @@ select count(*) from tickets t
 cross join lateral (select lower(unaccent($1::text)) as term) q
 where t.contact_id = $2
   and ($3::bigint is null or t.sector_id = $3)
-  and ticket_in_resolved_history(t.id, t.status, t.closure_type, $4::boolean, $5::bigint)
+  and (not $4::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($5::bigint is null or t.id <> $5::bigint)))
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -439,7 +441,9 @@ const countOrganizationTickets = `-- name: CountOrganizationTickets :one
 select count(*) from tickets t
 where t.organization_id = $1
   and ($2::bigint is null or t.sector_id = $2)
-  and ticket_in_resolved_history(t.id, t.status, t.closure_type, $3::boolean, $4::bigint)
+  and (not $3::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($4::bigint is null or t.id <> $4::bigint)))
 `
 
 type CountOrganizationTicketsParams struct {
@@ -1290,7 +1294,9 @@ left join lateral (
 ) transcribed on true
 where t.contact_id = $2
   and ($3::bigint is null or t.sector_id = $3)
-  and ticket_in_resolved_history(t.id, t.status, t.closure_type, $4::boolean, $5::bigint)
+  and (not $4::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($5::bigint is null or t.id <> $5::bigint)))
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -1692,7 +1698,9 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where t.organization_id = $1
   and ($2::bigint is null or t.sector_id = $2)
-  and ticket_in_resolved_history(t.id, t.status, t.closure_type, $3::boolean, $4::bigint)
+  and (not $3::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($4::bigint is null or t.id <> $4::bigint)))
 order by
     case when $5::text = 'protocol' and $6::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
     case when $5::text = 'protocol' and $6::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
