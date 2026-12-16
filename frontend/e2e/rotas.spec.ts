@@ -206,7 +206,7 @@ test('/atendimentos/:id de chamado ativo mostra Não encontrado com Voltar', asy
   await expect(page).toHaveURL(/\/atendimentos$/)
 })
 
-test('/atendimentos/:id de chamado encerrado abre a ficha só leitura, com o histórico por situação', async ({
+test('/atendimentos/:id de chamado encerrado abre a ficha só leitura, com o histórico sem o próprio chamado', async ({
   page,
   baseURL,
 }) => {
@@ -216,9 +216,9 @@ test('/atendimentos/:id de chamado encerrado abre a ficha só leitura, com o his
   await expect(page.getByRole('heading', { name: 'Rita' })).toBeVisible()
   await expect(notFound(page)).toHaveCount(0)
   await page.getByRole('tab', { name: 'Histórico' }).click()
-  await expect(
-    page.getByRole('list', { name: 'Chamados do contato' }).getByRole('link').first(),
-  ).toHaveAttribute('href', new RegExp(`^/atendimentos/${ticketId}$`))
+  await expect(page.getByRole('list', { name: 'Chamados do contato' })).toHaveCount(0)
+  await expect(page.getByText('Nenhum chamado no histórico.').first()).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${ticketId}$`))
 })
 
 test('sem acesso (403) segue com o erro de hoje, sem Não encontrado, e a seta volta a Atendimentos', async ({

@@ -110,7 +110,8 @@ test('a ficha do atendimento encerrado é só leitura e o Corrigir fica visível
   await expect(details(page)).toContainText('Contracheque')
   await expect(details(page)).toContainText('Enviada a segunda via.')
   await details(page).getByRole('tab', { name: 'Histórico' }).click()
-  await expect(details(page).getByRole('list', { name: 'Chamados do contato' })).toBeVisible()
+  await expect(details(page).getByRole('list', { name: 'Chamados do contato' })).toHaveCount(0)
+  await expect(details(page)).toContainText('Nenhum chamado no histórico.')
   await details(page).getByRole('tab', { name: 'Detalhes' }).click()
 
   const correctButton = page.getByRole('button', { name: 'Corrigir', exact: true })
@@ -405,4 +406,193 @@ test('a ficha do atendimento encerrado mantém a linha com o nome no balão envi
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Segunda via enviada.' })
   await expect(sent.locator('strong')).toHaveText(`${agentName}:`)
+})
+
+async function seedFichaHistory(baseURL: string) {
+  const { sector, agent } = await seedSector(baseURL)
+  const destination = await seedSector(baseURL)
+  const { id, phone } = unique()
+  const contact = `Rita ${id}`
+  const [organization] = await seedDirectory(
+    baseURL,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: contact, phone, organization: 0, sector: sector.id }],
+  )
+  const admins = await apiRequest.newContext({ baseURL })
+  ok(
+    await admins.post('/api/auth/login', {
+      data: { email: admin.email, password: admin.password },
+    }),
+  )
+  for (const sectorId of [sector.id, destination.sector.id]) {
+    ok(await admins.post(`/api/sectors/${sectorId}/connection`))
+    ok(await admins.post(`/api/test/messaging/sectors/${sectorId}/pair`))
+  }
+  const module = await json<{ id: number }>(
+    await admins.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+  const agentApi = await apiRequest.newContext({ baseURL })
+  ok(await agentApi.post('/api/auth/login', { data: { email: agent, password: userPassword } }))
+  const queued = async () => {
+    const tickets = await json<
+      { id: number; protocol: string; status: string; contact: { name: string } }[]
+    >(await agentApi.get(`/api/sectors/${sector.id}/tickets`))
+    return tickets.filter((ticket) => ticket.status === 'queued' && ticket.contact.name === contact)
+  }
+  let sent = 0
+  const receive = async (body: string) =>
+    ok(
+      await admins.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: { externalMessageId: `E2E-${id}-${sent++}`, phone, contactName: contact, body },
+      }),
+    )
+
+  const resolved: { id: number; protocol: string }[] = []
+  for (let i = 0; i < 6; i++) {
+    await receive(`Mensagem resolvida ${i}`)
+    const [ticket] = await queued()
+    ok(await agentApi.post(`/api/tickets/${ticket.id}/assign`))
+    ok(
+      await agentApi.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: `Assunto resolvido ${i}`,
+          resolution: `Resolução resolvida ${i}`,
+          moduleIds: [module.id],
+          organizationId: organization.id,
+        },
+      }),
+    )
+    resolved.push({ id: ticket.id, protocol: ticket.protocol })
+  }
+
+  await receive('Mensagem cancelada')
+  const [cancelled] = await queued()
+  ok(await agentApi.post(`/api/tickets/${cancelled.id}/assign`))
+  ok(await agentApi.post(`/api/tickets/${cancelled.id}/cancel`, { data: { reason: 'Engano.' } }))
+
+  await receive('Mensagem transferida')
+  const [transferred] = await queued()
+  ok(await agentApi.post(`/api/tickets/${transferred.id}/assign`))
+  ok(
+    await agentApi.post(`/api/tickets/${transferred.id}/sector-transfer`, {
+      data: { sectorId: destination.sector.id },
+    }),
+  )
+
+  await receive('Mensagem pendente')
+  const [pending] = await queued()
+  ok(await agentApi.post(`/api/tickets/${pending.id}/assign`))
+  ok(
+    await agentApi.post(`/api/tickets/${pending.id}/pending`, {
+      data: { reason: 'Aguardando documento.' },
+    }),
+  )
+
+  await agentApi.dispose()
+  await admins.dispose()
+  return {
+    agent,
+    agentName: agentDisplayName(agent),
+    contact,
+    current: resolved[0],
+    resolved,
+    cancelled: { id: cancelled.id, protocol: cancelled.protocol },
+    transferred: { id: transferred.id, protocol: transferred.protocol },
+    pending: { id: pending.id, protocol: pending.protocol },
+    organizationName: `Prefeitura ${id}`,
+  }
+}
+
+test('a ficha lista só encerrados resolvidos sem o chamado atual, com card novo e Visualizar, e o Ver os N chamados abre o histórico completo', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedFichaHistory(baseURL!)
+  await signIn(page, seed.agent, userPassword)
+  await page.goto(`/atendimentos/${seed.current.id}`)
+  await details(page).getByRole('tab', { name: 'Histórico' }).click()
+
+  const contactList = details(page).getByRole('list', { name: 'Chamados do contato' })
+  const orgList = details(page).getByRole('list', { name: 'Chamados do órgão' })
+  for (const list of [contactList, orgList]) {
+    await expect(list.getByRole('listitem')).toHaveCount(5)
+    await expect(list).not.toContainText(seed.current.protocol)
+    await expect(list).not.toContainText(seed.cancelled.protocol)
+    await expect(list).not.toContainText(seed.transferred.protocol)
+    await expect(list).not.toContainText(seed.pending.protocol)
+    await expect(list).toContainText(seed.resolved[1].protocol)
+    await expect(list).toContainText(seed.resolved[5].protocol)
+  }
+
+  const card = contactList.getByRole('listitem').filter({ hasText: seed.resolved[1].protocol })
+  await expect(card).toContainText('Encerrado')
+  await expect(card).toContainText('Assunto resolvido 1')
+  await expect(card).toContainText('Resolução resolvida 1')
+  await expect(card).toContainText(seed.agentName)
+  await expect(card).not.toContainText(seed.organizationName)
+  await expect(card).not.toContainText('Este chamado')
+  await expect(card.getByRole('link')).toHaveCount(0)
+  const trigger = card.getByRole('button', {
+    name: `Visualizar chamado ${seed.resolved[1].protocol}`,
+  })
+  await expect(trigger).toBeVisible()
+
+  await page.getByRole('button', { name: 'Ver os 9 chamados' }).first().click()
+  const history = page.getByRole('dialog', { name: 'Histórico' })
+  await expect(history).toBeVisible()
+  await expect(history.getByRole('row').filter({ hasText: seed.cancelled.protocol })).toBeVisible()
+  await expect(
+    history.getByRole('row').filter({ hasText: seed.transferred.protocol }),
+  ).toBeVisible()
+  await expect(history.getByRole('row').filter({ hasText: seed.pending.protocol })).toBeVisible()
+  await expect(history.getByRole('row').filter({ hasText: seed.current.protocol })).toBeVisible()
+  await history.getByRole('button', { name: 'Fechar' }).click()
+  await expect(history).toHaveCount(0)
+
+  const url = page.url()
+  await trigger.click()
+  const viewer = page.getByRole('dialog', { name: seed.contact })
+  await expect(viewer).toBeVisible()
+  await expect(page).toHaveURL(url)
+  await expect(viewer).toContainText('Mensagem resolvida 1')
+  await expect(viewer.getByRole('heading', { name: 'Detalhes do encerramento' })).toBeVisible()
+  await expect(viewer).toContainText('Assunto resolvido 1')
+  await expect(viewer).toContainText('Resolução resolvida 1')
+  await expect(viewer.getByRole('button', { name: 'Corrigir', exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+
+  const orgCard = orgList.getByRole('listitem').filter({ hasText: seed.resolved[2].protocol })
+  const orgTrigger = orgCard.getByRole('button', {
+    name: `Visualizar chamado ${seed.resolved[2].protocol}`,
+  })
+  await orgTrigger.click()
+  await expect(page.getByRole('dialog', { name: seed.contact })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: seed.contact })).toContainText(
+    'Mensagem resolvida 2',
+  )
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: seed.contact })).toHaveCount(0)
+  await expect(orgTrigger).toBeFocused()
+})
+
+test('a ficha sem histórico resolvido e no celular nos três tamanhos de texto não estoura a largura', async ({
+  page,
+  baseURL,
+}) => {
+  const cancelled = await seedCancelledTicket(baseURL!)
+  await signIn(page, cancelled.agent, userPassword)
+  await page.setViewportSize({ width: 390, height: 800 })
+  for (const size of ['', 'large', 'larger']) {
+    await page.addInitScript((value) => {
+      if (value) localStorage.setItem('text-size', value)
+    }, size)
+    await page.goto(`/atendimentos/${cancelled.ticketId}`)
+    await details(page).getByRole('tab', { name: 'Histórico' }).click()
+    await expect(details(page)).toContainText('Nenhum chamado no histórico.')
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+  }
 })
