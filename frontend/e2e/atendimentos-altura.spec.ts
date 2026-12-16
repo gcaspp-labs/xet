@@ -511,6 +511,50 @@ test.describe('ao vivo com altura fixa no computador 1440×900', () => {
     await expect(liveShownRows(page)).toHaveCount(1)
     expect(await livePanelHeight(page)).toBe(baseHeight)
   })
+
+  test('o aviso de erro ao Assumir fica sobreposto no painel, sem mudar a altura nem esconder a fila', async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(180_000)
+    const { sector, agent } = await seedSector(baseURL!)
+    const api = await agentRequest(baseURL!, agent)
+    const names = await seedLive(api, sector.id, { queued: 7, inProgress: 0, pending: 0 })
+    await api.dispose()
+
+    await signIn(page, agent, userPassword)
+    await openAtendimentos(page, sector.name)
+    await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
+    await expect(liveShownRows(page)).toHaveCount(5)
+    const baseHeight = await livePanelHeight(page)
+    const baseTableY = (await closedTable(page).boundingBox())!.y
+
+    const assignRoute = '**/api/tickets/*/assign'
+    await page.route(assignRoute, (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: 'Este chamado já foi assumido por outro atendente.' },
+      }),
+    )
+    await livePanel(page)
+      .getByRole('button', { name: `Assumir chamado de ${names.queued[6]}` })
+      .filter({ visible: true })
+      .click()
+    const notice = livePanel(page)
+      .getByRole('alert')
+      .filter({ hasText: 'Este chamado já foi assumido por outro atendente.' })
+    await expect(notice).toBeVisible()
+    expect(await livePanelHeight(page)).toBe(baseHeight)
+    expect((await closedTable(page).boundingBox())!.y).toBe(baseTableY)
+    await expect(liveShownRows(page)).toHaveCount(5)
+
+    await page.unroute(assignRoute)
+    await livePanel(page)
+      .getByRole('button', { name: `Assumir chamado de ${names.queued[5]}` })
+      .filter({ visible: true })
+      .click()
+    await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  })
 })
 
 test.describe('ao vivo com altura fixa no celular 390×844', () => {

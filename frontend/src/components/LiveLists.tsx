@@ -133,12 +133,6 @@ function Fila({
   const visible = fetchError ? [] : shown
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1">
-      {assign.error && (
-        <Alert variant="warning">
-          <CircleAlert strokeWidth={1.7} aria-hidden />
-          <AlertDescription>{assign.error.message}</AlertDescription>
-        </Alert>
-      )}
       <Card className="min-h-0 flex-1 gap-0 py-0">
         <LiveListFrame
           error={fetchError}
@@ -146,6 +140,17 @@ function Fila({
           emptyIcon={Inbox}
           emptyText="Nenhum chamado na fila."
         >
+          {assign.error && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-center p-2">
+              <Alert
+                variant="warning"
+                className="pointer-events-auto max-w-md bg-warning-soft shadow-md"
+              >
+                <CircleAlert strokeWidth={1.7} aria-hidden />
+                <AlertDescription>{assign.error.message}</AlertDescription>
+              </Alert>
+            </div>
+          )}
           {visible.length > 0 && (
             <div className="hidden h-full overflow-y-auto md:block">
               <Table>
