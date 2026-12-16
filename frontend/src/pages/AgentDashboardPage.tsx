@@ -9,7 +9,7 @@ export default function AgentDashboardPage() {
   const { data: sectors = [] } = useSectors()
   const { tab, setTab } = useLiveTab()
   const { data, error } = useDashboardTickets('')
-  const pending = useDashboardPending(undefined)
+  const pending = useDashboardPending('')
   if (!user) {
     return null
   }

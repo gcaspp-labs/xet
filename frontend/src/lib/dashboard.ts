@@ -105,11 +105,11 @@ export type DashboardPendingTicket = {
 
 export type DashboardPendingBoard = { count: number; tickets: DashboardPendingTicket[] }
 
-export function useDashboardPending(sectorId: number | undefined) {
-  const search = sectorId === undefined ? '' : `?sectorId=${sectorId}`
+export function useDashboardPending(search: string) {
   return useQuery({
     queryKey: [...dashboardKey, 'pending', search],
-    queryFn: () => api<DashboardPendingBoard>(`/dashboard/pending${search}`),
+    queryFn: () =>
+      api<DashboardPendingBoard>(`/dashboard/pending${search === '' ? '' : `?${search}`}`),
     placeholderData: keepPreviousData,
   })
 }
