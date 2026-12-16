@@ -54,7 +54,7 @@ test('administrador cadastra a Contabilidade e seus usuários', async ({ page, b
       name: `Atendente ${id}`,
       email: `agente.${id}@e2e.test`,
       role: 'Atendente',
-      home: 'Dashboard',
+      home: 'Atendimentos',
     },
   ]
   for (const person of people) {
@@ -335,7 +335,7 @@ test('administrador redefine a senha de um usuário', async ({ page, browser, ba
   const context = await browser.newContext()
   const agentPage = await context.newPage()
   await login(agentPage, agent, 'Nova#Senha9')
-  await expect(agentPage).toHaveURL(/\/dashboard$/)
+  await expect(agentPage).toHaveURL(/\/atendimentos$/)
   await context.close()
 })
 
@@ -448,7 +448,7 @@ test('atendente não acessa a administração', async ({ page, baseURL }) => {
   }
   for (const path of ['/modulos', '/admin/setores', '/admin/usuarios']) {
     await page.goto(path)
-    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page).toHaveURL(/\/atendimentos$/)
   }
   // O Sistema legado passa a ser dos três perfis (spec #765).
   await page.goto('/admin/legado')
