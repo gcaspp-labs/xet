@@ -1,5 +1,12 @@
-import { type ElementHandle, expect, type Locator, type Page } from '@playwright/test'
-import { seedSector, signIn, test, unique, userPassword } from './fixtures'
+import {
+  type APIRequestContext,
+  type ElementHandle,
+  expect,
+  type Locator,
+  type Page,
+  request as apiRequest,
+} from '@playwright/test'
+import { clearSession, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
 type Ticket = { id: number; contact: { name: string } }
 
@@ -269,5 +276,345 @@ test.describe('celular 390×844', () => {
     expect(await pageScrolls(page)).toBe(false)
     const history = conversation.getByRole('list')
     await expectScrollsAlone(page, history, history.getByRole('listitem').last())
+  })
+})
+
+async function agentRequest(baseURL: string, email: string) {
+  const api = await apiRequest.newContext({ baseURL })
+  const login = await api.post('/api/auth/login', { data: { email, password: userPassword } })
+  expect(login.ok()).toBeTruthy()
+  return api
+}
+
+async function receiveFor(api: APIRequestContext, sectorId: number, phone: string, name: string) {
+  const response = await api.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
+    data: {
+      externalMessageId: `E2E-${unique().id}-${Math.random()}`,
+      phone,
+      contactName: name,
+      body: 'Olá',
+    },
+  })
+  expect(response.ok()).toBeTruthy()
+}
+
+async function ticketsByName(api: APIRequestContext, sectorId: number) {
+  const response = await api.get(`/api/sectors/${sectorId}/tickets`)
+  expect(response.ok()).toBeTruthy()
+  const tickets = (await response.json()) as Ticket[]
+  return new Map(tickets.map((ticket) => [ticket.contact.name, ticket.id]))
+}
+
+async function seedClosedFor(api: APIRequestContext, sectorId: number) {
+  const { id } = unique()
+  const names = Array.from({ length: CLOSED }, (_, index) => `Fechado ${id} ${index}`)
+  for (const [index, name] of names.entries()) {
+    await receiveFor(api, sectorId, `5511${id.slice(-4)}1${String(index).padStart(2, '0')}`, name)
+  }
+  const byName = await ticketsByName(api, sectorId)
+  for (const name of names) {
+    const ticketId = byName.get(name)!
+    expect((await api.post(`/api/tickets/${ticketId}/assign`)).ok()).toBeTruthy()
+    expect(
+      (await api.post(`/api/tickets/${ticketId}/cancel`, { data: { reason: 'Engano.' } })).ok(),
+    ).toBeTruthy()
+  }
+}
+
+async function seedLive(
+  api: APIRequestContext,
+  sectorId: number,
+  counts: { queued: number; inProgress: number; pending: number },
+) {
+  const { id } = unique()
+  const names = {
+    queued: Array.from({ length: counts.queued }, (_, i) => `Vivo ${id} fila ${i + 1}`),
+    inProgress: Array.from({ length: counts.inProgress }, (_, i) => `Vivo ${id} atend ${i + 1}`),
+    pending: Array.from({ length: counts.pending }, (_, i) => `Vivo ${id} pend ${i + 1}`),
+  }
+  let counter = 0
+  for (const list of Object.values(names)) {
+    for (const name of list) {
+      counter += 1
+      await receiveFor(
+        api,
+        sectorId,
+        `5511${id.slice(-4)}2${String(counter).padStart(2, '0')}`,
+        name,
+      )
+    }
+  }
+  const byName = await ticketsByName(api, sectorId)
+  for (const name of names.inProgress) {
+    expect((await api.post(`/api/tickets/${byName.get(name)!}/assign`)).ok()).toBeTruthy()
+  }
+  for (const name of names.pending) {
+    const ticketId = byName.get(name)!
+    expect((await api.post(`/api/tickets/${ticketId}/assign`)).ok()).toBeTruthy()
+    expect(
+      (
+        await api.post(`/api/tickets/${ticketId}/pending`, {
+          data: { reason: 'Aguardando retorno' },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  return names
+}
+
+const livePanel = (page: Page) => page.locator('[role="tabpanel"]:not([inert])')
+async function livePanelHeight(page: Page) {
+  let height: number | null = null
+  await expect
+    .poll(async () => {
+      const panels = livePanel(page)
+      if ((await panels.count()) !== 1) return null
+      const box = await panels.boundingBox()
+      height = box?.height ?? null
+      return height
+    })
+    .not.toBeNull()
+  return height!
+}
+const liveShownRows = (page: Page) => livePanel(page).locator('tbody tr:not([aria-hidden])')
+
+async function openAtendimentos(page: Page, sectorName: string) {
+  await page.goto('/atendimentos')
+  await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+  await expect(page.getByText(sectorName, { exact: true })).toBeVisible()
+}
+
+function overflowX(page: Page) {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+}
+
+test.describe('ao vivo com altura fixa no computador 1440×900', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('mantém a altura entre abas, páginas, 1 item, vazio e erro sem deslocar busca e tabela', async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(240_000)
+    const { sector, agent } = await seedSector(baseURL!)
+    const api = await agentRequest(baseURL!, agent)
+    const names = await seedLive(api, sector.id, { queued: 7, inProgress: 6, pending: 12 })
+    await api.dispose()
+
+    await signIn(page, agent, userPassword)
+    await openAtendimentos(page, sector.name)
+    await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
+    await expect(livePanel(page).getByText(names.queued[6]).filter({ visible: true })).toBeVisible()
+
+    const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+    const baseHeight = await livePanelHeight(page)
+    const baseSearchY = (await search.boundingBox())!.y
+    const baseTableY = (await closedTable(page).boundingBox())!.y
+    const expectStable = async (label: string) => {
+      expect(await livePanelHeight(page), label).toBe(baseHeight)
+      expect((await search.boundingBox())!.y, label).toBe(baseSearchY)
+      expect((await closedTable(page).boundingBox())!.y, label).toBe(baseTableY)
+    }
+
+    await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+    await expect(
+      livePanel(page).getByText(names.inProgress[5]).filter({ visible: true }),
+    ).toBeVisible()
+    await expectStable('em atendimento')
+
+    await page.getByRole('tab', { name: /^Pendentes/ }).click()
+    await expect(
+      livePanel(page).getByText(names.pending[0]).filter({ visible: true }),
+    ).toBeVisible()
+    await expectStable('pendentes')
+    await expect(livePanel(page).getByText('Página 1 de 2 · 10 chamados')).toBeVisible()
+
+    await page.getByRole('tab', { name: /^Fila/ }).click()
+    await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+    await expect(page).toHaveURL(/paginaFila=2/)
+    await expect(liveShownRows(page)).toHaveCount(2)
+    await expectStable('fila página 2')
+
+    await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+    await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+    await expect(liveShownRows(page)).toHaveCount(1)
+    await expectStable('em atendimento com 1 item')
+
+    await page.getByRole('tab', { name: /^Pendentes/ }).click()
+    await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+    await expect(page).toHaveURL(/paginaPendentes=2/)
+    await expect(page.getByRole('tab', { name: /^Pendentes \(12\)$/ })).toBeVisible()
+    await expect(liveShownRows(page)).toHaveCount(5)
+    await expectStable('pendentes página 2')
+
+    await page.route('**/api/dashboard/tickets**', (route) =>
+      route.fulfill({ json: { queued: [], inProgress: [] } }),
+    )
+    await page.route('**/api/dashboard/pending**', (route) =>
+      route.fulfill({ json: { count: 0, tickets: [] } }),
+    )
+    await openAtendimentos(page, sector.name)
+    await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
+    await expect(livePanel(page).getByText('Nenhum chamado na fila.')).toBeVisible()
+    await expectStable('fila vazia')
+    await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+    await expect(livePanel(page).getByText('Nenhum chamado em atendimento.')).toBeVisible()
+    await expectStable('em atendimento vazio')
+    await page.getByRole('tab', { name: /^Pendentes/ }).click()
+    await expect(livePanel(page).getByText('Nenhum chamado pendente')).toBeVisible()
+    await expectStable('pendentes vazio')
+
+    await page.unroute('**/api/dashboard/tickets**')
+    await page.unroute('**/api/dashboard/pending**')
+    await page.route('**/api/dashboard/tickets**', (route) =>
+      route.fulfill({ status: 500, json: { error: 'Falha ao carregar chamados.' } }),
+    )
+    await page.route('**/api/dashboard/pending**', (route) =>
+      route.fulfill({ status: 500, json: { error: 'Falha ao carregar pendentes.' } }),
+    )
+    await openAtendimentos(page, sector.name)
+    await expect(page.getByRole('tab', { name: /^Fila$/ })).toBeVisible()
+    await page.getByRole('tab', { name: /^Fila$/ }).click()
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
+    ).toBeVisible({ timeout: 15_000 })
+    await expectStable('erro na fila')
+    await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
+    ).toBeVisible()
+    await expectStable('erro em atendimento')
+    await page.getByRole('tab', { name: /^Pendentes/ }).click()
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Falha ao carregar pendentes.' }),
+    ).toBeVisible()
+    await expectStable('erro nos pendentes')
+
+    await page.unroute('**/api/dashboard/tickets**')
+    await page.unroute('**/api/dashboard/pending**')
+    await clearSession(page)
+    const single = await seedSector(baseURL!)
+    const singleApi = await agentRequest(baseURL!, single.agent)
+    await seedLive(singleApi, single.sector.id, { queued: 1, inProgress: 1, pending: 1 })
+    await singleApi.dispose()
+    await signIn(page, single.agent, userPassword)
+    await openAtendimentos(page, single.sector.name)
+    await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+    await expect(liveShownRows(page)).toHaveCount(1)
+    expect(await livePanelHeight(page)).toBe(baseHeight)
+    await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+    await expect(liveShownRows(page)).toHaveCount(1)
+    expect(await livePanelHeight(page)).toBe(baseHeight)
+    await page.getByRole('tab', { name: /^Pendentes/ }).click()
+    await expect(liveShownRows(page)).toHaveCount(1)
+    expect(await livePanelHeight(page)).toBe(baseHeight)
+  })
+})
+
+test.describe('ao vivo com altura fixa no celular 390×844', () => {
+  test('mantém a altura entre abas, páginas, vazio e erro nos três tamanhos de texto', async ({
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(300_000)
+    const { sector, agent } = await seedSector(baseURL!)
+    const api = await agentRequest(baseURL!, agent)
+    await seedClosedFor(api, sector.id)
+    const names = await seedLive(api, sector.id, { queued: 7, inProgress: 6, pending: 12 })
+    await api.dispose()
+
+    for (const size of ['', 'large', 'larger']) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+      const page = await context.newPage()
+      if (size) {
+        await page.addInitScript((value) => localStorage.setItem('text-size', value), size)
+      }
+      try {
+        await signIn(page, agent, userPassword)
+        await openAtendimentos(page, sector.name)
+        await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
+        await expect(
+          livePanel(page).getByText(names.queued[6]).filter({ visible: true }),
+        ).toBeVisible()
+        const baseHeight = await livePanelHeight(page)
+        const expectStable = async (label: string) => {
+          expect(await livePanelHeight(page), `${label} texto ${size || 'padrão'}`).toBe(baseHeight)
+          expect(await overflowX(page), `${label} texto ${size || 'padrão'}`).toBeLessThanOrEqual(0)
+          await expectInViewport(
+            page,
+            page.getByRole('navigation', { name: 'Paginação', exact: true }),
+          )
+        }
+        await expectStable('fila')
+        await page.getByRole('tab', { name: /^Atendimento/ }).click()
+        await expect(
+          livePanel(page).getByText(names.inProgress[5]).filter({ visible: true }),
+        ).toBeVisible()
+        await expectStable('em atendimento')
+        await page.getByRole('tab', { name: /^Pendentes/ }).click()
+        await expect(
+          livePanel(page).getByText(names.pending[0]).filter({ visible: true }),
+        ).toBeVisible()
+        await expectStable('pendentes')
+
+        await page.getByRole('tab', { name: /^Fila/ }).click()
+        await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+        await expect(page).toHaveURL(/paginaFila=2/)
+        await expectStable('fila página 2')
+        await page.getByRole('tab', { name: /^Atendimento/ }).click()
+        await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+        await expect(livePanel(page).locator('ul li')).toHaveCount(1)
+        await expectStable('em atendimento com 1 item')
+        await page.getByRole('tab', { name: /^Pendentes/ }).click()
+        await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+        await expect(page).toHaveURL(/paginaPendentes=2/)
+        await expect(page.getByRole('tab', { name: /^Pendentes \(12\)$/ })).toBeVisible()
+        await expect(livePanel(page).locator('ul li')).toHaveCount(5)
+        await expectStable('pendentes página 2')
+
+        await page.route('**/api/dashboard/tickets**', (route) =>
+          route.fulfill({ json: { queued: [], inProgress: [] } }),
+        )
+        await page.route('**/api/dashboard/pending**', (route) =>
+          route.fulfill({ json: { count: 0, tickets: [] } }),
+        )
+        await openAtendimentos(page, sector.name)
+        await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
+        await expect(livePanel(page).getByText('Nenhum chamado na fila.')).toBeVisible()
+        await expectStable('fila vazia')
+        await page.getByRole('tab', { name: /^Atendimento/ }).click()
+        await expect(livePanel(page).getByText('Nenhum chamado em atendimento.')).toBeVisible()
+        await expectStable('em atendimento vazio')
+        await page.getByRole('tab', { name: /^Pendentes/ }).click()
+        await expect(livePanel(page).getByText('Nenhum chamado pendente')).toBeVisible()
+        await expectStable('pendentes vazio')
+
+        await page.unroute('**/api/dashboard/tickets**')
+        await page.unroute('**/api/dashboard/pending**')
+        await page.route('**/api/dashboard/tickets**', (route) =>
+          route.fulfill({ status: 500, json: { error: 'Falha ao carregar chamados.' } }),
+        )
+        await page.route('**/api/dashboard/pending**', (route) =>
+          route.fulfill({ status: 500, json: { error: 'Falha ao carregar pendentes.' } }),
+        )
+        await openAtendimentos(page, sector.name)
+        await expect(page.getByRole('tab', { name: /^Fila$/ })).toBeVisible()
+        await expect(
+          page.getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
+        ).toBeVisible({ timeout: 15_000 })
+        await expectStable('erro na fila')
+        await page.getByRole('tab', { name: /^Atendimento/ }).click()
+        await expectStable('erro em atendimento')
+        await page.getByRole('tab', { name: /^Pendentes/ }).click()
+        await expect(
+          page.getByRole('alert').filter({ hasText: 'Falha ao carregar pendentes.' }),
+        ).toBeVisible()
+        await expectStable('erro nos pendentes')
+      } finally {
+        await context.close()
+      }
+    }
   })
 })

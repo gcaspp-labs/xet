@@ -17,18 +17,29 @@ import { cn } from '@/lib/utils'
 
 export const livePageSize = 5
 
-export const livePageParams = { queue: 'paginaFila', progress: 'paginaAtendimento' } as const
+export const livePageParams = {
+  queue: 'paginaFila',
+  progress: 'paginaAtendimento',
+  pending: 'paginaPendentes',
+} as const
 
 function pageIn(params: URLSearchParams, name: string) {
   const page = Math.trunc(Number(params.get(name)))
   return page >= 1 ? page : 1
 }
 
-export function useLivePage(tickets: LiveTicket[], name: string) {
+export function useLivePage<T>(tickets: T[], name: string, order: 'arrival' | 'given' = 'arrival') {
   const { params, update } = useQueryState()
   const sorted = useMemo(
-    () => [...tickets].sort((a, b) => b.arrivedAt.localeCompare(a.arrivedAt)),
-    [tickets],
+    () =>
+      order === 'arrival'
+        ? [...tickets].sort((a, b) =>
+            ((b as { arrivedAt?: string }).arrivedAt ?? '').localeCompare(
+              (a as { arrivedAt?: string }).arrivedAt ?? '',
+            ),
+          )
+        : tickets,
+    [tickets, order],
   )
   const totalPages = Math.max(1, Math.ceil(sorted.length / livePageSize))
   const asked = pageIn(params, name)
@@ -60,40 +71,58 @@ export function EmptyList({ icon: Icon, text }: { icon: LucideIcon; text: string
 // usada na linha do responsável e no filler para as linhas das três listas baterem.
 export const tableRowLine = 'flex h-[1lh] items-center justify-end'
 
+export const liveRowHeight = 'h-[calc(0.75rem_+_2.45rem*var(--text-scale))]'
+
+export const liveListHeight =
+  'h-[min(calc(6.5rem_+_12.25rem*var(--text-scale)),16dvh)] md:h-[calc(6.5rem_+_12.25rem*var(--text-scale))] md:[@media(max-height:800px)]:h-[min(calc(6.5rem_+_12.25rem*var(--text-scale)),calc(100dvh_-_35.5rem))]'
+
+export const liveMobileRowHeight = 'h-[calc(5.3rem*var(--text-scale))]'
+
 export function FillerRows({
   rows,
-  action,
-  progress = false,
+  variant,
 }: {
   rows: number
-  action?: boolean
-  progress?: boolean
+  variant: 'queue' | 'progress' | 'pending'
 }) {
   return Array.from({ length: rows }, (_, index) => (
     <TableRow
       key={`filler-${index}`}
       aria-hidden
-      className="border-b border-transparent hover:bg-transparent"
+      className={cn(liveRowHeight, 'border-b border-transparent hover:bg-transparent')}
     >
-      <TableCell className="w-full max-w-0 whitespace-normal">
+      <TableCell className="w-full max-w-0 whitespace-normal py-1.5">
         <span className="body-strong">&nbsp;</span>
         <p className="caption truncate text-ink-faint">
           <span className="mono-num">&nbsp;</span>
         </p>
       </TableCell>
-      <TableCell className="whitespace-nowrap text-right">
-        <p className={cn(tableRowLine, 'mono-num')}>&nbsp;</p>
-        <p className="caption text-ink-faint">
-          {progress ? (
-            <>
-              há <span className="mono-num">&nbsp;</span>
-            </>
-          ) : (
-            <>&nbsp;</>
-          )}
-        </p>
-      </TableCell>
-      {action && <TableCell className="w-0" />}
+      {variant === 'pending' ? (
+        <>
+          <TableCell className="max-w-0 whitespace-normal py-1.5">
+            <p className="truncate">&nbsp;</p>
+          </TableCell>
+          <TableCell className="whitespace-nowrap text-right py-1.5">
+            <p className="mono-num">&nbsp;</p>
+          </TableCell>
+        </>
+      ) : (
+        <>
+          <TableCell className="whitespace-nowrap text-right py-1.5">
+            <p className={cn(tableRowLine, 'mono-num')}>&nbsp;</p>
+            <p className="caption text-ink-faint">
+              {variant === 'progress' ? (
+                <>
+                  há <span className="mono-num">&nbsp;</span>
+                </>
+              ) : (
+                <>&nbsp;</>
+              )}
+            </p>
+          </TableCell>
+          {variant === 'queue' && <TableCell className="w-0 py-1.5" />}
+        </>
+      )}
     </TableRow>
   ))
 }
@@ -167,8 +196,8 @@ export function ContactCell({
   showSector?: boolean
 }) {
   return (
-    <TableCell className={cn('whitespace-normal', className)}>
-      <ContactLink ticket={ticket} />
+    <TableCell className={cn('whitespace-normal py-1.5', className)}>
+      <ContactLink ticket={ticket} className="block truncate" />
       <ContactLine ticket={ticket} showSector={showSector} />
     </TableCell>
   )

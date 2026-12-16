@@ -1969,7 +1969,7 @@ test('Fila e Em atendimento paginam de 5 em 5 e guardam aba e páginas no endere
   await expect(filaRows()).toHaveCount(2)
 })
 
-test('Pendentes mostra a contagem, os 10 mais antigos, motivo, órgão e o link para Chamados', async ({
+test('Pendentes mostra a contagem, pagina de 5 em 5 os 10 mais antigos, motivo, órgão e o link para Chamados', async ({
   page,
   baseURL,
 }) => {
@@ -1987,16 +1987,40 @@ test('Pendentes mostra a contagem, os 10 mais antigos, motivo, órgão e o link 
   await openList(page, agent, userPassword)
   await expect(page.getByRole('tab', { name: /^Pendentes \(12\)$/ })).toBeVisible()
   await page.getByRole('tab', { name: /^Pendentes/ }).click()
-  const rows = livePanel(page).locator('tbody tr')
-  await expect(rows).toHaveCount(10)
+  const shownRows = () => livePanel(page).locator('tbody tr:not([aria-hidden])')
+  const rows = shownRows()
+  await expect(rows).toHaveCount(5)
   await expect(rows.first()).toContainText(names[0])
   await expect(rows.first()).toContainText(tickets[0].protocol)
   await expect(rows.first()).toContainText('Motivo 1')
   await expect(rows.first()).toContainText('Não cadastrado')
   await expect(rows.first()).toContainText(/agora|\d+ min|há/)
-  await expect(rows.last()).toContainText(names[9])
-  await expect(livePanel(page).getByRole('link', { name: names[10], exact: true })).toHaveCount(0)
-  await expect(livePanel(page).getByRole('link', { name: names[11], exact: true })).toHaveCount(0)
+  await expect(rows.last()).toContainText(names[4])
+  await expect(livePanel(page).getByText(names[5])).toHaveCount(0)
+  await expect(livePanel(page).getByText('Página 1 de 2 · 10 chamados')).toBeVisible()
+
+  await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+  await expect(page).toHaveURL(/[?&]paginaPendentes=2(&|$)/)
+  await expect(page).not.toHaveURL(/[?&]pagina=/)
+  await expect(page.getByRole('tab', { name: /^Pendentes \(12\)$/ })).toBeVisible()
+  await expect(shownRows()).toHaveCount(5)
+  await expect(shownRows().first()).toContainText(names[5])
+  await expect(shownRows().last()).toContainText(names[9])
+  await expect(livePanel(page).getByText(names[10])).toHaveCount(0)
+  await expect(livePanel(page).getByText('Página 2 de 2 · 10 chamados')).toBeVisible()
+  await page.reload()
+  await expect(shownRows().first()).toContainText(names[5])
+
+  await page.goto('/atendimentos?aba=pendentes&paginaPendentes=9')
+  await expect(page.getByRole('tab', { name: /^Pendentes \(12\)$/ })).toBeVisible()
+  await expect(page).toHaveURL(/paginaPendentes=9/)
+  await expect(shownRows()).toHaveCount(5)
+  await expect(shownRows().first()).toContainText(names[5])
+  await expect(shownRows().last()).toContainText(names[9])
+  await expect(livePanel(page).getByText(names[10])).toHaveCount(0)
+
+  await page.goto('/atendimentos?aba=pendentes')
+  await expect(shownRows().first()).toContainText(names[0])
   await livePanel(page)
     .getByRole('link', { name: names[0], exact: true })
     .filter({ visible: true })

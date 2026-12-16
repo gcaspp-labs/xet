@@ -1,13 +1,16 @@
 import {
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   CircleAlert,
   CirclePause,
   Inbox,
   MessagesSquare,
   ArrowRight,
+  type LucideIcon,
 } from 'lucide-react'
-import { useCallback, useId, useState } from 'react'
+import { type ReactNode, useCallback, useId, useState } from 'react'
 import { Link } from 'react-router'
 import {
   ContactCell,
@@ -16,13 +19,15 @@ import {
   Count,
   EmptyList,
   FillerRows,
+  liveListHeight,
+  liveMobileRowHeight,
   livePageParams,
   livePageSize,
+  liveRowHeight,
   tableRowLine,
   useLivePage,
   useQueueActions,
 } from '@/components/LiveListParts'
-import { Pagination } from '@/components/Pagination'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -45,8 +50,7 @@ import { cn } from '@/lib/utils'
 
 export type LiveTab = 'fila' | 'atendimento' | 'pendentes'
 
-// Opções comuns às três listas: quem vê o setor e se a lista ocupa a altura da página.
-type LiveListView = { showSector: boolean; fill: boolean }
+type LiveListView = { showSector: boolean }
 
 export function useLiveTab() {
   const { params, update } = useQueryState()
@@ -56,90 +60,183 @@ export function useLiveTab() {
   return { tab, setTab }
 }
 
-function Fila({ tickets, view }: { tickets: LiveTicket[]; view: LiveListView }) {
-  const { showSector, fill } = view
+function LiveListFrame({
+  error,
+  empty,
+  emptyIcon,
+  emptyText,
+  children,
+}: {
+  error: string | null
+  empty: boolean
+  emptyIcon: LucideIcon
+  emptyText: string
+  children: ReactNode
+}) {
+  return (
+    <div className={cn('relative shrink-0 overflow-hidden', liveListHeight)}>
+      {children}
+      {error ? (
+        <div className="absolute inset-0 flex items-center justify-center bg-card p-4">
+          <Alert variant="warning" className="max-w-md">
+            <CircleAlert strokeWidth={1.7} aria-hidden />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        </div>
+      ) : empty ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+          <EmptyList icon={emptyIcon} text={emptyText} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function LivePagination({
+  page,
+  total,
+  noun,
+  onPage,
+  label,
+}: {
+  page: number
+  total: number
+  noun: [string, string]
+  onPage: (page: number) => void
+  label: string
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / livePageSize))
+  return (
+    <div className="flex h-[calc(2.5rem*var(--text-scale))] shrink-0 items-center justify-between gap-3 overflow-hidden border-t border-line px-4">
+      <p className="caption min-w-0 truncate text-ink-soft">
+        Página <span className="mono-num">{page}</span> de{' '}
+        <span className="mono-num">{totalPages}</span> · <span className="mono-num">{total}</span>{' '}
+        {total === 1 ? noun[0] : noun[1]}
+      </p>
+      {total > livePageSize && (
+        <nav aria-label={label} className="flex shrink-0 items-center gap-1">
+          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+            <ChevronLeft strokeWidth={1.7} aria-hidden />
+            Anterior
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= totalPages}
+            onClick={() => onPage(page + 1)}
+          >
+            Próxima
+            <ChevronRight strokeWidth={1.7} aria-hidden />
+          </Button>
+        </nav>
+      )}
+    </div>
+  )
+}
+
+function LiveFooter({ children }: { children?: ReactNode }) {
+  return (
+    <div
+      className="flex h-[calc(1.5rem*var(--text-scale))] shrink-0 items-center"
+      aria-hidden={children ? undefined : true}
+    >
+      {children}
+    </div>
+  )
+}
+
+function Fila({
+  tickets,
+  loaded,
+  fetchError,
+  view,
+}: {
+  tickets: LiveTicket[]
+  loaded: boolean
+  fetchError: string | null
+  view: LiveListView
+}) {
+  const { showSector } = view
   const { assign, assume, cancel, dialog } = useQueueActions()
   const { sorted, current, shown, setPage } = useLivePage(tickets, livePageParams.queue)
+  const error = fetchError ?? assign.error?.message ?? null
+  const visible = error ? [] : shown
   return (
-    <div className={cn('flex flex-col gap-3', fill && 'min-h-0 flex-1')}>
-      {assign.error && (
-        <Alert variant="warning">
-          <CircleAlert strokeWidth={1.7} aria-hidden />
-          <AlertDescription>{assign.error.message}</AlertDescription>
-        </Alert>
-      )}
-      <Card className={cn(fill && 'min-h-0 flex-1')}>
-        {tickets.length === 0 ? (
-          <EmptyList icon={Inbox} text="Nenhum chamado na fila." />
-        ) : (
-          <>
-            <div className={cn('hidden md:block', fill && 'min-h-0 flex-1 overflow-y-auto')}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="text-ink">Chamado</TableHead>
-                    <TableHead className="w-[130px] whitespace-nowrap text-right text-ink">
-                      Na fila há
-                    </TableHead>
-                    <TableHead className="w-[150px]">
-                      <span className="sr-only">Ações</span>
-                    </TableHead>
+    <div className="flex flex-col gap-1">
+      <Card className="gap-0 py-0">
+        <LiveListFrame
+          error={error}
+          empty={loaded && tickets.length === 0}
+          emptyIcon={Inbox}
+          emptyText="Nenhum chamado na fila."
+        >
+          <div className="hidden h-full overflow-y-auto md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="text-ink">Chamado</TableHead>
+                  <TableHead className="w-[130px] whitespace-nowrap text-right text-ink">
+                    Na fila há
+                  </TableHead>
+                  <TableHead className="w-[150px]">
+                    <span className="sr-only">Ações</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map((ticket) => (
+                  <TableRow key={ticket.id} className={cn('relative', liveRowHeight)}>
+                    <ContactCell ticket={ticket} showSector={showSector} />
+                    <TableCell className="whitespace-nowrap text-right py-1.5">
+                      <p className="mono-num">{formatIdleTime(ticket.arrivedAt)}</p>
+                      <p className="caption text-ink-faint">na fila</p>
+                    </TableCell>
+                    <TableCell className="w-0 py-1.5">
+                      <div className="flex items-center justify-end gap-1">
+                        {assume(ticket)}
+                        {cancel(ticket)}
+                      </div>
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {shown.map((ticket) => (
-                    <TableRow key={ticket.id} className="relative">
-                      <ContactCell ticket={ticket} showSector={showSector} />
-                      <TableCell className="whitespace-nowrap text-right">
-                        <p className="mono-num">{formatIdleTime(ticket.arrivedAt)}</p>
-                        <p className="caption text-ink-faint">na fila</p>
-                      </TableCell>
-                      <TableCell className="w-0">
-                        <div className="flex items-center justify-end gap-1">
-                          {assume(ticket)}
-                          {cancel(ticket)}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  <FillerRows rows={livePageSize - shown.length} action />
-                </TableBody>
-              </Table>
-            </div>
-            <ul
-              className={cn(
-                'divide-y divide-line-soft md:hidden',
-                fill && 'min-h-0 flex-1 overflow-y-auto',
-              )}
-            >
-              {shown.map((ticket) => (
-                <li key={ticket.id} className="relative flex flex-col gap-1 px-4 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <ContactLink ticket={ticket} className="min-w-0 flex-1 truncate" />
-                    <div className="flex shrink-0 items-center gap-1">
-                      {assume(ticket)}
-                      {cancel(ticket)}
-                    </div>
+                ))}
+                <FillerRows rows={livePageSize - visible.length} variant="queue" />
+              </TableBody>
+            </Table>
+          </div>
+          <ul className="h-full divide-y divide-line-soft overflow-y-auto md:hidden">
+            {visible.map((ticket) => (
+              <li
+                key={ticket.id}
+                className={cn(
+                  'relative flex flex-col gap-1 overflow-hidden px-4 py-2',
+                  liveMobileRowHeight,
+                )}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <ContactLink ticket={ticket} className="min-w-0 flex-1 truncate" />
+                  <div className="flex shrink-0 items-center gap-1">
+                    {assume(ticket)}
+                    {cancel(ticket)}
                   </div>
-                  <ContactLine
-                    ticket={ticket}
-                    showSector={showSector}
-                    lead={<span className="mono-num">{formatIdleTime(ticket.arrivedAt)}</span>}
-                  />
-                </li>
-              ))}
-            </ul>
-            <Pagination
-              page={current}
-              pageSize={livePageSize}
-              total={sorted.length}
-              noun={['chamado', 'chamados']}
-              onPage={setPage}
-              label="Paginação da Fila"
-            />
-          </>
-        )}
+                </div>
+                <ContactLine
+                  ticket={ticket}
+                  showSector={showSector}
+                  lead={<span className="mono-num">{formatIdleTime(ticket.arrivedAt)}</span>}
+                />
+              </li>
+            ))}
+          </ul>
+        </LiveListFrame>
+        <LivePagination
+          page={current}
+          total={sorted.length}
+          noun={['chamado', 'chamados']}
+          onPage={setPage}
+          label="Paginação da Fila"
+        />
       </Card>
+      <LiveFooter />
       {dialog}
     </div>
   )
@@ -159,22 +256,30 @@ function assigneeLabel(ticket: LiveTicket, user: User) {
 
 function EmAtendimento({
   tickets,
+  loaded,
+  fetchError,
   user,
   view,
 }: {
   tickets: LiveTicket[]
+  loaded: boolean
+  fetchError: string | null
   user: User
   view: LiveListView
 }) {
-  const { showSector, fill } = view
+  const { showSector } = view
   const { sorted, current, shown, setPage } = useLivePage(tickets, livePageParams.progress)
+  const visible = fetchError ? [] : shown
   return (
-    <Card className={cn(fill && 'min-h-0 flex-1')}>
-      {tickets.length === 0 ? (
-        <EmptyList icon={MessagesSquare} text="Nenhum chamado em atendimento." />
-      ) : (
-        <>
-          <div className={cn('hidden md:block', fill && 'min-h-0 flex-1 overflow-y-auto')}>
+    <div className="flex flex-col gap-1">
+      <Card className="gap-0 py-0">
+        <LiveListFrame
+          error={fetchError}
+          empty={loaded && tickets.length === 0}
+          emptyIcon={MessagesSquare}
+          emptyText="Nenhum chamado em atendimento."
+        >
+          <div className="hidden h-full overflow-y-auto md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -185,10 +290,10 @@ function EmAtendimento({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shown.map((ticket) => (
-                  <TableRow key={ticket.id} className="relative">
+                {visible.map((ticket) => (
+                  <TableRow key={ticket.id} className={cn('relative', liveRowHeight)}>
                     <ContactCell ticket={ticket} showSector={showSector} />
-                    <TableCell className="whitespace-nowrap text-right">
+                    <TableCell className="whitespace-nowrap text-right py-1.5">
                       {assigneeLabel(ticket, user)}
                       <p className="caption text-ink-faint">
                         há{' '}
@@ -199,18 +304,19 @@ function EmAtendimento({
                     </TableCell>
                   </TableRow>
                 ))}
-                <FillerRows rows={livePageSize - shown.length} progress />
+                <FillerRows rows={livePageSize - visible.length} variant="progress" />
               </TableBody>
             </Table>
           </div>
-          <ul
-            className={cn(
-              'divide-y divide-line-soft md:hidden',
-              fill && 'min-h-0 flex-1 overflow-y-auto',
-            )}
-          >
-            {shown.map((ticket) => (
-              <li key={ticket.id} className="relative flex flex-col gap-1 px-4 py-3">
+          <ul className="h-full divide-y divide-line-soft overflow-y-auto md:hidden">
+            {visible.map((ticket) => (
+              <li
+                key={ticket.id}
+                className={cn(
+                  'relative flex flex-col gap-1 overflow-hidden px-4 py-2',
+                  liveMobileRowHeight,
+                )}
+              >
                 <div className="flex items-center justify-between gap-3">
                   <ContactLink ticket={ticket} className="min-w-0 flex-1 truncate" />
                   <div className="shrink-0">{assigneeLabel(ticket, user)}</div>
@@ -230,17 +336,17 @@ function EmAtendimento({
               </li>
             ))}
           </ul>
-          <Pagination
-            page={current}
-            pageSize={livePageSize}
-            total={sorted.length}
-            noun={['chamado', 'chamados']}
-            onPage={setPage}
-            label="Paginação de Em atendimento"
-          />
-        </>
-      )}
-    </Card>
+        </LiveListFrame>
+        <LivePagination
+          page={current}
+          total={sorted.length}
+          noun={['chamado', 'chamados']}
+          onPage={setPage}
+          label="Paginação de Em atendimento"
+        />
+      </Card>
+      <LiveFooter />
+    </div>
   )
 }
 
@@ -251,80 +357,87 @@ function Pendentes({
   board: ReturnType<typeof usePendingTickets>
   view: LiveListView
 }) {
-  const { showSector, fill } = view
+  const { showSector } = view
   const { data, error } = board
   const tickets = data?.tickets ?? []
+  const { sorted, current, shown, setPage } = useLivePage(tickets, livePageParams.pending, 'given')
+  const visible = error ? [] : shown
   return (
-    <div className={cn('flex flex-col gap-3', fill && 'min-h-0 flex-1')}>
-      {error && (
-        <Alert variant="warning">
-          <CircleAlert strokeWidth={1.7} aria-hidden />
-          <AlertDescription>{error.message}</AlertDescription>
-        </Alert>
-      )}
-      <Card className={cn(fill && 'min-h-0 flex-1')}>
-        {data && tickets.length === 0 && (
-          <EmptyList icon={CirclePause} text="Nenhum chamado pendente" />
-        )}
-        {tickets.length > 0 && (
-          <>
-            <div className={cn('hidden md:block', fill && 'min-h-0 flex-1 overflow-y-auto')}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[16rem] text-ink">Chamado</TableHead>
-                    <TableHead className="text-ink">Motivo</TableHead>
-                    <TableHead className="w-[120px] whitespace-nowrap text-right text-ink">
-                      Parado há
-                    </TableHead>
+    <div className="flex flex-col gap-1">
+      <Card className="gap-0 py-0">
+        <LiveListFrame
+          error={error?.message ?? null}
+          empty={!!data && tickets.length === 0}
+          emptyIcon={CirclePause}
+          emptyText="Nenhum chamado pendente"
+        >
+          <div className="hidden h-full overflow-y-auto md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[16rem] text-ink">Chamado</TableHead>
+                  <TableHead className="text-ink">Motivo</TableHead>
+                  <TableHead className="w-[120px] whitespace-nowrap text-right text-ink">
+                    Parado há
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map((ticket) => (
+                  <TableRow key={ticket.id} className={cn('relative', liveRowHeight)}>
+                    <ContactCell ticket={ticket} className="max-w-0" showSector={showSector} />
+                    <TableCell className="max-w-0 whitespace-normal py-1.5">
+                      <p className="truncate">{ticket.reason ?? '—'}</p>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right py-1.5">
+                      <p className="mono-num">
+                        {ticket.pendingAt ? formatIdleTime(ticket.pendingAt) : '—'}
+                      </p>
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tickets.map((ticket) => (
-                    <TableRow key={ticket.id} className="relative">
-                      <ContactCell ticket={ticket} className="max-w-0" showSector={showSector} />
-                      <TableCell className="max-w-0 whitespace-normal">
-                        <p className="truncate">{ticket.reason ?? '—'}</p>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <p className="mono-num">
-                          {ticket.pendingAt ? formatIdleTime(ticket.pendingAt) : '—'}
-                        </p>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-            <ul
-              className={cn(
-                'divide-y divide-line-soft md:hidden',
-                fill && 'min-h-0 flex-1 overflow-y-auto',
-              )}
-            >
-              {tickets.map((ticket) => (
-                <li key={ticket.id} className="relative flex flex-col gap-1 px-4 py-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <ContactLink ticket={ticket} className="min-w-0 flex-1 truncate" />
-                    <p className="mono-num shrink-0">
-                      {ticket.pendingAt ? formatIdleTime(ticket.pendingAt) : '—'}
-                    </p>
-                  </div>
-                  <ContactLine ticket={ticket} showSector={showSector} />
-                  <p className="body truncate">{ticket.reason ?? '—'}</p>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+                ))}
+                <FillerRows rows={livePageSize - visible.length} variant="pending" />
+              </TableBody>
+            </Table>
+          </div>
+          <ul className="h-full divide-y divide-line-soft overflow-y-auto md:hidden">
+            {visible.map((ticket) => (
+              <li
+                key={ticket.id}
+                className={cn(
+                  'relative flex flex-col gap-1 overflow-hidden px-4 py-2',
+                  liveMobileRowHeight,
+                )}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <ContactLink ticket={ticket} className="min-w-0 flex-1 truncate" />
+                  <p className="mono-num shrink-0">
+                    {ticket.pendingAt ? formatIdleTime(ticket.pendingAt) : '—'}
+                  </p>
+                </div>
+                <ContactLine ticket={ticket} showSector={showSector} />
+                <p className="body truncate">{ticket.reason ?? '—'}</p>
+              </li>
+            ))}
+          </ul>
+        </LiveListFrame>
+        <LivePagination
+          page={current}
+          total={sorted.length}
+          noun={['chamado', 'chamados']}
+          onPage={setPage}
+          label="Paginação de Pendentes"
+        />
       </Card>
-      <Link
-        to="/chamados?aba=pendentes"
-        className="caption inline-flex items-center gap-1 self-start px-1 text-accent-strong underline-offset-2 hover:underline"
-      >
-        Ver todos os pendentes em Chamados
-        <ArrowRight strokeWidth={1.7} className="size-3.5" aria-hidden />
-      </Link>
+      <LiveFooter>
+        <Link
+          to="/chamados?aba=pendentes"
+          className="caption inline-flex items-center gap-1 self-start px-1 text-accent-strong underline-offset-2 hover:underline"
+        >
+          Ver todos os pendentes em Chamados
+          <ArrowRight strokeWidth={1.7} className="size-3.5" aria-hidden />
+        </Link>
+      </LiveFooter>
     </div>
   )
 }
@@ -348,9 +461,11 @@ export function LiveTabs({
   view: LiveListView
   listLabel: string
 }) {
-  const { fill } = view
+  const fetchError = error?.message ?? null
+  const queued = data?.queued ?? []
+  const inProgress = data?.inProgress ?? []
   return (
-    <Tabs value={tab} onValueChange={onTabChange} className={cn(fill && 'min-h-0 flex-1')}>
+    <Tabs value={tab} onValueChange={onTabChange} className="gap-2">
       <TabsList aria-label={listLabel} className="shrink-0">
         <TabsTrigger value="fila">Fila {data && <Count value={data.queued.length} />}</TabsTrigger>
         <TabsTrigger value="atendimento">
@@ -362,19 +477,19 @@ export function LiveTabs({
           Pendentes {pending.data && <Count value={pending.data.count} />}
         </TabsTrigger>
       </TabsList>
-      {error && (
-        <Alert variant="warning">
-          <CircleAlert strokeWidth={1.7} aria-hidden />
-          <AlertDescription>{error.message}</AlertDescription>
-        </Alert>
-      )}
-      <TabsContent value="fila" className={cn(fill && 'flex min-h-0 flex-col')}>
-        {data && <Fila tickets={data.queued} view={view} />}
+      <TabsContent value="fila">
+        <Fila tickets={queued} loaded={!!data} fetchError={fetchError} view={view} />
       </TabsContent>
-      <TabsContent value="atendimento" className={cn(fill && 'flex min-h-0 flex-col')}>
-        {data && <EmAtendimento tickets={data.inProgress} user={user} view={view} />}
+      <TabsContent value="atendimento">
+        <EmAtendimento
+          tickets={inProgress}
+          loaded={!!data}
+          fetchError={fetchError}
+          user={user}
+          view={view}
+        />
       </TabsContent>
-      <TabsContent value="pendentes" className={cn(fill && 'flex min-h-0 flex-col')}>
+      <TabsContent value="pendentes">
         <Pendentes board={pending} view={view} />
       </TabsContent>
     </Tabs>
@@ -431,7 +546,7 @@ export function LiveBlock() {
   }
   const showSector = user.role === 'admin'
   return (
-    <section aria-labelledby={id} className="flex min-h-0 flex-col gap-2">
+    <section aria-labelledby={id} className="flex shrink-0 flex-col gap-1">
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
         <h2 id={id} className="title-panel">
           Ao vivo
@@ -461,7 +576,7 @@ export function LiveBlock() {
           error={error}
           pending={pending}
           user={user}
-          view={{ showSector, fill: true }}
+          view={{ showSector }}
           listLabel="Listas ao vivo"
         />
       )}
