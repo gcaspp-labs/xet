@@ -5,6 +5,7 @@ import DashboardPage from '@/pages/DashboardPage'
 import LoginPage from '@/pages/LoginPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import AtendimentosPage from '@/pages/AtendimentosPage'
+import Prototype923 from '@/pages/Prototype923'
 import ConversasPage from '@/pages/ConversasPage'
 import LegacyLaunchPage from '@/pages/admin/LegacyLaunchPage'
 import ModulesPage from '@/pages/admin/ModulesPage'
@@ -41,6 +42,10 @@ function RequireRole({ roles }: { roles: Role[] }) {
 }
 
 export default function App() {
+  // PROTÓTIPO #923: Atendimentos (cabeçalho, barra e setor do Ao vivo).
+  if (new URLSearchParams(window.location.search).get('prototype') === '923') {
+    return <Prototype923 />
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
