@@ -2,6 +2,7 @@ package helpdeskhttp
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -21,6 +22,7 @@ type historyResponse struct {
 	ArrivedAt        time.Time        `json:"arrivedAt"`
 	ClosedAt         *time.Time       `json:"closedAt"`
 	Subject          *string          `json:"subject"`
+	Resolution       *string          `json:"resolution"`
 	ContactName      string           `json:"contactName"`
 	OrganizationName *string          `json:"organizationName"`
 	MunicipalityName *string          `json:"municipalityName"`
@@ -38,7 +40,7 @@ func writeHistory(w http.ResponseWriter, rows []helpdesk.HistoryEntry, total int
 	for i, t := range rows {
 		out[i] = historyResponse{
 			ID: t.ID, Protocol: t.Protocol, Status: t.Status, Channel: t.Channel, SectorName: t.SectorName,
-			ArrivedAt: t.ArrivedAt, ClosedAt: t.ClosedAt, Subject: t.Subject,
+			ArrivedAt: t.ArrivedAt, ClosedAt: t.ClosedAt, Subject: t.Subject, Resolution: t.Resolution,
 			ContactName: t.ContactName, OrganizationName: t.OrganizationName, MunicipalityName: t.MunicipalityName, AssigneeName: t.AssigneeName,
 		}
 		if t.ClosureType.Valid {
@@ -51,13 +53,28 @@ func writeHistory(w http.ResponseWriter, rows []helpdesk.HistoryEntry, total int
 	httpx.WriteJSON(w, http.StatusOK, paging.NewPage(out, total, page))
 }
 
+func historyFilter(r *http.Request) (bool, *int64) {
+	query := r.URL.Query()
+	if query.Get("resolved") != "1" {
+		return false, nil
+	}
+	var exclude *int64
+	if raw := query.Get("exclude"); raw != "" {
+		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+			exclude = &id
+		}
+	}
+	return true, exclude
+}
+
 func (h *Handler) contactHistory(w http.ResponseWriter, r *http.Request) {
 	contactID, ok := httpx.URLID(w, r, "contactID", "Contato não encontrado.")
 	if !ok {
 		return
 	}
 	page := paging.ParseDefault(r, helpdesk.HistorySortColumns, "arrived", true)
-	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, r.URL.Query().Get("q"), page)
+	resolvedOnly, excludeTicketID := historyFilter(r)
+	rows, total, page, err := h.service.ContactHistory(r.Context(), auth.CurrentUser(r.Context()), contactID, r.URL.Query().Get("q"), resolvedOnly, excludeTicketID, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
@@ -71,7 +88,8 @@ func (h *Handler) organizationHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := paging.ParseDefault(r, helpdesk.HistorySortColumns, "arrived", true)
-	rows, total, page, err := h.service.OrganizationHistory(r.Context(), auth.CurrentUser(r.Context()), organizationID, page)
+	resolvedOnly, excludeTicketID := historyFilter(r)
+	rows, total, page, err := h.service.OrganizationHistory(r.Context(), auth.CurrentUser(r.Context()), organizationID, resolvedOnly, excludeTicketID, page)
 	if err != nil {
 		httpx.InternalError(h.logger, w, r, err)
 		return
