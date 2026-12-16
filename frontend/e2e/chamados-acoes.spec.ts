@@ -353,9 +353,9 @@ test('o X da fila abre a janela; sem destino, só oferece cancelar, e o motivo �
   expect(xBox.x).toBeGreaterThanOrEqual(assumirBox.x + assumirBox.width)
 
   await x.click()
-  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
   await expect(sheet).toBeVisible()
-  await expect(sheet).toContainText('Nenhum atendimento encerrado para mesclar')
+  await expect(sheet).toContainText('Nenhum atendimento encerrado ou pendente para mesclar')
   await expect(sheet.getByRole('button', { name: 'Mesclar com este atendimento' })).toHaveCount(0)
   const focusInDialog = await page.evaluate(
     () => document.activeElement?.closest('[data-slot="dialog-content"]') !== null,
@@ -404,7 +404,7 @@ test('com um chamado aberto, o Esc não fecha a janela do X da fila', async ({ p
 
   const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${queued.name}` }).click()
-  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
   await expect(sheet).toBeVisible()
   await page.keyboard.press('Escape')
 

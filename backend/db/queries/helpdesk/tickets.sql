@@ -352,7 +352,12 @@ returning id, protocol, sector_id, contact_id, organization_id, assignee_id, sta
 
 -- name: ListMergeTargets :many
 select
-    t.id, t.protocol, t.closed_at, t.subject, t.resolution,
+    t.id, t.protocol,
+    case when t.status = 'pending' then 'pending' else 'closed' end::text as kind,
+    case when t.status = 'pending' then t.pending_at else t.closed_at end::timestamptz as sort_at,
+    t.closed_at,
+    t.pending_at, t.pending_reason, pu.name as pending_by_name,
+    t.subject, t.resolution,
     u.name as assignee_name,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id
@@ -361,13 +366,13 @@ select
     (l.claimed_at is not null)::boolean as sending
 from tickets t
 left join users u on u.id = t.assignee_id
+left join users pu on pu.id = t.pending_by_id
 left join legacy_launches l on l.ticket_id = t.id
 where t.contact_id = @contact_id
   and t.sector_id = @sector_id
-  and t.status = 'closed'
-  and t.closure_type = 'resolved'
   and t.channel = 'whatsapp'
-order by t.closed_at desc, t.id desc;
+  and ((t.status = 'closed' and t.closure_type = 'resolved') or t.status = 'pending')
+order by sort_at desc, t.id desc;
 
 -- name: MergeNewTicketIntoClosed :one
 update tickets

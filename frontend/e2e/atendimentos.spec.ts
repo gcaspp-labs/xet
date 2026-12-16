@@ -1880,7 +1880,7 @@ test('Assumir, ×, linha da fila e linha de Em atendimento seguem as regras da F
     .getByRole('button', { name: `Cancelar chamado de ${cancelar}` })
     .filter({ visible: true })
     .click()
-  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
   await expect(sheet).toBeVisible()
   await sheet.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
   const confirm = page.getByRole('dialog', { name: 'Cancelar chamado' })

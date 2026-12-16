@@ -5,6 +5,13 @@ import { useSearchParams } from 'react-router'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { Organization } from '@/lib/directory'
+import {
+  type LiveFilters,
+  liveFilterKey,
+  liveQuery,
+  pendingFilterNames,
+  ticketFilterNames,
+} from '@/lib/live-filters'
 import { positiveId } from '@/lib/paging'
 import type { TicketSummary } from '@/lib/tickets'
 
@@ -105,10 +112,11 @@ export type PendingTicket = {
 
 export type PendingBoard = { count: number; tickets: PendingTicket[] }
 
-export function usePendingTickets(search: string) {
+export function usePendingTickets(filters: LiveFilters) {
+  const query = liveQuery(filters, pendingFilterNames)
   return useQuery({
-    queryKey: [...dashboardKey, 'pending', search],
-    queryFn: () => api<PendingBoard>(`/dashboard/pending${search === '' ? '' : `?${search}`}`),
+    queryKey: [...dashboardKey, 'pending', liveFilterKey(filters, pendingFilterNames)],
+    queryFn: () => api<PendingBoard>(`/dashboard/pending${query === '' ? '' : `?${query}`}`),
     placeholderData: keepPreviousData,
   })
 }
@@ -120,10 +128,11 @@ export type LiveLists = {
   inProgress: LiveTicket[]
 }
 
-export function useLiveTickets(search: string) {
+export function useLiveTickets(filters: LiveFilters) {
+  const query = liveQuery(filters, ticketFilterNames)
   return useQuery({
-    queryKey: [...dashboardKey, 'tickets', search],
-    queryFn: () => api<LiveLists>(`/dashboard/tickets?${search}`),
+    queryKey: [...dashboardKey, 'tickets', liveFilterKey(filters, ticketFilterNames)],
+    queryFn: () => api<LiveLists>(`/dashboard/tickets${query === '' ? '' : `?${query}`}`),
   })
 }
 

@@ -3,12 +3,13 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
+  CirclePause,
   CircleSlash,
   Clock,
   MessagesSquare,
   SendHorizontal,
 } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -31,7 +32,8 @@ import {
   useMergeIntoClosed,
   useMergeTargets,
 } from '@/lib/conversation'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatElapsed } from '@/lib/format'
+import { mergedTicketPath, targetKindLabel, targetMoment, targetSending } from '@/lib/merge-target'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
 type LaunchStatusInfo = {
@@ -63,76 +65,125 @@ export function MergeTargetLaunchChip({ launch }: { launch: MergeTargetLaunch })
   )
 }
 
-export function MergeTargetCard({
+export function PendingTargetDetails({ target }: { target: MergeTarget }) {
+  return (
+    <>
+      <span className="block body break-words">{target.reason ?? 'Sem motivo'}</span>
+      <span className="block caption text-ink-soft">
+        por {target.pendingByName ?? 'sem responsável'} ·{' '}
+        {target.pendingAt ? formatElapsed(target.pendingAt) : '—'}
+      </span>
+    </>
+  )
+}
+
+export function ClosedTargetDetails({
   target,
-  latest = false,
+  trailing,
 }: {
   target: MergeTarget
-  latest?: boolean
+  trailing?: ReactNode
 }) {
   const launched = target.launch.status === 'launched'
   const hasError = target.launch.status === 'failed'
   return (
+    <>
+      <span className="block body break-words">{target.subject ?? 'Sem assunto'}</span>
+      <span className="flex flex-wrap items-center gap-1.5">
+        {target.modules.length > 0 ? (
+          target.modules.map((module) => (
+            <Badge key={module} variant="tag">
+              {module}
+            </Badge>
+          ))
+        ) : (
+          <Badge variant="tag">Sem módulo</Badge>
+        )}
+        <MergeTargetLaunchChip launch={target.launch} />
+        {trailing}
+      </span>
+      {launched && (
+        <span className="block caption text-ink-soft">
+          Lançado em{' '}
+          <span className="mono-num">
+            {target.launch.launchedAt ? formatDateTime(target.launch.launchedAt) : '—'}
+          </span>
+        </span>
+      )}
+      {hasError && (
+        <span className="block caption text-destructive">
+          Motivo: {target.launch.errorReason ?? 'o lançamento falhou.'}
+        </span>
+      )}
+    </>
+  )
+}
+
+export function MergeTargetCard({
+  target,
+  latest = false,
+  showKind = false,
+}: {
+  target: MergeTarget
+  latest?: boolean
+  showKind?: boolean
+}) {
+  const pending = target.kind === 'pending'
+  const Icon = pending ? CirclePause : MessagesSquare
+  const moment = targetMoment(target)
+  return (
     <div className="flex items-start gap-2.5 rounded-(--radius-9) border border-line bg-card px-3 py-2.5">
       <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-strong">
-        <MessagesSquare strokeWidth={1.7} className="size-[17px]" aria-hidden />
+        <Icon strokeWidth={1.7} className="size-[17px]" aria-hidden />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="mono-num body-strong">{target.protocol}</span>
-          {latest && <Badge variant="tag">Último encerrado</Badge>}
+          {showKind && <Badge variant="tag">{targetKindLabel(target.kind)}</Badge>}
+          {latest && <Badge variant="tag">Último</Badge>}
         </div>
-        <p className="caption text-ink-soft">
-          Encerrado em{' '}
-          <span className="mono-num">
-            {target.closedAt ? formatDateTime(target.closedAt) : '—'}
-          </span>
-          {target.assigneeName ? ` · por ${target.assigneeName}` : ' · sem responsável'}
-        </p>
-        <p className="body break-words">{target.subject ?? 'Sem assunto'}</p>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {target.modules.length > 0 ? (
-            target.modules.map((module) => (
-              <Badge key={module} variant="tag">
-                {module}
-              </Badge>
-            ))
-          ) : (
-            <Badge variant="tag">Sem módulo</Badge>
-          )}
-          <MergeTargetLaunchChip launch={target.launch} />
-        </div>
-        {launched && (
-          <p className="caption text-ink-soft">
-            Lançado em{' '}
-            <span className="mono-num">
-              {target.launch.launchedAt ? formatDateTime(target.launch.launchedAt) : '—'}
+        {pending ? (
+          <PendingTargetDetails target={target} />
+        ) : (
+          <>
+            <span className="block caption text-ink-soft">
+              Encerrado em <span className="mono-num">{moment ? formatDateTime(moment) : '—'}</span>
+              {target.assigneeName ? ` · por ${target.assigneeName}` : ' · sem responsável'}
             </span>
-          </p>
-        )}
-        {hasError && (
-          <p className="caption text-destructive">
-            Motivo: {target.launch.errorReason ?? 'o lançamento falhou.'}
-          </p>
+            <ClosedTargetDetails target={target} />
+          </>
         )}
       </div>
     </div>
   )
 }
 
-const effects = (protocol: string) => [
-  `A conversa deste chamado passa para o ${protocol} e não surge outro atendimento.`,
-  'O atendimento continua encerrado. O fim passa para o momento da mesclagem; o início não muda.',
-  'Nada é enviado ao 4R: nem lançamento novo, nem reenvio de lançamento já concluído.',
-  'O cliente não recebe nenhuma mensagem automática.',
-]
+const effects = (protocol: string, kind: MergeTarget['kind']) =>
+  kind === 'pending'
+    ? [
+        `A conversa deste chamado passa para o ${protocol} e não surge outro atendimento.`,
+        'O chamado pendente continua pendente, com o mesmo motivo, quem marcou e desde quando.',
+        'Nada é enviado ao 4R nem ao cliente.',
+      ]
+    : [
+        `A conversa deste chamado passa para o ${protocol} e não surge outro atendimento.`,
+        'O atendimento continua encerrado. O fim passa para o momento da mesclagem; o início não muda.',
+        'Nada é enviado ao 4R: nem lançamento novo, nem reenvio de lançamento já concluído.',
+        'O cliente não recebe nenhuma mensagem automática.',
+      ]
 
-export function MergeEffects({ protocol }: { protocol: string }) {
+export function MergeEffects({
+  protocol,
+  kind = 'closed',
+}: {
+  protocol: string
+  kind?: MergeTarget['kind']
+}) {
   return (
     <div className="flex flex-col gap-2 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
       <p className="body-strong">O que vai acontecer</p>
       <ul className="flex flex-col gap-1.5">
-        {effects(protocol).map((item) => (
+        {effects(protocol, kind).map((item) => (
           <li key={item} className="caption flex items-start gap-1.5 text-ink-soft">
             <Check
               strokeWidth={1.7}
@@ -157,10 +208,11 @@ export type QueueMergeTicket = {
   sectorId: number
 }
 
-const closedAfter = (candidate: MergeTarget, pinned: MergeTarget) =>
-  candidate.closedAt !== null &&
-  pinned.closedAt !== null &&
-  new Date(candidate.closedAt).getTime() > new Date(pinned.closedAt).getTime()
+const sortTime = (target: MergeTarget) =>
+  new Date(target.sortAt ?? targetMoment(target) ?? 0).getTime()
+
+const newerThan = (candidate: MergeTarget, pinned: MergeTarget) =>
+  sortTime(candidate) > sortTime(pinned)
 
 export function QueueMergeSheet({
   ticket,
@@ -183,11 +235,11 @@ export function QueueMergeSheet({
     setPinned(targets[0])
   }
   const target = pinned ? (targets?.find((item) => item.id === pinned.id) ?? pinned) : null
-  const sending = target?.launch.status === 'sending'
+  const sending = targetSending(target)
   const targetListed = pinned ? (targets?.some((item) => item.id === pinned.id) ?? false) : false
   const first = targets?.[0] ?? null
   const other =
-    pinned && targetListed && first && first.id !== pinned.id && closedAfter(first, pinned)
+    pinned && targetListed && first && first.id !== pinned.id && newerThan(first, pinned)
       ? first
       : null
   const loading = targetsQuery.isPending
@@ -210,12 +262,12 @@ export function QueueMergeSheet({
       return
     }
     merge.mutate(
-      { targetTicketId: target.id, via: 'queue' },
+      { targetTicketId: target.id, targetKind: target.kind, via: 'queue' },
       {
         onSuccess: (result) => {
           toast.success('Chamado mesclado')
           close(false)
-          void navigate(`/atendimentos/${result.id}`)
+          void navigate(mergedTicketPath(result))
         },
       },
     )
@@ -321,10 +373,10 @@ export function QueueMergeSheet({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Mesclar com o último encerrado</DialogTitle>
+              <DialogTitle>Mesclar com o último encerrado ou pendente</DialogTitle>
               <DialogDescription>
                 {ticket.contactName} voltou a falar depois do encerramento. Este chamado pode entrar
-                no último atendimento encerrado do mesmo contato, setor e origem.
+                no último atendimento encerrado ou pendente do mesmo contato, setor e origem.
               </DialogDescription>
             </DialogHeader>
             <form
@@ -341,7 +393,9 @@ export function QueueMergeSheet({
                   </Alert>
                 )}
                 {loading && (
-                  <p className="caption text-ink-soft">Carregando atendimentos encerrados…</p>
+                  <p className="caption text-ink-soft">
+                    Carregando atendimentos encerrados ou pendentes…
+                  </p>
                 )}
                 {targetsQuery.isError && (
                   <Alert variant="warning">
@@ -354,7 +408,8 @@ export function QueueMergeSheet({
                     <CircleAlert strokeWidth={1.7} aria-hidden />
                     <AlertDescription>
                       Enquanto esta janela estava aberta, outro atendimento de {ticket.contactName}{' '}
-                      foi encerrado ({other.protocol}). O destino continua o {target.protocol}.
+                      ficou encerrado ou pendente ({other.protocol}). O destino continua o{' '}
+                      {target.protocol}.
                     </AlertDescription>
                   </Alert>
                 )}
@@ -375,12 +430,14 @@ export function QueueMergeSheet({
                         className="size-[17px] text-warning"
                         aria-hidden
                       />
-                      <p className="body-strong">Nenhum atendimento encerrado para mesclar</p>
+                      <p className="body-strong">
+                        Nenhum atendimento encerrado ou pendente para mesclar
+                      </p>
                     </div>
                     <p className="caption text-ink-soft">
-                      {ticket.contactName} não tem atendimento encerrado neste setor com a mesma
-                      origem (WhatsApp). Atendimentos avulsos não entram. Você ainda pode cancelar o
-                      chamado.
+                      {ticket.contactName} não tem atendimento encerrado nem pendente neste setor
+                      com a mesma origem (WhatsApp). Atendimentos avulsos não entram. Você ainda
+                      pode cancelar o chamado.
                     </p>
                   </div>
                 )}
@@ -392,8 +449,8 @@ export function QueueMergeSheet({
                     </p>
                   </div>
                 )}
-                {target && <MergeTargetCard target={target} latest />}
-                {target && <MergeEffects protocol={target.protocol} />}
+                {target && <MergeTargetCard target={target} latest showKind />}
+                {target && <MergeEffects protocol={target.protocol} kind={target.kind} />}
               </div>
             </form>
             <DialogFooter className="flex-wrap">
