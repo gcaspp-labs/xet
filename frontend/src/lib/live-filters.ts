@@ -15,8 +15,14 @@ const queryNames: Record<LiveFilterName, string> = {
 export const ticketFilterNames: LiveFilterName[] = ['sectorIds', 'assigneeIds', 'organizationIds']
 export const pendingFilterNames: LiveFilterName[] = ['sectorIds']
 
-function orderedIds(ids: number[]) {
+export function orderedIds(ids: number[]) {
   return [...new Set(ids)].sort((a, b) => a - b)
+}
+
+export function sameIds(a: number[], b: number[]) {
+  const left = orderedIds(a)
+  const right = orderedIds(b)
+  return left.length === right.length && left.every((id, index) => id === right[index])
 }
 
 export function liveQuery(filters: LiveFilters, names: LiveFilterName[]) {

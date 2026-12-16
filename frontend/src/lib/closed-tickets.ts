@@ -5,7 +5,7 @@ import { namesOrLoading } from '@/lib/column-filters'
 import type { HistoryMatch } from '@/lib/conversation'
 import { commaValues } from '@/lib/filter-helpers'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
-import { type LiveFilters } from '@/lib/live-filters'
+import { type LiveFilters, liveQuery, sameIds, ticketFilterNames } from '@/lib/live-filters'
 import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
 import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
@@ -330,22 +330,7 @@ function periodUpdates(period: PeriodValue) {
   return { periodo: periodParams[period.choice], de: null, ate: null }
 }
 
-function appendIds(search: URLSearchParams, key: string, ids: number[]) {
-  for (const id of ids) {
-    search.append(key, String(id))
-  }
-}
-
 const noLiveFilters: LiveFilters = { sectorIds: [], assigneeIds: [], organizationIds: [] }
-
-function sameIds(a: number[], b: number[]) {
-  if (a.length !== b.length) {
-    return false
-  }
-  const sortedA = [...a].sort((x, y) => x - y)
-  const sortedB = [...b].sort((x, y) => x - y)
-  return sortedA.every((id, index) => id === sortedB[index])
-}
 
 function liveFiltersChanged(current: LiveFilters, next: LiveFilters) {
   return (
@@ -393,7 +378,16 @@ export function useClosedTicketsFilter() {
   const datesValid =
     !values.period.from || !values.period.to || values.period.from <= values.period.to
 
-  const search = new URLSearchParams()
+  const search = new URLSearchParams(
+    liveQuery(
+      {
+        sectorIds: values.sectorIds,
+        assigneeIds: values.assigneeIds,
+        organizationIds: values.organizationIds,
+      },
+      ticketFilterNames,
+    ),
+  )
   if (query.trim()) {
     search.set('q', query.trim())
   }
@@ -413,9 +407,6 @@ export function useClosedTicketsFilter() {
   } else if (values.period.choice !== 'all') {
     search.set('period', values.period.choice)
   }
-  appendIds(search, 'organizationId', values.organizationIds)
-  appendIds(search, 'sectorId', values.sectorIds)
-  appendIds(search, 'assigneeId', values.assigneeIds)
   for (const name of values.modules) {
     search.append('module', name)
   }
