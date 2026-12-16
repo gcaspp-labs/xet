@@ -173,9 +173,11 @@ await journey('close', async (t) => {
       const queue = panelOf(agentPage)
       const x = queue.getByRole('button', { name: `Cancelar chamado de ${golpe.name}` })
       await x.click()
-      const merge = agentPage.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+      const merge = agentPage.getByRole('dialog', {
+        name: 'Mesclar com o último encerrado ou pendente',
+      })
       await expect(merge).toBeVisible()
-      await expect(merge).toContainText('Nenhum atendimento encerrado para mesclar')
+      await expect(merge).toContainText('Nenhum atendimento encerrado ou pendente para mesclar')
       await expect(merge.getByRole('button', { name: 'Mesclar com este atendimento' })).toHaveCount(
         0,
       )

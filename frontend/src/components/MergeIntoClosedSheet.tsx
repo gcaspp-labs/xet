@@ -2,7 +2,12 @@ import { CircleAlert } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { MergeTargetCard, MergeTargetLaunchChip } from '@/components/QueueMergeSheet'
+import {
+  ClosedTargetDetails,
+  MergeTargetCard,
+  MergeTargetLaunchChip,
+  PendingTargetDetails,
+} from '@/components/QueueMergeSheet'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,6 +30,7 @@ import {
 } from '@/lib/conversation'
 import { formatDateTime } from '@/lib/format'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
+import { mergedTicketPath, targetKindLabel, targetMoment, targetSending } from '@/lib/merge-target'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
 function TargetLine({
@@ -38,6 +44,7 @@ function TargetLine({
   last: boolean
   onChoose: () => void
 }) {
+  const moment = targetMoment(target)
   return (
     <label className="flex cursor-pointer items-start gap-2.5 rounded-(--radius-9) border border-line px-3 py-2.5 has-[:checked]:border-primary has-[:checked]:bg-accent-soft/40">
       <input
@@ -50,37 +57,23 @@ function TargetLine({
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-2">
           <span className="mono-num body-strong">{target.protocol}</span>
-          {last && <Badge variant="tag">Último encerrado</Badge>}
+          <Badge variant="tag">{targetKindLabel(target.kind)}</Badge>
+          {last && <Badge variant="tag">Último</Badge>}
           <span className="mono-num caption ml-auto text-ink-soft">
-            {target.closedAt ? formatDateTime(target.closedAt) : '—'}
+            {moment ? formatDateTime(moment) : '—'}
           </span>
         </span>
-        <span className="body break-words">{target.subject ?? 'Sem assunto'}</span>
-        <span className="flex flex-wrap items-center gap-1.5">
-          {target.modules.length > 0 ? (
-            target.modules.map((moduleName) => (
-              <Badge key={moduleName} variant="tag">
-                {moduleName}
-              </Badge>
-            ))
-          ) : (
-            <Badge variant="tag">Sem módulo</Badge>
-          )}
-          <MergeTargetLaunchChip launch={target.launch} />
-          <span className="caption text-ink-faint">{target.assigneeName ?? 'Sem responsável'}</span>
-        </span>
-        {target.launch.status === 'launched' && (
-          <span className="caption text-ink-soft">
-            Lançado em{' '}
-            <span className="mono-num">
-              {target.launch.launchedAt ? formatDateTime(target.launch.launchedAt) : '—'}
-            </span>
-          </span>
-        )}
-        {target.launch.status === 'failed' && (
-          <span className="caption text-destructive">
-            Motivo: {target.launch.errorReason ?? 'o lançamento falhou.'}
-          </span>
+        {target.kind === 'pending' ? (
+          <PendingTargetDetails target={target} />
+        ) : (
+          <ClosedTargetDetails
+            target={target}
+            trailing={
+              <span className="caption text-ink-faint">
+                {target.assigneeName ?? 'Sem responsável'}
+              </span>
+            }
+          />
         )}
       </span>
     </label>
@@ -123,7 +116,7 @@ export function MergeIntoClosedSheet({
   const [missing, setMissing] = useState(false)
   const targetList = targets.data ?? []
   const selected = targetList.find((item) => item.id === chosen) ?? targetList[0] ?? null
-  const sending = selected?.launch.status === 'sending'
+  const sending = targetSending(selected)
 
   if (open && step !== 'target' && chosen !== null && targets.data && selected?.id !== chosen) {
     setStep('target')
@@ -142,11 +135,11 @@ export function MergeIntoClosedSheet({
     onOpenChange(next)
   }
 
-  const succeeded = (merged: { id: number }) => {
+  const succeeded = (merged: { id: number; status: 'closed' | 'pending' }) => {
     toast.success('Chamado mesclado')
     clearTicketOutbox(ticket.id)
     changeOpen(false)
-    void navigate(`/atendimentos/${merged.id}`)
+    void navigate(mergedTicketPath(merged))
   }
 
   const refused = () => {
@@ -158,7 +151,7 @@ export function MergeIntoClosedSheet({
       return
     }
     merge.mutate(
-      { targetTicketId: selected.id, via: 'assigned' },
+      { targetTicketId: selected.id, targetKind: selected.kind, via: 'assigned' },
       { onSuccess: succeeded, onError: refused },
     )
   }
@@ -174,7 +167,7 @@ export function MergeIntoClosedSheet({
     }
     setMissing(false)
     merge.mutate(
-      { targetTicketId: selected.id, via: 'assigned', resolution },
+      { targetTicketId: selected.id, targetKind: selected.kind, via: 'assigned', resolution },
       { onSuccess: succeeded, onError: refused },
     )
   }
@@ -201,18 +194,25 @@ export function MergeIntoClosedSheet({
         {step === 'target' && (
           <>
             <DialogHeader>
-              <DialogTitle>Mesclar com atendimento encerrado</DialogTitle>
+              <DialogTitle>Mesclar com atendimento encerrado ou pendente</DialogTitle>
               <DialogDescription>
-                Só o responsável pelo chamado pode mesclar. O atendimento escolhido continua
-                encerrado, e a conversa deste chamado passa para ele.
+                Só o responsável pelo chamado pode mesclar. O destino escolhido continua encerrado
+                ou pendente, e a conversa deste chamado passa para ele.
               </DialogDescription>
             </DialogHeader>
             <form
               id="merge-target-form"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (selected === null || sending) return
+                if (selected === null || sending || merge.isPending) return
                 setChosen(selected.id)
+                if (selected.kind === 'pending') {
+                  merge.mutate(
+                    { targetTicketId: selected.id, targetKind: 'pending', via: 'assigned' },
+                    { onSuccess: succeeded, onError: refused },
+                  )
+                  return
+                }
                 setStep('question')
               }}
               className="min-h-0 flex-1 overflow-y-auto"
@@ -225,14 +225,17 @@ export function MergeIntoClosedSheet({
                   </Alert>
                 )}
                 <p className="caption text-ink-soft">
-                  Atendimentos encerrados de {ticket.contact.name} neste setor e com a mesma origem
-                  (WhatsApp). O último encerrado vem marcado. Atendimentos avulsos não entram.
+                  Atendimentos encerrados e pendentes de {ticket.contact.name} neste setor e com a
+                  mesma origem (WhatsApp). O mais recente vem marcado como último. Atendimentos
+                  avulsos não entram.
                 </p>
                 {targets.isPending ? (
-                  <FieldDescription>Carregando atendimentos encerrados…</FieldDescription>
+                  <FieldDescription>
+                    Carregando atendimentos encerrados ou pendentes…
+                  </FieldDescription>
                 ) : targetList.length === 0 ? (
                   <FieldDescription>
-                    Este contato não tem atendimento encerrado para mesclar.
+                    Este contato não tem atendimento encerrado ou pendente para mesclar.
                   </FieldDescription>
                 ) : (
                   <fieldset className="flex flex-col gap-2">
@@ -259,8 +262,8 @@ export function MergeIntoClosedSheet({
                 )}
                 <div className="flex flex-col gap-1 rounded-(--radius-9) bg-surface-2 px-3 py-2.5">
                   <p className="caption text-ink-soft">
-                    O último segue a ordem de encerramento. Corrigir horários depois não muda essa
-                    escolha, e não há limite de tempo para o destino.
+                    O último segue a ordem de encerramento ou de quando ficou pendente. Corrigir
+                    horários depois não muda essa escolha, e não há limite de tempo para o destino.
                   </p>
                   <p className="caption text-ink-faint">
                     A mesclagem não cria outro atendimento e não pode ser desfeita.
@@ -283,7 +286,7 @@ export function MergeIntoClosedSheet({
           </>
         )}
 
-        {step === 'question' && selected && (
+        {step === 'question' && selected && selected.kind === 'closed' && (
           <>
             <DialogHeader>
               <DialogTitle>Editar a resolução?</DialogTitle>

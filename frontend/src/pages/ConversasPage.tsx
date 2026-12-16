@@ -199,7 +199,7 @@ function TicketActions({
             {hasMergeTarget && (
               <DropdownMenuItem onClick={() => onAction('merge-closed')}>
                 <Merge strokeWidth={1.7} aria-hidden />
-                Mesclar em encerrado
+                Mesclar em encerrado ou pendente
               </DropdownMenuItem>
             )}
             {main.map((item) => (

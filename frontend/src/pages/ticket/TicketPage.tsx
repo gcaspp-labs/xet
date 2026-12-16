@@ -487,6 +487,11 @@ const assignmentActions: Record<
     text: (log) =>
       `${log.actor?.name ?? 'Sistema'} mesclou o chamado ${log.mergedProtocol ?? 'mesclado'} neste atendimento`,
   },
+  ticket_received_pending_merge: {
+    icon: Merge,
+    text: (log) =>
+      `${log.actor?.name ?? 'Sistema'} mesclou o chamado ${log.mergedProtocol ?? 'mesclado'} neste chamado`,
+  },
   ticket_corrected: {
     icon: PencilLine,
     text: (log) => `${log.actor?.name ?? 'Sistema'} corrigiu o atendimento`,

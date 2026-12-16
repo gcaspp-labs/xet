@@ -38,7 +38,9 @@ async function openActionsMenu(page) {
 
 async function openMergeFromMenu(page) {
   const menu = await openActionsMenu(page)
-  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
+  await menu
+    .getByRole('menuitem', { name: 'Mesclar em encerrado ou pendente', exact: true })
+    .click()
 }
 
 await journey('mesclar-novo-em-encerrado', async (t) => {
@@ -229,9 +231,9 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     await expect(row).toContainText(queueMergeMessage)
     await row.getByRole('button', { name: `Cancelar chamado de ${customer.name}` }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+    const dialog = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
     await expect(dialog).toContainText(`${customer.name} voltou a falar depois do encerramento.`)
-    await expect(dialog).toContainText('Último encerrado')
+    await expect(dialog).toContainText('Último')
     await expect(dialog).toContainText(b.protocol)
     await expect(dialog).toContainText('Comprovante de rendimentos')
     await expect(dialog).toContainText(agent.name)
@@ -268,8 +270,8 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     const row = queueRowOf(page, customer)
     await row.getByRole('button', { name: `Cancelar chamado de ${customer.name}` }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
-    await expect(dialog).toContainText('Último encerrado')
+    const dialog = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
+    await expect(dialog).toContainText('Último')
     await expect(dialog).toContainText('Lançado')
     await expect(dialog).toContainText(`nº ${legacyNumberB}`)
     await expect(dialog.getByRole('button', { name: 'Mesclar com este atendimento' })).toBeEnabled()
@@ -322,8 +324,8 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       .getByRole('button', { name: `Cancelar chamado de ${other.name}` })
       .click()
 
-    const dialog = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
-    await expect(dialog).toContainText('Nenhum atendimento encerrado para mesclar')
+    const dialog = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
+    await expect(dialog).toContainText('Nenhum atendimento encerrado ou pendente para mesclar')
     await expect(dialog).toContainText('Você ainda pode cancelar o chamado.')
     await expect(dialog.getByRole('button', { name: 'Mesclar com este atendimento' })).toHaveCount(
       0,
@@ -345,7 +347,9 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       .click()
     await expect(page).toHaveURL(/\/chamados\/\d+$/)
     await openActionsMenu(page)
-    await expect(page.getByRole('menuitem', { name: 'Mesclar em encerrado' })).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: 'Mesclar em encerrado ou pendente' }),
+    ).toBeVisible()
     await t.shot(page, 'assumido-com-a-acao')
     await page.keyboard.press('Escape')
 
@@ -358,12 +362,14 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
     'A janela marca o último encerrado e bloqueia o outro destino em envio ao 4R',
     async () => {
       await openMergeFromMenu(page)
-      const dialog = page.getByRole('dialog', { name: 'Mesclar com atendimento encerrado' })
+      const dialog = page.getByRole('dialog', {
+        name: 'Mesclar com atendimento encerrado ou pendente',
+      })
       await expect(dialog.getByRole('radio')).toHaveCount(2)
       await expect(dialog).toContainText('Atendimentos avulsos não entram.')
 
       const last = dialog.locator('label').filter({ hasText: b.protocol })
-      await expect(last).toContainText('Último encerrado')
+      await expect(last).toContainText('Último')
       await expect(last).toContainText('Lançado')
       await expect(last.getByRole('radio')).toBeChecked()
 
@@ -402,7 +408,9 @@ await journey('mesclar-novo-em-encerrado', async (t) => {
       await t.phone(sector.id).receive(customer, refreshMessage)
       await openMergeFromMenu(page)
 
-      const dialog = page.getByRole('dialog', { name: 'Mesclar com atendimento encerrado' })
+      const dialog = page.getByRole('dialog', {
+        name: 'Mesclar com atendimento encerrado ou pendente',
+      })
       await expect(dialog.getByRole('radio')).toHaveCount(2)
       const launched = dialog.locator('label').filter({ hasText: a.protocol })
       await expect(launched).toContainText('Lançado')

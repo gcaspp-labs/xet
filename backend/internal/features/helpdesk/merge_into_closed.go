@@ -21,6 +21,13 @@ const (
 	MergeViaAssigned MergeVia = "assigned"
 )
 
+func mergeTargetKind(pending bool) string {
+	if pending {
+		return "pending"
+	}
+	return "closed"
+}
+
 func mergeNewTicketStatusError(status db.TicketStatus) error {
 	switch status {
 	case db.TicketStatusQueued, db.TicketStatusInProgress:
@@ -59,7 +66,7 @@ func (s *Service) MergeTargets(ctx context.Context, actor auth.User, ticketID in
 	return rows, nil
 }
 
-func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticketID, targetTicketID int64, via MergeVia, resolution *string) (db.Ticket, db.Ticket, error) {
+func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticketID, targetTicketID int64, via MergeVia, resolution *string, expectedTargetKind string) (db.Ticket, db.Ticket, error) {
 	if _, err := s.accessible(ctx, actor, ticketID); err != nil {
 		return db.Ticket{}, db.Ticket{}, err
 	}
@@ -102,43 +109,55 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 			}
 		}
 
-		if a.ID == b.ID || !legacyLaunchable(a) ||
+		if a.ID == b.ID ||
 			a.Channel != db.TicketChannelWhatsapp ||
 			a.ContactID != b.ContactID || a.SectorID != b.SectorID {
 			return ErrMergeTargetNotEligible
+		}
+		targetPending := a.Status == db.TicketStatusPending
+		if !targetPending && !legacyLaunchable(a) {
+			return ErrMergeTargetNotEligible
+		}
+		if expectedTargetKind != "" && expectedTargetKind != mergeTargetKind(targetPending) {
+			return ErrMergeTargetNotEligible
+		}
+		if targetPending && resolution != nil {
+			return ErrResolutionNotAllowed
 		}
 
 		if _, err := q.GetContactForShare(ctx, b.ContactID); err != nil {
 			return fmt.Errorf("lock contact: %w", err)
 		}
 
-		launch, lookupErr := q.GetLegacyLaunchForUpdate(ctx, a.ID)
-		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
-			return fmt.Errorf("lock legacy launch of the merge target: %w", lookupErr)
-		}
-		if lookupErr == nil && launch.ClaimedAt != nil {
-			return ErrLegacyLaunchInProgress
-		}
-
-		if resolution != nil {
-			edited := strings.TrimSpace(*resolution)
-			if edited == "" {
-				return ErrResolutionRequired
+		if !targetPending {
+			launch, lookupErr := q.GetLegacyLaunchForUpdate(ctx, a.ID)
+			if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+				return fmt.Errorf("lock legacy launch of the merge target: %w", lookupErr)
 			}
-			if a.Resolution == nil || edited != *a.Resolution {
-				if utf8.RuneCountInString(edited) > MaxTextLength {
-					return ErrResolutionTooLong
+			if lookupErr == nil && launch.ClaimedAt != nil {
+				return ErrLegacyLaunchInProgress
+			}
+
+			if resolution != nil {
+				edited := strings.TrimSpace(*resolution)
+				if edited == "" {
+					return ErrResolutionRequired
 				}
-				previous := a.Resolution
-				a, err = db.AsTicket(q.SetTicketResolution(ctx, db.SetTicketResolutionParams{ID: a.ID, Resolution: edited}))
-				if err != nil {
-					return fmt.Errorf("edit resolution of the merge target: %w", err)
-				}
-				editedChanges := audit.Changes{}
-				editedChanges.Set("resolution", previous, &edited)
-				reason := "Mesclagem do chamado «" + b.Protocol + "»"
-				if err := recordTicketReason(ctx, q, a.ID, "ticket_corrected", actor.ID, &reason, editedChanges); err != nil {
-					return err
+				if a.Resolution == nil || edited != *a.Resolution {
+					if utf8.RuneCountInString(edited) > MaxTextLength {
+						return ErrResolutionTooLong
+					}
+					previous := a.Resolution
+					a, err = db.AsTicket(q.SetTicketResolution(ctx, db.SetTicketResolutionParams{ID: a.ID, Resolution: edited}))
+					if err != nil {
+						return fmt.Errorf("edit resolution of the merge target: %w", err)
+					}
+					editedChanges := audit.Changes{}
+					editedChanges.Set("resolution", previous, &edited)
+					reason := "Mesclagem do chamado «" + b.Protocol + "»"
+					if err := recordTicketReason(ctx, q, a.ID, "ticket_corrected", actor.ID, &reason, editedChanges); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -154,9 +173,13 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 			return fmt.Errorf("delete modules of the merged ticket: %w", err)
 		}
 
-		target, err = db.AsTicket(q.EndClosedTicketAtMerge(ctx, a.ID))
-		if err != nil {
-			return fmt.Errorf("move the end of the merge target: %w", err)
+		if targetPending {
+			target = a
+		} else {
+			target, err = db.AsTicket(q.EndClosedTicketAtMerge(ctx, a.ID))
+			if err != nil {
+				return fmt.Errorf("move the end of the merge target: %w", err)
+			}
 		}
 		merged, err = db.AsTicket(q.MergeNewTicketIntoClosed(ctx, db.MergeNewTicketIntoClosedParams{
 			ID: b.ID, MergedIntoTicketID: a.ID, ClosedByID: actor.ID,
@@ -180,6 +203,9 @@ func (s *Service) MergeNewIntoClosed(ctx context.Context, actor auth.User, ticke
 		receivedChanges := audit.Changes{}
 		receivedChanges.Set("merged_ticket_id", nil, b.ID)
 		receivedChanges.Set("merged_protocol", nil, b.Protocol)
+		if targetPending {
+			return recordTicket(ctx, q, a.ID, "ticket_received_pending_merge", actor.ID, receivedChanges)
+		}
 		if a.EndedAt != nil && target.EndedAt != nil {
 			receivedChanges.Set("ended_at", a.EndedAt.UTC(), target.EndedAt.UTC())
 		}
