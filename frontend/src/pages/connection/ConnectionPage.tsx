@@ -193,7 +193,6 @@ export default function ConnectionPage() {
   return (
     <>
       <Topbar
-        breadcrumb={sector ? `Helpdesk · ${sector.name}` : 'Helpdesk'}
         title="Conexão do WhatsApp"
       />
       <PageContent>

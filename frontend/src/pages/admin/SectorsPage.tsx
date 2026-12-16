@@ -198,7 +198,6 @@ export default function SectorsPage() {
   return (
     <>
       <Topbar
-        breadcrumb="Cadastro"
         title="Setores"
         action={
           canEditAll && (

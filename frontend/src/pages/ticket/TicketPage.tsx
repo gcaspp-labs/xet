@@ -2764,7 +2764,6 @@ export default function TicketPage() {
   if (error) {
     return (
       <>
-        <Topbar back={back} breadcrumb="Atendimentos" title="Chamado" />
         <div className="px-4 pb-4 md:px-[30px] md:pb-[30px]">
           <Alert variant="warning">
             <CircleAlert strokeWidth={1.7} aria-hidden />
@@ -2790,7 +2789,6 @@ export default function TicketPage() {
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
       <Topbar
         back={back}
-        breadcrumb={`${ticket.sector.name} · ${ticket.protocol}`}
         title={contactHeading(ticket.contact.name, ticket.organization)}
         avatar={<ContactPhotoButton contact={ticket.contact} />}
         action={

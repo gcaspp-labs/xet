@@ -363,7 +363,6 @@ export default function AtendimentosPage() {
   const isMobile = useIsMobile()
   const [registering, setRegistering] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
-  const { data: sectors = [] } = useSectors()
   const { data, error } = useClosedTickets(filter, list.request)
   const tickets = data?.items
   const { data: user } = useCurrentUser()
@@ -388,24 +387,9 @@ export default function AtendimentosPage() {
     ),
   }
 
-  const selectedSector =
-    filter.isAdmin && filter.values.sectorIds.length === 1
-      ? sectors.find((item) => item.id === filter.values.sectorIds[0])
-      : filter.isAdmin
-        ? undefined
-        : sectors.find((item) => item.id === user?.sectorId)
-  const breadcrumb = filter.isAdmin
-    ? filter.values.sectorIds.length === 1
-      ? (selectedSector?.name ?? 'Todos os setores')
-      : filter.values.sectorIds.length > 1
-        ? `${filter.values.sectorIds.length} setores`
-        : 'Todos os setores'
-    : selectedSector?.name
-
   return (
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
       <Topbar
-        breadcrumb={breadcrumb}
         title="Atendimentos"
         action={
           <Button onClick={() => setRegistering(true)}>

@@ -1,8 +1,10 @@
 // PROTÓTIPO #923 — descartável, não vai para a main.
 // Versão A' (A com o posicionamento de B): o Topbar deixa de ser faixa com divisória e vira o
-// título no topo do conteúdo, alinhado a ele; o ajuste vale para todas as telas que usam o
-// componente Topbar. Atendimentos traz também a barra de busca/etiquetas + "Registrar
-// atendimento" entre o Ao vivo e a tabela e o filtro de Setor próprio do Ao vivo (admin).
+// título no topo do conteúdo, alinhado a ele, sem breadcrumb; o ajuste vale para todas as telas
+// que usam o componente Topbar (título sempre a 30px do topo, ação centrada na linha do título
+// sem aumentar a faixa e 16px até o primeiro bloco). Atendimentos traz também a barra de
+// busca/etiquetas + "Registrar atendimento" entre o Ao vivo e a tabela e o filtro de Setor
+// próprio do Ao vivo (admin).
 //   ?prototype=923&tela=atendimentos|chamados|chamado|contatos
 //   &aba=fila|atendimento|pendentes&perfil=admin|atendente
 //   &setor=Tributos&filtros=1&tema=claro|escuro&captura=1
@@ -1366,7 +1368,6 @@ function TelaContatos() {
   return (
     <>
       <Topbar
-        breadcrumb="Helpdesk"
         title="Contatos"
         action={
           <div className="flex flex-wrap justify-end gap-2">
@@ -1442,7 +1443,6 @@ function TelaChamados() {
   return (
     <>
       <Topbar
-        breadcrumb="Helpdesk"
         title="Chamados"
         action={
           <Select items={[{ value: 'all', label: 'Todos os setores' }]} value="all">
@@ -1518,7 +1518,6 @@ function TelaChamado() {
       <Topbar
         back={{ to: '/chamados', label: 'Voltar' }}
         wrapTitle
-        breadcrumb="Chamados · Tributos · 2026-000611"
         title="João Pereira da Silva Santos"
         avatar={
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft body-strong text-accent-strong">
@@ -1526,9 +1525,15 @@ function TelaChamado() {
           </span>
         }
         subtitle={
-          <p className="caption mono-num inline-flex items-center gap-1 text-ink-soft">
-            <Phone strokeWidth={1.7} className="size-3.5" aria-hidden />
-            (19) 98123-0042
+          <p className="caption flex flex-wrap items-center gap-x-2 text-ink-soft">
+            <span className="mono-num inline-flex items-center gap-1">
+              <Phone strokeWidth={1.7} className="size-3.5" aria-hidden />
+              (19) 98123-0042
+            </span>
+            <span aria-hidden>·</span>
+            <span>Tributos</span>
+            <span aria-hidden>·</span>
+            <span className="mono-num">2026-000611</span>
           </p>
         }
         action={

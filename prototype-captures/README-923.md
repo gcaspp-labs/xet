@@ -7,10 +7,17 @@ realizados, filtro de Setor próprio do Ao vivo para o administrador e altura fi
 nas três abas (Fila vazia, Em atendimento cheio, Pendentes paginada de 5 em 5).
 
 Versão **A'** (A com o posicionamento de B), a única da branch: o `Topbar` deixa de ser uma
-faixa com divisória e passa a ser o título no topo do conteúdo, alinhado à coluna do conteúdo
-(30px do topo no computador) e com 16px até o primeiro bloco. O ajuste é no componente
-compartilhado `Topbar` (e no `PageContent`, que perde o padding de cima), então vale para todas
-as telas que o usam: Atendimentos, Chamados, Chamado aberto, Contatos, Dashboard, Cadastros etc.
+faixa com divisória e passa a ser o título no topo do conteúdo, padronizado em todas as telas
+que usam o componente compartilhado:
+
+- o título começa sempre a 30px do topo (16px no celular) e não há mais breadcrumb em nenhuma
+  tela ("Helpdesk", "Cadastro", "Configurações" etc. saem);
+- a ação ou filtro do cabeçalho (Setor de Chamados, Importar/Novo contato etc.) fica centrada
+  na linha do título, sem aumentar a altura do cabeçalho (o botão é um pouco mais alto que a
+  linha e transborda igual para cima e para baixo);
+- o primeiro bloco de conteúdo começa sempre 16px depois do bloco do título (e do subtítulo,
+  quando existe); no Chamado, o setor e o protocolo que ficavam no breadcrumb passam para a
+  linha do telefone, abaixo do nome.
 
 Em Atendimentos, a barra fica em duas linhas: busca à esquerda e "Registrar atendimento" à
 direita; etiquetas e Limpar filtros embaixo. O Ao vivo tem altura fixa de 5 linhas nas três abas

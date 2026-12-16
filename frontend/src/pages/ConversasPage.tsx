@@ -570,7 +570,6 @@ export default function ConversasPage() {
       <Topbar
         back={back}
         wrapTitle
-        breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
         title={ticket ? contactHeading(ticket.contact.name, ticket.organization) : 'Chamados'}
         avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
         subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}

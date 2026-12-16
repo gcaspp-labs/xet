@@ -269,7 +269,6 @@ export default function OrganizationsPage() {
   return (
     <>
       <Topbar
-        breadcrumb="Cadastro"
         title="Órgãos"
         action={
           canEdit && (
