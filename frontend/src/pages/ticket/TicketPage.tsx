@@ -78,6 +78,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -2260,7 +2267,15 @@ const launchBand: Record<
   },
 }
 
-function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: LegacyLaunch }) {
+function LegacyLaunchBanner({
+  ticketId,
+  launch,
+  readOnly = false,
+}: {
+  ticketId: number
+  launch: LegacyLaunch
+  readOnly?: boolean
+}) {
   const retry = useRetryLegacyLaunch()
   const [notice, setNotice] = useState<string | null>(null)
   const failed = launch.status === 'failed'
@@ -2290,7 +2305,7 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
           <p className="caption break-words">{band.caption(launch)}</p>
         </div>
       </div>
-      {failed && (
+      {failed && !readOnly && (
         <div className="flex flex-col items-start gap-1.5 pl-[23px]">
           <Button variant="outline" size="sm" onClick={tryAgain} disabled={retry.isPending}>
             <RotateCcw strokeWidth={1.7} aria-hidden />
@@ -2307,7 +2322,7 @@ function LegacyLaunchBanner({ ticketId, launch }: { ticketId: number; launch: Le
   )
 }
 
-function DetailsTab({ ticket }: { ticket: TicketDetail }) {
+function DetailsTab({ ticket, readOnly = false }: { ticket: TicketDetail; readOnly?: boolean }) {
   const status = ticketStatusLabel(ticket.status, ticket.closureType)
   const cancelled = ticket.closureType === 'cancelled'
   const merged = ticket.closureType === 'merged'
@@ -2323,10 +2338,10 @@ function DetailsTab({ ticket }: { ticket: TicketDetail }) {
   return (
     <div className="flex flex-col gap-3">
       {ticket.legacyLaunch && (
-        <LegacyLaunchBanner ticketId={ticket.id} launch={ticket.legacyLaunch} />
+        <LegacyLaunchBanner ticketId={ticket.id} launch={ticket.legacyLaunch} readOnly={readOnly} />
       )}
       <dl className="flex flex-col gap-3">
-        {(ticket.previous || ticket.next) && <TransferChain ticket={ticket} />}
+        {(ticket.previous || ticket.next) && !readOnly && <TransferChain ticket={ticket} />}
         {row('Protocolo', <span className="mono-num">{ticket.protocol}</span>)}
         {row('Situação', <Badge tone={status.tone}>{status.label}</Badge>)}
         {row('Canal', ticket.channel === 'phone' ? <PhoneTag /> : 'WhatsApp')}
@@ -2384,15 +2399,26 @@ function DetailsTab({ ticket }: { ticket: TicketDetail }) {
 function HistoryTab({ ticket }: { ticket: TicketDetail }) {
   const contact = useContactHistory(ticket.contact.id)
   const organization = useOrganizationHistory(ticket.organization?.id)
+  const contactResolved = useContactHistory(ticket.contact.id, undefined, {
+    resolved: true,
+    exclude: ticket.id,
+  })
+  const organizationResolved = useOrganizationHistory(ticket.organization?.id, undefined, {
+    resolved: true,
+    exclude: ticket.id,
+  })
   const history = useHistoryTarget()
+  const [viewing, setViewing] = useState<{ ticketId: number; trigger: HTMLElement } | null>(null)
+  const openViewer = (entry: { id: number }, trigger: HTMLElement) =>
+    setViewing({ ticketId: entry.id, trigger })
   return (
     <div className="flex flex-col gap-4">
       <section>
         <h3 className="overline text-ink-soft">Do contato</h3>
         <TicketHistoryList
           label="Chamados do contato"
-          entries={contact.data?.items.slice(0, 5)}
-          currentTicketId={ticket.id}
+          entries={contactResolved.data?.items.slice(0, 5)}
+          onView={openViewer}
         />
         {contact.data && contact.data.total > 5 && (
           <Button
@@ -2412,8 +2438,8 @@ function HistoryTab({ ticket }: { ticket: TicketDetail }) {
           <h3 className="overline text-ink-soft">Do órgão</h3>
           <TicketHistoryList
             label="Chamados do órgão"
-            entries={organization.data?.items.slice(0, 5)}
-            currentTicketId={ticket.id}
+            entries={organizationResolved.data?.items.slice(0, 5)}
+            onView={openViewer}
           />
           {organization.data && organization.data.total > 5 && (
             <Button
@@ -2437,6 +2463,11 @@ function HistoryTab({ ticket }: { ticket: TicketDetail }) {
         </section>
       )}
       <HistorySheet target={history.target} onClose={history.close} currentTicketId={ticket.id} />
+      <TicketViewerDialog
+        ticketId={viewing?.ticketId ?? null}
+        trigger={viewing?.trigger ?? null}
+        onClose={() => setViewing(null)}
+      />
     </div>
   )
 }
@@ -2539,7 +2570,15 @@ const ignoreFileDrop = {
   },
 }
 
-function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
+function ReadOnlyTimeline({
+  ticket,
+  listClassName,
+  scrollToBottom = false,
+}: {
+  ticket: TicketDetail
+  listClassName: string
+  scrollToBottom?: boolean
+}) {
   const { data: messages = [] } = useMessages(ticket.id)
   const { data: logs = [] } = useAssignments(ticket.id)
   const transcribe = useTranscribeMessage(ticket.id)
@@ -2588,69 +2627,59 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   )
 
   useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight })
-  }, [messages.length, logs.length])
+    if (scrollToBottom) {
+      list.current?.scrollTo({ top: list.current.scrollHeight })
+    }
+  }, [scrollToBottom, messages.length, logs.length])
 
   return (
     <PhotoGalleryProvider photos={photos}>
-      <Card role="region" aria-label="Conversa" className="min-h-0" {...ignoreFileDrop}>
-        <div ref={list} className="flex-1 overflow-y-auto px-4 py-4">
-          {rows.length > 0 ? (
-            <ol className="flex flex-col gap-2">
-              {rows.map((row) => {
-                if (row.kind === 'group') {
-                  return (
-                    <PhotoGroupBubble
-                      key={`group-${row.items[0].key}`}
-                      entries={row.items}
-                      side={row.side}
-                      actionsOf={actionsOf}
-                      quotedOf={(message) => quotedOf(message, byId)}
-                    />
-                  )
-                }
-                const item = row.item
-                if (item.kind === 'assignment') {
-                  return <AssignmentEntry key={`log-${item.log.id}`} log={item.log} />
-                }
-                const actions = actionsOf(item)
+      <div ref={list} className={listClassName} {...ignoreFileDrop}>
+        {rows.length > 0 ? (
+          <ol className="flex flex-col gap-2">
+            {rows.map((row) => {
+              if (row.kind === 'group') {
                 return (
-                  <MessageBubble
-                    key={item.key}
-                    message={item.message}
-                    photoKey={item.key}
-                    quoted={quotedOf(item.message, byId)}
-                    modern
-                    canRetry={false}
-                    retrying={false}
-                    onRetry={actions.onRetry}
-                    onTranscribe={actions.onTranscribe}
-                    transcribing={actions.transcribing}
-                    onShowChanges={actions.onShowChanges}
+                  <PhotoGroupBubble
+                    key={`group-${row.items[0].key}`}
+                    entries={row.items}
+                    side={row.side}
+                    actionsOf={actionsOf}
+                    quotedOf={(message) => quotedOf(message, byId)}
                   />
                 )
-              })}
-            </ol>
-          ) : (
-            <Empty>
-              <EmptyMedia>
-                <MessagesSquare strokeWidth={1.7} aria-hidden />
-              </EmptyMedia>
-              <EmptyDescription>Nenhuma mensagem.</EmptyDescription>
-            </Empty>
-          )}
-        </div>
-        <div
-          role="status"
-          aria-label="Só leitura"
-          className="caption flex items-center gap-2 border-t border-line-soft bg-muted px-4 py-3 text-ink-soft"
-        >
-          <Lock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
-          <span>
-            <span className="font-medium text-foreground">Só leitura.</span> {readOnlyNote(ticket)}
-          </span>
-        </div>
-      </Card>
+              }
+              const item = row.item
+              if (item.kind === 'assignment') {
+                return <AssignmentEntry key={`log-${item.log.id}`} log={item.log} />
+              }
+              const actions = actionsOf(item)
+              return (
+                <MessageBubble
+                  key={item.key}
+                  message={item.message}
+                  photoKey={item.key}
+                  quoted={quotedOf(item.message, byId)}
+                  modern
+                  canRetry={false}
+                  retrying={false}
+                  onRetry={actions.onRetry}
+                  onTranscribe={actions.onTranscribe}
+                  transcribing={actions.transcribing}
+                  onShowChanges={actions.onShowChanges}
+                />
+              )
+            })}
+          </ol>
+        ) : (
+          <Empty>
+            <EmptyMedia>
+              <MessagesSquare strokeWidth={1.7} aria-hidden />
+            </EmptyMedia>
+            <EmptyDescription>Nenhuma mensagem.</EmptyDescription>
+          </Empty>
+        )}
+      </div>
       {changed && (
         <MessageChangesDialog
           key={changed.id}
@@ -2660,6 +2689,28 @@ function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
         />
       )}
     </PhotoGalleryProvider>
+  )
+}
+
+function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
+  return (
+    <Card role="region" aria-label="Conversa" className="min-h-0">
+      <ReadOnlyTimeline
+        ticket={ticket}
+        listClassName="flex-1 overflow-y-auto px-4 py-4"
+        scrollToBottom
+      />
+      <div
+        role="status"
+        aria-label="Só leitura"
+        className="caption flex items-center gap-2 border-t border-line-soft bg-muted px-4 py-3 text-ink-soft"
+      >
+        <Lock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+        <span>
+          <span className="font-medium text-foreground">Só leitura.</span> {readOnlyNote(ticket)}
+        </span>
+      </div>
+    </Card>
   )
 }
 
@@ -2739,6 +2790,133 @@ function MergedConversation({ ticket }: { ticket: TicketDetail }) {
         </div>
       )}
     </Card>
+  )
+}
+
+function viewerReadOnlyNote(ticket: TicketDetail) {
+  if (ticket.status === 'in_progress') {
+    return `Em atendimento com ${ticket.assignee?.name ?? 'a equipe do setor'}.`
+  }
+  if (ticket.status === 'closed') {
+    const at = ticket.closedAt ? formatDateTime(ticket.closedAt) : ''
+    const by = ticket.closedBy?.name ?? ticket.assignee?.name
+    return `Encerrado em ${at}${by ? ` por ${by}` : ''}.`
+  }
+  return readOnlyNote(ticket)
+}
+
+function ViewerAvulso({ ticket }: { ticket: TicketDetail }) {
+  const callTime = ticket.startedAt ? formatTime(ticket.startedAt) : null
+  const endTime = ticket.endedAt ? formatTime(ticket.endedAt) : null
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10 max-md:flex-none">
+      <Empty className="border-0 p-0">
+        <EmptyMedia>
+          <Phone strokeWidth={1.7} aria-hidden />
+        </EmptyMedia>
+        <EmptyDescription>
+          <span className="body-strong block text-ink">Atendimento avulso, sem conversa</span>
+          {callTime && endTime
+            ? `Atendimento das ${callTime} às ${endTime}.`
+            : 'O registro fica nos Detalhes, ao lado.'}
+        </EmptyDescription>
+      </Empty>
+    </div>
+  )
+}
+
+export function TicketViewerDialog({
+  ticketId,
+  trigger,
+  onClose,
+}: {
+  ticketId: number | null
+  trigger?: HTMLElement | null
+  onClose: () => void
+}) {
+  const { data: ticket } = useTicket(ticketId ?? 0, ticketId !== null)
+  const returnFocus = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (trigger) returnFocus.current = trigger
+  }, [trigger])
+  const closed = ticket?.status === 'closed'
+  const open = ticketId !== null && ticket !== undefined
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+    >
+      {ticket && (
+        <DialogContent
+          className={cn(
+            'gap-0 p-0',
+            closed
+              ? 'h-[min(860px,calc(100dvh-2rem))] w-[1120px]'
+              : 'max-h-[min(860px,calc(100dvh-2rem))] w-[760px]',
+            'max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0',
+          )}
+          finalFocus={returnFocus}
+        >
+          <DialogHeader className="pr-12">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <DialogTitle className="min-w-0 break-words">{ticket.contact.name}</DialogTitle>
+              <Badge tone={closed ? 'neutral' : 'success'}>
+                {closed ? 'Encerrado' : 'Em atendimento'}
+              </Badge>
+            </div>
+            <DialogDescription className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span className="mono-num">{ticket.protocol}</span>
+              <span aria-hidden>·</span>
+              <span>{ticket.sector.name}</span>
+              {ticket.channel === 'phone' && <PhoneTag />}
+            </DialogDescription>
+          </DialogHeader>
+          <div
+            className={cn(
+              'min-h-0 flex-1 overflow-hidden',
+              closed ? 'grid grid-cols-[minmax(0,1fr)_360px]' : 'flex flex-col',
+              'max-md:flex max-md:flex-col max-md:overflow-y-auto',
+            )}
+          >
+            <section
+              aria-label="Conversa"
+              className="flex min-h-0 min-w-0 flex-1 flex-col max-md:flex-none"
+            >
+              {ticket.channel === 'phone' ? (
+                <ViewerAvulso ticket={ticket} />
+              ) : (
+                <ReadOnlyTimeline
+                  ticket={ticket}
+                  listClassName="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-md:overflow-visible"
+                />
+              )}
+              <div
+                role="status"
+                aria-label="Só leitura"
+                className="caption flex shrink-0 items-center gap-2 border-t border-line-soft bg-muted px-5 py-3 text-ink-soft"
+              >
+                <Lock strokeWidth={1.7} className="size-[15px] shrink-0" aria-hidden />
+                <span>
+                  <span className="font-medium text-foreground">Só leitura.</span>{' '}
+                  {viewerReadOnlyNote(ticket)}
+                </span>
+              </div>
+            </section>
+            {closed && (
+              <aside
+                aria-label="Detalhes do encerramento"
+                className="min-h-0 overflow-y-auto border-l border-line-soft px-5 py-4 max-md:overflow-visible max-md:border-t max-md:border-l-0"
+              >
+                <h2 className="title-panel mb-3">Detalhes do encerramento</h2>
+                <DetailsTab ticket={ticket} readOnly />
+              </aside>
+            )}
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
   )
 }
 

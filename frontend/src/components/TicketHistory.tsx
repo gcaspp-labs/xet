@@ -1,10 +1,11 @@
-import { History } from 'lucide-react'
+import { Eye, History } from 'lucide-react'
 import { Pagination } from '@/components/Pagination'
 import { MatchLine } from '@/components/SearchMatch'
 import { SortableTableHead } from '@/components/SortableTableHead'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { Link, useLocation } from 'react-router'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -13,9 +14,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PhoneTag } from '@/components/TicketChannel'
 import { type HistoryEntry, useContactHistory, useOrganizationHistory } from '@/lib/conversation'
-import { formatDateTime, organizationLabel, ticketStatusLabel } from '@/lib/format'
+import { formatDateTime, ticketStatusLabel } from '@/lib/format'
 import { historyReturnState } from '@/lib/history-return'
 import { ticketPath } from '@/lib/tickets'
 import { useQueryState, type SortDirection } from '@/lib/paging'
@@ -24,17 +26,14 @@ import type { HistorySort } from '@/lib/conversation'
 export function TicketHistoryList({
   label,
   entries,
-  currentTicketId,
-  onOpen,
+  onView,
   highlight,
 }: {
   label: string
   entries: HistoryEntry[] | undefined
-  currentTicketId?: number
-  onOpen?: () => void
+  onView?: (entry: HistoryEntry, trigger: HTMLElement) => void
   highlight?: string
 }) {
-  const location = useLocation()
   if (!entries) {
     return null
   }
@@ -52,38 +51,44 @@ export function TicketHistoryList({
     <ul aria-label={label} className="flex flex-col divide-y divide-line-soft">
       {entries.map((entry) => {
         const status = ticketStatusLabel(entry.status, entry.closureType)
+        const at = entry.closedAt ?? entry.arrivedAt
         return (
-          <li key={entry.id} className="flex flex-col gap-1 py-2.5">
-            {entry.id === currentTicketId && (
-              <span className="overline text-accent-strong">Este chamado</span>
-            )}
+          <li key={entry.id} className="flex flex-col gap-1.5 py-3">
             <div className="flex items-center gap-2">
-              <Link
-                to={ticketPath(entry)}
-                state={historyReturnState(location)}
-                onClick={onOpen}
-                className="mono-num body-strong text-accent-strong underline-offset-2 hover:underline"
-              >
-                {entry.protocol}
-              </Link>
-              <Badge tone={status.tone} className="ml-auto">
-                {status.label}
-              </Badge>
+              <span className="mono-num body-strong text-ink">{entry.protocol}</span>
+              <Badge tone={status.tone}>{status.label}</Badge>
+              <span className="min-w-0 flex-1" />
+              {onView && (
+                <Tooltip>
+                  <TooltipTrigger delay={0} render={<span className="inline-flex shrink-0" />}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Visualizar chamado ${entry.protocol}`}
+                      onClick={(event) => onView(entry, event.currentTarget)}
+                    >
+                      <Eye strokeWidth={1.7} aria-hidden />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={4}>
+                    Visualizar chamado
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </div>
-            <p className="caption flex items-start gap-1.5 text-ink-faint">
-              {entry.channel === 'phone' && <PhoneTag className="mt-px" />}
-              <span className="line-clamp-2">
-                {entry.sectorName}
-                {entry.organizationName &&
-                  ` · ${organizationLabel(entry.organizationName, entry.municipalityName)}`}
-              </span>
+            <p className="caption flex flex-wrap items-center gap-1.5 text-ink-soft">
+              <span>{entry.sectorName}</span>
+              {entry.channel === 'phone' && <PhoneTag />}
             </p>
-            <p className="caption text-ink-faint">
-              <span className="mono-num">{formatDateTime(entry.arrivedAt)}</span>
-              {entry.assigneeName && ` · ${entry.assigneeName}`}
-            </p>
-            {entry.subject && <p className="body-sm line-clamp-2">{entry.subject}</p>}
+            {entry.subject && <p className="body-strong line-clamp-2">{entry.subject}</p>}
+            {entry.resolution && (
+              <p className="body-sm line-clamp-2 text-ink-soft">{entry.resolution}</p>
+            )}
             {entry.match && <MatchLine match={entry.match} term={highlight ?? ''} />}
+            <p className="caption text-right text-ink-faint">
+              {entry.assigneeName ?? 'Sem responsável'} ·{' '}
+              <span className="mono-num">{formatDateTime(at)}</span>
+            </p>
           </li>
         )
       })}
