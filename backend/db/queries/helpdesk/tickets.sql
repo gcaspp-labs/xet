@@ -126,9 +126,7 @@ select count(*) from tickets t
 cross join lateral (select lower(unaccent(sqlc.narg(search)::text)) as term) q
 where t.contact_id = @contact_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-  and (not sqlc.arg(resolved_only)::boolean
-      or (t.status = 'closed' and t.closure_type = 'resolved'
-          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))))
+  and ticket_in_resolved_history(t.id, t.status, t.closure_type, sqlc.arg(resolved_only)::boolean, sqlc.narg(exclude_ticket_id)::bigint)
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -186,9 +184,7 @@ left join lateral (
 ) transcribed on true
 where t.contact_id = @contact_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-  and (not sqlc.arg(resolved_only)::boolean
-      or (t.status = 'closed' and t.closure_type = 'resolved'
-          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))))
+  and ticket_in_resolved_history(t.id, t.status, t.closure_type, sqlc.arg(resolved_only)::boolean, sqlc.narg(exclude_ticket_id)::bigint)
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -220,9 +216,7 @@ limit 20 offset @page_offset;
 select count(*) from tickets t
 where t.organization_id = @organization_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-  and (not sqlc.arg(resolved_only)::boolean
-      or (t.status = 'closed' and t.closure_type = 'resolved'
-          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))));
+  and ticket_in_resolved_history(t.id, t.status, t.closure_type, sqlc.arg(resolved_only)::boolean, sqlc.narg(exclude_ticket_id)::bigint);
 
 -- name: ListOrganizationTickets :many
 select
@@ -237,9 +231,7 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where t.organization_id = @organization_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
-  and (not sqlc.arg(resolved_only)::boolean
-      or (t.status = 'closed' and t.closure_type = 'resolved'
-          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))))
+  and ticket_in_resolved_history(t.id, t.status, t.closure_type, sqlc.arg(resolved_only)::boolean, sqlc.narg(exclude_ticket_id)::bigint)
 order by
     case when @sort::text = 'protocol' and @direction::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
     case when @sort::text = 'protocol' and @direction::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,

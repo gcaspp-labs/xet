@@ -74,15 +74,6 @@ func (h *historyStates) insert(status string, closure *string, resolution *strin
 	return id
 }
 
-func (h *historyStates) resolved() *string {
-	return new("resolved")
-}
-
-func (h *historyStates) item(token, query string) ([]map[string]any, response) {
-	h.e.T.Helper()
-	return h.result(token, query)
-}
-
 func (h *historyStates) get(path, token string) ([]map[string]any, response) {
 	h.e.T.Helper()
 	items, resp := h.e.DoPage(path, token)
@@ -96,7 +87,7 @@ func TestContactHistoryCarriesResolution(t *testing.T) {
 	t.Parallel()
 	h := newHistorySearch(t)
 	st := newHistoryStates(h)
-	withResolution := st.insert("closed", st.resolved(), new("Enviada a segunda via."), "whatsapp", h.sector.ID, nil)
+	withResolution := st.insert("closed", new("resolved"), new("Enviada a segunda via."), "whatsapp", h.sector.ID, nil)
 	without := h.ticket.ID
 
 	items := h.page(h.anaToken, "")
@@ -127,9 +118,9 @@ func TestContactHistoryResolvedFilter(t *testing.T) {
 	st := newHistoryStates(h)
 	rhSector := *h.e.userSector("rh@exemplo.com")
 
-	first := st.insert("closed", st.resolved(), new("Resolvida primeira"), "whatsapp", h.sector.ID, nil)
-	avulso := st.insert("closed", st.resolved(), new("Resolvida avulso"), "phone", h.sector.ID, nil)
-	current := st.insert("closed", st.resolved(), new("Resolvida atual"), "whatsapp", h.sector.ID, nil)
+	first := st.insert("closed", new("resolved"), new("Resolvida primeira"), "whatsapp", h.sector.ID, nil)
+	avulso := st.insert("closed", new("resolved"), new("Resolvida avulso"), "phone", h.sector.ID, nil)
+	current := st.insert("closed", new("resolved"), new("Resolvida atual"), "whatsapp", h.sector.ID, nil)
 	merged := st.insert("closed", new("merged"), nil, "whatsapp", h.sector.ID, &first)
 	st.insert("closed", new("cancelled"), nil, "whatsapp", h.sector.ID, nil)
 	st.insert("closed", new("transferred"), nil, "whatsapp", h.sector.ID, nil)
@@ -146,7 +137,7 @@ func TestContactHistoryResolvedFilter(t *testing.T) {
 		}
 	}
 
-	items, resp := st.item(h.adminToken, "?resolved=1")
+	items, resp := st.result(h.adminToken, "?resolved=1")
 	want := fmt.Sprint([]string{st.protocols[current], st.protocols[avulso], st.protocols[first]})
 	if got := protocols(items); got != want {
 		t.Fatalf("resolved=1: %s, esperado %s", got, want)
@@ -160,7 +151,7 @@ func TestContactHistoryResolvedFilter(t *testing.T) {
 		}
 	}
 
-	items, resp = st.item(h.adminToken, fmt.Sprintf("?resolved=1&exclude=%d", current))
+	items, resp = st.result(h.adminToken, fmt.Sprintf("?resolved=1&exclude=%d", current))
 	if got, want := protocols(items), fmt.Sprint([]string{st.protocols[avulso], st.protocols[first]}); got != want {
 		t.Fatalf("exclude do chamado atual: %s, esperado %s", got, want)
 	}
@@ -168,12 +159,12 @@ func TestContactHistoryResolvedFilter(t *testing.T) {
 		t.Errorf("exclude do chamado atual: total %v", resp.Body["total"])
 	}
 
-	items, _ = st.item(h.adminToken, fmt.Sprintf("?resolved=1&exclude=%d", first))
+	items, _ = st.result(h.adminToken, fmt.Sprintf("?resolved=1&exclude=%d", first))
 	if got, want := protocols(items), fmt.Sprint([]string{st.protocols[current], st.protocols[avulso]}); got != want {
 		t.Errorf("exclude de outro chamado: %s, esperado %s", got, want)
 	}
 
-	items, resp = st.item(h.adminToken, fmt.Sprintf("?exclude=%d", first))
+	items, resp = st.result(h.adminToken, fmt.Sprintf("?exclude=%d", first))
 	if got, want := protocols(items), protocols(all); got != want {
 		t.Errorf("exclude sem resolved=1 mudou o resultado: %s, esperado %s", got, want)
 	}
@@ -196,7 +187,7 @@ func TestContactHistoryResolvedPaginatesAndSearches(t *testing.T) {
 	st := newHistoryStates(h)
 	var ids []int64
 	for i := 1; i <= 21; i++ {
-		ids = append(ids, st.insert("closed", st.resolved(), new(fmt.Sprintf("Resolvida %02d", i)), "whatsapp", h.sector.ID, nil))
+		ids = append(ids, st.insert("closed", new("resolved"), new(fmt.Sprintf("Resolvida %02d", i)), "whatsapp", h.sector.ID, nil))
 	}
 	cancelled := st.insert("closed", new("cancelled"), nil, "whatsapp", h.sector.ID, nil)
 	if _, err := h.e.Pool.Exec(h.e.T.Context(), "update tickets set subject = 'Resolvida cancelada' where id = $1", cancelled); err != nil {
@@ -249,10 +240,10 @@ func TestOrganizationHistoryResolvedFilter(t *testing.T) {
 	rhSector := *h.e.userSector("rh@exemplo.com")
 	orgPath := fmt.Sprintf("/api/organizations/%d/tickets", h.org)
 
-	resolved := st.insert("closed", st.resolved(), new("Resolvida no órgão"), "whatsapp", h.sector.ID, nil)
-	avulso := st.insert("closed", st.resolved(), new("Avulso no órgão"), "phone", h.sector.ID, nil)
-	otherSector := st.insert("closed", st.resolved(), new("Resolvida no RH"), "whatsapp", rhSector, nil)
-	current := st.insert("closed", st.resolved(), new("Resolvida atual"), "whatsapp", h.sector.ID, nil)
+	resolved := st.insert("closed", new("resolved"), new("Resolvida no órgão"), "whatsapp", h.sector.ID, nil)
+	avulso := st.insert("closed", new("resolved"), new("Avulso no órgão"), "phone", h.sector.ID, nil)
+	otherSector := st.insert("closed", new("resolved"), new("Resolvida no RH"), "whatsapp", rhSector, nil)
+	current := st.insert("closed", new("resolved"), new("Resolvida atual"), "whatsapp", h.sector.ID, nil)
 	merged := st.insert("closed", new("merged"), nil, "whatsapp", h.sector.ID, &resolved)
 	st.insert("closed", new("cancelled"), nil, "whatsapp", h.sector.ID, nil)
 	st.insert("closed", new("transferred"), nil, "whatsapp", h.sector.ID, nil)
