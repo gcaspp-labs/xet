@@ -126,6 +126,9 @@ select count(*) from tickets t
 cross join lateral (select lower(unaccent(sqlc.narg(search)::text)) as term) q
 where t.contact_id = @contact_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (not sqlc.arg(resolved_only)::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))))
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -139,7 +142,7 @@ where t.contact_id = @contact_id
 
 -- name: ListContactTickets :many
 select
-    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
+    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject, t.resolution,
     c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
     case
         when q.term is null then ''
@@ -183,6 +186,9 @@ left join lateral (
 ) transcribed on true
 where t.contact_id = @contact_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (not sqlc.arg(resolved_only)::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))))
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -213,11 +219,14 @@ limit 20 offset @page_offset;
 -- name: CountOrganizationTickets :one
 select count(*) from tickets t
 where t.organization_id = @organization_id
-  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id));
+  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (not sqlc.arg(resolved_only)::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))));
 
 -- name: ListOrganizationTickets :many
 select
-    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
+    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject, t.resolution,
     c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
     '' as match_field, '' as match_text
 from tickets t
@@ -228,6 +237,9 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where t.organization_id = @organization_id
   and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (not sqlc.arg(resolved_only)::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and (sqlc.narg(exclude_ticket_id)::bigint is null or t.id <> sqlc.narg(exclude_ticket_id))))
 order by
     case when @sort::text = 'protocol' and @direction::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
     case when @sort::text = 'protocol' and @direction::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,

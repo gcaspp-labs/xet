@@ -389,6 +389,9 @@ select count(*) from tickets t
 cross join lateral (select lower(unaccent($1::text)) as term) q
 where t.contact_id = $2
   and ($3::bigint is null or t.sector_id = $3)
+  and (not $4::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($5::bigint is null or t.id <> $5)))
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -402,13 +405,21 @@ where t.contact_id = $2
 `
 
 type CountContactTicketsParams struct {
-	Search    *string
-	ContactID int64
-	SectorID  *int64
+	Search          *string
+	ContactID       int64
+	SectorID        *int64
+	ResolvedOnly    bool
+	ExcludeTicketID *int64
 }
 
 func (q *Queries) CountContactTickets(ctx context.Context, arg CountContactTicketsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countContactTickets, arg.Search, arg.ContactID, arg.SectorID)
+	row := q.db.QueryRow(ctx, countContactTickets,
+		arg.Search,
+		arg.ContactID,
+		arg.SectorID,
+		arg.ResolvedOnly,
+		arg.ExcludeTicketID,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -430,15 +441,25 @@ const countOrganizationTickets = `-- name: CountOrganizationTickets :one
 select count(*) from tickets t
 where t.organization_id = $1
   and ($2::bigint is null or t.sector_id = $2)
+  and (not $3::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($4::bigint is null or t.id <> $4)))
 `
 
 type CountOrganizationTicketsParams struct {
-	OrganizationID *int64
-	SectorID       *int64
+	OrganizationID  *int64
+	SectorID        *int64
+	ResolvedOnly    bool
+	ExcludeTicketID *int64
 }
 
 func (q *Queries) CountOrganizationTickets(ctx context.Context, arg CountOrganizationTicketsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countOrganizationTickets, arg.OrganizationID, arg.SectorID)
+	row := q.db.QueryRow(ctx, countOrganizationTickets,
+		arg.OrganizationID,
+		arg.SectorID,
+		arg.ResolvedOnly,
+		arg.ExcludeTicketID,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -1229,7 +1250,7 @@ func (q *Queries) GetTicketForUpdate(ctx context.Context, id int64) (Ticket, err
 
 const listContactTickets = `-- name: ListContactTickets :many
 select
-    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
+    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject, t.resolution,
     c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
     case
         when q.term is null then ''
@@ -1273,6 +1294,9 @@ left join lateral (
 ) transcribed on true
 where t.contact_id = $2
   and ($3::bigint is null or t.sector_id = $3)
+  and (not $4::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($5::bigint is null or t.id <> $5)))
   and (q.term is null
       or strpos(lower(unaccent(coalesce(t.subject, ''))), q.term) > 0
       or strpos(lower(unaccent(coalesce(t.resolution, ''))), q.term) > 0
@@ -1284,30 +1308,32 @@ where t.contact_id = $2
           where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
             and strpos(lower(unaccent(coalesce(mt.text, ''))), q.term) > 0))
 order by
-    case when $4::text = 'protocol' and $5::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
-    case when $4::text = 'protocol' and $5::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
-    case when $4::text = 'arrived' and $5::text = 'asc' then t.arrived_at end asc nulls last,
-    case when $4::text = 'arrived' and $5::text = 'desc' then t.arrived_at end desc nulls last,
-    case when $4::text = 'contact' and $5::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
-    case when $4::text = 'contact' and $5::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
-    case when $4::text = 'sector' and $5::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
-    case when $4::text = 'sector' and $5::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
-    case when $4::text = 'assignee' and $5::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
-    case when $4::text = 'assignee' and $5::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
-    case when $4::text = 'status' and $5::text = 'asc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end asc nulls last,
-    case when $4::text = 'status' and $5::text = 'desc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end desc nulls last,
-    case when $5::text = 'asc' then t.id end asc,
-    case when $5::text = 'desc' then t.id end desc
-limit 20 offset $6
+    case when $6::text = 'protocol' and $7::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
+    case when $6::text = 'protocol' and $7::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
+    case when $6::text = 'arrived' and $7::text = 'asc' then t.arrived_at end asc nulls last,
+    case when $6::text = 'arrived' and $7::text = 'desc' then t.arrived_at end desc nulls last,
+    case when $6::text = 'contact' and $7::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
+    case when $6::text = 'contact' and $7::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
+    case when $6::text = 'sector' and $7::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
+    case when $6::text = 'sector' and $7::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
+    case when $6::text = 'assignee' and $7::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
+    case when $6::text = 'assignee' and $7::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
+    case when $6::text = 'status' and $7::text = 'asc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end asc nulls last,
+    case when $6::text = 'status' and $7::text = 'desc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end desc nulls last,
+    case when $7::text = 'asc' then t.id end asc,
+    case when $7::text = 'desc' then t.id end desc
+limit 20 offset $8
 `
 
 type ListContactTicketsParams struct {
-	Search     *string
-	ContactID  int64
-	SectorID   *int64
-	Sort       string
-	Direction  string
-	PageOffset int32
+	Search          *string
+	ContactID       int64
+	SectorID        *int64
+	ResolvedOnly    bool
+	ExcludeTicketID *int64
+	Sort            string
+	Direction       string
+	PageOffset      int32
 }
 
 type ListContactTicketsRow struct {
@@ -1320,6 +1346,7 @@ type ListContactTicketsRow struct {
 	ArrivedAt        time.Time
 	ClosedAt         *time.Time
 	Subject          *string
+	Resolution       *string
 	ContactName      string
 	OrganizationName *string
 	MunicipalityName *string
@@ -1333,6 +1360,8 @@ func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTickets
 		arg.Search,
 		arg.ContactID,
 		arg.SectorID,
+		arg.ResolvedOnly,
+		arg.ExcludeTicketID,
 		arg.Sort,
 		arg.Direction,
 		arg.PageOffset,
@@ -1354,6 +1383,7 @@ func (q *Queries) ListContactTickets(ctx context.Context, arg ListContactTickets
 			&i.ArrivedAt,
 			&i.ClosedAt,
 			&i.Subject,
+			&i.Resolution,
 			&i.ContactName,
 			&i.OrganizationName,
 			&i.MunicipalityName,
@@ -1657,7 +1687,7 @@ func (q *Queries) ListOpenTickets(ctx context.Context, sectorID *int64) ([]ListO
 
 const listOrganizationTickets = `-- name: ListOrganizationTickets :many
 select
-    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject,
+    t.id, t.protocol, t.status, t.closure_type, t.channel, s.name as sector_name, t.arrived_at, t.closed_at, t.subject, t.resolution,
     c.name as contact_name, o.name as organization_name, m.name as municipality_name, u.name as assignee_name,
     '' as match_field, '' as match_text
 from tickets t
@@ -1668,30 +1698,35 @@ left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where t.organization_id = $1
   and ($2::bigint is null or t.sector_id = $2)
+  and (not $3::boolean
+      or (t.status = 'closed' and t.closure_type = 'resolved'
+          and ($4::bigint is null or t.id <> $4)))
 order by
-    case when $3::text = 'protocol' and $4::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
-    case when $3::text = 'protocol' and $4::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
-    case when $3::text = 'arrived' and $4::text = 'asc' then t.arrived_at end asc nulls last,
-    case when $3::text = 'arrived' and $4::text = 'desc' then t.arrived_at end desc nulls last,
-    case when $3::text = 'contact' and $4::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
-    case when $3::text = 'contact' and $4::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
-    case when $3::text = 'sector' and $4::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
-    case when $3::text = 'sector' and $4::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
-    case when $3::text = 'assignee' and $4::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
-    case when $3::text = 'assignee' and $4::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
-    case when $3::text = 'status' and $4::text = 'asc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end asc nulls last,
-    case when $3::text = 'status' and $4::text = 'desc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end desc nulls last,
-    case when $4::text = 'asc' then t.id end asc,
-    case when $4::text = 'desc' then t.id end desc
-limit 20 offset $5
+    case when $5::text = 'protocol' and $6::text = 'asc' then lower(unaccent(t.protocol)) end asc nulls last,
+    case when $5::text = 'protocol' and $6::text = 'desc' then lower(unaccent(t.protocol)) end desc nulls last,
+    case when $5::text = 'arrived' and $6::text = 'asc' then t.arrived_at end asc nulls last,
+    case when $5::text = 'arrived' and $6::text = 'desc' then t.arrived_at end desc nulls last,
+    case when $5::text = 'contact' and $6::text = 'asc' then lower(unaccent(c.name)) end asc nulls last,
+    case when $5::text = 'contact' and $6::text = 'desc' then lower(unaccent(c.name)) end desc nulls last,
+    case when $5::text = 'sector' and $6::text = 'asc' then lower(unaccent(s.name)) end asc nulls last,
+    case when $5::text = 'sector' and $6::text = 'desc' then lower(unaccent(s.name)) end desc nulls last,
+    case when $5::text = 'assignee' and $6::text = 'asc' then lower(unaccent(u.name)) end asc nulls last,
+    case when $5::text = 'assignee' and $6::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
+    case when $5::text = 'status' and $6::text = 'asc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end asc nulls last,
+    case when $5::text = 'status' and $6::text = 'desc' then case when t.closure_type = 'cancelled' then 'cancelado' when t.status = 'queued' then 'na fila' when t.status = 'in_progress' then 'em atendimento' else 'encerrado' end end desc nulls last,
+    case when $6::text = 'asc' then t.id end asc,
+    case when $6::text = 'desc' then t.id end desc
+limit 20 offset $7
 `
 
 type ListOrganizationTicketsParams struct {
-	OrganizationID *int64
-	SectorID       *int64
-	Sort           string
-	Direction      string
-	PageOffset     int32
+	OrganizationID  *int64
+	SectorID        *int64
+	ResolvedOnly    bool
+	ExcludeTicketID *int64
+	Sort            string
+	Direction       string
+	PageOffset      int32
 }
 
 type ListOrganizationTicketsRow struct {
@@ -1704,6 +1739,7 @@ type ListOrganizationTicketsRow struct {
 	ArrivedAt        time.Time
 	ClosedAt         *time.Time
 	Subject          *string
+	Resolution       *string
 	ContactName      string
 	OrganizationName *string
 	MunicipalityName *string
@@ -1716,6 +1752,8 @@ func (q *Queries) ListOrganizationTickets(ctx context.Context, arg ListOrganizat
 	rows, err := q.db.Query(ctx, listOrganizationTickets,
 		arg.OrganizationID,
 		arg.SectorID,
+		arg.ResolvedOnly,
+		arg.ExcludeTicketID,
 		arg.Sort,
 		arg.Direction,
 		arg.PageOffset,
@@ -1737,6 +1775,7 @@ func (q *Queries) ListOrganizationTickets(ctx context.Context, arg ListOrganizat
 			&i.ArrivedAt,
 			&i.ClosedAt,
 			&i.Subject,
+			&i.Resolution,
 			&i.ContactName,
 			&i.OrganizationName,
 			&i.MunicipalityName,

@@ -142,15 +142,15 @@ func historyExcerpt(text, term string) string {
 	return out
 }
 
-func (s *Service) ContactHistory(ctx context.Context, actor auth.User, contactID int64, search string, page paging.Request) ([]HistoryEntry, int64, paging.Request, error) {
+func (s *Service) ContactHistory(ctx context.Context, actor auth.User, contactID int64, search string, resolvedOnly bool, excludeTicketID *int64, page paging.Request) ([]HistoryEntry, int64, paging.Request, error) {
 	sector := historySector(actor)
 	term := historySearch(search)
-	total, err := s.q.CountContactTickets(ctx, db.CountContactTicketsParams{ContactID: contactID, SectorID: sector, Search: term})
+	total, err := s.q.CountContactTickets(ctx, db.CountContactTicketsParams{ContactID: contactID, SectorID: sector, Search: term, ResolvedOnly: resolvedOnly, ExcludeTicketID: excludeTicketID})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count contact tickets: %w", err)
 	}
 	page = page.Clamp(total)
-	rows, err := s.q.ListContactTickets(ctx, db.ListContactTicketsParams{ContactID: contactID, SectorID: sector, Search: term, Sort: page.Sort, Direction: historyDirection(page), PageOffset: page.Offset()})
+	rows, err := s.q.ListContactTickets(ctx, db.ListContactTicketsParams{ContactID: contactID, SectorID: sector, Search: term, ResolvedOnly: resolvedOnly, ExcludeTicketID: excludeTicketID, Sort: page.Sort, Direction: historyDirection(page), PageOffset: page.Offset()})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("list contact tickets: %w", err)
 	}
@@ -164,14 +164,14 @@ func (s *Service) ContactHistory(ctx context.Context, actor auth.User, contactID
 	return out, total, page, nil
 }
 
-func (s *Service) OrganizationHistory(ctx context.Context, actor auth.User, organizationID int64, page paging.Request) ([]HistoryEntry, int64, paging.Request, error) {
+func (s *Service) OrganizationHistory(ctx context.Context, actor auth.User, organizationID int64, resolvedOnly bool, excludeTicketID *int64, page paging.Request) ([]HistoryEntry, int64, paging.Request, error) {
 	sector := historySector(actor)
-	total, err := s.q.CountOrganizationTickets(ctx, db.CountOrganizationTicketsParams{OrganizationID: &organizationID, SectorID: sector})
+	total, err := s.q.CountOrganizationTickets(ctx, db.CountOrganizationTicketsParams{OrganizationID: &organizationID, SectorID: sector, ResolvedOnly: resolvedOnly, ExcludeTicketID: excludeTicketID})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("count organization tickets: %w", err)
 	}
 	page = page.Clamp(total)
-	rows, err := s.q.ListOrganizationTickets(ctx, db.ListOrganizationTicketsParams{OrganizationID: &organizationID, SectorID: sector, Sort: page.Sort, Direction: historyDirection(page), PageOffset: page.Offset()})
+	rows, err := s.q.ListOrganizationTickets(ctx, db.ListOrganizationTicketsParams{OrganizationID: &organizationID, SectorID: sector, ResolvedOnly: resolvedOnly, ExcludeTicketID: excludeTicketID, Sort: page.Sort, Direction: historyDirection(page), PageOffset: page.Offset()})
 	if err != nil {
 		return nil, 0, page, fmt.Errorf("list organization tickets: %w", err)
 	}
