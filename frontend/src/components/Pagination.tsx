@@ -30,6 +30,19 @@ function pageNumbers(current: number, total: number): (number | 'gap')[] {
   return pages
 }
 
+function compactPageNumbers(current: number, total: number): (number | 'gap')[] {
+  if (total <= 4) {
+    return Array.from({ length: total }, (_, i) => i + 1)
+  }
+  if (current <= 2) {
+    return [1, 2, 'gap', total]
+  }
+  if (current >= total - 1) {
+    return [1, 'gap', total - 1, total]
+  }
+  return [1, 'gap', current, 'gap', total]
+}
+
 export function Pagination({
   page,
   pageSize,
@@ -52,8 +65,28 @@ export function Pagination({
     return null
   }
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const numbers = (list: (number | 'gap')[]) =>
+    list.map((p, i) =>
+      p === 'gap' ? (
+        <span key={`gap-${i}`} className="px-1 text-ink-faint" aria-hidden>
+          …
+        </span>
+      ) : (
+        <Button
+          key={p}
+          variant={p === page ? 'default' : 'ghost'}
+          size="sm"
+          aria-label={`Página ${p}`}
+          aria-current={p === page ? 'page' : undefined}
+          className="mono-num min-w-8"
+          onClick={() => onPage(p)}
+        >
+          {p}
+        </Button>
+      ),
+    )
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+    <div className="flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-1.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:py-3">
       <div className="flex flex-wrap items-center gap-4">
         <p className="caption text-ink-soft">
           Página <span className="mono-num">{page}</span> de{' '}
@@ -89,37 +122,31 @@ export function Pagination({
           </div>
         )}
       </div>
-      <nav aria-label={label} className="flex items-center gap-1">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+      <nav aria-label={label} className="flex items-center gap-1 self-center md:self-auto">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={page <= 1}
+          aria-label="Anterior"
+          onClick={() => onPage(page - 1)}
+        >
           <ChevronLeft strokeWidth={1.7} aria-hidden />
-          Anterior
+          <span className="hidden md:inline">Anterior</span>
         </Button>
-        {pageNumbers(page, totalPages).map((p, i) =>
-          p === 'gap' ? (
-            <span key={`gap-${i}`} className="px-1 text-ink-faint" aria-hidden>
-              …
-            </span>
-          ) : (
-            <Button
-              key={p}
-              variant={p === page ? 'default' : 'ghost'}
-              size="sm"
-              aria-label={`Página ${p}`}
-              aria-current={p === page ? 'page' : undefined}
-              className="mono-num min-w-8"
-              onClick={() => onPage(p)}
-            >
-              {p}
-            </Button>
-          ),
-        )}
+        <span className="hidden items-center gap-1 md:flex">
+          {numbers(pageNumbers(page, totalPages))}
+        </span>
+        <span className="flex items-center gap-1 md:hidden">
+          {numbers(compactPageNumbers(page, totalPages))}
+        </span>
         <Button
           variant="outline"
           size="sm"
           disabled={page >= totalPages}
+          aria-label="Próxima"
           onClick={() => onPage(page + 1)}
         >
-          Próxima
+          <span className="hidden md:inline">Próxima</span>
           <ChevronRight strokeWidth={1.7} aria-hidden />
         </Button>
       </nav>

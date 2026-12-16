@@ -617,4 +617,78 @@ test.describe('ao vivo com altura fixa no celular 390×844', () => {
       }
     }
   })
+
+  test('a paginação mostra menos números no celular, cabe na largura e vale para todas as listas', async ({
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(240_000)
+    const { sector, agent } = await seedSector(baseURL!)
+    const api = await agentRequest(baseURL!, agent)
+    await seedClosedFor(api, sector.id)
+    await seedLive(api, sector.id, { queued: 26, inProgress: 0, pending: 0 })
+    await api.dispose()
+
+    for (const size of ['', 'large', 'larger']) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+      const page = await context.newPage()
+      if (size) {
+        await page.addInitScript((value) => localStorage.setItem('text-size', value), size)
+      }
+      try {
+        await signIn(page, agent, userPassword)
+        await openAtendimentos(page, sector.name)
+        await expect(page.getByRole('tab', { name: /^Fila \(26\)$/ })).toBeVisible()
+        const label = size || 'padrão'
+        const pagination = livePanel(page).getByRole('navigation', { name: 'Paginação da Fila' })
+        const numbers = pagination.getByRole('button', { name: /^Página \d+$/ })
+        const baseHeight = await livePanelHeight(page)
+        const fit = async (step: string) => {
+          expect(await livePanelHeight(page), `${step} texto ${label}`).toBe(baseHeight)
+          expect(await overflowX(page), `${step} texto ${label}`).toBeLessThanOrEqual(0)
+          const panel = (await livePanel(page).boundingBox())!
+          const nav = (await pagination.boundingBox())!
+          expect(nav.y, `${step} texto ${label}`).toBeGreaterThanOrEqual(panel.y)
+          expect(nav.y + nav.height, `${step} texto ${label}`).toBeLessThanOrEqual(
+            panel.y + panel.height,
+          )
+        }
+
+        await expect(
+          pagination.getByRole('button', { name: 'Anterior', exact: true }),
+        ).toBeVisible()
+        await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeVisible()
+        await expect(pagination.getByText('Anterior', { exact: true })).toBeHidden()
+        await expect(pagination.getByText('Próxima', { exact: true })).toBeHidden()
+        await expect(numbers).toHaveCount(3)
+        for (const name of ['Página 1', 'Página 2', 'Página 6']) {
+          await expect(pagination.getByRole('button', { name, exact: true })).toBeVisible()
+        }
+        await fit('fila página 1')
+
+        await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+        await expect(page).toHaveURL(/paginaFila=2/)
+        await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+        await expect(page).toHaveURL(/paginaFila=3/)
+        await expect(numbers).toHaveCount(3)
+        for (const name of ['Página 1', 'Página 3', 'Página 6']) {
+          await expect(pagination.getByRole('button', { name, exact: true })).toBeVisible()
+        }
+        await expect(pagination.getByRole('button', { name: 'Página 2', exact: true })).toHaveCount(
+          0,
+        )
+        await expect(pagination.getByRole('button', { name: 'Página 4', exact: true })).toHaveCount(
+          0,
+        )
+        await fit('fila página 3')
+
+        const closedPagination = page.getByRole('navigation', { name: 'Paginação', exact: true })
+        await expect(closedPagination).toBeVisible()
+        await expect(closedPagination.getByText('Anterior', { exact: true })).toBeHidden()
+        await expectInViewport(page, closedPagination)
+      } finally {
+        await context.close()
+      }
+    }
+  })
 })

@@ -18,6 +18,7 @@ import {
   EmptyList,
   byArrivalDesc,
   FillerRows,
+  PendingRowCells,
   liveListHeight,
   liveMobileRowHeight,
   livePageParams,
@@ -379,15 +380,7 @@ function Pendentes({
                 <TableBody>
                   {visible.map((ticket) => (
                     <TableRow key={ticket.id} className={cn('relative', liveRowHeight)}>
-                      <ContactCell ticket={ticket} className="max-w-0" showSector={showSector} />
-                      <TableCell className="max-w-0 whitespace-normal py-1.5">
-                        <p className="truncate">{ticket.reason ?? '—'}</p>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right py-1.5">
-                        <p className="mono-num">
-                          {ticket.pendingAt ? formatIdleTime(ticket.pendingAt) : '—'}
-                        </p>
-                      </TableCell>
+                      <PendingRowCells ticket={ticket} showSector={showSector} />
                     </TableRow>
                   ))}
                   <FillerRows rows={livePageSize - visible.length} variant="pending" />

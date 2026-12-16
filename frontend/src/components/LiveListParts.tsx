@@ -9,8 +9,8 @@ import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/lib/auth'
 import { useAssignTicket } from '@/lib/conversation'
-import { type LiveTicket } from '@/lib/dashboard'
-import { organizationLabel } from '@/lib/format'
+import { type LiveTicket, type PendingTicket } from '@/lib/dashboard'
+import { formatIdleTime, organizationLabel } from '@/lib/format'
 import { useQueryState } from '@/lib/paging'
 import { canCancelFromQueue } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
@@ -68,9 +68,38 @@ export const tableRowLine = 'flex h-[1lh] items-center justify-end'
 export const liveRowHeight = 'h-[calc(0.75rem_+_2.45rem*var(--text-scale))]'
 
 export const liveListHeight =
-  'h-[min(calc(6.5rem_+_12.25rem*var(--text-scale)),16dvh)] md:h-[calc(6.5rem_+_12.25rem*var(--text-scale))] md:[@media(max-height:800px)]:h-[min(calc(6.5rem_+_12.25rem*var(--text-scale)),calc(100dvh_-_35.5rem))]'
+  'h-[min(calc(6.5rem_+_12.25rem*var(--text-scale)),16dvh)] md:h-[calc(6.5rem_+_12.25rem*var(--text-scale))] md:[@media(max-height:800px)]:h-[min(calc(6.5rem_+_12.25rem*var(--text-scale)),calc(100dvh_-_37rem))]'
 
 export const liveMobileRowHeight = 'h-[calc(5.3rem*var(--text-scale))]'
+
+export function PendingRowCells({
+  ticket,
+  showSector = false,
+}: {
+  ticket?: PendingTicket
+  showSector?: boolean
+}) {
+  return (
+    <>
+      {ticket ? (
+        <ContactCell ticket={ticket} className="max-w-0" showSector={showSector} />
+      ) : (
+        <TableCell className="max-w-0 whitespace-normal py-1.5">
+          <span className="body-strong">&nbsp;</span>
+          <p className="caption truncate text-ink-faint">&nbsp;</p>
+        </TableCell>
+      )}
+      <TableCell className="max-w-0 whitespace-normal py-1.5">
+        <p className="truncate">{ticket ? (ticket.reason ?? '—') : '\u00a0'}</p>
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-right py-1.5">
+        <p className="mono-num">
+          {ticket ? (ticket.pendingAt ? formatIdleTime(ticket.pendingAt) : '—') : '\u00a0'}
+        </p>
+      </TableCell>
+    </>
+  )
+}
 
 export function FillerRows({
   rows,
@@ -85,23 +114,16 @@ export function FillerRows({
       aria-hidden
       className={cn(liveRowHeight, 'border-b border-transparent hover:bg-transparent')}
     >
-      <TableCell className="w-full max-w-0 whitespace-normal py-1.5">
-        <span className="body-strong">&nbsp;</span>
-        <p className="caption truncate text-ink-faint">
-          <span className="mono-num">&nbsp;</span>
-        </p>
-      </TableCell>
       {variant === 'pending' ? (
-        <>
-          <TableCell className="max-w-0 whitespace-normal py-1.5">
-            <p className="truncate">&nbsp;</p>
-          </TableCell>
-          <TableCell className="whitespace-nowrap text-right py-1.5">
-            <p className="mono-num">&nbsp;</p>
-          </TableCell>
-        </>
+        <PendingRowCells />
       ) : (
         <>
+          <TableCell className="w-full max-w-0 whitespace-normal py-1.5">
+            <span className="body-strong">&nbsp;</span>
+            <p className="caption truncate text-ink-faint">
+              <span className="mono-num">&nbsp;</span>
+            </p>
+          </TableCell>
           <TableCell className="whitespace-nowrap text-right py-1.5">
             <p className={cn(tableRowLine, 'mono-num')}>&nbsp;</p>
             <p className="caption text-ink-faint">
