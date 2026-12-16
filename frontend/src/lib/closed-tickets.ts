@@ -5,6 +5,7 @@ import { namesOrLoading } from '@/lib/column-filters'
 import type { HistoryMatch } from '@/lib/conversation'
 import { commaValues } from '@/lib/filter-helpers'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
+import { type LiveFilters, liveQuery, sameIds, ticketFilterNames } from '@/lib/live-filters'
 import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
 import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
@@ -329,6 +330,16 @@ function periodUpdates(period: PeriodValue) {
   return { periodo: periodParams[period.choice], de: null, ate: null }
 }
 
+const noLiveFilters: LiveFilters = { sectorIds: [], assigneeIds: [], organizationIds: [] }
+
+function liveFiltersChanged(current: LiveFilters, next: LiveFilters) {
+  return (
+    !sameIds(current.sectorIds, next.sectorIds) ||
+    !sameIds(current.assigneeIds, next.assigneeIds) ||
+    !sameIds(current.organizationIds, next.organizationIds)
+  )
+}
+
 export function useClosedTicketsFilter() {
   const { data: user } = useCurrentUser()
   const { params, update } = useQueryState()
@@ -367,7 +378,16 @@ export function useClosedTicketsFilter() {
   const datesValid =
     !values.period.from || !values.period.to || values.period.from <= values.period.to
 
-  const search = new URLSearchParams()
+  const search = new URLSearchParams(
+    liveQuery(
+      {
+        sectorIds: values.sectorIds,
+        assigneeIds: values.assigneeIds,
+        organizationIds: values.organizationIds,
+      },
+      ticketFilterNames,
+    ),
+  )
   if (query.trim()) {
     search.set('q', query.trim())
   }
@@ -386,15 +406,6 @@ export function useClosedTicketsFilter() {
     }
   } else if (values.period.choice !== 'all') {
     search.set('period', values.period.choice)
-  }
-  for (const id of values.organizationIds) {
-    search.append('organizationId', String(id))
-  }
-  for (const id of values.sectorIds) {
-    search.append('sectorId', String(id))
-  }
-  for (const id of values.assigneeIds) {
-    search.append('assigneeId', String(id))
   }
   for (const name of values.modules) {
     search.append('module', name)
@@ -418,6 +429,11 @@ export function useClosedTicketsFilter() {
     const hasSector = isAdmin ? sectorIds.length > 0 : user !== undefined
     const assigneeIds = hasSector ? next.assigneeIds : []
     const modules = hasSector ? next.modules : []
+    const livePagesReset = liveFiltersChanged(values, {
+      sectorIds,
+      assigneeIds,
+      organizationIds: next.organizationIds,
+    })
     update(
       {
         protocolo: next.protocol.trim() || null,
@@ -438,6 +454,7 @@ export function useClosedTicketsFilter() {
             : null,
         ...extra,
         pagina: null,
+        ...(livePagesReset ? { paginaFila: null, paginaAtendimento: null } : {}),
       },
       replace,
     )
@@ -478,7 +495,8 @@ export function useClosedTicketsFilter() {
       }),
     clearFilter: (column: ClosedTicketColumnKey) =>
       writeFilters(filterColumns[column].clear(values)),
-    clearAll: () =>
+    clearAll: () => {
+      const livePagesReset = liveFiltersChanged(values, noLiveFilters)
       update({
         busca: null,
         protocolo: null,
@@ -494,7 +512,9 @@ export function useClosedTicketsFilter() {
         situacao: null,
         'status-legado': null,
         pagina: null,
-      }),
+        ...(livePagesReset ? { paginaFila: null, paginaAtendimento: null } : {}),
+      })
+    },
   }
 }
 

@@ -135,6 +135,18 @@ func dashboardFilterID(r *http.Request, name string) (*int64, bool) {
 	return &id, true
 }
 
+func filterIDs(values []string) ([]int64, bool) {
+	out := make([]int64, 0, len(values))
+	for _, value := range splitQueryValues(values) {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, false
+		}
+		out = append(out, id)
+	}
+	return out, true
+}
+
 func dashboardFilterChannel(r *http.Request) (*db.TicketChannel, bool) {
 	raw := r.URL.Query().Get("channel")
 	if raw == "" {

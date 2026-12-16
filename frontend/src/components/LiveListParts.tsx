@@ -9,7 +9,7 @@ import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/lib/auth'
 import { useAssignTicket } from '@/lib/conversation'
-import { type DashboardLiveTicket as LiveTicket } from '@/lib/dashboard'
+import { type LiveTicket } from '@/lib/dashboard'
 import { organizationLabel } from '@/lib/format'
 import { useQueryState } from '@/lib/paging'
 import { canCancelFromQueue } from '@/lib/permissions'
@@ -56,7 +56,19 @@ export function EmptyList({ icon: Icon, text }: { icon: LucideIcon; text: string
   )
 }
 
-export function FillerRows({ rows, action }: { rows: number; action?: boolean }) {
+// Altura de uma linha do corpo da tabela (body-sm: 13px × 1.5 com o --text-scale),
+// usada na linha do responsável e no filler para as linhas das três listas baterem.
+export const tableRowLine = 'flex h-[1lh] items-center justify-end'
+
+export function FillerRows({
+  rows,
+  action,
+  progress = false,
+}: {
+  rows: number
+  action?: boolean
+  progress?: boolean
+}) {
   return Array.from({ length: rows }, (_, index) => (
     <TableRow
       key={`filler-${index}`}
@@ -70,35 +82,38 @@ export function FillerRows({ rows, action }: { rows: number; action?: boolean })
         </p>
       </TableCell>
       <TableCell className="whitespace-nowrap text-right">
-        <p className="mono-num">&nbsp;</p>
-        <p className="caption text-ink-faint">&nbsp;</p>
+        <p className={cn(tableRowLine, 'mono-num')}>&nbsp;</p>
+        <p className="caption text-ink-faint">
+          {progress ? (
+            <>
+              há <span className="mono-num">&nbsp;</span>
+            </>
+          ) : (
+            <>&nbsp;</>
+          )}
+        </p>
       </TableCell>
       {action && <TableCell className="w-0" />}
     </TableRow>
   ))
 }
 
-export type DashboardContactTicket = {
+export type ContactTicket = {
   id: number
   protocol: string
   contact: { name: string }
   organizationName: string | null
   municipalityName: string | null
+  sector?: { name: string }
 }
 
-function ticketOrganization(ticket: DashboardContactTicket) {
+function ticketOrganization(ticket: ContactTicket) {
   return ticket.organizationName
     ? organizationLabel(ticket.organizationName, ticket.municipalityName)
     : 'Não cadastrado'
 }
 
-export function ContactLink({
-  ticket,
-  className,
-}: {
-  ticket: DashboardContactTicket
-  className?: string
-}) {
+export function ContactLink({ ticket, className }: { ticket: ContactTicket; className?: string }) {
   return (
     <Link
       to={`/chamados/${ticket.id}`}
@@ -115,9 +130,11 @@ export function ContactLink({
 export function ContactLine({
   ticket,
   lead,
+  showSector = false,
 }: {
-  ticket: DashboardContactTicket
+  ticket: ContactTicket
   lead?: ReactNode
+  showSector?: boolean
 }) {
   return (
     <p className="caption truncate text-ink-faint">
@@ -130,6 +147,12 @@ export function ContactLine({
       <span className="mono-num">{ticket.protocol}</span>
       {' · '}
       {ticketOrganization(ticket)}
+      {showSector && ticket.sector && (
+        <>
+          {' · '}
+          {ticket.sector.name}
+        </>
+      )}
     </p>
   )
 }
@@ -137,14 +160,16 @@ export function ContactLine({
 export function ContactCell({
   ticket,
   className = 'w-full max-w-0',
+  showSector = false,
 }: {
-  ticket: DashboardContactTicket
+  ticket: ContactTicket
   className?: string
+  showSector?: boolean
 }) {
   return (
     <TableCell className={cn('whitespace-normal', className)}>
       <ContactLink ticket={ticket} />
-      <ContactLine ticket={ticket} />
+      <ContactLine ticket={ticket} showSector={showSector} />
     </TableCell>
   )
 }

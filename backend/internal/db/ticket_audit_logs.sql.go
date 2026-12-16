@@ -41,7 +41,7 @@ left join users to_user on to_user.id = (a.changes -> 'assignee_id' ->> 'to')::b
 left join sectors to_sector on to_sector.id = (a.changes -> 'sector_id' ->> 'to')::bigint
 left join sectors from_sector on a.ticket_id <> $1 and from_sector.id = (a.changes -> 'sector_id' ->> 'from')::bigint
 where (
-    a.ticket_id = $1 and a.action in ('ticket_started', 'ticket_assigned', 'ticket_transferred_user', 'ticket_returned', 'ticket_pending', 'ticket_resumed', 'ticket_merged', 'ticket_resumed_by_merge', 'ticket_closed_by_merge', 'ticket_received_closed_merge', 'ticket_closed', 'ticket_transferred_sector', 'ticket_cancelled', 'ticket_corrected')
+    a.ticket_id = $1 and a.action in ('ticket_started', 'ticket_assigned', 'ticket_transferred_user', 'ticket_returned', 'ticket_pending', 'ticket_resumed', 'ticket_merged', 'ticket_resumed_by_merge', 'ticket_closed_by_merge', 'ticket_received_closed_merge', 'ticket_received_pending_merge', 'ticket_closed', 'ticket_transferred_sector', 'ticket_cancelled', 'ticket_corrected')
 ) or (
     a.action = 'ticket_transferred_sector' and a.ticket_id = (select t.previous_ticket_id from tickets t where t.id = $1)
 )

@@ -94,7 +94,12 @@ export type MergeTargetLaunch = {
 export type MergeTarget = {
   id: number
   protocol: string
+  kind: 'closed' | 'pending'
+  sortAt: string
   closedAt: string | null
+  pendingAt: string | null
+  reason: string | null
+  pendingByName: string | null
   subject: string | null
   resolution: string | null
   modules: string[]
@@ -105,7 +110,7 @@ export type MergeTarget = {
 export type MergeIntoClosedResult = {
   id: number
   protocol: string
-  status: 'closed'
+  status: 'closed' | 'pending'
   mergedTicketId: number
   mergedTicketProtocol: string
 }
@@ -210,6 +215,7 @@ export type AssignmentLog = {
     | 'ticket_resumed_by_merge'
     | 'ticket_closed_by_merge'
     | 'ticket_received_closed_merge'
+    | 'ticket_received_pending_merge'
     | 'ticket_closed'
     | 'ticket_transferred_sector'
     | 'ticket_cancelled'
@@ -415,6 +421,8 @@ export function useRetryMessage(ticketId: number) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: messagesKey(ticketId) }),
   })
 }
+
+export const senderPrefix = /^\*([^*\n]+:)\*(?:\n|$)/
 
 export function canReactTo(message: Message) {
   return (
@@ -744,6 +752,7 @@ export function useMergeIntoClosed(ticketId: number, sectorId: number) {
   return useMutation({
     mutationFn: (input: {
       targetTicketId: number
+      targetKind: 'closed' | 'pending'
       via: 'queue' | 'assigned'
       resolution?: string
     }) =>

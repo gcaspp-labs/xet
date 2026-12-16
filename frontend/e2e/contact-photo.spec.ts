@@ -308,6 +308,12 @@ test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
   await photoButton.click()
   const viewer = page.getByRole('dialog', { name: `Foto de ${photoName}` })
   await expect(viewer).toBeVisible()
+  await expect(page.locator('[data-slot="photo-viewer-overlay"]')).toHaveCSS(
+    'background-color',
+    /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/,
+  )
+  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  await expect(viewer.getByText(/Baixar/)).toHaveCount(0)
   const full = viewer.locator('img')
   await expect(full).toHaveAttribute('alt', `Foto de ${photoName}`)
   await expect(viewer.getByText(photoName, { exact: true })).toBeVisible()
@@ -315,13 +321,17 @@ test('foto no cabeçalho do chamado e da ficha, com a foto grande', async ({
   await expect
     .poll(() => full.evaluate((node) => (node as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0)
+  const backButton = viewer.getByRole('button', { name: 'Voltar' })
   const closeButton = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(backButton).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(closeButton).toBeFocused()
-  for (const key of ['Tab', 'Shift+Tab', 'Tab', 'Tab'] as const) {
-    await page.keyboard.press(key)
-    await expect(viewer.locator(':focus')).toHaveCount(1)
-  }
+  await expect(closeButton).toHaveCSS('outline-width', '2px')
+  await page.keyboard.press('Tab')
+  await expect(backButton).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
   await expect(closeButton).toBeFocused()
+  await expect(viewer.locator(':focus')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
   await expect(photoButton).toBeFocused()
@@ -512,4 +522,85 @@ test('foto na ficha do contato, aberta pelos Contatos e pelo chamado', async ({
   await expect
     .poll(async () => contactVersion(api, ticket.contact.id, ticketName))
     .toBe(ticket.contact.photoVersion)
+})
+
+test('foto de perfil ampliada fecha no celular sem fechar a ficha do contato', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const api = request
+  ok(await api.post('/api/auth/login', { data: { email: admin.email, password: admin.password } }))
+
+  const withPhoto = unique()
+  const photoName = `Foto Celular ${withPhoto.id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura Celular ${withPhoto.id}` }],
+    [{ name: photoName, phone: withPhoto.phone, organization: 0, sector: sector.id }],
+  )
+  await setProfilePicture(api, sector.id, withPhoto.phone)
+  await receive(api, sector.id, withPhoto.phone, photoName)
+  await expect
+    .poll(
+      async () =>
+        (await ticketsOf(api, sector.id)).find((ticket) => ticket.contact.name === photoName)
+          ?.contact.photoVersion,
+      { timeout: 15_000 },
+    )
+    .toBeTruthy()
+
+  await signIn(page, agent, userPassword)
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Buscar contatos' }).fill(photoName)
+  await page.getByRole('button', { name: `Editar ${photoName}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'Editar contato' })
+  await expect(sheet).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const photoButton = sheet.getByRole('button', { name: `Ver foto de ${photoName}` })
+  const viewer = page.getByRole('dialog', { name: `Foto de ${photoName}` })
+  const url = page.url()
+  const phoneFormatted = `+55 (11) ${withPhoto.id.slice(0, 5)}-${withPhoto.id.slice(5)}`
+  const open = async () => {
+    await photoButton.click()
+    await expect(viewer).toBeVisible()
+  }
+
+  await open()
+  const voltar = viewer.getByRole('button', { name: 'Voltar' })
+  const fechar = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(voltar).toBeVisible()
+  await expect(fechar).toBeVisible()
+  await expect(voltar).toBeFocused()
+  await expect(page.locator('[data-slot="photo-viewer-overlay"]')).toHaveCSS(
+    'background-color',
+    /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/,
+  )
+  await expect(viewer.getByText(photoName, { exact: true })).toBeVisible()
+  await expect(viewer.getByText(phoneFormatted, { exact: true })).toBeVisible()
+
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+  await expect(sheet).toBeVisible()
+  expect(page.url()).toBe(url)
+
+  await open()
+  await fechar.click()
+  await expect(viewer).toBeHidden()
+  await expect(sheet).toBeVisible()
+  expect(page.url()).toBe(url)
+
+  await open()
+  await page.mouse.click(8, 500)
+  await expect(viewer).toBeHidden()
+  await expect(sheet).toBeVisible()
+  expect(page.url()).toBe(url)
+
+  await open()
+  await page.goBack()
+  await expect(viewer).toBeHidden()
+  await expect(sheet).toBeVisible()
+  expect(page.url()).toBe(url)
 })

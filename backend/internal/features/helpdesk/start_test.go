@@ -160,13 +160,13 @@ func TestStartConversationDirectsToTheOpenTicket(t *testing.T) {
 	queued := c.ticket
 
 	check := e.openTicketOf(c.sector.ID, queued.ContactID, c.biaToken)
-	if check.Status != http.StatusOK || check.Body["ticketId"] != float64(queued.ID) {
+	if check.Status != http.StatusOK || check.Body["ticketId"] != float64(queued.ID) || check.Body["assignee"] != nil {
 		t.Fatalf("open ticket: status %d, body %v", check.Status, check.Body)
 	}
 
 	resp := e.startConversation(c.sector.ID, queued.ContactID, c.biaToken, requestA, "Bom dia")
 	if resp.Status != http.StatusOK || resp.Body["existing"] != true || resp.Body["ticketId"] != float64(queued.ID) ||
-		resp.Body["message"] != nil {
+		resp.Body["assignee"] != nil || resp.Body["message"] != nil {
 		t.Fatalf("start: status %d, body %v", resp.Status, resp.Body)
 	}
 	if got := e.outbound(queued.ID); len(got) != 0 {
@@ -180,8 +180,16 @@ func TestStartConversationDirectsToTheOpenTicket(t *testing.T) {
 	}
 
 	c.assign()
+	check = e.openTicketOf(c.sector.ID, queued.ContactID, c.biaToken)
+	if assignee, ok := check.Body["assignee"].(map[string]any); check.Status != http.StatusOK || !ok ||
+		check.Body["ticketId"] != float64(queued.ID) || assignee["id"] != float64(c.ana.ID) ||
+		assignee["name"] != "ana@exemplo.com" {
+		t.Fatalf("open ticket with assignee: status %d, body %v", check.Status, check.Body)
+	}
 	resp = e.startConversation(c.sector.ID, queued.ContactID, c.biaToken, requestB, "Bom dia")
-	if resp.Status != http.StatusOK || resp.Body["existing"] != true || resp.Body["ticketId"] != float64(queued.ID) {
+	if assignee, ok := resp.Body["assignee"].(map[string]any); resp.Status != http.StatusOK ||
+		resp.Body["existing"] != true || resp.Body["ticketId"] != float64(queued.ID) || !ok ||
+		assignee["id"] != float64(c.ana.ID) || assignee["name"] != "ana@exemplo.com" {
 		t.Fatalf("start with assignee: status %d, body %v", resp.Status, resp.Body)
 	}
 	if resp := e.sendText(queued.ID, c.biaToken, requestC, "Bom dia"); resp.Status != http.StatusForbidden {
@@ -192,7 +200,7 @@ func TestStartConversationDirectsToTheOpenTicket(t *testing.T) {
 	}
 
 	e.closeTicket(queued.ID, c.ana.ID, e.Organization(c.supToken, "Prefeitura", ""))
-	if check := e.openTicketOf(c.sector.ID, queued.ContactID, c.biaToken); check.Status != http.StatusOK || check.Body["ticketId"] != nil {
+	if check := e.openTicketOf(c.sector.ID, queued.ContactID, c.biaToken); check.Status != http.StatusOK || check.Body["ticketId"] != nil || check.Body["assignee"] != nil {
 		t.Fatalf("open ticket after closing: status %d, body %v", check.Status, check.Body)
 	}
 	resp = e.startConversation(c.sector.ID, queued.ContactID, c.biaToken, requestC, "Bom dia")

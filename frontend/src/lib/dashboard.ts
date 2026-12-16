@@ -1,10 +1,17 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 import { api } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth'
 import type { Organization } from '@/lib/directory'
+import {
+  type LiveFilters,
+  liveFilterKey,
+  liveQuery,
+  pendingFilterNames,
+  ticketFilterNames,
+} from '@/lib/live-filters'
 import { positiveId } from '@/lib/paging'
 import type { TicketSummary } from '@/lib/tickets'
 
@@ -92,7 +99,7 @@ export function useDashboardGraphs(search: string, enabled: boolean) {
   })
 }
 
-export type DashboardPendingTicket = {
+export type PendingTicket = {
   id: number
   protocol: string
   contact: { id: number; name: string }
@@ -103,28 +110,29 @@ export type DashboardPendingTicket = {
   sector: Ref
 }
 
-export type DashboardPendingBoard = { count: number; tickets: DashboardPendingTicket[] }
+export type PendingBoard = { count: number; tickets: PendingTicket[] }
 
-export function useDashboardPending(sectorId: number | undefined) {
-  const search = sectorId === undefined ? '' : `?sectorId=${sectorId}`
+export function usePendingTickets(filters: LiveFilters) {
+  const query = liveQuery(filters, pendingFilterNames)
   return useQuery({
-    queryKey: [...dashboardKey, 'pending', search],
-    queryFn: () => api<DashboardPendingBoard>(`/dashboard/pending${search}`),
+    queryKey: [...dashboardKey, 'pending', liveFilterKey(filters, pendingFilterNames)],
+    queryFn: () => api<PendingBoard>(`/dashboard/pending${query === '' ? '' : `?${query}`}`),
     placeholderData: keepPreviousData,
   })
 }
 
-export type DashboardLiveTicket = TicketSummary & { sector: Ref }
+export type LiveTicket = TicketSummary & { sector: Ref }
 
-export type DashboardLiveLists = {
-  queued: DashboardLiveTicket[]
-  inProgress: DashboardLiveTicket[]
+export type LiveLists = {
+  queued: LiveTicket[]
+  inProgress: LiveTicket[]
 }
 
-export function useDashboardTickets(search: string) {
+export function useLiveTickets(filters: LiveFilters) {
+  const query = liveQuery(filters, ticketFilterNames)
   return useQuery({
-    queryKey: [...dashboardKey, 'tickets', search],
-    queryFn: () => api<DashboardLiveLists>(`/dashboard/tickets?${search}`),
+    queryKey: [...dashboardKey, 'tickets', liveFilterKey(filters, ticketFilterNames)],
+    queryFn: () => api<LiveLists>(`/dashboard/tickets${query === '' ? '' : `?${query}`}`),
   })
 }
 
@@ -197,8 +205,6 @@ export function useDashboardFilter() {
       (current) => {
         const next = new URLSearchParams(current)
         change(next)
-        next.delete('paginaFila')
-        next.delete('paginaAtendimento')
         return next
       },
       { replace: true },
@@ -255,45 +261,4 @@ export function useDashboardFilter() {
       }),
     setDate: (name: 'from' | 'to', value: string) => update((next) => next.set(name, value)),
   }
-}
-
-export type DashboardSection = 'now' | 'period'
-
-const collapsedKeys: Record<DashboardSection, string> = {
-  now: 'dashboard-now-collapsed',
-  period: 'dashboard-period-collapsed',
-}
-
-function readCollapsed(section: DashboardSection) {
-  try {
-    return localStorage.getItem(collapsedKeys[section]) === 'on'
-  } catch {
-    return false
-  }
-}
-
-const collapsedSections: Record<DashboardSection, boolean> = {
-  now: readCollapsed('now'),
-  period: readCollapsed('period'),
-}
-
-function writeCollapsed(section: DashboardSection, collapsed: boolean) {
-  try {
-    if (collapsed) {
-      localStorage.setItem(collapsedKeys[section], 'on')
-    } else {
-      localStorage.removeItem(collapsedKeys[section])
-    }
-  } catch {}
-}
-
-export function useSectionCollapsed(section: DashboardSection) {
-  const [collapsed, setCollapsed] = useState(collapsedSections[section])
-  const toggle = useCallback(() => {
-    const next = !collapsedSections[section]
-    collapsedSections[section] = next
-    writeCollapsed(section, next)
-    setCollapsed(next)
-  }, [section])
-  return [collapsed, toggle] as const
 }

@@ -153,7 +153,7 @@ select exists (select 1 from modules m where m.id = @id and m.sector_id = @secto
 select count(*)
 from tickets t
 where t.status = 'pending'
-  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id));
+  and (coalesce(cardinality(sqlc.narg(sector_ids)::bigint[]), 0) = 0 or t.sector_id = any(sqlc.narg(sector_ids)::bigint[]));
 
 -- name: ListDashboardPendingTickets :many
 select
@@ -167,7 +167,7 @@ join sectors s on s.id = t.sector_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 where t.status = 'pending'
-  and (sqlc.narg(sector_id)::bigint is null or t.sector_id = sqlc.narg(sector_id))
+  and (coalesce(cardinality(sqlc.narg(sector_ids)::bigint[]), 0) = 0 or t.sector_id = any(sqlc.narg(sector_ids)::bigint[]))
 order by t.pending_at, t.id
 limit 10;
 

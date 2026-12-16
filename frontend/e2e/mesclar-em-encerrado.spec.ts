@@ -33,7 +33,9 @@ async function openActionsMenu(page: Page) {
 }
 
 async function clickMergeIntoClosed(menu: Locator) {
-  await menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }).click()
+  await menu
+    .getByRole('menuitem', { name: 'Mesclar em encerrado ou pendente', exact: true })
+    .click()
 }
 
 async function openMergeSheet(page: Page) {
@@ -148,10 +150,13 @@ function targetJSON(
   subject: string,
   launch: MockLaunch = { status: 'pending' },
 ) {
+  const closedAt = new Date().toISOString()
   return {
     id: protocolled.id,
     protocol: protocolled.protocol,
-    closedAt: new Date().toISOString(),
+    kind: 'closed',
+    sortAt: closedAt,
+    closedAt,
     subject,
     resolution: 'Resolvido com o contato.',
     modules: [seed.module.name],
@@ -173,15 +178,15 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   await signIn(page, seed.agent, userPassword)
   await page.goto(`/chamados/${seed.newTicket.id}`)
 
-  await expect(page.getByRole('button', { name: 'Mesclar em encerrado', exact: true })).toHaveCount(
-    0,
-  )
+  await expect(
+    page.getByRole('button', { name: 'Mesclar em encerrado ou pendente', exact: true }),
+  ).toHaveCount(0)
   const menu = await openActionsMenu(page)
   await expect(
-    menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }),
+    menu.getByRole('menuitem', { name: 'Mesclar em encerrado ou pendente', exact: true }),
   ).toBeVisible()
   expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
-    'Mesclar em encerrado',
+    'Mesclar em encerrado ou pendente',
     'Devolver à fila',
     'Colocar como pendente',
     'Transferir',
@@ -207,7 +212,7 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   )
 
   const latest = sheet.locator('label').filter({ hasText: seed.secondClosed.protocol })
-  await expect(latest).toContainText('Último encerrado')
+  await expect(latest).toContainText('Último')
   await expect(latest.getByRole('radio')).toBeChecked()
   await expect(
     sheet.locator('label').filter({ hasText: seed.firstClosed.protocol }).getByRole('radio'),
@@ -234,7 +239,7 @@ test('responsável vê a ação, a lista marca o último encerrado e a mesclagem
   ).toBeVisible()
 })
 
-test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrado vem logo depois', async ({
+test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrado ou pendente vem logo depois', async ({
   page,
   baseURL,
 }) => {
@@ -269,7 +274,7 @@ test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrad
   const menu = await openActionsMenu(page)
   expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
     'Retomar chamado',
-    'Mesclar em encerrado',
+    'Mesclar em encerrado ou pendente',
     'Devolver à fila',
     'Colocar como pendente',
     'Transferir',
@@ -285,7 +290,10 @@ test('com pendente no contato, Retomar chamado abre o menu e Mesclar em encerrad
   await clickMergeIntoClosed(menu)
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
-  await expect(sheet.getByRole('radio')).toHaveCount(2)
+  await expect(sheet.getByRole('radio')).toHaveCount(3)
+  await expect(sheet.locator('label').filter({ hasText: 'Aguardando o cliente' })).toContainText(
+    'Pendente',
+  )
 })
 
 test('o responsável escolhe outro destino e a ficha dele abre com a conversa', async ({
@@ -437,6 +445,8 @@ test('se a mesclagem falhar, a janela recarrega a lista de encerrados', async ({
   const stale = {
     id: seed.phoneTicket.id,
     protocol: seed.phoneTicket.protocol,
+    kind: 'closed',
+    sortAt: new Date().toISOString(),
     closedAt: new Date().toISOString(),
     subject: 'Atendimento por telefone',
     modules: [],
@@ -485,7 +495,7 @@ test('supervisor que não é o responsável não vê a ação, e a API recusa a 
 
   const menu = await openActionsMenu(page)
   await expect(
-    menu.getByRole('menuitem', { name: 'Mesclar em encerrado', exact: true }),
+    menu.getByRole('menuitem', { name: 'Mesclar em encerrado ou pendente', exact: true }),
   ).toHaveCount(0)
   await page.keyboard.press('Escape')
   const response = await page.request.get(`/api/tickets/${seed.newTicket.id}/merge-targets`)

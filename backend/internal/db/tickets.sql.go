@@ -1387,16 +1387,16 @@ left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
 where t.status in ('queued', 'in_progress')
-  and ($1::bigint is null or t.sector_id = $1)
-  and ($2::bigint is null or t.organization_id = $2)
-  and (t.status = 'queued' or $3::bigint is null or t.assignee_id = $3)
+  and (coalesce(cardinality($1::bigint[]), 0) = 0 or t.sector_id = any($1::bigint[]))
+  and (coalesce(cardinality($2::bigint[]), 0) = 0 or t.organization_id = any($2::bigint[]))
+  and (t.status = 'queued' or coalesce(cardinality($3::bigint[]), 0) = 0 or t.assignee_id = any($3::bigint[]))
 order by t.arrived_at, t.id
 `
 
 type ListDashboardTicketsParams struct {
-	SectorID       *int64
-	OrganizationID *int64
-	AssigneeID     *int64
+	SectorIds       []int64
+	OrganizationIds []int64
+	AssigneeIds     []int64
 }
 
 type ListDashboardTicketsRow struct {
@@ -1419,7 +1419,7 @@ type ListDashboardTicketsRow struct {
 }
 
 func (q *Queries) ListDashboardTickets(ctx context.Context, arg ListDashboardTicketsParams) ([]ListDashboardTicketsRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardTickets, arg.SectorID, arg.OrganizationID, arg.AssigneeID)
+	rows, err := q.db.Query(ctx, listDashboardTickets, arg.SectorIds, arg.OrganizationIds, arg.AssigneeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1486,7 +1486,12 @@ func (q *Queries) ListLaterTicketSectors(ctx context.Context, id int64) ([]int64
 
 const listMergeTargets = `-- name: ListMergeTargets :many
 select
-    t.id, t.protocol, t.closed_at, t.subject, t.resolution,
+    t.id, t.protocol,
+    case when t.status = 'pending' then 'pending' else 'closed' end::text as kind,
+    case when t.status = 'pending' then t.pending_at else t.closed_at end::timestamptz as sort_at,
+    t.closed_at,
+    t.pending_at, t.pending_reason, pu.name as pending_by_name,
+    t.subject, t.resolution,
     u.name as assignee_name,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)
         from ticket_modules tm join modules md on md.id = tm.module_id
@@ -1495,13 +1500,13 @@ select
     (l.claimed_at is not null)::boolean as sending
 from tickets t
 left join users u on u.id = t.assignee_id
+left join users pu on pu.id = t.pending_by_id
 left join legacy_launches l on l.ticket_id = t.id
 where t.contact_id = $1
   and t.sector_id = $2
-  and t.status = 'closed'
-  and t.closure_type = 'resolved'
   and t.channel = 'whatsapp'
-order by t.closed_at desc, t.id desc
+  and ((t.status = 'closed' and t.closure_type = 'resolved') or t.status = 'pending')
+order by sort_at desc, t.id desc
 `
 
 type ListMergeTargetsParams struct {
@@ -1510,18 +1515,23 @@ type ListMergeTargetsParams struct {
 }
 
 type ListMergeTargetsRow struct {
-	ID           int64
-	Protocol     string
-	ClosedAt     *time.Time
-	Subject      *string
-	Resolution   *string
-	AssigneeName *string
-	ModuleNames  []string
-	LaunchStatus NullLegacyLaunchStatus
-	LegacyNumber *string
-	LaunchedAt   *time.Time
-	ErrorReason  *string
-	Sending      bool
+	ID            int64
+	Protocol      string
+	Kind          string
+	SortAt        time.Time
+	ClosedAt      *time.Time
+	PendingAt     *time.Time
+	PendingReason *string
+	PendingByName *string
+	Subject       *string
+	Resolution    *string
+	AssigneeName  *string
+	ModuleNames   []string
+	LaunchStatus  NullLegacyLaunchStatus
+	LegacyNumber  *string
+	LaunchedAt    *time.Time
+	ErrorReason   *string
+	Sending       bool
 }
 
 func (q *Queries) ListMergeTargets(ctx context.Context, arg ListMergeTargetsParams) ([]ListMergeTargetsRow, error) {
@@ -1536,7 +1546,12 @@ func (q *Queries) ListMergeTargets(ctx context.Context, arg ListMergeTargetsPara
 		if err := rows.Scan(
 			&i.ID,
 			&i.Protocol,
+			&i.Kind,
+			&i.SortAt,
 			&i.ClosedAt,
+			&i.PendingAt,
+			&i.PendingReason,
+			&i.PendingByName,
 			&i.Subject,
 			&i.Resolution,
 			&i.AssigneeName,

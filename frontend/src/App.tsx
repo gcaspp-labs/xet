@@ -28,7 +28,8 @@ function RequireAuth() {
 }
 
 function Home() {
-  return <Navigate to="/dashboard" replace />
+  const { data: user } = useCurrentUser()
+  return <Navigate to={user?.role === 'agent' ? '/atendimentos' : '/dashboard'} replace />
 }
 
 function RequireRole({ roles }: { roles: Role[] }) {
@@ -52,8 +53,8 @@ export default function App() {
           <Route path="/chamados/:ticketId" element={<ConversasPage />} />
           <Route path="/contatos" element={<ContactsPage />} />
           <Route path="/orgaos" element={<OrganizationsPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
           <Route element={<RequireRole roles={['supervisor', 'admin']} />}>
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/modulos" element={<ModulesPage />} />
             <Route path="/assuntos" element={<SubjectsPage />} />
             <Route path="/conexao" element={<ConnectionPage />} />

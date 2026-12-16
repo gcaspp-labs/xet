@@ -43,9 +43,13 @@ function QuickBar({
 export function ReactButton({
   current,
   onReact,
+  triggerClassName,
+  visibilityClassName = 'group-hover/msg:opacity-100',
 }: {
   current: string | undefined
   onReact: (emoji: string) => void
+  triggerClassName?: string
+  visibilityClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -57,7 +61,9 @@ export function ReactButton({
             size="icon"
             aria-label="Reagir"
             className={cn(
-              'rounded-full opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100',
+              'rounded-full opacity-0 focus-visible:opacity-100',
+              visibilityClassName,
+              triggerClassName,
               open && 'opacity-100',
             )}
           />
@@ -78,6 +84,10 @@ export function ReactButton({
   )
 }
 
+export function sectorReactionWho(sector: NonNullable<Message['reactions']['sector']>) {
+  return sector.by?.name ?? (sector.viaPhone ? 'Setor, pelo celular' : 'Setor')
+}
+
 export function ReactionChips({
   reactions,
   outbound,
@@ -89,7 +99,7 @@ export function ReactionChips({
   if (!customer && !sector) return null
   const chip =
     'caption flex items-center gap-1.5 rounded-full border border-line-soft bg-card px-2 py-0.5 text-ink-soft'
-  const sectorWho = sector?.by?.name ?? (sector?.viaPhone ? 'Setor, pelo celular' : 'Setor')
+  const sectorWho = sector && sectorReactionWho(sector)
   return (
     <ul
       aria-label="Reações"

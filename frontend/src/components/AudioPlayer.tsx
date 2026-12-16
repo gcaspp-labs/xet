@@ -1,9 +1,17 @@
 import { Pause, Play } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useTouchTooltip } from '@/hooks/use-touch-tooltip'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { audioSpeedLabel, nextAudioSpeed, useAudioSpeed, type AudioSpeed } from '@/lib/audio-speed'
 import { formatDuration } from '@/lib/format'
 import { cn } from 'cn'
+
+function applyPlaybackSpeed(element: HTMLAudioElement, speed: AudioSpeed) {
+  element.defaultPlaybackRate = speed
+  element.playbackRate = speed
+}
 
 export function AudioPlayer({
   src,
@@ -21,7 +29,16 @@ export function AudioPlayer({
   const [position, setPosition] = useState(0)
   const [mediaDuration, setMediaDuration] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
+  const [speed, setSpeed] = useAudioSpeed()
+  const speedLabel = audioSpeedLabel(speed)
+  const tooltip = useTouchTooltip()
   const duration = mediaDuration ?? durationSeconds
+
+  useEffect(() => {
+    if (audio.current) {
+      applyPlaybackSpeed(audio.current, speed)
+    }
+  }, [speed])
 
   const toggle = () => {
     const element = audio.current
@@ -35,6 +52,7 @@ export function AudioPlayer({
     if (failed) {
       setFailed(false)
       element.load()
+      applyPlaybackSpeed(element, speed)
     }
     void element.play().catch(() => {})
   }
@@ -69,6 +87,7 @@ export function AudioPlayer({
         onDurationChange={(event) => {
           const value = event.currentTarget.duration
           setMediaDuration(Number.isFinite(value) ? value : null)
+          applyPlaybackSpeed(event.currentTarget, speed)
         }}
         onEnded={(event) => {
           event.currentTarget.currentTime = 0
@@ -110,6 +129,28 @@ export function AudioPlayer({
         {!failed && duration !== null && ' / '}
         {duration !== null && <span aria-label="Duração do áudio">{formatDuration(duration)}</span>}
       </span>
+      {!failed && (
+        <Tooltip open={tooltip.open} onOpenChange={tooltip.setOpen}>
+          <TooltipTrigger
+            delay={0}
+            closeOnClick={false}
+            render={
+              <Button
+                variant="outline"
+                size="sm"
+                title="Velocidade do áudio"
+                aria-label={`Velocidade do áudio: ${speedLabel}`}
+                onClick={() => setSpeed(nextAudioSpeed(speed))}
+                onPointerDown={tooltip.onPointerDown}
+                className="mono-num caption h-7 w-14 shrink-0 rounded-(--radius-pill) px-0 py-0 text-ink-soft"
+              >
+                {speedLabel}
+              </Button>
+            }
+          />
+          <TooltipContent>Velocidade do áudio</TooltipContent>
+        </Tooltip>
+      )}
     </div>
   )
 }

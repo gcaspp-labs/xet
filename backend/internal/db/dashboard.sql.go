@@ -14,11 +14,11 @@ const countDashboardPendingTickets = `-- name: CountDashboardPendingTickets :one
 select count(*)
 from tickets t
 where t.status = 'pending'
-  and ($1::bigint is null or t.sector_id = $1)
+  and (coalesce(cardinality($1::bigint[]), 0) = 0 or t.sector_id = any($1::bigint[]))
 `
 
-func (q *Queries) CountDashboardPendingTickets(ctx context.Context, sectorID *int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countDashboardPendingTickets, sectorID)
+func (q *Queries) CountDashboardPendingTickets(ctx context.Context, sectorIds []int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countDashboardPendingTickets, sectorIds)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -556,7 +556,7 @@ join sectors s on s.id = t.sector_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 where t.status = 'pending'
-  and ($1::bigint is null or t.sector_id = $1)
+  and (coalesce(cardinality($1::bigint[]), 0) = 0 or t.sector_id = any($1::bigint[]))
 order by t.pending_at, t.id
 limit 10
 `
@@ -574,8 +574,8 @@ type ListDashboardPendingTicketsRow struct {
 	SectorName       string
 }
 
-func (q *Queries) ListDashboardPendingTickets(ctx context.Context, sectorID *int64) ([]ListDashboardPendingTicketsRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardPendingTickets, sectorID)
+func (q *Queries) ListDashboardPendingTickets(ctx context.Context, sectorIds []int64) ([]ListDashboardPendingTicketsRow, error) {
+	rows, err := q.db.Query(ctx, listDashboardPendingTickets, sectorIds)
 	if err != nil {
 		return nil, err
 	}

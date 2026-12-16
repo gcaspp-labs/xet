@@ -4,7 +4,7 @@ Atendimentos é o histórico dos chamados encerrados: a pessoa busca, filtra, or
 
 ## Sub-features
 
-- [jornada] A lista traz só chamados encerrados (encerrado, cancelado e transferido), do mais recente ao mais antigo; o chamado ainda aberto não aparece.
+- [jornada] A tabela traz só chamados encerrados (encerrado, cancelado e transferido), do mais recente ao mais antigo; o chamado ainda aberto não aparece nela (aparece no bloco Ao vivo acima).
 - [jornada] A situação distingue Encerrado, Cancelado e Transferido, com o setor de destino ("para <setor>").
 - [jornada] O atendente não tem filtro de Setor nem de Canal nem botão de novo chamado.
 - [jornada] Busca por texto sem acentos e maiúsculas; filtros no menu do cabeçalho de cada coluna (texto com "contém", lista com caixa de seleção e busca, período com atalhos e de/até) valem em Aplicar, com funil destacado e etiqueta acima da tabela com ✕.
@@ -31,8 +31,8 @@ scripts/verify/scripts/drive.sh consult-closed-tickets
 ```
 
 - Os chamados encerrados vêm de sessões de API das pessoas do setor (`t.apiAs`): assumir, encerrar, cancelar e transferir. Isso é preparação; o que a jornada prova é a tela.
-- Linhas: `getByRole('table').locator('tbody').getByRole('row')`. Busca: `getByRole('searchbox', { name: 'Buscar chamados' })`.
-- Menu da coluna: `getByRole('table').getByRole('button', { name, exact: true })`. As opções de lista são `getByRole('checkbox', { name })`, a busca da lista é `getByRole('searchbox', { name: 'Buscar valor de <coluna>' })`, a ordem são `getByRole('radio', { name: 'Crescente' | 'Decrescente', exact: true })` e os botões do rodapé são **Limpar** e **Aplicar**.
+- Linhas: `getByRole('table', { name: 'Atendimentos' }).locator('tbody').getByRole('row')`. Busca: `getByRole('searchbox', { name: 'Buscar chamados' })`.
+- Menu da coluna: `getByRole('table', { name: 'Atendimentos' }).getByRole('button', { name, exact: true })`. As opções de lista são `getByRole('checkbox', { name })`, a busca da lista é `getByRole('searchbox', { name: 'Buscar valor de <coluna>' })`, a ordem são `getByRole('radio', { name: 'Crescente' | 'Decrescente', exact: true })` e os botões do rodapé são **Limpar** e **Aplicar**.
 - Etiquetas acima da tabela: `getByRole('button', { name: 'Remover filtro <coluna>' })`.
 - Celular: `getByRole('button', { name: /^Filtros/ })` abre o diálogo `getByRole('dialog', { name: 'Filtros' })`, com as colunas em acordeão.
 - A linha tem um link que se estende sobre ela; a jornada clica numa célula da linha.

@@ -2,6 +2,7 @@ import { expect, request as apiRequest, type APIRequestContext } from '@playwrig
 import {
   admin,
   defaultMunicipality,
+  openQueued,
   seedDirectory,
   seedSector,
   signIn,
@@ -20,6 +21,95 @@ async function connectSector(baseURL: string, request: APIRequestContext, sector
   expect((await api.post(`/api/sectors/${sectorId}/connection`)).ok()).toBeTruthy()
   await api.dispose()
   expect((await request.post(`/api/test/messaging/sectors/${sectorId}/pair`)).ok()).toBeTruthy()
+}
+
+async function loginApi(baseURL: string, email: string, password = userPassword) {
+  const api = await apiRequest.newContext({ baseURL })
+  expect((await api.post('/api/auth/login', { data: { email, password } })).ok()).toBeTruthy()
+  return api
+}
+
+function personName(email: string) {
+  return email.replace(/^([a-z]+)\.(\d+)@.*$/, '$1 $2')
+}
+
+async function receiveMessage(
+  request: APIRequestContext,
+  sectorId: number,
+  phone: string,
+  contactName: string,
+  body: string,
+  suffix: string,
+) {
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
+        data: {
+          externalMessageId: `E2E-${suffix}`,
+          phone,
+          contactName,
+          body,
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+}
+
+async function ticketIdOfContact(api: APIRequestContext, sectorId: number, contactName: string) {
+  const tickets = (await (await api.get(`/api/sectors/${sectorId}/tickets`)).json()) as {
+    id: number
+    contact: { name: string }
+  }[]
+  const ticket = tickets.find((item) => item.contact.name === contactName)
+  expect(ticket).toBeTruthy()
+  return ticket!.id
+}
+
+async function receiveCard(
+  request: APIRequestContext,
+  sectorId: number,
+  phone: string,
+  contactName: string,
+  cards: { name: string; phones: string[] }[],
+  suffix: string,
+) {
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
+        data: {
+          externalMessageId: `E2E-${suffix}`,
+          phone,
+          contactName,
+          type: 'contact',
+          contactCards: cards.map((item) => ({
+            name: item.name,
+            organization: null,
+            phones: item.phones.map((itemPhone) => ({
+              phone: itemPhone,
+              whatsAppId: itemPhone,
+            })),
+          })),
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+}
+
+function phoneLabel(digits: string) {
+  return `+55 (${digits.slice(2, 4)}) ${digits.slice(4, 9)}-${digits.slice(9)}`
+}
+
+async function assignTicketTo(
+  baseURL: string,
+  sectorId: number,
+  email: string,
+  contactName: string,
+) {
+  const api = await loginApi(baseURL, email)
+  const ticketId = await ticketIdOfContact(api, sectorId, contactName)
+  expect((await api.post(`/api/tickets/${ticketId}/assign`)).ok()).toBeTruthy()
+  await api.dispose()
+  return ticketId
 }
 
 test('atendente busca um contato e inicia o chamado pelo número do setor', async ({
@@ -81,12 +171,12 @@ test('atendente busca um contato e inicia o chamado pelo número do setor', asyn
   const otherSheet = other.getByRole('dialog', { name: 'Novo chamado' })
   await otherSheet.getByRole('searchbox', { name: 'Buscar contato' }).fill(name)
   await otherSheet.getByRole('row', { name: new RegExp(name) }).click()
-  await expect(other).toHaveURL(ticketUrl)
-  await expect(other.getByText('O contato já tem um chamado aberto no setor.')).toBeVisible()
-  await expect(other.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
-    /Chamado com agent \d+\. Peça a transferência/,
-  )
-  await expect(other.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
+  await expect(otherSheet).toBeVisible()
+  await expect(
+    otherSheet.getByText(new RegExp(`O contato já tem um chamado aberto com agent \\d+\\.`)),
+  ).toBeVisible()
+  await expect(otherSheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+  await expect(other).not.toHaveURL(ticketUrl)
   await otherContext.close()
 })
 
@@ -906,6 +996,7 @@ test('a linha leva ao chamado já aberto no setor, sem enviar mensagem', async (
 
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   await expect(page.getByText('O contato já tem um chamado aberto no setor.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
     'Já estou com um chamado aberto',
   )
@@ -955,4 +1046,369 @@ test('chamado que surge enquanto a mensagem é escrita não recebe a mensagem', 
   const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
   await expect(conversation).toContainText('Escrevi enquanto o atendente digitava')
   await expect(conversation).not.toContainText(`Mensagem ${id} que não deve sair`)
+})
+
+test('Novo chamado na linha de Contatos com chamado de outra pessoa só avisa, sem abrir a janela', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, supervisor } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone } = unique()
+  const name = `Alice ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+  await receiveMessage(request, sector.id, phone, name, 'Preciso de ajuda', id)
+  await assignTicketTo(baseURL!, sector.id, supervisor, name)
+  await page.route(`**/api/sectors/${sector.id}/contacts/*/open-ticket`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await route.continue()
+  })
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  const before = page.url()
+  const button = page.getByRole('button', { name: `Novo chamado para ${name}` })
+  await button.click()
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+  await expect(
+    page.getByText(`O contato já tem um chamado aberto com ${personName(supervisor)}.`),
+  ).toBeVisible()
+  expect(page.url()).toBe(before)
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+})
+
+test('Novo chamado na linha de Contatos com chamado próprio vai ao chamado sem abrir a janela', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone } = unique()
+  const name = `Beto ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+  await receiveMessage(request, sector.id, phone, name, 'Preciso de ajuda', id)
+  const ticketId = await assignTicketTo(baseURL!, sector.id, agent, name)
+  await page.route(`**/api/sectors/${sector.id}/contacts/*/open-ticket`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await route.continue()
+  })
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  const button = page.getByRole('button', { name: `Novo chamado para ${name}` })
+  await button.click()
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/chamados/${ticketId}$`))
+  await expect(page.getByText('O contato já tem um chamado aberto no setor.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+})
+
+test('administrador em Contatos: setor com chamado de outra pessoa mantém a janela com aviso e setor livre libera o Enviar', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const free = await seedSector(baseURL!)
+  const occupied = await seedSector(baseURL!)
+  const { id, phone } = unique()
+  const name = `Bianca ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: free.sector.id }],
+  )
+  await receiveMessage(request, occupied.sector.id, phone, name, 'Já estou com chamado', id)
+  await assignTicketTo(baseURL!, occupied.sector.id, occupied.supervisor, name)
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto(`/contatos?busca=${id}`)
+  await page.getByRole('button', { name: `Novo chamado para ${name}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  const sectorSelect = sheet.getByRole('combobox', { name: 'Setor' })
+  await sectorSelect.click()
+  await page.getByRole('option', { name: occupied.sector.name, exact: true }).click()
+  await expect(sheet).toBeVisible()
+  await expect(
+    sheet.getByText(`O contato já tem um chamado aberto com ${personName(occupied.supervisor)}.`),
+  ).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+  expect(page.url()).toContain('/contatos')
+
+  await sectorSelect.click()
+  await page.getByRole('option', { name: free.sector.name, exact: true }).click()
+  await expect(
+    sheet.getByText(`O contato já tem um chamado aberto com ${personName(occupied.supervisor)}.`),
+  ).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeEnabled()
+})
+
+test('corrida no envio com chamado de outra pessoa mantém a janela com o aviso e não envia', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, supervisor } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone } = unique()
+  const name = `Cíntia ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name, phone, organization: 0, sector: sector.id }],
+  )
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/contatos?busca=${id}`)
+  await page.getByRole('button', { name: `Novo chamado para ${name}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await sheet.getByRole('textbox', { name: 'Mensagem' }).fill(`Mensagem ${id} que não deve sair`)
+  await receiveMessage(request, sector.id, phone, name, 'Escrevi enquanto o atendente digitava', id)
+  const ticketId = await assignTicketTo(baseURL!, sector.id, supervisor, name)
+
+  await sheet.getByRole('button', { name: 'Enviar' }).click()
+  await expect(sheet).toBeVisible()
+  await expect(
+    sheet.getByText(`O contato já tem um chamado aberto com ${personName(supervisor)}.`),
+  ).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Enviar' })).toBeDisabled()
+  expect(page.url()).toContain('/contatos')
+
+  const adminSession = await loginApi(baseURL!, admin.email, admin.password)
+  const messages = (await (await adminSession.get(`/api/tickets/${ticketId}/messages`)).json()) as {
+    direction: string
+  }[]
+  expect(messages.filter((message) => message.direction === 'outbound')).toHaveLength(0)
+  await adminSession.dispose()
+})
+
+test('Conversar no cartão do chat com chamado de outra pessoa só avisa, sem janela e sem mudar a URL', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, supervisor } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone: sender } = unique()
+  const targetPhone = `5519${id.slice(-9)}`
+  const targetName = `Davi ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: targetName, phone: targetPhone, organization: 0, sector: sector.id }],
+  )
+  await receiveMessage(
+    request,
+    sector.id,
+    targetPhone,
+    targetName,
+    'Chamado do Davi',
+    `${id}-target`,
+  )
+  await assignTicketTo(baseURL!, sector.id, supervisor, targetName)
+  const senderName = `Clara ${id}`
+  await receiveCard(
+    request,
+    sector.id,
+    sender,
+    senderName,
+    [{ name: `Cartão ${id}`, phones: [targetPhone] }],
+    id,
+  )
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, senderName, sender)
+  const targetCard = page.getByRole('group', { name: `Contato: ${targetName}`, exact: true })
+  await expect(targetCard).toBeVisible()
+  await page.route(`**/api/sectors/${sector.id}/contacts/*/open-ticket`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await route.continue()
+  })
+  const before = page.url()
+  const conversar = targetCard.getByRole('button', { name: 'Conversar', exact: true })
+  await conversar.click()
+  await expect(conversar).toBeDisabled()
+  await expect(conversar).toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+  await expect(
+    page.getByText(`O contato já tem um chamado aberto com ${personName(supervisor)}.`),
+  ).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+  expect(page.url()).toBe(before)
+})
+
+test('Conversar no cartão do chat com chamado próprio vai ao chamado sem abrir a janela', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone: sender } = unique()
+  const targetPhone = `5519${id.slice(-9)}`
+  const targetName = `Eva ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: targetName, phone: targetPhone, organization: 0, sector: sector.id }],
+  )
+  await receiveMessage(
+    request,
+    sector.id,
+    targetPhone,
+    targetName,
+    'Chamado da Eva',
+    `${id}-target`,
+  )
+  const targetTicketId = await assignTicketTo(baseURL!, sector.id, agent, targetName)
+  const senderName = `Clara ${id}`
+  await receiveCard(
+    request,
+    sector.id,
+    sender,
+    senderName,
+    [{ name: `Cartão ${id}`, phones: [targetPhone] }],
+    id,
+  )
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, senderName, sender)
+  const targetCard = page.getByRole('group', { name: `Contato: ${targetName}`, exact: true })
+  await expect(targetCard).toBeVisible()
+  await targetCard.getByRole('button', { name: 'Conversar', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${targetTicketId}$`))
+  await expect(page.getByText('O contato já tem um chamado aberto no setor.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+})
+
+test('Conversar no cartão do chat com chamado na fila vai ao chamado sem abrir a janela', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone: sender } = unique()
+  const targetPhone = `5519${id.slice(-9)}`
+  const targetName = `Fábio ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: targetName, phone: targetPhone, organization: 0, sector: sector.id }],
+  )
+  await receiveMessage(
+    request,
+    sector.id,
+    targetPhone,
+    targetName,
+    'Chamado do Fábio',
+    `${id}-target`,
+  )
+  const session = await loginApi(baseURL!, agent)
+  const targetTicketId = await ticketIdOfContact(session, sector.id, targetName)
+  await session.dispose()
+  const senderName = `Clara ${id}`
+  await receiveCard(
+    request,
+    sector.id,
+    sender,
+    senderName,
+    [{ name: `Cartão ${id}`, phones: [targetPhone] }],
+    id,
+  )
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, senderName, sender)
+  const targetCard = page.getByRole('group', { name: `Contato: ${targetName}`, exact: true })
+  await expect(targetCard).toBeVisible()
+  await targetCard.getByRole('button', { name: 'Conversar', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${targetTicketId}$`))
+  await expect(page.getByText('O contato já tem um chamado aberto no setor.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+})
+
+test('Conversar no cartão do chat com vários números segue as mesmas regras de chamado aberto', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, supervisor } = await seedSector(baseURL!)
+  await connectSector(baseURL!, request, sector.id)
+  const { id, phone: sender } = unique()
+  const blockedPhone = `5519${id.slice(-9)}`
+  const freePhone = `5518${id.slice(-9)}`
+  const blockedName = `Gabi ${id}`
+  const freeName = `Hugo ${id}`
+  await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [
+      { name: blockedName, phone: blockedPhone, organization: 0, sector: sector.id },
+      { name: freeName, phone: freePhone, organization: 0, sector: sector.id },
+    ],
+  )
+  await receiveMessage(
+    request,
+    sector.id,
+    blockedPhone,
+    blockedName,
+    'Chamado da Gabi',
+    `${id}-blocked`,
+  )
+  await assignTicketTo(baseURL!, sector.id, supervisor, blockedName)
+  const senderName = `Clara ${id}`
+  await receiveCard(
+    request,
+    sector.id,
+    sender,
+    senderName,
+    [{ name: `Cartão ${id}`, phones: [blockedPhone, freePhone] }],
+    id,
+  )
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, senderName, sender)
+  const cardEl = page.getByTestId('contact-card')
+  await expect(cardEl).toBeVisible()
+  await page.route(`**/api/sectors/${sector.id}/contacts/*/open-ticket`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await route.continue()
+  })
+  const before = page.url()
+
+  await cardEl.getByRole('button', { name: 'Conversar', exact: true }).click()
+  const list = page.getByRole('list', { name: 'Conversar' })
+  await expect(list).toBeVisible()
+  const blockedItem = list.getByRole('button', {
+    name: `Conversar com ${phoneLabel(blockedPhone)}`,
+  })
+  await blockedItem.click()
+  await expect(blockedItem).toBeDisabled()
+  await expect(blockedItem).toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+  await expect(
+    page.getByText(`O contato já tem um chamado aberto com ${personName(supervisor)}.`),
+  ).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Novo chamado' })).toHaveCount(0)
+  expect(page.url()).toBe(before)
+
+  await cardEl.getByRole('button', { name: 'Conversar', exact: true }).click()
+  await expect(list).toBeVisible()
+  await list.getByRole('button', { name: `Conversar com ${phoneLabel(freePhone)}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet).toContainText(freeName)
 })

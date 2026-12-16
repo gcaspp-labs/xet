@@ -48,7 +48,7 @@ await journey('final-routes', async (t) => {
     await expect(page.getByRole('alert')).toContainText('Esta página não existe')
     if (shot) await t.shot(page, shot)
     await page.getByRole('button', { name: 'Voltar' }).click()
-    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page).toHaveURL(/\/atendimentos$/)
   }
 
   await t.step('Os três endereços antigos mostram Não encontrado, com Voltar', async () => {

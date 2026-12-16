@@ -8,6 +8,7 @@ import {
 import {
   admin,
   agentDisplayName,
+  seedDirectory,
   seedSector,
   signIn,
   test,
@@ -267,6 +268,16 @@ test('imagem enviada mostra Baixar com a URL local enquanto envia e a rota da m�
   await expect(localDownload).toHaveAttribute('title', name)
   await expect(localDownload).toHaveAttribute('href', /^blob:/)
 
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  await sent.getByRole('button', { name: 'Ampliar imagem' }).click()
+  await expect(viewer).toBeVisible()
+  const localViewerDownload = viewer.getByRole('link', { name: `Baixar ${name}` })
+  await expect(localViewerDownload).toHaveAttribute('href', /^blob:/)
+  await expect(localViewerDownload).toHaveAttribute('download', name)
+  await expect(localViewerDownload).toHaveAttribute('title', name)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+
   release()
   await expect(sent.locator('[data-slot="message-status"]')).toHaveAttribute(
     'aria-label',
@@ -281,9 +292,18 @@ test('imagem enviada mostra Baixar com a URL local enquanto envia e a rota da m�
   expect((await downloaded).suggestedFilename()).toBe(name)
 
   await sent.getByRole('button', { name: 'Ampliar imagem' }).click()
-  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
   await expect(viewer).toBeVisible()
-  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  const viewerDownload = viewer.getByRole('link', { name: `Baixar ${name}` })
+  await expect(viewerDownload).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(viewerDownload).toHaveAttribute('download', name)
+  await expect(viewerDownload).toHaveAttribute('title', name)
+  const viewerDownloaded = page.waitForEvent('download')
+  await viewerDownload.click()
+  const viewerFile = await viewerDownloaded
+  expect(viewerFile.suggestedFilename()).toBe(name)
+  expect((await readFile((await viewerFile.path())!)).subarray(0, 8).toString('hex')).toBe(
+    '89504e470d0a1a0a',
+  )
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
 })
@@ -337,7 +357,7 @@ test('player de áudio toca, avança e responde ao teclado na gravação e nas m
   const recorded = page.getByRole('group', { name: 'Áudio gravado' })
   await expect(recorded.locator('audio')).not.toHaveAttribute('controls')
   await expect(recorded.getByLabel('Duração do áudio')).toHaveText(/^0:03$/)
-  await expect(recorded).toContainText(/^0:00 \/ 0:03$/)
+  await expect(recorded).toContainText(/0:00 \/ 0:03/)
   await playAndPause(recorded)
 
   const bar = recorded.getByRole('slider', { name: 'Posição do áudio' })
@@ -441,7 +461,12 @@ test('a imagem abre por cima da conversa, com zoom, arrastar e abrir o original'
   await open()
   expect(page.url()).toBe(chamado)
   expect(popups).toHaveLength(0)
-  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  const baixar = viewer.getByRole('link', { name: 'Baixar imagem.png' })
+  await expect(baixar).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(baixar).toHaveAttribute('download', 'imagem.png')
+  await expect(baixar).toHaveAttribute('title', 'imagem.png')
+  await expect(viewer.getByRole('link', { name: /Baixar todas/ })).toHaveCount(0)
+  await expect(viewer.getByText(/Baixar todas/)).toHaveCount(0)
   await expect(zoom).toHaveText('100%')
   await expect(zoomOut).toBeDisabled()
   await expect(zoomIn).toBeEnabled()
@@ -520,6 +545,405 @@ test('a imagem abre por cima da conversa, com zoom, arrastar e abrir o original'
   await expect(viewer).toBeHidden()
   expect(page.url()).toBe(chamado)
   expect(popups).toHaveLength(0)
+})
+
+test('foto ampliada fecha no computador pelo Voltar, X, Esc e área escura, mantendo o chamado aberto', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    type: 'image',
+    body: 'Foto do recibo',
+    media: { data: largePng, mimeType: 'image/png' },
+  })
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const chamado = page.url()
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  const overlay = page.locator('[data-slot="photo-viewer-overlay"]')
+  const thumbnail = page.getByRole('button', { name: 'Ampliar imagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const open = async () => {
+    await thumbnail.click()
+    await expect(viewer).toBeVisible()
+  }
+
+  await open()
+  const voltar = viewer.getByRole('button', { name: 'Voltar' })
+  const fechar = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(voltar).toBeVisible()
+  await expect(fechar).toBeVisible()
+  await expect(voltar).toBeFocused()
+  await expect(overlay).toHaveCSS('background-color', /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/)
+  const veil = page.locator('[data-slot="photo-viewer-veil"]')
+  await expect(veil).toBeVisible()
+  expect(await veil.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+    await overlay.evaluate((el) => getComputedStyle(el).backgroundColor),
+  )
+
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await fechar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await page.mouse.click(20, 600)
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+})
+
+test('no celular a foto ampliada fecha pelo Voltar, X, área escura e voltar do aparelho sem sair do chamado', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    type: 'image',
+    body: 'Foto do recibo',
+    media: { data: largePng, mimeType: 'image/png' },
+  })
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const chamado = page.url()
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  const thumbnail = page.getByRole('button', { name: 'Ampliar imagem' })
+  const open = async () => {
+    await thumbnail.click()
+    await expect(viewer).toBeVisible()
+  }
+
+  await open()
+  const voltar = viewer.getByRole('button', { name: 'Voltar' })
+  const fechar = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(voltar).toBeVisible()
+  await expect(fechar).toBeVisible()
+  await expect(voltar).toBeFocused()
+  await expect(page.locator('[data-slot="photo-viewer-overlay"]')).toHaveCSS(
+    'background-color',
+    /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/,
+  )
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await fechar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await page.mouse.click(8, 500)
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  const voltarBox = (await voltar.boundingBox())!
+  await page.mouse.click(voltarBox.x + voltarBox.width + 20, voltarBox.y + voltarBox.height / 2)
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await viewer.getByRole('button', { name: 'Aumentar zoom' }).click()
+  await expect(viewer.getByLabel('Zoom atual')).toHaveText('150%')
+  await page.goBack()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(chamado)
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await expect(viewer.getByLabel('Zoom atual')).toHaveText('100%')
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+})
+
+test('na ficha de Atendimentos, a foto ampliada fecha sem sair da ficha', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number, id } = unique()
+  const contactName = `Rita ${id}`
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: contactName, phone: number, organization: 0, sector: sector.id }],
+  )
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${id}`,
+    phone: number,
+    contactName,
+    type: 'image',
+    body: 'Foto do recibo',
+    media: { data: png, mimeType: 'image/png' },
+  })
+  const api = await apiRequest.newContext({ baseURL })
+  expect(
+    (await api.post('/api/auth/login', { data: { email: agent, password: userPassword } })).ok(),
+  ).toBeTruthy()
+  const [ticket] = (await (await api.get(`/api/sectors/${sector.id}/tickets`)).json()) as {
+    id: number
+  }[]
+  expect((await api.post(`/api/tickets/${ticket.id}/assign`)).ok()).toBeTruthy()
+  const adminApi = await apiRequest.newContext({ baseURL })
+  expect(
+    (
+      await adminApi.post('/api/auth/login', {
+        data: { email: admin.email, password: admin.password },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  const module = (await (
+    await adminApi.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Certidões ${id}` } })
+  ).json()) as { id: number }
+  await adminApi.dispose()
+  expect(
+    (
+      await api.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: 'Certidão',
+          resolution: 'Emitida a segunda via.',
+          moduleIds: [module.id],
+          organizationId: organization.id,
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await api.dispose()
+
+  await signIn(page, agent, userPassword)
+  const ficha = `/atendimentos/${ticket.id}`
+  await page.goto(ficha)
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  const thumbnail = page.getByRole('button', { name: 'Ampliar imagem' })
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const open = async () => {
+    await thumbnail.click()
+    await expect(viewer).toBeVisible()
+  }
+
+  await open()
+  const voltar = viewer.getByRole('button', { name: 'Voltar' })
+  const fechar = viewer.getByRole('button', { name: 'Fechar' })
+  await expect(voltar).toBeVisible()
+  await expect(fechar).toBeVisible()
+  await expect(page.locator('[data-slot="photo-viewer-overlay"]')).toHaveCSS(
+    'background-color',
+    /^rgba\((0, 0, 0|10, 14, 16), 0\.[4-8]\d*\)$/,
+  )
+  await voltar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+  await expect(conversation).toBeVisible()
+
+  await open()
+  await fechar.click()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+
+  await open()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+  await expect(conversation).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open()
+  await page.goBack()
+  await expect(viewer).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`${ficha}$`))
+  await expect(conversation).toBeVisible()
+})
+
+test('a pílula Baixar do visualizador baixa a foto selecionada ao navegar e é alcançável pelo teclado', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  const receive = (fileName: string, data: string) =>
+    phone(request, sector.id, 'receive', {
+      externalMessageId: `E2E-${unique().id}`,
+      phone: number,
+      contactName: 'Clara Cliente',
+      type: 'image',
+      media: { data, mimeType: 'image/png', fileName },
+    })
+  await receive('recibo-janeiro.png', png)
+  await receive('recibo-fevereiro.png', largePng)
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  const open = async () => {
+    await page.getByRole('button', { name: 'Ampliar imagem' }).first().click()
+    await expect(viewer).toBeVisible()
+  }
+  const checkDownload = async (name: string, bytes: Buffer) => {
+    const link = viewer.getByRole('link', { name: `Baixar ${name}` })
+    await expect(link).toBeVisible()
+    await expect(link).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+    await expect(link).toHaveAttribute('download', name)
+    await expect(link).toHaveAttribute('title', name)
+    const pending = page.waitForEvent('download')
+    await link.click()
+    const file = await pending
+    expect(file.suggestedFilename()).toBe(name)
+    expect(await readFile((await file.path())!)).toEqual(bytes)
+  }
+
+  await open()
+  await expect(viewer.locator('[aria-label="Foto 1 de 2"]')).toBeVisible()
+  await expect(viewer.getByRole('link', { name: /Baixar todas/ })).toHaveCount(0)
+  await expect(viewer.getByText(/Baixar todas/)).toHaveCount(0)
+  await checkDownload('recibo-janeiro.png', Buffer.from(png, 'base64'))
+
+  await viewer.getByRole('button', { name: 'Próxima foto' }).click()
+  await expect(viewer.locator('[aria-label="Foto 2 de 2"]')).toBeVisible()
+  await checkDownload('recibo-fevereiro.png', Buffer.from(largePng, 'base64'))
+
+  await viewer.getByRole('button', { name: 'Foto anterior' }).click()
+  await expect(viewer.locator('[aria-label="Foto 1 de 2"]')).toBeVisible()
+  await expect(viewer.getByRole('link', { name: 'Baixar recibo-janeiro.png' })).toBeVisible()
+
+  const reachByKeyboard = async () => {
+    const link = viewer.getByRole('link', { name: 'Baixar recibo-janeiro.png' })
+    for (let step = 0; step < 16; step += 1) {
+      if (await link.evaluate((element) => element === document.activeElement)) break
+      await page.keyboard.press('Tab')
+    }
+    await expect(link).toBeFocused()
+    await expect(link).toHaveCSS('outline-width', '2px')
+  }
+
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await open()
+  await reachByKeyboard()
+  const fromKeyboard = page.waitForEvent('download')
+  await page.keyboard.press('Enter')
+  expect((await fromKeyboard).suggestedFilename()).toBe('recibo-janeiro.png')
+
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open()
+  await reachByKeyboard()
+})
+
+test('na ficha de Atendimentos, quem só lê baixa a foto ampliada selecionada', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, supervisor } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number, id } = unique()
+  const contactName = `Rita ${id}`
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    [{ name: contactName, phone: number, organization: 0, sector: sector.id }],
+  )
+  const name = 'recibo-ficha.png'
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${id}`,
+    phone: number,
+    contactName,
+    type: 'image',
+    body: 'Foto do recibo',
+    media: { data: png, mimeType: 'image/png', fileName: name },
+  })
+  const api = await apiRequest.newContext({ baseURL })
+  expect(
+    (await api.post('/api/auth/login', { data: { email: agent, password: userPassword } })).ok(),
+  ).toBeTruthy()
+  const [ticket] = (await (await api.get(`/api/sectors/${sector.id}/tickets`)).json()) as {
+    id: number
+  }[]
+  expect((await api.post(`/api/tickets/${ticket.id}/assign`)).ok()).toBeTruthy()
+  const adminApi = await apiRequest.newContext({ baseURL })
+  expect(
+    (
+      await adminApi.post('/api/auth/login', {
+        data: { email: admin.email, password: admin.password },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  const module = (await (
+    await adminApi.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Certidões ${id}` } })
+  ).json()) as { id: number }
+  await adminApi.dispose()
+  expect(
+    (
+      await api.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: 'Certidão',
+          resolution: 'Emitida a segunda via.',
+          moduleIds: [module.id],
+          organizationId: organization.id,
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto(`/atendimentos/${ticket.id}`)
+  await expect(page.getByRole('status', { name: 'Só leitura' })).toBeVisible()
+  const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
+  await page.getByRole('button', { name: 'Ampliar imagem' }).click()
+  await expect(viewer).toBeVisible()
+  const link = viewer.getByRole('link', { name: `Baixar ${name}` })
+  await expect(link).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(link).toHaveAttribute('download', name)
+  await expect(link).toHaveAttribute('title', name)
+  const pending = page.waitForEvent('download')
+  await link.click()
+  const file = await pending
+  expect(file.suggestedFilename()).toBe(name)
+  expect(await readFile((await file.path())!)).toEqual(Buffer.from(png, 'base64'))
 })
 
 test('documento recebido tem Visualizar e Baixar, e o .docx só Baixar', async ({
@@ -662,4 +1086,219 @@ test('documento recebido tem Visualizar e Baixar, e o .docx só Baixar', async (
   await expect(pdf.getByText('.pdf', { exact: true })).toBeVisible()
   await expect(pdf.getByText('1 KB', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+function wavBase64(seconds: number) {
+  const rate = 8000
+  const samples = rate * seconds
+  const buffer = Buffer.alloc(44 + samples)
+  buffer.write('RIFF', 0)
+  buffer.writeUInt32LE(36 + samples, 4)
+  buffer.write('WAVE', 8)
+  buffer.write('fmt ', 12)
+  buffer.writeUInt32LE(16, 16)
+  buffer.writeUInt16LE(1, 20)
+  buffer.writeUInt16LE(1, 22)
+  buffer.writeUInt32LE(rate, 24)
+  buffer.writeUInt32LE(rate, 28)
+  buffer.writeUInt16LE(1, 32)
+  buffer.writeUInt16LE(8, 34)
+  buffer.write('data', 36)
+  buffer.writeUInt32LE(samples, 40)
+  buffer.fill(128, 44)
+  return buffer.toString('base64')
+}
+
+const speedPill = (player: Locator) => player.getByRole('button', { name: /^Velocidade do áudio:/ })
+
+const playbackRate = (player: Locator) =>
+  player.locator('audio').evaluate((audio: HTMLAudioElement) => audio.playbackRate)
+
+test('a velocidade do áudio cicla 1×, 1,5× e 2×, vale na hora para todos os players e cabe no celular', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  const receiveAudio = (data: string, durationSeconds = 4) =>
+    phone(request, sector.id, 'receive', {
+      externalMessageId: `E2E-${unique().id}`,
+      phone: number,
+      contactName: 'Clara Cliente',
+      type: 'audio',
+      media: { data, mimeType: 'audio/wav', durationSeconds },
+    })
+  await receiveAudio(wavBase64(4))
+  await receiveAudio(wavBase64(4))
+  await receiveAudio('T2dnUw==')
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
+  await expect(received).toHaveCount(3)
+
+  const first = received.nth(0).getByRole('group', { name: 'Áudio' })
+  const second = received.nth(1).getByRole('group', { name: 'Áudio' })
+  const unavailable = received.nth(2).getByRole('group', { name: 'Áudio' })
+  await expect(unavailable).toContainText('Áudio indisponível')
+  await expect(speedPill(unavailable)).toHaveCount(0)
+
+  await expect(speedPill(first)).toHaveAccessibleName('Velocidade do áudio: 1×')
+  await expect(speedPill(first)).toHaveText('1×')
+  await expect(speedPill(first)).toHaveAttribute('title', 'Velocidade do áudio')
+  await expect.poll(() => playbackRate(first)).toBe(1)
+  await expect(speedPill(second)).toHaveText('1×')
+
+  const width = async (player: Locator) => (await player.boundingBox())!.width
+  const playerWidth = await width(first)
+
+  await speedPill(first).hover()
+  await expect(
+    page.locator('[data-slot="tooltip-content"]', { hasText: 'Velocidade do áudio' }),
+  ).toBeVisible()
+  await page.mouse.move(0, 0)
+  await speedPill(first).focus()
+  await expect(speedPill(first)).toBeFocused()
+  const outline = await speedPill(first).evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { style: style.outlineStyle, width: style.outlineWidth }
+  })
+  expect(outline.style).not.toBe('none')
+  expect(outline.width).not.toBe('0px')
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveAccessibleName('Velocidade do áudio: 1,5×')
+  await expect(speedPill(first)).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(first)).toBe(1.5)
+  await expect(speedPill(second)).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(second)).toBe(1.5)
+  expect(await width(first)).toBe(playerWidth)
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('2×')
+  await expect.poll(() => playbackRate(first)).toBe(2)
+  await expect(speedPill(second)).toHaveText('2×')
+  await expect.poll(() => playbackRate(second)).toBe(2)
+  expect(await width(first)).toBe(playerWidth)
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('1×')
+  await expect.poll(() => playbackRate(first)).toBe(1)
+  await expect(speedPill(second)).toHaveText('1×')
+  await expect.poll(() => playbackRate(second)).toBe(1)
+
+  const audio = first.locator('audio')
+  const currentTime = () => audio.evaluate((element: HTMLAudioElement) => element.currentTime)
+  await first.getByRole('button', { name: 'Tocar áudio' }).click()
+  await expect.poll(currentTime, { timeout: 5_000 }).toBeGreaterThan(0.05)
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(first)).toBe(1.5)
+  expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(false)
+  const during = await currentTime()
+  expect(during).toBeGreaterThan(0.05)
+  await expect.poll(currentTime, { timeout: 5_000 }).toBeGreaterThan(during)
+  await first.getByRole('button', { name: 'Pausar áudio' }).click()
+  await expect(first.getByRole('button', { name: 'Tocar áudio' })).toBeVisible()
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('2×')
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toContainText('Gravando')
+  await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: 'Concluir gravação' }).click()
+  const recorded = page.getByRole('group', { name: 'Áudio gravado' })
+  await expect(speedPill(recorded)).toHaveText('2×')
+  await expect.poll(() => playbackRate(recorded)).toBe(2)
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  const recordedWidth = await width(recorded)
+  await speedPill(recorded).click()
+  await expect(speedPill(recorded)).toHaveText('1×')
+  expect(await width(recorded)).toBe(recordedWidth)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(320)
+  for (const button of [speedPill(recorded), page.getByRole('button', { name: 'Enviar áudio' })]) {
+    const box = (await button.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+  }
+})
+
+test('a velocidade do áudio persiste ao recarregar e funciona com o armazenamento bloqueado', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    type: 'audio',
+    media: { data: wavBase64(4), mimeType: 'audio/wav', durationSeconds: 4 },
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const player = conversation.getByRole('listitem', { name: 'Mensagem recebida' }).first()
+  const pill = speedPill(player)
+
+  await pill.click()
+  await pill.click()
+  await expect(pill).toHaveText('2×')
+  await expect.poll(() => playbackRate(player)).toBe(2)
+  expect(await page.evaluate(() => localStorage.getItem('audio-speed'))).toBe('2')
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Clara Cliente' })).toBeVisible()
+  const reloaded = page
+    .getByRole('region', { name: 'Conversa', exact: true })
+    .getByRole('listitem', { name: 'Mensagem recebida' })
+    .first()
+  await expect(speedPill(reloaded)).toHaveText('2×')
+  await expect.poll(() => playbackRate(reloaded)).toBe(2)
+  const ticketUrl = page.url()
+
+  const context = await browser.newContext()
+  const blocked = await context.newPage()
+  const errors: string[] = []
+  blocked.on('pageerror', (error) => errors.push(error.message))
+  await blocked.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Armazenamento bloqueado', 'SecurityError')
+      },
+    })
+  })
+  await signIn(blocked, agent, userPassword)
+  await blocked.goto(ticketUrl)
+  const blockedPlayer = blocked
+    .getByRole('region', { name: 'Conversa', exact: true })
+    .getByRole('listitem', { name: 'Mensagem recebida' })
+    .first()
+  const blockedPill = speedPill(blockedPlayer)
+  await expect(blockedPill).toHaveText('1×')
+  await blockedPill.click()
+  await expect(blockedPill).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(blockedPlayer)).toBe(1.5)
+  await blockedPill.click()
+  await expect(blockedPill).toHaveText('2×')
+  await expect.poll(() => playbackRate(blockedPlayer)).toBe(2)
+  expect(errors).toEqual([])
+  await context.close()
 })

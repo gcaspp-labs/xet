@@ -1,8 +1,16 @@
 import { readFile } from 'node:fs/promises'
-import { type APIRequestContext, expect, type Page, request as apiRequest } from '@playwright/test'
+import {
+  type APIRequestContext,
+  expect,
+  type Page,
+  request as apiRequest,
+  type Route,
+} from '@playwright/test'
 import {
   admin,
   adminApi,
+  agentDisplayName,
+  clearSession,
   json,
   login,
   ok,
@@ -161,7 +169,8 @@ async function openList(page: Page, email: string, password: string) {
   await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
 }
 
-const bodyRows = (page: Page) => page.getByRole('table').locator('tbody').getByRole('row')
+const closedTable = (page: Page) => page.getByRole('table', { name: 'Atendimentos' })
+const bodyRows = (page: Page) => closedTable(page).locator('tbody').getByRole('row')
 
 async function contactIdOf(baseURL: string, name: string) {
   const api = await adminApi(baseURL)
@@ -295,7 +304,7 @@ test('o filtro Status no legado recorta a lista e fica no endereço', async ({ p
   await expect(bodyRows(page)).toHaveCount(1)
 
   const menu = () =>
-    page.getByRole('table').getByRole('button', { name: 'Status no legado', exact: true })
+    closedTable(page).getByRole('button', { name: 'Status no legado', exact: true })
   const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
   await menu().click()
@@ -399,7 +408,7 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   await expect(bodyRows(page).nth(1)).toContainText(names[2])
   await expect(bodyRows(page).nth(2)).toContainText(names[1])
   await expect(bodyRows(page).nth(3)).toContainText(names[0])
-  await expect(page.getByText(h.openPerson.name)).toHaveCount(0)
+  await expect(closedTable(page).getByText(h.openPerson.name)).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'Paginação' })).toBeVisible()
 
   const rita = bodyRows(page).nth(3)
@@ -416,7 +425,7 @@ test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem
   await expect(bodyRows(page).nth(1)).toContainText('Cancelado')
   await expect(bodyRows(page).nth(0)).toContainText('Transferido')
   await expect(bodyRows(page).nth(0)).toContainText(`para ${h.destination.sector.name}`)
-  const header = page.getByRole('table').locator('thead')
+  const header = closedTable(page).locator('thead')
   await expect(header.getByRole('columnheader', { name: 'Setor' })).toHaveCount(0)
   for (const name of [
     'Protocolo',
@@ -471,8 +480,7 @@ test('busca e filtros no servidor, sem diferenciar acentos e maiúsculas, guarda
   await openList(page, h.origin.supervisor, userPassword)
   const [rita, paulo, lucia] = h.people
   const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
-  const column = (name: string) =>
-    page.getByRole('table').getByRole('button', { name, exact: true })
+  const column = (name: string) => closedTable(page).getByRole('button', { name, exact: true })
   const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
   await search.fill(h.tickets[1].protocol)
@@ -658,7 +666,7 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   const [withText, onlyName] = h.closed
 
   await search.fill('boleto')
-  const table = page.getByRole('table')
+  const table = closedTable(page)
   await expect(table).toContainText(withText.protocol)
   await expect(table).not.toContainText(onlyName.protocol)
   await expect(table).toContainText('Mensagem: “A taxa do boleto do Souza está isenta”')
@@ -702,9 +710,9 @@ test('busca pelo texto mostra o achado na linha da tabela e no cartão do celula
   await page.goBack()
   await expect(page).toHaveURL(/busca=boleto/)
   await expect(search).toHaveValue('boleto')
-  await expect(page.getByRole('table').locator('mark')).toHaveText('boleto')
+  await expect(closedTable(page).locator('mark')).toHaveText('boleto')
 
-  await page.getByRole('table').getByText('Mensagem:').click({ force: true })
+  await closedTable(page).getByText('Mensagem:').click({ force: true })
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${withText.id}$`))
   await page.goBack()
   await expect(page).toHaveURL(/busca=boleto/)
@@ -727,7 +735,7 @@ test('o destaque do mouse fica no atendimento apontado, sem pintar os de baixo',
   ])
   await openList(page, h.agent, userPassword)
   await page.getByRole('searchbox', { name: 'Buscar chamados' }).fill('boleto')
-  const table = page.getByRole('table')
+  const table = closedTable(page)
   await expect(table.locator('mark')).toHaveCount(2)
   const rows = table.locator('tbody').getByRole('row')
   await expect(rows).toHaveCount(4)
@@ -763,8 +771,7 @@ test('colunas ordenam no servidor e a ordem fica no endereço', async ({ page, b
       await expect(bodyRows(page).nth(index)).toContainText(name)
     }
   }
-  const header = (name: string) =>
-    page.getByRole('table').getByRole('button', { name, exact: true })
+  const header = (name: string) => closedTable(page).getByRole('button', { name, exact: true })
   const sortBy = async (column: string, direction: 'Crescente' | 'Decrescente') => {
     await header(column).click()
     await page.getByRole('radio', { name: direction, exact: true }).click()
@@ -1024,7 +1031,7 @@ test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recar
   await expect(page).toHaveURL(/pagina=2/)
   await expect(bodyRows(page)).toHaveCount(10)
 
-  await page.getByRole('table').getByRole('button', { name: 'Contato', exact: true }).click()
+  await closedTable(page).getByRole('button', { name: 'Contato', exact: true }).click()
   await page.getByRole('radio', { name: 'Crescente', exact: true }).click()
   await page.keyboard.press('Escape')
   await expect(page).not.toHaveURL(/pagina=/)
@@ -1032,10 +1039,7 @@ test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recar
 
   await page.goto('/atendimentos?pagina=2')
   await expect(page).toHaveURL(/pagina=2$/)
-  await page
-    .getByRole('table')
-    .getByRole('button', { name: 'Status no legado', exact: true })
-    .click()
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
   await expect(page).not.toHaveURL(/pagina=/)
@@ -1058,7 +1062,7 @@ test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recar
 
   await page.goto('/atendimentos?pagina=2&modulo=Folha')
   await expect(bodyRows(page)).toHaveCount(10)
-  await page.getByRole('table').getByRole('button', { name: 'Módulos', exact: true }).click()
+  await closedTable(page).getByRole('button', { name: 'Módulos', exact: true }).click()
   await page.getByRole('button', { name: 'Limpar', exact: true }).click()
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page).not.toHaveURL(/modulo=/)
@@ -1083,10 +1087,10 @@ test('administrador vê o setor, e responsável e módulo só abrem depois de es
   const h = await seedHistory(baseURL!)
   await openList(page, admin.email, admin.password)
   await page.goto('/atendimentos')
-  const menu = (name: string) => page.getByRole('table').getByRole('button', { name, exact: true })
+  const menu = (name: string) => closedTable(page).getByRole('button', { name, exact: true })
   const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
 
-  await expect(page.getByRole('table').getByRole('columnheader', { name: 'Setor' })).toBeVisible()
+  await expect(closedTable(page).getByRole('columnheader', { name: 'Setor' })).toBeVisible()
   await expect(menu('Setor')).toBeVisible()
 
   await menu('Responsável').click()
@@ -1264,7 +1268,10 @@ test('a imagem do chamado encerrado também abre ampliada em /atendimentos/:id',
   await page.getByRole('button', { name: 'Ampliar imagem' }).click()
   const viewer = page.getByRole('dialog', { name: 'Imagem ampliada' })
   await expect(viewer).toBeVisible()
-  await expect(viewer.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
+  const viewerDownload = viewer.getByRole('link', { name: 'Baixar imagem.png' })
+  await expect(viewerDownload).toHaveAttribute('href', /^\/api\/media\/\d+\?download=1$/)
+  await expect(viewerDownload).toHaveAttribute('download', 'imagem.png')
+  await expect(viewerDownload).toHaveAttribute('title', 'imagem.png')
   await expect(page).toHaveURL(new RegExp(`/atendimentos/${ticket.id}$`))
   await viewer.getByRole('button', { name: 'Aumentar zoom' }).click()
   await expect(viewer.getByLabel('Zoom atual')).toHaveText('150%')
@@ -1380,12 +1387,12 @@ test('etapa transferida sem formulário aparece com Transferido e o destino, sem
   await expect(cells.nth(5)).toHaveText('—')
   await expect(cells.nth(6)).toHaveText('—')
 
-  await page.getByRole('table').getByRole('button', { name: 'Assunto', exact: true }).click()
+  await closedTable(page).getByRole('button', { name: 'Assunto', exact: true }).click()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByText('Nenhum valor encontrado.')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('searchbox', { name: 'Buscar valor de Assunto' })).toHaveCount(0)
-  await page.getByRole('table').getByRole('button', { name: 'Módulos', exact: true }).click()
+  await closedTable(page).getByRole('button', { name: 'Módulos', exact: true }).click()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByText('Nenhum valor encontrado.')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -1417,8 +1424,7 @@ test('filtros de colunas se somam com a busca, com funil, etiquetas e Limpar fil
   const h = await seedHistory(baseURL!)
   await openList(page, h.origin.supervisor, userPassword)
   const [rita] = h.people
-  const column = (name: string) =>
-    page.getByRole('table').getByRole('button', { name, exact: true })
+  const column = (name: string) => closedTable(page).getByRole('button', { name, exact: true })
   const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
 
   await column('Módulos').click()
@@ -1608,8 +1614,7 @@ test('o menu da coluna abre pelo teclado, aplica com Enter e fecha com Esc', asy
 }) => {
   const h = await seedClosedTicket(baseURL!)
   await openList(page, h.agent, userPassword)
-  const column = (name: string) =>
-    page.getByRole('table').getByRole('button', { name, exact: true })
+  const column = (name: string) => closedTable(page).getByRole('button', { name, exact: true })
 
   const protocol = column('Protocolo')
   await protocol.focus()
@@ -1644,4 +1649,1008 @@ test('o menu da coluna abre pelo teclado, aplica com Enter e fecha com Esc', asy
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/modulo=Folha/)
   await expect(bodyRows(page)).toHaveCount(1)
+})
+
+const liveBlock = (page: Page) => page.getByRole('region', { name: 'Ao vivo', exact: true })
+const livePanel = (page: Page) => page.getByRole('tabpanel')
+const liveRows = (page: Page, text: string) =>
+  livePanel(page).locator('tbody tr').filter({ hasText: text })
+
+async function sendToSector(baseURL: string, sectorId: number, names: string[]) {
+  const api = await apiRequest.newContext({ baseURL })
+  for (const name of names) {
+    await receive(api, sectorId, unique().phone, name)
+  }
+  await api.dispose()
+}
+
+async function assignQueued(api: APIRequestContext, sectorId: number, name: string) {
+  const ticket = await queued(api, sectorId, name)
+  ok(await api.post(`/api/tickets/${ticket.id}/assign`))
+  return ticket
+}
+
+async function markPendingTicket(
+  api: APIRequestContext,
+  sectorId: number,
+  name: string,
+  reason: string,
+) {
+  const ticket = await assignQueued(api, sectorId, name)
+  ok(await api.post(`/api/tickets/${ticket.id}/pending`, { data: { reason } }))
+  return ticket
+}
+
+test('o bloco ao vivo em Atendimentos mostra as três abas, contagens, listas e o recorte do setor', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const other = await seedSector(baseURL!)
+  const { id } = unique()
+  const outro = `Outro ${id}`
+  await sendToSector(baseURL!, other.sector.id, [outro])
+  const fila = [`Fila Um ${id}`, `Fila Dois ${id}`]
+  const atend = `Em atend ${id}`
+  const pend = `Pendente ${id}`
+  await sendToSector(baseURL!, own.sector.id, [...fila, atend, pend])
+  const api = await agentApi(baseURL!, own.agent)
+  await assignQueued(api, own.sector.id, atend)
+  await markPendingTicket(api, own.sector.id, pend, 'Aguardando o órgão')
+  await api.dispose()
+
+  await openList(page, own.agent, userPassword)
+  const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+  const block = liveBlock(page)
+  await expect(block.getByRole('heading', { name: 'Ao vivo' })).toBeVisible()
+  const searchBox = (await search.boundingBox())!
+  const blockBox = (await block.boundingBox())!
+  const tableBox = (await closedTable(page).boundingBox())!
+  expect(blockBox.y).toBeGreaterThanOrEqual(searchBox.y + searchBox.height)
+  expect(tableBox.y).toBeGreaterThanOrEqual(blockBox.y + blockBox.height)
+
+  await expect(page.getByRole('tab', { name: /^Fila \(2\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  const painel = livePanel(page)
+  await expect(painel.getByText(fila[0]).filter({ visible: true })).toBeVisible()
+  await expect(painel.getByText(fila[1]).filter({ visible: true })).toBeVisible()
+  await expect(painel.getByText(outro)).toHaveCount(0)
+  await expect(liveRows(page, fila[0]).getByText('Não cadastrado')).toBeVisible()
+  await expect(painel.getByRole('button', { name: `Assumir chamado de ${fila[0]}` })).toBeVisible()
+  await expect(painel.getByRole('button', { name: `Cancelar chamado de ${fila[0]}` })).toBeVisible()
+
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(livePanel(page).getByText(atend).filter({ visible: true })).toBeVisible()
+  await expect(liveRows(page, atend)).toContainText('Você')
+
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(livePanel(page).getByText(pend).filter({ visible: true })).toBeVisible()
+  await expect(liveRows(page, pend)).toContainText('Aguardando o órgão')
+  await expect(
+    livePanel(page).getByRole('link', { name: 'Ver todos os pendentes em Chamados' }),
+  ).toBeVisible()
+
+  const novo = `Ao vivo novo ${id}`
+  await sendToSector(baseURL!, own.sector.id, [novo])
+  await expect(page.getByRole('tab', { name: /^Fila \(3\)$/ })).toBeVisible()
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+  await expect(livePanel(page).getByText(novo).filter({ visible: true })).toBeVisible()
+
+  await page.goto('/atendimentos?periodo=datas&de=2026-12-10&ate=2026-12-01')
+  await expect(page.getByRole('alert').filter({ hasText: 'Período invertido' })).toBeVisible()
+  await expect(liveBlock(page)).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Fila/ })).toBeVisible()
+
+  await page.goto('/atendimentos')
+  await search.fill('NAO EXISTE')
+  await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
+  await expect(liveBlock(page)).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Fila/ })).toBeVisible()
+})
+
+test('no administrador as abas ao vivo mostram todos os setores e o setor em cada linha; o supervisor vê só o seu', async ({
+  page,
+  baseURL,
+}) => {
+  const first = await seedSector(baseURL!)
+  const second = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = {
+    first: [`${id} Fila A`, `${id} Atend A`, `${id} Pend A`],
+    second: [`${id} Fila B`, `${id} Atend B`, `${id} Pend B`],
+  }
+  await sendToSector(baseURL!, first.sector.id, names.first)
+  await sendToSector(baseURL!, second.sector.id, names.second)
+  for (const [sector, list] of [
+    [first, names.first],
+    [second, names.second],
+  ] as const) {
+    const api = await agentApi(baseURL!, sector.agent)
+    await assignQueued(api, sector.sector.id, list[1])
+    await markPendingTicket(api, sector.sector.id, list[2], 'Motivo pendente')
+    await api.dispose()
+  }
+
+  const allowed = [first.sector.id, second.sector.id]
+  const scopeToSeededSectors = async (route: Route) => {
+    const url = new URL(route.request().url())
+    for (const sectorId of allowed) {
+      url.searchParams.append('sectorId', String(sectorId))
+    }
+    await route.continue({ url: url.toString() })
+  }
+  await page.route('**/api/dashboard/tickets**', scopeToSeededSectors)
+  await page.route('**/api/dashboard/pending**', scopeToSeededSectors)
+  await openList(page, admin.email, admin.password)
+  await expect(page.getByRole('tab', { name: /^Fila \(2\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(2\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(2\)$/ })).toBeVisible()
+
+  for (const [tab, suffix] of [
+    [/^Fila/, 'Fila'],
+    [/^Em atendimento/, 'Atend'],
+    [/^Pendentes/, 'Pend'],
+  ] as const) {
+    await page.getByRole('tab', { name: tab }).click()
+    await expect(liveRows(page, `${id} ${suffix} A`)).toContainText(first.sector.name)
+    await expect(liveRows(page, `${id} ${suffix} B`)).toContainText(second.sector.name)
+  }
+
+  await page.unroute('**/api/dashboard/tickets**', scopeToSeededSectors)
+  await page.unroute('**/api/dashboard/pending**', scopeToSeededSectors)
+  await clearSession(page)
+  await openList(page, first.supervisor, userPassword)
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  const painel = livePanel(page)
+  await expect(painel.getByText(names.first[0]).filter({ visible: true })).toBeVisible()
+  await expect(painel.getByText(names.second[0])).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(livePanel(page).getByText(names.first[1]).filter({ visible: true })).toBeVisible()
+  await expect(livePanel(page).getByText(names.second[1])).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(livePanel(page).getByText(names.first[2]).filter({ visible: true })).toBeVisible()
+  await expect(livePanel(page).getByText(names.second[2])).toHaveCount(0)
+})
+
+test('Assumir, ×, linha da fila e linha de Em atendimento seguem as regras da Fila de Chamados', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const colleagueName = `Colega ${id}`
+  const colleagueEmail = `colega.${id}@e2e.test`
+  const admins = await adminApi(baseURL!)
+  ok(
+    await admins.post('/api/users', {
+      data: {
+        name: colleagueName,
+        email: colleagueEmail,
+        role: 'agent',
+        sectorId: sector.id,
+        password: userPassword,
+      },
+    }),
+  )
+  await admins.dispose()
+
+  const assumir = `Assumir ${id}`
+  const cancelar = `Cancelar ${id}`
+  const linha = `Linha ${id}`
+  const colega = `Colega atend ${id}`
+  await sendToSector(baseURL!, sector.id, [assumir, cancelar, linha, colega])
+  const colleagueApi = await agentApi(baseURL!, colleagueEmail)
+  const colleagueTicket = await assignQueued(colleagueApi, sector.id, colega)
+  await colleagueApi.dispose()
+
+  await openList(page, agent, userPassword)
+  await expect(page.getByRole('tab', { name: /^Fila \(3\)$/ })).toBeVisible()
+  const row = liveRows(page, linha)
+  const box = (await row.boundingBox())!
+  await page.mouse.click(box.x + 24, box.y + box.height / 2)
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/atendimentos$/)
+
+  await livePanel(page)
+    .getByRole('button', { name: `Assumir chamado de ${assumir}` })
+    .filter({ visible: true })
+    .click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await expect(page.getByRole('heading', { name: assumir })).toBeVisible()
+
+  await page.goto('/atendimentos')
+  await expect(page.getByRole('tab', { name: /^Fila \(2\)$/ })).toBeVisible()
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(liveRows(page, assumir)).toContainText('Você')
+
+  await livePanel(page).getByRole('link', { name: colega }).filter({ visible: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${colleagueTicket.id}$`))
+  await expect(
+    page.getByText(`Chamado com ${colleagueName}. Peça a transferência para responder.`),
+  ).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
+
+  await page.goto('/atendimentos')
+  await page
+    .getByRole('button', { name: `Cancelar chamado de ${cancelar}` })
+    .filter({ visible: true })
+    .click()
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: 'Cancelar chamado' })
+  await confirm.getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
+  await expect(page.getByText('Chamado cancelado', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await expect(livePanel(page).getByText(cancelar)).toHaveCount(0)
+})
+
+test('Fila e Em atendimento paginam de 5 em 5 e guardam aba e páginas no endereço', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const filaNames = Array.from({ length: 7 }, (_, index) => `Fila pag ${id} ${index + 1}`)
+  const atendNames = Array.from({ length: 6 }, (_, index) => `Atend pag ${id} ${index + 1}`)
+  await sendToSector(baseURL!, sector.id, [...filaNames, ...atendNames])
+  const api = await agentApi(baseURL!, agent)
+  for (const name of atendNames) {
+    await assignQueued(api, sector.id, name)
+  }
+  await api.dispose()
+
+  await openList(page, agent, userPassword)
+  await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(6\)$/ })).toBeVisible()
+  const filaRows = () => liveRows(page, `Fila pag ${id}`)
+  await expect(filaRows()).toHaveCount(5)
+  for (const [index, name] of filaNames.slice().reverse().slice(0, 5).entries()) {
+    await expect(filaRows().nth(index)).toContainText(name)
+  }
+  await expect(livePanel(page).getByText(filaNames[1])).toHaveCount(0)
+  const firstHeight = (await livePanel(page).boundingBox())!.height
+  await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+  await expect(filaRows()).toHaveCount(2)
+  expect((await livePanel(page).boundingBox())!.height).toBe(firstHeight)
+  await expect(page).toHaveURL(/[?&]paginaFila=2(&|$)/)
+  await expect(page).not.toHaveURL(/[?&]pagina=/)
+  await page.reload()
+  await expect(filaRows()).toHaveCount(2)
+
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  const atendRows = () => liveRows(page, `Atend pag ${id}`)
+  await expect(atendRows()).toHaveCount(5)
+  const atendHeight = (await livePanel(page).boundingBox())!.height
+  await livePanel(page).getByRole('button', { name: 'Próxima' }).click()
+  await expect(atendRows()).toHaveCount(1)
+  expect((await livePanel(page).boundingBox())!.height).toBe(atendHeight)
+  await expect(page).toHaveURL(/[?&]paginaAtendimento=2(&|$)/)
+  await expect(page).toHaveURL(/[?&]paginaFila=2(&|$)/)
+  await expect(page).not.toHaveURL(/[?&]pagina=/)
+  await page.reload()
+  await expect(page.getByRole('tab', { name: /^Em atendimento/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await expect(atendRows()).toHaveCount(1)
+
+  await page.goto('/atendimentos?paginaFila=9&paginaAtendimento=9')
+  await expect(filaRows()).toHaveCount(2)
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(atendRows()).toHaveCount(1)
+
+  await page.goto('/atendimentos?aba=desconhecida')
+  await expect(page.getByRole('tab', { name: /^Fila/ })).toHaveAttribute('aria-selected', 'true')
+  await page.goto('/atendimentos?aba=atendimento')
+  await expect(page.getByRole('tab', { name: /^Em atendimento/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await page.goto('/atendimentos?aba=pendentes&paginaFila=2')
+  await expect(page.getByRole('tab', { name: /^Pendentes/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await expect(page).toHaveURL(/\/chamados/)
+  await page.goBack()
+  await expect(page).toHaveURL(/aba=pendentes/)
+  await expect(page.getByRole('tab', { name: /^Pendentes/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+  await expect(filaRows()).toHaveCount(2)
+})
+
+test('Pendentes mostra a contagem, os 10 mais antigos, motivo, órgão e o link para Chamados', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from({ length: 12 }, (_, index) => `Pend ${id} ${index + 1}`)
+  await sendToSector(baseURL!, sector.id, names)
+  const api = await agentApi(baseURL!, agent)
+  const tickets = []
+  for (const [index, name] of names.entries()) {
+    tickets.push(await markPendingTicket(api, sector.id, name, `Motivo ${index + 1}`))
+  }
+  await api.dispose()
+
+  await openList(page, agent, userPassword)
+  await expect(page.getByRole('tab', { name: /^Pendentes \(12\)$/ })).toBeVisible()
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  const rows = livePanel(page).locator('tbody tr')
+  await expect(rows).toHaveCount(10)
+  await expect(rows.first()).toContainText(names[0])
+  await expect(rows.first()).toContainText(tickets[0].protocol)
+  await expect(rows.first()).toContainText('Motivo 1')
+  await expect(rows.first()).toContainText('Não cadastrado')
+  await expect(rows.first()).toContainText(/agora|\d+ min|há/)
+  await expect(rows.last()).toContainText(names[9])
+  await expect(livePanel(page).getByRole('link', { name: names[10], exact: true })).toHaveCount(0)
+  await expect(livePanel(page).getByRole('link', { name: names[11], exact: true })).toHaveCount(0)
+  await livePanel(page)
+    .getByRole('link', { name: names[0], exact: true })
+    .filter({ visible: true })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/chamados/${tickets[0].id}$`))
+  await page.goto('/atendimentos?aba=pendentes')
+  await livePanel(page).getByRole('link', { name: 'Ver todos os pendentes em Chamados' }).click()
+  await expect(page).toHaveURL(/\/chamados\?aba=pendentes$/)
+})
+
+test('o bloco ao vivo recolhe e abre, mostra as contagens e lembra a escolha no navegador', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const fila = `Fila recolher ${id}`
+  const atend = `Atend recolher ${id}`
+  await sendToSector(baseURL!, sector.id, [fila, atend])
+  const api = await agentApi(baseURL!, agent)
+  await assignQueued(api, sector.id, atend)
+  await api.dispose()
+
+  await openList(page, agent, userPassword)
+  const block = liveBlock(page)
+  await expect(block.getByRole('button', { name: 'Recolher Ao vivo' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  const address = page.url()
+
+  await block.getByRole('button', { name: 'Recolher Ao vivo' }).click()
+  await expect(block.getByRole('button', { name: 'Abrir Ao vivo' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  await expect(block.getByRole('heading', { name: 'Ao vivo' })).toBeVisible()
+  await expect(block).toContainText('Fila (1)')
+  await expect(block).toContainText('Em atendimento (1)')
+  await expect(block).toContainText('Pendentes (0)')
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  expect(page.url()).toBe(address)
+
+  await page.reload()
+  await expect(block.getByRole('button', { name: 'Abrir Ao vivo' })).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  await expect(block).toContainText('Fila (1)')
+
+  await block.getByRole('button', { name: 'Abrir Ao vivo' }).click()
+  await expect(block.getByRole('button', { name: 'Recolher Ao vivo' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+})
+
+test('sem acesso ao armazenamento, recolher o bloco vale até recarregar', async ({
+  page,
+  baseURL,
+}) => {
+  await page.addInitScript(() => {
+    const blocked = () => {
+      throw new DOMException('Armazenamento indisponível', 'SecurityError')
+    }
+    Storage.prototype.getItem = blocked
+    Storage.prototype.setItem = blocked
+    Storage.prototype.removeItem = blocked
+  })
+  const { agent } = await seedSector(baseURL!)
+  await login(page, agent, userPassword)
+  await expect(page).not.toHaveURL(/\/login$/)
+  await page.goto('/atendimentos')
+  await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Recolher Ao vivo' }).click()
+  await expect(page.getByRole('button', { name: 'Abrir Ao vivo' })).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
+  await expect(page).toHaveURL(/\/chamados/)
+  await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Abrir Ao vivo' })).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(0)
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Recolher Ao vivo' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Fila/ })).toBeVisible()
+})
+
+test('no celular o bloco fica acima dos cartões, cabe na largura nos três tamanhos de texto e recolhe', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const fila = `Fila celular ${id}`
+  const atend = `Atend celular ${id}`
+  const pend = `Pend celular ${id}`
+  const encerrado = `Encerrado celular ${id}`
+  await sendToSector(baseURL!, sector.id, [fila, atend, pend, encerrado])
+  const api = await agentApi(baseURL!, agent)
+  await assignQueued(api, sector.id, atend)
+  await markPendingTicket(api, sector.id, pend, 'Aguardando retorno')
+  const cancelado = await assignQueued(api, sector.id, encerrado)
+  ok(await api.post(`/api/tickets/${cancelado.id}/cancel`, { data: { reason: 'Engano.' } }))
+  await api.dispose()
+
+  for (const size of ['', 'large', 'larger']) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    const page = await context.newPage()
+    if (size) {
+      await page.addInitScript((value) => localStorage.setItem('text-size', value), size)
+    }
+    const overflow = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+    try {
+      await login(page, agent, userPassword)
+      await expect(page).not.toHaveURL(/\/login$/)
+      await page.goto('/atendimentos')
+      await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+      const block = liveBlock(page)
+      await expect(block).toBeVisible()
+      const blockBox = (await block.boundingBox())!
+      const cards = page.getByRole('list', { name: 'Atendimentos' })
+      const cardsBox = (await cards.boundingBox())!
+      expect(blockBox.y + blockBox.height).toBeLessThanOrEqual(cardsBox.y + 1)
+      await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+      await expect(page.getByRole('tab', { name: /^Atendimento \(1\)$/ })).toBeVisible()
+      await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+
+      for (const tab of [/^Fila/, /^Atendimento/, /^Pendentes/]) {
+        await page.getByRole('tab', { name: tab }).click()
+        expect(await overflow(), `aba ${tab} texto ${size || 'padrão'}`).toBeLessThanOrEqual(0)
+      }
+      await page.getByRole('tab', { name: /^Fila/ }).click()
+      await expect(
+        livePanel(page)
+          .getByRole('button', { name: `Assumir chamado de ${fila}` })
+          .filter({ visible: true }),
+      ).toBeVisible()
+      await expect(
+        livePanel(page)
+          .getByRole('button', { name: `Cancelar chamado de ${fila}` })
+          .filter({ visible: true }),
+      ).toBeVisible()
+
+      await block.getByRole('button', { name: 'Recolher Ao vivo' }).click()
+      await expect(block.getByRole('button', { name: 'Abrir Ao vivo' })).toBeVisible()
+      await expect(page.getByRole('tab')).toHaveCount(0)
+      await expect(block).toContainText('Fila (1)')
+      await expect(block).toContainText('Em atendimento (1)')
+      await expect(block).toContainText('Pendentes (1)')
+      expect(await overflow(), `recolhido texto ${size || 'padrão'}`).toBeLessThanOrEqual(0)
+    } finally {
+      await context.close()
+    }
+  }
+})
+
+async function createAgent(baseURL: string, sectorId: number, name: string) {
+  const api = await adminApi(baseURL)
+  const email = `agent.live.${unique().id}@e2e.test`
+  ok(
+    await api.post('/api/users', {
+      data: { name, email, role: 'agent', sectorId, password: userPassword },
+    }),
+  )
+  await api.dispose()
+  return { email, name }
+}
+
+async function receiveContacts(
+  baseURL: string,
+  sectorId: number,
+  contacts: { phone: string; name: string }[],
+) {
+  const api = await apiRequest.newContext({ baseURL })
+  for (const contact of contacts) {
+    await receive(api, sectorId, contact.phone, contact.name)
+  }
+  await api.dispose()
+}
+
+let livePhoneCounter = 0
+
+function livePhone() {
+  livePhoneCounter += 1
+  const tail = `${Date.now()}${livePhoneCounter}${Math.floor(Math.random() * 1_000_000)}`
+  return `55${tail.slice(-11)}`
+}
+
+async function scopeAdminLive(page: Page, allowed: Set<number>) {
+  const urls = { tickets: [] as string[], pending: [] as string[] }
+  await page.route('**/api/dashboard/tickets**', async (route) => {
+    urls.tickets.push(route.request().url())
+    const response = await route.fetch()
+    const body = (await response.json()) as {
+      queued: { sector: { id: number } }[]
+      inProgress: { sector: { id: number } }[]
+    }
+    body.queued = body.queued.filter((ticket) => allowed.has(ticket.sector.id))
+    body.inProgress = body.inProgress.filter((ticket) => allowed.has(ticket.sector.id))
+    await route.fulfill({ response, json: body })
+  })
+  await page.route('**/api/dashboard/pending**', async (route) => {
+    const original = new URL(route.request().url())
+    urls.pending.push(original.toString())
+    const scoped = new URL(original)
+    if (!scoped.searchParams.has('sectorId')) {
+      for (const id of allowed) {
+        scoped.searchParams.append('sectorId', String(id))
+      }
+    }
+    const response = await route.fetch({ url: scoped.toString() })
+    await route.fulfill({ response })
+  })
+  return urls
+}
+
+async function chooseFilter(page: Page, column: string, labels: string[]) {
+  await closedTable(page).getByRole('button', { name: column, exact: true }).click()
+  for (const label of labels) {
+    if (column === 'Órgão') {
+      await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(label)
+    }
+    await page.getByRole('checkbox', { name: label, exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+}
+
+async function seedLiveFilters(baseURL: string) {
+  const first = await seedSector(baseURL)
+  const second = await seedSector(baseURL)
+  const { id } = unique()
+  const names = {
+    filaA: `${id} A Fila A`,
+    filaB: `${id} A Fila B`,
+    filaSem: `${id} A Fila Sem`,
+    atendA: `${id} A Atend A`,
+    atendB: `${id} A Atend B`,
+    atendSem: `${id} A Atend Sem`,
+    pendA: `${id} A Pend`,
+    outFilaA: `${id} B Fila A`,
+    outFilaB: `${id} B Fila B`,
+    outAtendA: `${id} B Atend A`,
+    outAtendB: `${id} B Atend B`,
+    outPend: `${id} B Pend`,
+  }
+  const phone = () => livePhone()
+  const firstContacts = [
+    { name: names.filaA, phone: phone(), organization: 0, sector: first.sector.id },
+    { name: names.filaB, phone: phone(), organization: 1, sector: first.sector.id },
+    { name: names.atendA, phone: phone(), organization: 0, sector: first.sector.id },
+    { name: names.atendB, phone: phone(), organization: 1, sector: first.sector.id },
+    { name: names.pendA, phone: phone(), organization: 0, sector: first.sector.id },
+  ]
+  const secondContacts = [
+    { name: names.outFilaA, phone: phone(), organization: 0, sector: second.sector.id },
+    { name: names.outFilaB, phone: phone(), organization: 1, sector: second.sector.id },
+    { name: names.outAtendA, phone: phone(), organization: 0, sector: second.sector.id },
+    { name: names.outAtendB, phone: phone(), organization: 1, sector: second.sector.id },
+    { name: names.outPend, phone: phone(), organization: 1, sector: second.sector.id },
+  ]
+  const organizations = await seedDirectory(
+    baseURL,
+    [{ name: `Órgão A ${id}` }, { name: `Órgão B ${id}` }],
+    [...firstContacts, ...secondContacts],
+  )
+  const orglessPhones = [phone(), phone()]
+  const agent2 = await createAgent(baseURL, first.sector.id, `Segundo ${id}`)
+  const agent1Name = agentDisplayName(first.agent)
+  const outAgentName = agentDisplayName(second.agent)
+
+  await receiveContacts(baseURL, first.sector.id, firstContacts)
+  await receiveContacts(baseURL, second.sector.id, secondContacts)
+  await receiveContacts(baseURL, first.sector.id, [
+    { phone: orglessPhones[0], name: names.filaSem },
+    { phone: orglessPhones[1], name: names.atendSem },
+  ])
+
+  const firstApi = await agentApi(baseURL, first.agent)
+  await assignQueued(firstApi, first.sector.id, names.atendA)
+  await assignQueued(firstApi, first.sector.id, names.atendSem)
+  const pending = await assignQueued(firstApi, first.sector.id, names.pendA)
+  ok(await firstApi.post(`/api/tickets/${pending.id}/pending`, { data: { reason: 'Aguardando' } }))
+  await firstApi.dispose()
+
+  const secondAgentApi = await agentApi(baseURL, agent2.email)
+  await assignQueued(secondAgentApi, first.sector.id, names.atendB)
+  await secondAgentApi.dispose()
+
+  const outApi = await agentApi(baseURL, second.agent)
+  await assignQueued(outApi, second.sector.id, names.outAtendA)
+  await assignQueued(outApi, second.sector.id, names.outAtendB)
+  const outPending = await assignQueued(outApi, second.sector.id, names.outPend)
+  ok(await outApi.post(`/api/tickets/${outPending.id}/pending`, { data: { reason: 'Aguardando' } }))
+  await outApi.dispose()
+
+  return {
+    id,
+    first,
+    second,
+    names,
+    organizations,
+    agent1Name,
+    agent2Name: agent2.name,
+    outAgentName,
+  }
+}
+
+test('as abas ao vivo seguem Setor, Responsável e Órgão da tabela para o administrador', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  const h = await seedLiveFilters(baseURL!)
+  const urls = await scopeAdminLive(page, new Set([h.first.sector.id, h.second.sector.id]))
+  await openList(page, admin.email, admin.password)
+  const block = liveBlock(page)
+  await expect(block).toBeVisible()
+
+  await expect(page.getByRole('tab', { name: /^Fila \(5\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(5\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(2\)$/ })).toBeVisible()
+  await expect(liveRows(page, h.names.filaA)).toContainText(h.first.sector.name)
+  await expect(liveRows(page, h.names.outFilaA)).toContainText(h.second.sector.name)
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(liveRows(page, h.names.atendA)).toContainText(h.first.sector.name)
+  await expect(liveRows(page, h.names.outAtendA)).toContainText(h.second.sector.name)
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(liveRows(page, h.names.pendA)).toContainText(h.first.sector.name)
+  await expect(liveRows(page, h.names.outPend)).toContainText(h.second.sector.name)
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+
+  await chooseFilter(page, 'Setor', [h.first.sector.name])
+  await expect(page).toHaveURL(new RegExp(`setor=${h.first.sector.id}`))
+  await expect(page.getByRole('tab', { name: /^Fila \(3\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(3\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  await expect(liveRows(page, h.names.filaA)).toBeVisible()
+  await expect(liveRows(page, h.names.filaA)).not.toContainText(h.first.sector.name)
+  await expect(livePanel(page).getByText(h.names.outFilaA)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(livePanel(page).getByText(h.names.atendA).filter({ visible: true })).toBeVisible()
+  await expect(liveRows(page, h.names.atendA)).not.toContainText(h.first.sector.name)
+  await expect(livePanel(page).getByText(h.names.outAtendA)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(livePanel(page).getByText(h.names.pendA).filter({ visible: true })).toBeVisible()
+  await expect(liveRows(page, h.names.pendA)).not.toContainText(h.first.sector.name)
+  await expect(livePanel(page).getByText(h.names.outPend)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+
+  await closedTable(page).getByRole('button', { name: 'Setor', exact: true }).click()
+  await page.getByRole('checkbox', { name: h.second.sector.name, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get('setor'))
+    .toBe(`${h.first.sector.id},${h.second.sector.id}`)
+  await expect(page.getByRole('tab', { name: /^Fila \(5\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(5\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(2\)$/ })).toBeVisible()
+  await expect(liveRows(page, h.names.filaA)).not.toContainText(h.first.sector.name)
+
+  await page.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await expect(page.getByRole('tab', { name: /^Fila \(5\)$/ })).toBeVisible()
+  await expect(liveRows(page, h.names.filaA)).toContainText(h.first.sector.name)
+
+  await chooseFilter(page, 'Órgão', [h.organizations[0].name])
+  await expect(page.getByRole('tab', { name: /^Fila \(2\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(2\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(2\)$/ })).toBeVisible()
+  await expect(livePanel(page).getByText(h.names.filaSem)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(livePanel(page).getByText(h.names.outPend).filter({ visible: true })).toBeVisible()
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+
+  await closedTable(page).getByRole('button', { name: 'Órgão', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(h.organizations[1].name)
+  await page.getByRole('checkbox', { name: h.organizations[1].name, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page.getByRole('tab', { name: /^Fila \(4\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(4\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(2\)$/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expect(page.getByRole('tab', { name: /^Fila \(5\)$/ })).toBeVisible()
+
+  await chooseFilter(page, 'Setor', [h.first.sector.name])
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(3\)$/ })).toBeVisible()
+  await chooseFilter(page, 'Responsável', [h.agent1Name])
+  await expect(page.getByRole('tab', { name: /^Fila \(3\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(2\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  await expect(livePanel(page).getByText(h.names.filaB).filter({ visible: true })).toBeVisible()
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(livePanel(page).getByText(h.names.atendA).filter({ visible: true })).toBeVisible()
+  await expect(livePanel(page).getByText(h.names.atendSem).filter({ visible: true })).toBeVisible()
+  await expect(livePanel(page).getByText(h.names.atendB)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(livePanel(page).getByText(h.names.pendA).filter({ visible: true })).toBeVisible()
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+
+  await closedTable(page).getByRole('button', { name: 'Responsável', exact: true }).click()
+  await page.getByRole('checkbox', { name: h.agent2Name, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(3\)$/ })).toBeVisible()
+
+  await closedTable(page).getByRole('button', { name: 'Responsável', exact: true }).click()
+  await page.getByRole('checkbox', { name: h.agent2Name, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(2\)$/ })).toBeVisible()
+
+  await chooseFilter(page, 'Órgão', [h.organizations[0].name])
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  await expect.poll(() => urls.tickets.at(-1) ?? '').toContain(`sectorId=${h.first.sector.id}`)
+  await expect.poll(() => urls.tickets.at(-1) ?? '').toContain('assigneeId=')
+  await expect.poll(() => urls.tickets.at(-1) ?? '').toContain('organizationId=')
+  await expect.poll(() => urls.pending.at(-1) ?? '').toContain(`sectorId=${h.first.sector.id}`)
+  expect(urls.pending.at(-1)).not.toContain('assigneeId=')
+  expect(urls.pending.at(-1)).not.toContain('organizationId=')
+})
+
+test('os demais filtros da tabela e a busca não mudam as abas ao vivo', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(90_000)
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = [`${id} Fila`, `${id} Atend`, `${id} Pend`]
+  await sendToSector(baseURL!, sector.id, names)
+  const api = await agentApi(baseURL!, agent)
+  await assignQueued(api, sector.id, names[1])
+  await markPendingTicket(api, sector.id, names[2], 'Aguardando')
+  await api.dispose()
+
+  const counts = async () => {
+    await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /^Em atendimento \(1\)$/ })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  }
+
+  await openList(page, agent, userPassword)
+  await counts()
+
+  const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+  await search.fill('NAO EXISTE')
+  await counts()
+  await search.fill('')
+  await counts()
+
+  await closedTable(page).getByRole('button', { name: 'Protocolo', exact: true }).click()
+  await page.getByLabel('Contém').fill('ZZZ')
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page).toHaveURL(/protocolo=ZZZ/)
+  await counts()
+
+  await closedTable(page).getByRole('button', { name: 'Contato', exact: true }).click()
+  await page.getByLabel('Contém').fill('ZZZ')
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page).toHaveURL(/contato=ZZZ/)
+  await counts()
+
+  await chooseFilter(page, 'Situação', ['Encerrado'])
+  await expect(page).toHaveURL(/situacao=resolved/)
+  await counts()
+
+  await page.goto(
+    '/atendimentos?protocolo=ZZZ&contato=ZZZ&modulo=NAOExiste&assunto=ZZZ&status-legado=notSent&busca=ZZZ',
+  )
+  await expect(page).toHaveURL(/modulo=NAOExiste/)
+  await counts()
+
+  await page.goto('/atendimentos?periodo=datas&de=2026-12-10&ate=2026-12-01')
+  await expect(page.getByRole('alert').filter({ hasText: 'Período invertido' })).toBeVisible()
+  await counts()
+})
+
+test('mudar Setor, Responsável ou Órgão volta as abas à página 1; busca e outros filtros não', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(150_000)
+  const first = await seedSector(baseURL!)
+  const { id } = unique()
+  const fila = Array.from({ length: 7 }, (_, index) => `${id} Fila ${index + 1}`)
+  const atend = Array.from({ length: 6 }, (_, index) => `${id} Atend ${index + 1}`)
+  const contacts = [...fila, ...atend].map((name) => ({
+    name,
+    phone: livePhone(),
+    organization: 0,
+    sector: first.sector.id,
+  }))
+  const [organization] = await seedDirectory(baseURL!, [{ name: `Órgão ${id}` }], contacts)
+  await receiveContacts(baseURL!, first.sector.id, contacts)
+  const api = await agentApi(baseURL!, first.agent)
+  for (const name of [...fila, ...atend]) {
+    const ticket = await queued(api, first.sector.id, name)
+    if (name.startsWith(`${id} Atend`)) {
+      ok(await api.post(`/api/tickets/${ticket.id}/assign`))
+    }
+  }
+  await api.dispose()
+
+  await scopeAdminLive(page, new Set([first.sector.id]))
+  await openList(page, admin.email, admin.password)
+  await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(6\)$/ })).toBeVisible()
+
+  const openPages = async () => {
+    await page.getByRole('tab', { name: /^Fila/ }).click()
+    await page
+      .getByRole('tabpanel', { name: /^Fila/ })
+      .getByRole('button', { name: 'Próxima' })
+      .click()
+    await expect(page).toHaveURL(/paginaFila=2/)
+    await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+    await page
+      .getByRole('tabpanel', { name: /^Em atendimento/ })
+      .getByRole('button', { name: 'Próxima' })
+      .click()
+    await expect(page).toHaveURL(/paginaAtendimento=2/)
+  }
+  const expectFirstPage = async () => {
+    await expect(page).not.toHaveURL(/paginaFila=/)
+    await expect(page).not.toHaveURL(/paginaAtendimento=/)
+  }
+
+  await openPages()
+  const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+  await search.fill('NAO EXISTE')
+  await expect(page).toHaveURL(/paginaFila=2/)
+  await expect(page).toHaveURL(/paginaAtendimento=2/)
+  await search.fill('')
+  await expect(page).toHaveURL(/paginaFila=2/)
+
+  await chooseFilter(page, 'Situação', ['Encerrado'])
+  await expect(page).toHaveURL(/paginaFila=2/)
+  await expect(page).toHaveURL(/paginaAtendimento=2/)
+
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).toHaveURL(/paginaFila=2/)
+  await expect(page).toHaveURL(/paginaAtendimento=2/)
+
+  await chooseFilter(page, 'Setor', [first.sector.name])
+  await expectFirstPage()
+  await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(6\)$/ })).toBeVisible()
+
+  await openPages()
+  await chooseFilter(page, 'Responsável', [agentDisplayName(first.agent)])
+  await expectFirstPage()
+
+  await openPages()
+  await page.getByRole('button', { name: 'Remover filtro Responsável' }).click()
+  await expectFirstPage()
+
+  await openPages()
+  await chooseFilter(page, 'Órgão', [organization.name])
+  await expectFirstPage()
+
+  await openPages()
+  await page.getByRole('button', { name: 'Remover filtro Órgão' }).click()
+  await expectFirstPage()
+
+  await openPages()
+  await closedTable(page).getByRole('button', { name: 'Setor', exact: true }).click()
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click()
+  await expectFirstPage()
+
+  await chooseFilter(page, 'Setor', [first.sector.name])
+  await openPages()
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expectFirstPage()
+
+  await chooseFilter(page, 'Setor', [first.sector.name])
+  await page.goto(
+    `/atendimentos?setor=${first.sector.id}&aba=pendentes&paginaFila=2&paginaAtendimento=2`,
+  )
+  await expect(page.getByRole('tab', { name: /^Pendentes/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await liveBlock(page).getByRole('button', { name: 'Recolher Ao vivo' }).click()
+  await expect(liveBlock(page).getByRole('button', { name: 'Abrir Ao vivo' })).toBeVisible()
+  await page.getByRole('button', { name: 'Remover filtro Setor' }).click()
+  await expectFirstPage()
+  await liveBlock(page).getByRole('button', { name: 'Abrir Ao vivo' }).click()
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+  await expect(
+    page
+      .getByRole('tabpanel', { name: /^Fila/ })
+      .locator('tbody tr')
+      .filter({ hasText: `${id} Fila` }),
+  ).toHaveCount(5)
+})
+
+test('o supervisor filtra Responsável e Órgão nas abas ao vivo sem mandar setor', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  const h = await seedLiveFilters(baseURL!)
+  const urls = { tickets: [] as string[], pending: [] as string[] }
+  await page.route('**/api/dashboard/tickets**', async (route) => {
+    urls.tickets.push(route.request().url())
+    await route.continue()
+  })
+  await page.route('**/api/dashboard/pending**', async (route) => {
+    urls.pending.push(route.request().url())
+    await route.continue()
+  })
+
+  await openList(page, h.first.supervisor, userPassword)
+  await expect(page.getByRole('tab', { name: /^Fila \(3\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(3\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+
+  await chooseFilter(page, 'Responsável', [h.agent2Name])
+  await expect(page.getByRole('tab', { name: /^Fila \(3\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(livePanel(page).getByText(h.names.atendB).filter({ visible: true })).toBeVisible()
+  await expect(livePanel(page).getByText(h.names.atendA)).toHaveCount(0)
+  await expect(livePanel(page).getByText(h.names.atendSem)).toHaveCount(0)
+  await expect.poll(() => urls.tickets.at(-1) ?? '').toContain('assigneeId=')
+  expect(urls.tickets.at(-1)).not.toContain('sectorId=')
+  expect(urls.pending.at(-1)).not.toContain('sectorId=')
+  expect(urls.pending.at(-1)).not.toContain('assigneeId=')
+
+  await page.getByRole('button', { name: 'Remover filtro Responsável' }).click()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(3\)$/ })).toBeVisible()
+
+  await chooseFilter(page, 'Órgão', [h.organizations[1].name])
+  await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Em atendimento \(1\)$/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  await expect.poll(() => urls.tickets.at(-1) ?? '').toContain('organizationId=')
+  expect(urls.tickets.at(-1)).not.toContain('sectorId=')
+  await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+  await expect(livePanel(page).getByText(h.names.atendB).filter({ visible: true })).toBeVisible()
+  await expect(livePanel(page).getByText(h.names.atendA)).toHaveCount(0)
+  await expect(livePanel(page).getByText(h.names.atendSem)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Fila/ }).click()
+  await expect(livePanel(page).getByText(h.names.filaB).filter({ visible: true })).toBeVisible()
+  await expect(livePanel(page).getByText(h.names.filaA)).toHaveCount(0)
+  await expect(livePanel(page).getByText(h.names.filaSem)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Pendentes/ }).click()
+  await expect(livePanel(page).getByText(h.names.pendA).filter({ visible: true })).toBeVisible()
+  expect(urls.pending.at(-1)).not.toContain('sectorId=')
+  expect(urls.pending.at(-1)).not.toContain('organizationId=')
 })

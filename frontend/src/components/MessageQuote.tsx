@@ -1,11 +1,14 @@
 import { CornerUpLeft, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatDuration } from '@/lib/format'
-import { isHiddenByXet, type Message, type MessageQuote as Quote } from '@/lib/conversation'
+import {
+  isHiddenByXet,
+  senderPrefix,
+  type Message,
+  type MessageQuote as Quote,
+} from '@/lib/conversation'
 import type { MessageType } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
-
-const senderPrefix = /^\*([^*\n]+:)\*(?:\n|$)/
 
 function describe(type: MessageType | null, text: string | null, seconds?: number | null) {
   switch (type) {
@@ -52,6 +55,31 @@ function showOriginal(messageId: number) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   element.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
   if (!calm) element.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 700 })
+}
+
+export function quoteDisplay(
+  quote: Quote,
+  quoted: Message | undefined,
+  hideDeleted: boolean,
+): { author: string | null; preview: string; label: string; title: string } {
+  if (quoted) {
+    const author = quotedAuthor(quoted)
+    const preview =
+      hideDeleted && isHiddenByXet(quoted) ? 'Mensagem excluída no XET' : quotedPreview(quoted)
+    const label = `Citação de ${author}: ${preview}`
+    return { author, preview, label, title: label }
+  }
+  if (quote.type !== null || quote.text !== null) {
+    const preview = describe(quote.type, quote.text)
+    const label = `Citação do WhatsApp: ${preview}`
+    return { author: null, preview, label, title: label }
+  }
+  return {
+    author: null,
+    preview: 'Mensagem indisponível',
+    label: 'Citação: mensagem indisponível',
+    title: 'Mensagem indisponível',
+  }
 }
 
 export function QuoteBlock({

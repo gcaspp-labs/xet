@@ -155,20 +155,26 @@ for (const role of ['admin', 'supervisor', 'agent'] as const) {
     const sector = await seedSector(baseURL!)
     const email = role === 'admin' ? admin.email : sector[role]
     await login(page, email, role === 'admin' ? admin.password : userPassword)
-    await expect(page).toHaveURL(/\/dashboard$/)
+    const home = role === 'agent' ? '/atendimentos' : '/dashboard'
+    const homeTitle = role === 'agent' ? 'Atendimentos' : 'Dashboard'
+    await expect(page).toHaveURL(new RegExp(`${home}$`))
     await page.goto('/')
-    await expect(page).toHaveURL(/\/dashboard$/)
-    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
-    await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
-    await expect(page).toHaveURL(/\/atendimentos$/)
-    await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`${home}$`))
+    await expect(page.getByRole('heading', { name: homeTitle, exact: true })).toBeVisible()
+    if (role !== 'agent') {
+      await page.getByRole('link', { name: 'Atendimentos', exact: true }).click()
+      await expect(page).toHaveURL(/\/atendimentos$/)
+      await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+    }
     await page.goto('/contatos')
     await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
     if (role === 'agent') {
-      await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0)
       await page.goto('/dashboard')
-      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+      await expect(page).toHaveURL(/\/atendimentos$/)
+      await expect(page.getByRole('heading', { name: 'Atendimentos', exact: true })).toBeVisible()
       expect((await page.request.get('/api/dashboard')).status()).toBe(403)
+      expect((await page.request.get('/api/dashboard/graphs')).status()).toBe(403)
       expect((await page.request.get('/api/dashboard/tickets')).status()).toBe(200)
       expect((await page.request.get('/api/dashboard/tickets?sectorId=9999')).status()).toBe(403)
     }

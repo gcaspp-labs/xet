@@ -31,7 +31,7 @@ Encerrar não depende do WhatsApp real: a matriz de `docs/pilot-validation.md` m
 
 **Cancelar:**
 
-1. Na Fila, clica no X do chamado (sempre visível no fim da linha de ações, à direita do Assumir). Desde a #683, o X abre a janela **Mesclar com o último encerrado**: com um atendimento encerrado do mesmo contato, setor e canal WhatsApp, o cartão do destino e a ação **Mesclar com este atendimento**; sem nenhum, o aviso "Nenhum atendimento encerrado para mesclar". Em qualquer caso, **Cancelar chamado** no rodapé leva ao passo do cancelamento, na mesma janela, com **Motivo (opcional)** vazio; confirmar em **Cancelar chamado** cancela sem motivo. **Fechar** devolve o chamado à fila, e o Esc não fecha a janela.
+1. Na Fila, clica no X do chamado (sempre visível no fim da linha de ações, à direita do Assumir). Desde a #683, o X abre a janela **Mesclar com o último encerrado ou pendente**: com um atendimento encerrado do mesmo contato, setor e canal WhatsApp, o cartão do destino e a ação **Mesclar com este atendimento**; sem nenhum, o aviso "Nenhum atendimento encerrado ou pendente para mesclar". Em qualquer caso, **Cancelar chamado** no rodapé leva ao passo do cancelamento, na mesma janela, com **Motivo (opcional)** vazio; confirmar em **Cancelar chamado** cancela sem motivo. **Fechar** devolve o chamado à fila, e o Esc não fecha a janela.
 2. Ou, no chamado aberto, abre o menu "Mais ações", escolhe "Cancelar chamado" e confirma na janela — o campo **Motivo (opcional)** pode ficar vazio.
 3. A tela volta a `/chamados`, e o histórico de Atendimentos tem a linha marcada "Cancelado". Sem motivo, a conversa mostra só quem cancelou e quando.
 
@@ -44,7 +44,7 @@ scripts/verify/scripts/drive.sh close
 - Formulário: `getByRole('dialog', { name: 'Encerrar chamado' })`, com `getByLabel('Assunto')`, `getByLabel('Resolução')`, `getByRole('checkbox', { name: 'Folha' })`, `getByLabel('Órgão')`, seguido de `getByRole('option', { name })`, `getByLabel('Início')` e `getByLabel('Fim')`.
 - Cadastro do contato: `getByRole('dialog', { name: 'Editar contato' })`.
 - Cancelamento pela janela: `getByRole('dialog', { name: 'Cancelar chamado' })`, com `getByLabel('Motivo (opcional)')`.
-- Cancelamento pelo X da fila: `getByRole('button', { name: 'Cancelar chamado de Nome' })` abre `getByRole('dialog', { name: 'Mesclar com o último encerrado' })`; nele, `getByRole('button', { name: 'Cancelar chamado', exact: true })` abre `getByRole('dialog', { name: 'Cancelar chamado' })`, com `getByLabel('Motivo (opcional)')` e o `getByRole('button', { name: 'Cancelar chamado', exact: true })` que confirma.
+- Cancelamento pelo X da fila: `getByRole('button', { name: 'Cancelar chamado de Nome' })` abre `getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })`; nele, `getByRole('button', { name: 'Cancelar chamado', exact: true })` abre `getByRole('dialog', { name: 'Cancelar chamado' })`, com `getByLabel('Motivo (opcional)')` e o `getByRole('button', { name: 'Cancelar chamado', exact: true })` que confirma.
 - Fila: `getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })`, com `getByRole('button', { name: 'Assumir chamado de Nome' })`.
 - Histórico: em Atendimentos, `getByRole('table').getByRole('row')` filtrada pelo nome do contato. Ações como "Cancelar chamado" ficam no menu `getByRole('button', { name: 'Mais ações' })`.
 - Ficha: `getByRole('status', { name: 'Só leitura' })` e `getByRole('region', { name: 'Atendimento', exact: true })` para os detalhes.

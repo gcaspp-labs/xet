@@ -27,7 +27,7 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 ## Testes
 
 - Backend: somente testes de integração, pela API HTTP e pelos eventos do adaptador de mensageria. Não escrever testes unitários.
-- Frontend: somente testes ponta a ponta com Playwright, rodando contra o backend real.
+- Frontend: testes ponta a ponta com Playwright, rodando contra o backend real, e também testes unitários de funções puras, sem navegador e sem backend.
 - Sempre com banco PostgreSQL próprio e real, criado para os testes (testcontainers), isolado de qualquer banco de desenvolvimento ou produção. Nunca mocks do banco.
 - Toda regra de negócio é coberta por algum teste de integração ou ponta a ponta.
 - Regras críticas exigem teste específico: assumir chamado com concorrência, apenas o responsável responde, um chamado aberto por contato e setor, idempotência de mensagens recebidas e enviadas, permissões por setor.
