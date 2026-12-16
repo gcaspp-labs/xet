@@ -2,7 +2,16 @@ import { CircleAlert } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { MergeTargetCard, MergeTargetLaunchChip } from '@/components/QueueMergeSheet'
+import {
+  ClosedTargetDetails,
+  MergeTargetCard,
+  MergeTargetLaunchChip,
+  mergedTicketPath,
+  PendingTargetDetails,
+  targetKindLabel,
+  targetMoment,
+  targetSending,
+} from '@/components/QueueMergeSheet'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -23,7 +32,7 @@ import {
   useMergeIntoClosed,
   useMergeTargets,
 } from '@/lib/conversation'
-import { formatDateTime, formatElapsed } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
@@ -38,6 +47,7 @@ function TargetLine({
   last: boolean
   onChoose: () => void
 }) {
+  const moment = targetMoment(target)
   return (
     <label className="flex cursor-pointer items-start gap-2.5 rounded-(--radius-9) border border-line px-3 py-2.5 has-[:checked]:border-primary has-[:checked]:bg-accent-soft/40">
       <input
@@ -50,58 +60,23 @@ function TargetLine({
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-2">
           <span className="mono-num body-strong">{target.protocol}</span>
-          <Badge variant="tag">{target.kind === 'pending' ? 'Pendente' : 'Encerrado'}</Badge>
+          <Badge variant="tag">{targetKindLabel(target.kind)}</Badge>
           {last && <Badge variant="tag">Último</Badge>}
           <span className="mono-num caption ml-auto text-ink-soft">
-            {target.kind === 'pending'
-              ? target.pendingAt
-                ? formatDateTime(target.pendingAt)
-                : '—'
-              : target.closedAt
-                ? formatDateTime(target.closedAt)
-                : '—'}
+            {moment ? formatDateTime(moment) : '—'}
           </span>
         </span>
         {target.kind === 'pending' ? (
-          <>
-            <span className="body break-words">{target.reason ?? 'Sem motivo'}</span>
-            <span className="caption text-ink-faint">
-              por {target.pendingByName ?? 'sem responsável'} ·{' '}
-              {target.pendingAt ? formatElapsed(target.pendingAt) : '—'}
-            </span>
-          </>
+          <PendingTargetDetails target={target} />
         ) : (
-          <>
-            <span className="body break-words">{target.subject ?? 'Sem assunto'}</span>
-            <span className="flex flex-wrap items-center gap-1.5">
-              {target.modules.length > 0 ? (
-                target.modules.map((moduleName) => (
-                  <Badge key={moduleName} variant="tag">
-                    {moduleName}
-                  </Badge>
-                ))
-              ) : (
-                <Badge variant="tag">Sem módulo</Badge>
-              )}
-              <MergeTargetLaunchChip launch={target.launch} />
+          <ClosedTargetDetails
+            target={target}
+            trailing={
               <span className="caption text-ink-faint">
                 {target.assigneeName ?? 'Sem responsável'}
               </span>
-            </span>
-            {target.launch.status === 'launched' && (
-              <span className="caption text-ink-soft">
-                Lançado em{' '}
-                <span className="mono-num">
-                  {target.launch.launchedAt ? formatDateTime(target.launch.launchedAt) : '—'}
-                </span>
-              </span>
-            )}
-            {target.launch.status === 'failed' && (
-              <span className="caption text-destructive">
-                Motivo: {target.launch.errorReason ?? 'o lançamento falhou.'}
-              </span>
-            )}
-          </>
+            }
+          />
         )}
       </span>
     </label>
@@ -144,7 +119,7 @@ export function MergeIntoClosedSheet({
   const [missing, setMissing] = useState(false)
   const targetList = targets.data ?? []
   const selected = targetList.find((item) => item.id === chosen) ?? targetList[0] ?? null
-  const sending = selected?.kind === 'closed' && selected.launch.status === 'sending'
+  const sending = targetSending(selected)
 
   if (open && step !== 'target' && chosen !== null && targets.data && selected?.id !== chosen) {
     setStep('target')
@@ -167,9 +142,7 @@ export function MergeIntoClosedSheet({
     toast.success('Chamado mesclado')
     clearTicketOutbox(ticket.id)
     changeOpen(false)
-    void navigate(
-      merged.status === 'pending' ? `/chamados/${merged.id}` : `/atendimentos/${merged.id}`,
-    )
+    void navigate(mergedTicketPath(merged))
   }
 
   const refused = () => {
