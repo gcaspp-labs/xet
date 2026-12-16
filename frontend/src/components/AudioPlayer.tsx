@@ -1,24 +1,12 @@
 import { Pause, Play } from 'lucide-react'
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useTouchTooltip } from '@/hooks/use-touch-tooltip'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { audioSpeedLabel, nextAudioSpeed, useAudioSpeed, type AudioSpeed } from '@/lib/audio-speed'
 import { formatDuration } from '@/lib/format'
 import { cn } from 'cn'
-
-function useTouchTooltip() {
-  const [open, setOpen] = useState(false)
-  const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType !== 'touch') return
-    setOpen(true)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setOpen(false), 4000)
-  }
-  return { open, setOpen, onPointerDown }
-}
 
 function applyPlaybackSpeed(element: HTMLAudioElement, speed: AudioSpeed) {
   element.defaultPlaybackRate = speed
