@@ -1,9 +1,16 @@
 import { readFile } from 'node:fs/promises'
-import { type APIRequestContext, expect, type Page, request as apiRequest } from '@playwright/test'
+import {
+  type APIRequestContext,
+  expect,
+  type Page,
+  request as apiRequest,
+  type Route,
+} from '@playwright/test'
 import {
   admin,
   adminApi,
   agentDisplayName,
+  clearSession,
   json,
   login,
   ok,
@@ -1765,27 +1772,16 @@ test('no administrador as abas ao vivo mostram todos os setores e o setor em cad
     await api.dispose()
   }
 
-  const allowed = new Set([first.sector.id, second.sector.id])
-  await page.route('**/api/dashboard/tickets**', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as {
-      queued: { sector: { id: number } }[]
-      inProgress: { sector: { id: number } }[]
+  const allowed = [first.sector.id, second.sector.id]
+  const scopeToSeededSectors = async (route: Route) => {
+    const url = new URL(route.request().url())
+    for (const sectorId of allowed) {
+      url.searchParams.append('sectorId', String(sectorId))
     }
-    body.queued = body.queued.filter((ticket) => allowed.has(ticket.sector.id))
-    body.inProgress = body.inProgress.filter((ticket) => allowed.has(ticket.sector.id))
-    await route.fulfill({ response, json: body })
-  })
-  await page.route('**/api/dashboard/pending**', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as {
-      count: number
-      tickets: { sector: { id: number } }[]
-    }
-    body.tickets = body.tickets.filter((ticket) => allowed.has(ticket.sector.id))
-    body.count = body.tickets.length
-    await route.fulfill({ response, json: body })
-  })
+    await route.continue({ url: url.toString() })
+  }
+  await page.route('**/api/dashboard/tickets**', scopeToSeededSectors)
+  await page.route('**/api/dashboard/pending**', scopeToSeededSectors)
   await openList(page, admin.email, admin.password)
   await expect(page.getByRole('tab', { name: /^Fila \(2\)$/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /^Em atendimento \(2\)$/ })).toBeVisible()
@@ -1801,8 +1797,9 @@ test('no administrador as abas ao vivo mostram todos os setores e o setor em cad
     await expect(liveRows(page, `${id} ${suffix} B`)).toContainText(second.sector.name)
   }
 
-  await page.context().clearCookies()
-  await page.goto('about:blank')
+  await page.unroute('**/api/dashboard/tickets**', scopeToSeededSectors)
+  await page.unroute('**/api/dashboard/pending**', scopeToSeededSectors)
+  await clearSession(page)
   await openList(page, first.supervisor, userPassword)
   await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /^Em atendimento \(1\)$/ })).toBeVisible()
