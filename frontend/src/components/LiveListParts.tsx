@@ -28,19 +28,13 @@ function pageIn(params: URLSearchParams, name: string) {
   return page >= 1 ? page : 1
 }
 
-export function useLivePage<T>(tickets: T[], name: string, order: 'arrival' | 'given' = 'arrival') {
+export function byArrivalDesc<T extends { arrivedAt: string }>(a: T, b: T) {
+  return b.arrivedAt.localeCompare(a.arrivedAt)
+}
+
+export function useLivePage<T>(tickets: T[], name: string, sort?: (a: T, b: T) => number) {
   const { params, update } = useQueryState()
-  const sorted = useMemo(
-    () =>
-      order === 'arrival'
-        ? [...tickets].sort((a, b) =>
-            ((b as { arrivedAt?: string }).arrivedAt ?? '').localeCompare(
-              (a as { arrivedAt?: string }).arrivedAt ?? '',
-            ),
-          )
-        : tickets,
-    [tickets, order],
-  )
+  const sorted = useMemo(() => (sort ? [...tickets].sort(sort) : tickets), [tickets, sort])
   const totalPages = Math.max(1, Math.ceil(sorted.length / livePageSize))
   const asked = pageIn(params, name)
   const current = Math.min(asked, totalPages)
