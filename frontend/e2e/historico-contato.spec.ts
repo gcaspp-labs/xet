@@ -489,6 +489,21 @@ test('aba Histórico: contato sem encerrado resolvido mostra o começo do histó
   await expect(panel).toContainText('Primeiro chamado deste contato. O histórico começa aqui.')
   await expect(panel.getByRole('list', { name: 'Chamados do contato' })).toHaveCount(0)
   await expect(panel).not.toContainText(seed.otherProtocol)
+
+  await page.setViewportSize({ width: 390, height: 800 })
+  for (const size of ['', 'large', 'larger']) {
+    await page.evaluate((value) => {
+      if (value) localStorage.setItem('text-size', value)
+      else localStorage.removeItem('text-size')
+    }, size)
+    await page.goto(`/chamados/${seed.otherId}`)
+    await page.getByRole('tablist', { name: 'Mostrar' }).getByRole('tab', { name: /^Fila/ }).click()
+    await panel.getByRole('tab', { name: 'Histórico' }).click()
+    await expect(panel).toContainText('Primeiro chamado deste contato. O histórico começa aqui.')
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+  }
 })
 
 test('aba Histórico no celular, a janela de Visualizar ocupa a tela inteira e as abas cabem no painel', async ({
