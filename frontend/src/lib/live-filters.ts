@@ -19,12 +19,6 @@ export function orderedIds(ids: number[]) {
   return [...new Set(ids)].sort((a, b) => a - b)
 }
 
-export function sameIds(a: number[], b: number[]) {
-  const left = orderedIds(a)
-  const right = orderedIds(b)
-  return left.length === right.length && left.every((id, index) => id === right[index])
-}
-
 export function liveQuery(filters: LiveFilters, names: LiveFilterName[]) {
   const query = new URLSearchParams()
   for (const name of names) {

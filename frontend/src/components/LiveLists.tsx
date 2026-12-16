@@ -37,8 +37,8 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type User, useCurrentUser } from '@/lib/auth'
-import { type ClosedTicketFilterValues } from '@/lib/closed-tickets'
 import { type LiveTicket, usePendingTickets, useLiveTickets } from '@/lib/dashboard'
+import type { LiveFilters } from '@/lib/live-filters'
 import { formatIdleTime } from '@/lib/format'
 import { useQueryState } from '@/lib/paging'
 import { cn } from '@/lib/utils'
@@ -416,18 +416,20 @@ function useLiveCollapsed() {
   return [collapsed, toggle] as const
 }
 
-export function LiveBlock({ values }: { values: ClosedTicketFilterValues }) {
+const liveScope: LiveFilters = { sectorIds: [], assigneeIds: [], organizationIds: [] }
+
+export function LiveBlock() {
   const id = useId()
   const { data: user } = useCurrentUser()
   const { tab, setTab } = useLiveTab()
-  const { data, error } = useLiveTickets(values)
-  const pending = usePendingTickets(values)
+  const { data, error } = useLiveTickets(liveScope)
+  const pending = usePendingTickets(liveScope)
   const [collapsed, toggle] = useLiveCollapsed()
   const Icon = collapsed ? ChevronDown : ChevronUp
   if (!user) {
     return null
   }
-  const showSector = user.role === 'admin' && values.sectorIds.length === 0
+  const showSector = user.role === 'admin'
   return (
     <section aria-labelledby={id} className="flex min-h-0 flex-col gap-2">
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
