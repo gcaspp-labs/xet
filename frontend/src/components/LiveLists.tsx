@@ -21,7 +21,7 @@ import {
   tableRowLine,
   useLivePage,
   useQueueActions,
-} from '@/components/DashboardLive'
+} from '@/components/LiveListParts'
 import { Pagination } from '@/components/Pagination'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -38,11 +38,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type User, useCurrentUser } from '@/lib/auth'
 import { type ClosedTicketFilterValues, liveSearch } from '@/lib/closed-tickets'
-import {
-  type DashboardLiveTicket as LiveTicket,
-  useDashboardPending,
-  useDashboardTickets,
-} from '@/lib/dashboard'
+import { type LiveTicket, usePendingTickets, useLiveTickets } from '@/lib/dashboard'
 import { formatIdleTime } from '@/lib/format'
 import { useQueryState } from '@/lib/paging'
 import { cn } from '@/lib/utils'
@@ -252,7 +248,7 @@ function Pendentes({
   board,
   view,
 }: {
-  board: ReturnType<typeof useDashboardPending>
+  board: ReturnType<typeof usePendingTickets>
   view: LiveListView
 }) {
   const { showSector, fill } = view
@@ -345,9 +341,9 @@ export function LiveTabs({
 }: {
   tab: LiveTab
   onTabChange: (value: string) => void
-  data: ReturnType<typeof useDashboardTickets>['data']
-  error: ReturnType<typeof useDashboardTickets>['error']
-  pending: ReturnType<typeof useDashboardPending>
+  data: ReturnType<typeof useLiveTickets>['data']
+  error: ReturnType<typeof useLiveTickets>['error']
+  pending: ReturnType<typeof usePendingTickets>
   user: User
   view: LiveListView
   listLabel: string
@@ -425,8 +421,8 @@ export function LiveBlock({ values }: { values: ClosedTicketFilterValues }) {
   const { data: user } = useCurrentUser()
   const { tab, setTab } = useLiveTab()
   const search = liveSearch(values)
-  const { data, error } = useDashboardTickets(search.tickets)
-  const pending = useDashboardPending(search.pending)
+  const { data, error } = useLiveTickets(search.tickets)
+  const pending = usePendingTickets(search.pending)
   const [collapsed, toggle] = useLiveCollapsed()
   const Icon = collapsed ? ChevronDown : ChevronUp
   if (!user) {

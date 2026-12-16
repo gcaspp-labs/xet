@@ -92,7 +92,7 @@ export function useDashboardGraphs(search: string, enabled: boolean) {
   })
 }
 
-export type DashboardPendingTicket = {
+export type PendingTicket = {
   id: number
   protocol: string
   contact: { id: number; name: string }
@@ -103,28 +103,27 @@ export type DashboardPendingTicket = {
   sector: Ref
 }
 
-export type DashboardPendingBoard = { count: number; tickets: DashboardPendingTicket[] }
+export type PendingBoard = { count: number; tickets: PendingTicket[] }
 
-export function useDashboardPending(search: string) {
+export function usePendingTickets(search: string) {
   return useQuery({
     queryKey: [...dashboardKey, 'pending', search],
-    queryFn: () =>
-      api<DashboardPendingBoard>(`/dashboard/pending${search === '' ? '' : `?${search}`}`),
+    queryFn: () => api<PendingBoard>(`/dashboard/pending${search === '' ? '' : `?${search}`}`),
     placeholderData: keepPreviousData,
   })
 }
 
-export type DashboardLiveTicket = TicketSummary & { sector: Ref }
+export type LiveTicket = TicketSummary & { sector: Ref }
 
-export type DashboardLiveLists = {
-  queued: DashboardLiveTicket[]
-  inProgress: DashboardLiveTicket[]
+export type LiveLists = {
+  queued: LiveTicket[]
+  inProgress: LiveTicket[]
 }
 
-export function useDashboardTickets(search: string) {
+export function useLiveTickets(search: string) {
   return useQuery({
     queryKey: [...dashboardKey, 'tickets', search],
-    queryFn: () => api<DashboardLiveLists>(`/dashboard/tickets?${search}`),
+    queryFn: () => api<LiveLists>(`/dashboard/tickets?${search}`),
   })
 }
 
