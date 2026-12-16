@@ -33,7 +33,7 @@ Como cada funcionário entra no sistema e o que cada papel pode fazer. Vale para
 | Cancelar chamado na fila | Próprio setor | Próprio setor | Todos os setores |
 | Cancelar ou devolver à fila chamado em atendimento | Só sendo o responsável | Próprio setor | Todos os setores |
 | Corrigir chamado encerrado | Só os que encerrou | Próprio setor | Todos os setores |
-| Ver o dashboard do atendimento | Próprio setor (só as listas ao vivo) | Próprio setor | Todos os setores |
+| Ver o dashboard do atendimento e as listas ao vivo de Atendimentos | Próprio setor (só as listas ao vivo) | Próprio setor | Todos os setores |
 | Gerenciar módulos | — | Próprio setor | Todos os setores |
 | Gerenciar assuntos e soluções pela tela | — | Próprio setor | Todos os setores |
 | Adicionar assunto ou solução ao salvar o formulário | Quem pode salvar o formulário | Quem pode salvar o formulário | Quem pode salvar o formulário |
@@ -73,3 +73,4 @@ Editar e excluir mensagem: somente o responsável atual do chamado em atendiment
 - 2026-12-01: regra 8 acrescentada (muitos logins ao mesmo tempo podem ser recusados por instantes, com aviso próprio e sem contar como tentativa) e as regras 8 a 12 renumeradas para 9 a 13; ticket [#555](https://github.com/gcaspp-labs/xet/issues/555).
 - 2026-12-08: a regra 3 ganhou o limite de 72 bytes da senha, com o aviso de 72 caracteres e o motivo (limite do bcrypt), que estava só num comentário do código; ticket [#694](https://github.com/gcaspp-labs/xet/issues/694).
 - 2026-12-11: a linha "Ver o dashboard do atendimento" da tabela de permissões passa a dar ao atendente o próprio setor, só com as listas ao vivo; spec [#789](https://github.com/gcaspp-labs/xet/issues/789), PRs [#797](https://github.com/gcaspp-labs/xet/pull/797), [#798](https://github.com/gcaspp-labs/xet/pull/798), [#800](https://github.com/gcaspp-labs/xet/pull/800) e [#803](https://github.com/gcaspp-labs/xet/pull/803). A linha dizia "—" para o atendente.
+- 2026-12-16: a linha "Ver o dashboard do atendimento" da tabela de permissões passa a citar também as listas ao vivo de Atendimentos, que agora ficam no alto dessa tela (o atendente não tem mais a tela Dashboard); spec [#892](https://github.com/gcaspp-labs/xet/issues/892), PRs [#903](https://github.com/gcaspp-labs/xet/pull/903), [#905](https://github.com/gcaspp-labs/xet/pull/905) e [#909](https://github.com/gcaspp-labs/xet/pull/909). A linha dizia "Ver o dashboard do atendimento".
