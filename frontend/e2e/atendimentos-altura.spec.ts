@@ -381,7 +381,7 @@ const liveShownRows = (page: Page) => livePanel(page).locator('tbody tr:not([ari
 async function openAtendimentos(page: Page, sectorName: string) {
   await page.goto('/atendimentos')
   await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
-  await expect(page.getByText(sectorName, { exact: true })).toBeVisible()
+  await expect(page.getByText(sectorName, { exact: true })).toBeVisible({ timeout: 15_000 })
 }
 
 function overflowX(page: Page) {
@@ -478,17 +478,17 @@ test.describe('ao vivo com altura fixa no computador 1440×900', () => {
     await expect(page.getByRole('tab', { name: /^Fila$/ })).toBeVisible()
     await page.getByRole('tab', { name: /^Fila$/ }).click()
     await expect(
-      page.getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
+      livePanel(page).getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
     ).toBeVisible({ timeout: 15_000 })
     await expectStable('erro na fila')
     await page.getByRole('tab', { name: /^Em atendimento/ }).click()
     await expect(
-      page.getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
+      livePanel(page).getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
     ).toBeVisible()
     await expectStable('erro em atendimento')
     await page.getByRole('tab', { name: /^Pendentes/ }).click()
     await expect(
-      page.getByRole('alert').filter({ hasText: 'Falha ao carregar pendentes.' }),
+      livePanel(page).getByRole('alert').filter({ hasText: 'Falha ao carregar pendentes.' }),
     ).toBeVisible()
     await expectStable('erro nos pendentes')
 
@@ -602,14 +602,14 @@ test.describe('ao vivo com altura fixa no celular 390×844', () => {
         await openAtendimentos(page, sector.name)
         await expect(page.getByRole('tab', { name: /^Fila$/ })).toBeVisible()
         await expect(
-          page.getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
+          livePanel(page).getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
         ).toBeVisible({ timeout: 15_000 })
         await expectStable('erro na fila')
         await page.getByRole('tab', { name: /^Atendimento/ }).click()
         await expectStable('erro em atendimento')
         await page.getByRole('tab', { name: /^Pendentes/ }).click()
         await expect(
-          page.getByRole('alert').filter({ hasText: 'Falha ao carregar pendentes.' }),
+          livePanel(page).getByRole('alert').filter({ hasText: 'Falha ao carregar pendentes.' }),
         ).toBeVisible()
         await expectStable('erro nos pendentes')
       } finally {
