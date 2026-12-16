@@ -88,6 +88,7 @@ var (
 	ErrMergeStatusUnsupported = errors.New("ticket status does not allow merging")
 	ErrResolutionRequired     = errors.New("resolution missing")
 	ErrResolutionTooLong      = errors.New("resolution over the limit")
+	ErrResolutionNotAllowed   = errors.New("pending ticket has no resolution to edit")
 )
 
 var (

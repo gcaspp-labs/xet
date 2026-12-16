@@ -20,14 +20,19 @@ type mergeTargetLaunchResponse struct {
 }
 
 type mergeTargetResponse struct {
-	ID           int64                     `json:"id"`
-	Protocol     string                    `json:"protocol"`
-	ClosedAt     *time.Time                `json:"closedAt"`
-	Subject      *string                   `json:"subject"`
-	Resolution   *string                   `json:"resolution"`
-	Modules      []string                  `json:"modules"`
-	AssigneeName *string                   `json:"assigneeName"`
-	Launch       mergeTargetLaunchResponse `json:"launch"`
+	ID            int64                     `json:"id"`
+	Protocol      string                    `json:"protocol"`
+	Kind          string                    `json:"kind"`
+	SortAt        time.Time                 `json:"sortAt"`
+	ClosedAt      *time.Time                `json:"closedAt"`
+	PendingAt     *time.Time                `json:"pendingAt"`
+	Reason        *string                   `json:"reason"`
+	PendingByName *string                   `json:"pendingByName"`
+	Subject       *string                   `json:"subject"`
+	Resolution    *string                   `json:"resolution"`
+	Modules       []string                  `json:"modules"`
+	AssigneeName  *string                   `json:"assigneeName"`
+	Launch        mergeTargetLaunchResponse `json:"launch"`
 }
 
 func (h *Handler) listMergeTargets(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +48,9 @@ func (h *Handler) listMergeTargets(w http.ResponseWriter, r *http.Request) {
 	out := make([]mergeTargetResponse, len(rows))
 	for i, row := range rows {
 		out[i] = mergeTargetResponse{
-			ID: row.ID, Protocol: row.Protocol, ClosedAt: row.ClosedAt, Subject: row.Subject,
+			ID: row.ID, Protocol: row.Protocol, Kind: row.Kind, SortAt: row.SortAt,
+			ClosedAt: row.ClosedAt, PendingAt: row.PendingAt, Reason: row.PendingReason,
+			PendingByName: row.PendingByName, Subject: row.Subject,
 			Resolution: row.Resolution, Modules: row.ModuleNames, AssigneeName: row.AssigneeName,
 			Launch: mergeTargetLaunch(row),
 		}
@@ -72,6 +79,7 @@ func mergeTargetLaunch(row db.ListMergeTargetsRow) mergeTargetLaunchResponse {
 
 type mergeIntoClosedRequest struct {
 	TargetTicketID int64   `json:"targetTicketId" validate:"required"`
+	TargetKind     string  `json:"targetKind" validate:"omitempty,oneof=closed pending"`
 	Via            string  `json:"via" validate:"required,oneof=queue assigned"`
 	Resolution     *string `json:"resolution"`
 }
@@ -94,7 +102,7 @@ func (h *Handler) mergeIntoClosed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, merged, err := h.service.MergeNewIntoClosed(
-		r.Context(), auth.CurrentUser(r.Context()), ticketID, req.TargetTicketID, helpdesk.MergeVia(req.Via), req.Resolution,
+		r.Context(), auth.CurrentUser(r.Context()), ticketID, req.TargetTicketID, helpdesk.MergeVia(req.Via), req.Resolution, req.TargetKind,
 	)
 	if err != nil {
 		h.mergeIntoClosedError(w, r, err)
@@ -130,6 +138,8 @@ func (h *Handler) mergeIntoClosedError(w http.ResponseWriter, r *http.Request, e
 		httpx.WriteError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
 			"A resolução pode ter no máximo %s caracteres.", withThousandsSeparator(helpdesk.MaxTextLength),
 		))
+	case errors.Is(err, helpdesk.ErrResolutionNotAllowed):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "Este chamado pendente não tem resolução para editar.")
 	case errors.Is(err, helpdesk.ErrClosed):
 		httpx.WriteError(w, http.StatusConflict, "Este chamado já foi encerrado.")
 	case errors.Is(err, helpdesk.ErrPending):
