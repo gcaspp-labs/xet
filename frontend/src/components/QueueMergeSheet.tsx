@@ -33,6 +33,7 @@ import {
   useMergeTargets,
 } from '@/lib/conversation'
 import { formatDateTime, formatElapsed } from '@/lib/format'
+import { mergedTicketPath, targetKindLabel, targetMoment, targetSending } from '@/lib/merge-target'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
 type LaunchStatusInfo = {
@@ -63,18 +64,6 @@ export function MergeTargetLaunchChip({ launch }: { launch: MergeTargetLaunch })
     </Badge>
   )
 }
-
-export const targetKindLabel = (kind: MergeTarget['kind']) =>
-  kind === 'pending' ? 'Pendente' : 'Encerrado'
-
-export const targetMoment = (target: MergeTarget) =>
-  target.kind === 'pending' ? (target.pendingAt ?? null) : (target.closedAt ?? null)
-
-export const targetSending = (target: MergeTarget | null | undefined) =>
-  target?.launch.status === 'sending'
-
-export const mergedTicketPath = (result: { id: number; status: string }) =>
-  result.status === 'pending' ? `/chamados/${result.id}` : `/atendimentos/${result.id}`
 
 export function PendingTargetDetails({ target }: { target: MergeTarget }) {
   return (

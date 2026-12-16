@@ -6,11 +6,7 @@ import {
   ClosedTargetDetails,
   MergeTargetCard,
   MergeTargetLaunchChip,
-  mergedTicketPath,
   PendingTargetDetails,
-  targetKindLabel,
-  targetMoment,
-  targetSending,
 } from '@/components/QueueMergeSheet'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -34,6 +30,7 @@ import {
 } from '@/lib/conversation'
 import { formatDateTime } from '@/lib/format'
 import { MAX_TEXT_LENGTH } from '@/lib/limits'
+import { mergedTicketPath, targetKindLabel, targetMoment, targetSending } from '@/lib/merge-target'
 import { clearTicketOutbox } from '@/lib/message-outbox'
 
 function TargetLine({
