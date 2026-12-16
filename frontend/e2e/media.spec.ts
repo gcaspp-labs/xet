@@ -357,7 +357,7 @@ test('player de áudio toca, avança e responde ao teclado na gravação e nas m
   const recorded = page.getByRole('group', { name: 'Áudio gravado' })
   await expect(recorded.locator('audio')).not.toHaveAttribute('controls')
   await expect(recorded.getByLabel('Duração do áudio')).toHaveText(/^0:03$/)
-  await expect(recorded).toContainText(/^0:00 \/ 0:03$/)
+  await expect(recorded).toContainText(/0:00 \/ 0:03/)
   await playAndPause(recorded)
 
   const bar = recorded.getByRole('slider', { name: 'Posição do áudio' })
@@ -1086,4 +1086,219 @@ test('documento recebido tem Visualizar e Baixar, e o .docx só Baixar', async (
   await expect(pdf.getByText('.pdf', { exact: true })).toBeVisible()
   await expect(pdf.getByText('1 KB', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+function wavBase64(seconds: number) {
+  const rate = 8000
+  const samples = rate * seconds
+  const buffer = Buffer.alloc(44 + samples)
+  buffer.write('RIFF', 0)
+  buffer.writeUInt32LE(36 + samples, 4)
+  buffer.write('WAVE', 8)
+  buffer.write('fmt ', 12)
+  buffer.writeUInt32LE(16, 16)
+  buffer.writeUInt16LE(1, 20)
+  buffer.writeUInt16LE(1, 22)
+  buffer.writeUInt32LE(rate, 24)
+  buffer.writeUInt32LE(rate, 28)
+  buffer.writeUInt16LE(1, 32)
+  buffer.writeUInt16LE(8, 34)
+  buffer.write('data', 36)
+  buffer.writeUInt32LE(samples, 40)
+  buffer.fill(128, 44)
+  return buffer.toString('base64')
+}
+
+const speedPill = (player: Locator) => player.getByRole('button', { name: /^Velocidade do áudio:/ })
+
+const playbackRate = (player: Locator) =>
+  player.locator('audio').evaluate((audio: HTMLAudioElement) => audio.playbackRate)
+
+test('a velocidade do áudio cicla 1×, 1,5× e 2×, vale na hora para todos os players e cabe no celular', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  const receiveAudio = (data: string, durationSeconds = 4) =>
+    phone(request, sector.id, 'receive', {
+      externalMessageId: `E2E-${unique().id}`,
+      phone: number,
+      contactName: 'Clara Cliente',
+      type: 'audio',
+      media: { data, mimeType: 'audio/wav', durationSeconds },
+    })
+  await receiveAudio(wavBase64(4))
+  await receiveAudio(wavBase64(4))
+  await receiveAudio('T2dnUw==')
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const received = conversation.getByRole('listitem', { name: 'Mensagem recebida' })
+  await expect(received).toHaveCount(3)
+
+  const first = received.nth(0).getByRole('group', { name: 'Áudio' })
+  const second = received.nth(1).getByRole('group', { name: 'Áudio' })
+  const unavailable = received.nth(2).getByRole('group', { name: 'Áudio' })
+  await expect(unavailable).toContainText('Áudio indisponível')
+  await expect(speedPill(unavailable)).toHaveCount(0)
+
+  await expect(speedPill(first)).toHaveAccessibleName('Velocidade do áudio: 1×')
+  await expect(speedPill(first)).toHaveText('1×')
+  await expect(speedPill(first)).toHaveAttribute('title', 'Velocidade do áudio')
+  await expect.poll(() => playbackRate(first)).toBe(1)
+  await expect(speedPill(second)).toHaveText('1×')
+
+  const width = async (player: Locator) => (await player.boundingBox())!.width
+  const playerWidth = await width(first)
+
+  await speedPill(first).hover()
+  await expect(
+    page.locator('[data-slot="tooltip-content"]', { hasText: 'Velocidade do áudio' }),
+  ).toBeVisible()
+  await page.mouse.move(0, 0)
+  await speedPill(first).focus()
+  await expect(speedPill(first)).toBeFocused()
+  const outline = await speedPill(first).evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { style: style.outlineStyle, width: style.outlineWidth }
+  })
+  expect(outline.style).not.toBe('none')
+  expect(outline.width).not.toBe('0px')
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveAccessibleName('Velocidade do áudio: 1,5×')
+  await expect(speedPill(first)).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(first)).toBe(1.5)
+  await expect(speedPill(second)).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(second)).toBe(1.5)
+  expect(await width(first)).toBe(playerWidth)
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('2×')
+  await expect.poll(() => playbackRate(first)).toBe(2)
+  await expect(speedPill(second)).toHaveText('2×')
+  await expect.poll(() => playbackRate(second)).toBe(2)
+  expect(await width(first)).toBe(playerWidth)
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('1×')
+  await expect.poll(() => playbackRate(first)).toBe(1)
+  await expect(speedPill(second)).toHaveText('1×')
+  await expect.poll(() => playbackRate(second)).toBe(1)
+
+  const audio = first.locator('audio')
+  const currentTime = () => audio.evaluate((element: HTMLAudioElement) => element.currentTime)
+  await first.getByRole('button', { name: 'Tocar áudio' }).click()
+  await expect.poll(currentTime, { timeout: 5_000 }).toBeGreaterThan(0.05)
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(first)).toBe(1.5)
+  expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(false)
+  const during = await currentTime()
+  expect(during).toBeGreaterThan(0.05)
+  await expect.poll(currentTime, { timeout: 5_000 }).toBeGreaterThan(during)
+  await first.getByRole('button', { name: 'Pausar áudio' }).click()
+  await expect(first.getByRole('button', { name: 'Tocar áudio' })).toBeVisible()
+
+  await speedPill(first).click()
+  await expect(speedPill(first)).toHaveText('2×')
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toContainText('Gravando')
+  await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: 'Concluir gravação' }).click()
+  const recorded = page.getByRole('group', { name: 'Áudio gravado' })
+  await expect(speedPill(recorded)).toHaveText('2×')
+  await expect.poll(() => playbackRate(recorded)).toBe(2)
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  const recordedWidth = await width(recorded)
+  await speedPill(recorded).click()
+  await expect(speedPill(recorded)).toHaveText('1×')
+  expect(await width(recorded)).toBe(recordedWidth)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(320)
+  for (const button of [speedPill(recorded), page.getByRole('button', { name: 'Enviar áudio' })]) {
+    const box = (await button.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+  }
+})
+
+test('a velocidade do áudio persiste ao recarregar e funciona com o armazenamento bloqueado', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    type: 'audio',
+    media: { data: wavBase64(4), mimeType: 'audio/wav', durationSeconds: 4 },
+  })
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const player = conversation.getByRole('listitem', { name: 'Mensagem recebida' }).first()
+  const pill = speedPill(player)
+
+  await pill.click()
+  await pill.click()
+  await expect(pill).toHaveText('2×')
+  await expect.poll(() => playbackRate(player)).toBe(2)
+  expect(await page.evaluate(() => localStorage.getItem('audio-speed'))).toBe('2')
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Clara Cliente' })).toBeVisible()
+  const reloaded = page
+    .getByRole('region', { name: 'Conversa', exact: true })
+    .getByRole('listitem', { name: 'Mensagem recebida' })
+    .first()
+  await expect(speedPill(reloaded)).toHaveText('2×')
+  await expect.poll(() => playbackRate(reloaded)).toBe(2)
+  const ticketUrl = page.url()
+
+  const context = await browser.newContext()
+  const blocked = await context.newPage()
+  const errors: string[] = []
+  blocked.on('pageerror', (error) => errors.push(error.message))
+  await blocked.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Armazenamento bloqueado', 'SecurityError')
+      },
+    })
+  })
+  await signIn(blocked, agent, userPassword)
+  await blocked.goto(ticketUrl)
+  const blockedPlayer = blocked
+    .getByRole('region', { name: 'Conversa', exact: true })
+    .getByRole('listitem', { name: 'Mensagem recebida' })
+    .first()
+  const blockedPill = speedPill(blockedPlayer)
+  await expect(blockedPill).toHaveText('1×')
+  await blockedPill.click()
+  await expect(blockedPill).toHaveText('1,5×')
+  await expect.poll(() => playbackRate(blockedPlayer)).toBe(1.5)
+  await blockedPill.click()
+  await expect(blockedPill).toHaveText('2×')
+  await expect.poll(() => playbackRate(blockedPlayer)).toBe(2)
+  expect(errors).toEqual([])
+  await context.close()
 })

@@ -40,7 +40,6 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
-  type PointerEvent,
   type ReactNode,
   type TouchEvent,
   type WheelEvent,
@@ -70,6 +69,7 @@ import { SendContactDialog } from '@/components/SendContactDialog'
 import { HistorySheet, TicketHistoryList, useHistoryTarget } from '@/components/TicketHistory'
 import { PhoneTag } from '@/components/TicketChannel'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
+import { useTouchTooltip } from '@/hooks/use-touch-tooltip'
 import type { HistoryReturnState } from '@/lib/history-return'
 import { PhoneCopy } from '@/components/PhoneCopy'
 import { Topbar } from '@/components/Topbar'
@@ -570,19 +570,6 @@ const outboxStates: Record<MessageStatus, OutboxState> = {
 
 function RetryIconSlot() {
   return <span aria-hidden className="-my-2 size-8 shrink-0" />
-}
-
-function useTouchTooltip() {
-  const [open, setOpen] = useState(false)
-  const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType !== 'touch') return
-    setOpen(true)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setOpen(false), 4000)
-  }
-  return { open, setOpen, onPointerDown }
 }
 
 function StatusMark({
