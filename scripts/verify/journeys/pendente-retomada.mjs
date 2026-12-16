@@ -75,25 +75,27 @@ await journey('pendente-retomada', async (t) => {
     },
   )
 
-  // O supervisor vê o mesmo pendente no quadro do Dashboard, que não segue o período dos números.
+  // O supervisor vê o mesmo pendente nas abas ao vivo de Atendimentos.
   const supervisorPage = await t.signIn(sector.supervisor)
-  await t.step('Supervisor vê o chamado no quadro Pendentes do Dashboard', async () => {
-    await supervisorPage.goto('/dashboard')
-    const board = supervisorPage.getByRole('region', { name: /^Pendentes/ })
-    await expect(board).toContainText('(1)')
-    await expect(board).toContainText('Os 10 parados há mais tempo')
-    await expect(board).toContainText(customer.name)
-    await expect(board).toContainText(pending.protocol)
-    await expect(board).toContainText(reason)
-    await expect(board).toContainText('agora')
-    // "Ver todos" leva à aba Pendentes de Chamados.
-    await expect(board.getByRole('link', { name: /Ver todos/ })).toHaveAttribute(
-      'href',
-      '/chamados?aba=pendentes',
-    )
-    await t.shot(supervisorPage, 'dashboard-pendentes')
-    await t.closeSession(supervisorPage)
-  })
+  await t.step(
+    'Supervisor vê o chamado na aba Pendentes do bloco ao vivo de Atendimentos',
+    async () => {
+      await supervisorPage.goto('/atendimentos')
+      const block = supervisorPage.getByRole('region', { name: 'Ao vivo', exact: true })
+      await block.getByRole('tab', { name: /^Pendentes \(1\)$/ }).click()
+      const panel = block.getByRole('tabpanel')
+      await expect(panel).toContainText(customer.name)
+      await expect(panel).toContainText(pending.protocol)
+      await expect(panel).toContainText(reason)
+      await expect(panel).toContainText('agora')
+      // "Ver todos os pendentes em Chamados" leva à aba Pendentes de Chamados.
+      await expect(
+        panel.getByRole('link', { name: 'Ver todos os pendentes em Chamados' }),
+      ).toHaveAttribute('href', '/chamados?aba=pendentes')
+      await t.shot(supervisorPage, 'atendimentos-pendentes')
+      await t.closeSession(supervisorPage)
+    },
+  )
 
   // O cliente volta a escrever: o pendente não recebe a mensagem, e sim um chamado novo na fila.
   const second = await t.step('Cliente volta a escrever e o chamado B entra na Fila', async () => {

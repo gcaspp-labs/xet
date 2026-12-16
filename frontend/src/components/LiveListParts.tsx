@@ -9,7 +9,7 @@ import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/lib/auth'
 import { useAssignTicket } from '@/lib/conversation'
-import { type DashboardLiveTicket as LiveTicket } from '@/lib/dashboard'
+import { type LiveTicket } from '@/lib/dashboard'
 import { organizationLabel } from '@/lib/format'
 import { useQueryState } from '@/lib/paging'
 import { canCancelFromQueue } from '@/lib/permissions'
@@ -98,7 +98,7 @@ export function FillerRows({
   ))
 }
 
-export type DashboardContactTicket = {
+export type ContactTicket = {
   id: number
   protocol: string
   contact: { name: string }
@@ -107,19 +107,13 @@ export type DashboardContactTicket = {
   sector?: { name: string }
 }
 
-function ticketOrganization(ticket: DashboardContactTicket) {
+function ticketOrganization(ticket: ContactTicket) {
   return ticket.organizationName
     ? organizationLabel(ticket.organizationName, ticket.municipalityName)
     : 'Não cadastrado'
 }
 
-export function ContactLink({
-  ticket,
-  className,
-}: {
-  ticket: DashboardContactTicket
-  className?: string
-}) {
+export function ContactLink({ ticket, className }: { ticket: ContactTicket; className?: string }) {
   return (
     <Link
       to={`/chamados/${ticket.id}`}
@@ -138,7 +132,7 @@ export function ContactLine({
   lead,
   showSector = false,
 }: {
-  ticket: DashboardContactTicket
+  ticket: ContactTicket
   lead?: ReactNode
   showSector?: boolean
 }) {
@@ -168,7 +162,7 @@ export function ContactCell({
   className = 'w-full max-w-0',
   showSector = false,
 }: {
-  ticket: DashboardContactTicket
+  ticket: ContactTicket
   className?: string
   showSector?: boolean
 }) {

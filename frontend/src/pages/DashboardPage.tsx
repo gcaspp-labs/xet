@@ -1,14 +1,9 @@
-import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react'
+import { CircleAlert } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
-import { useCurrentUser } from '@/lib/auth'
-import AgentDashboardPage from '@/pages/AgentDashboardPage'
 import { DashboardGraphs } from '@/components/DashboardGraphs'
-import { DashboardLists } from '@/components/DashboardLists'
-import { DashboardPending } from '@/components/DashboardPending'
 import { OrganizationPicker } from '@/components/ContactSheet'
 import { PageContent, Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -36,12 +31,10 @@ import {
   type DashboardAssignee,
   type DashboardChannel,
   type DashboardNumber,
-  type DashboardSection,
   type PeriodChoice,
   useDashboard,
   useDashboardAssignees,
   useDashboardFilter,
-  useSectionCollapsed,
 } from '@/lib/dashboard'
 import { formatDay, formatAverageTime, organizationLabel } from '@/lib/format'
 
@@ -257,37 +250,24 @@ function Filters({
 }
 
 function Section({
-  section,
   title,
   detail,
   children,
 }: {
-  section: DashboardSection
   title: string
   detail?: string
   children: ReactNode
 }) {
   const id = useId()
-  const [collapsed, toggle] = useSectionCollapsed(section)
-  const Icon = collapsed ? ChevronDown : ChevronUp
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-2">
         <h2 id={id} className="title-panel">
           {title}
         </h2>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-expanded={!collapsed}
-          aria-label={`${collapsed ? 'Abrir' : 'Recolher'} ${title}`}
-          onClick={toggle}
-        >
-          <Icon strokeWidth={1.7} aria-hidden />
-        </Button>
         {detail && <p className="caption mono-num text-ink-faint">{detail}</p>}
       </div>
-      {!collapsed && children}
+      {children}
     </section>
   )
 }
@@ -495,22 +475,7 @@ function StaffDashboard() {
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
-        <Section section="now" title="Agora">
-          <div className="flex flex-col gap-3">
-            <DashboardLists
-              sectorId={filter.sectorId}
-              assigneeId={filter.assigneeId}
-              organizationId={filter.organization?.id}
-              showSector={filter.isAdmin && filter.sectorId === undefined}
-            />
-
-            <DashboardPending
-              sectorId={filter.sectorId}
-              showSector={filter.isAdmin && filter.sectorId === undefined}
-            />
-          </div>
-        </Section>
-        <Section section="period" title="No período" detail={periodDetail(data?.period)}>
+        <Section title="No período" detail={periodDetail(data?.period)}>
           <div className="flex flex-col gap-3">
             <DashboardGraphs
               search={filter.search}
@@ -534,9 +499,5 @@ function StaffDashboard() {
 }
 
 export default function DashboardPage() {
-  const { data: user } = useCurrentUser()
-  if (user?.role === 'agent') {
-    return <AgentDashboardPage />
-  }
   return <StaffDashboard />
 }

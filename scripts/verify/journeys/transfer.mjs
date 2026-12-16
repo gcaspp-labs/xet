@@ -154,7 +154,7 @@ await journey('transfer', async (t) => {
     'Responsável assume um segundo chamado para mandar a outro setor',
     async () => {
       await agentPage.goto('/')
-      await expect(agentPage).toHaveURL(/\/dashboard$/)
+      await expect(agentPage).toHaveURL(/\/atendimentos$/)
       await t.openChamados(agentPage)
       await panelOf(agentPage)
         .getByRole('button', { name: `Assumir chamado de ${lucia.name}` })
