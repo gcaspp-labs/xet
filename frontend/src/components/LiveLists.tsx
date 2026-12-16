@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type User, useCurrentUser } from '@/lib/auth'
-import { type ClosedTicketFilterValues, liveSearch } from '@/lib/closed-tickets'
+import { type ClosedTicketFilterValues } from '@/lib/closed-tickets'
 import { type LiveTicket, usePendingTickets, useLiveTickets } from '@/lib/dashboard'
 import { formatIdleTime } from '@/lib/format'
 import { useQueryState } from '@/lib/paging'
@@ -420,9 +420,8 @@ export function LiveBlock({ values }: { values: ClosedTicketFilterValues }) {
   const id = useId()
   const { data: user } = useCurrentUser()
   const { tab, setTab } = useLiveTab()
-  const search = liveSearch(values)
-  const { data, error } = useLiveTickets(search.tickets)
-  const pending = usePendingTickets(search.pending)
+  const { data, error } = useLiveTickets(values)
+  const pending = usePendingTickets(values)
   const [collapsed, toggle] = useLiveCollapsed()
   const Icon = collapsed ? ChevronDown : ChevronUp
   if (!user) {

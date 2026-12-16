@@ -5,6 +5,7 @@ import { namesOrLoading } from '@/lib/column-filters'
 import type { HistoryMatch } from '@/lib/conversation'
 import { commaValues } from '@/lib/filter-helpers'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
+import { type LiveFilters } from '@/lib/live-filters'
 import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
 import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
@@ -335,19 +336,7 @@ function appendIds(search: URLSearchParams, key: string, ids: number[]) {
   }
 }
 
-export function liveSearch(values: ClosedTicketFilterValues) {
-  const tickets = new URLSearchParams()
-  appendIds(tickets, 'sectorId', values.sectorIds)
-  appendIds(tickets, 'assigneeId', values.assigneeIds)
-  appendIds(tickets, 'organizationId', values.organizationIds)
-  const pending = new URLSearchParams()
-  appendIds(pending, 'sectorId', values.sectorIds)
-  return { tickets: tickets.toString(), pending: pending.toString() }
-}
-
-type LiveFilterIds = Pick<ClosedTicketFilterValues, 'sectorIds' | 'assigneeIds' | 'organizationIds'>
-
-const noLiveFilters: LiveFilterIds = { sectorIds: [], assigneeIds: [], organizationIds: [] }
+const noLiveFilters: LiveFilters = { sectorIds: [], assigneeIds: [], organizationIds: [] }
 
 function sameIds(a: number[], b: number[]) {
   if (a.length !== b.length) {
@@ -358,7 +347,7 @@ function sameIds(a: number[], b: number[]) {
   return sortedA.every((id, index) => id === sortedB[index])
 }
 
-function liveFiltersChanged(current: LiveFilterIds, next: LiveFilterIds) {
+function liveFiltersChanged(current: LiveFilters, next: LiveFilters) {
   return (
     !sameIds(current.sectorIds, next.sectorIds) ||
     !sameIds(current.assigneeIds, next.assigneeIds) ||
