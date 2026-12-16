@@ -211,6 +211,15 @@ function imageDownloadName(media: { mimeType: string; fileName: string | null })
   return `imagem.${extension}`
 }
 
+function mediaDownload(
+  media: { id: number; mimeType: string; fileName: string | null },
+  localSrc?: string,
+) {
+  const serverSrc = `/api/media/${media.id}`
+  const href = media.id > 0 ? `${serverSrc}?download=1` : (localSrc ?? `${serverSrc}?download=1`)
+  return { href, name: imageDownloadName(media) }
+}
+
 function opensInBrowser(mimeType: string) {
   if (mimeType.startsWith('image/svg')) {
     return false
@@ -238,17 +247,10 @@ function MessageMedia({
   const serverSrc = `/api/media/${message.media.id}`
   const src = localSrc ?? serverSrc
   const actionSrc = message.media.id > 0 ? serverSrc : src
-  const downloadHref =
-    message.media.id > 0 ? `${serverSrc}?download=1` : (localSrc ?? `${serverSrc}?download=1`)
+  const download = mediaDownload(message.media, localSrc)
   switch (message.type) {
     case 'image':
-      return (
-        <ImageViewer
-          photoKey={photoKey}
-          src={src}
-          download={{ href: downloadHref, name: imageDownloadName(message.media) }}
-        />
-      )
+      return <ImageViewer photoKey={photoKey} src={src} download={download} />
     case 'sticker':
       return <img src={src} alt="Figurinha" className="size-40 max-w-full object-contain" />
     case 'video':
@@ -311,7 +313,7 @@ function MessageMedia({
           </a>
         )}
         <a
-          href={downloadHref}
+          href={download.href}
           download={fileName}
           aria-label={`Baixar ${fileName}`}
           title={fileName}
@@ -1173,21 +1175,19 @@ function PhotoGroupBubble({
   )
 }
 
-function photoDownload(entry: MessageEntry) {
-  const media = entry.message.media!
-  const serverSrc = `/api/media/${media.id}`
-  const href =
-    media.id > 0 ? `${serverSrc}?download=1` : (entry.localSrc ?? `${serverSrc}?download=1`)
-  return { href, name: imageDownloadName(media) }
-}
-
 function displayedPhotos(entries: ChatEntry[], hideDeleted: boolean): GalleryPhoto[] {
   return entries.flatMap((entry) => {
     if (entry.kind !== 'message') return []
     const message = entry.message
     if (!isPhotoMessage(message)) return []
     if (hideDeleted && isHiddenByXet(message)) return []
-    return [{ key: entry.key, src: photoSrc(entry), download: photoDownload(entry) }]
+    return [
+      {
+        key: entry.key,
+        src: photoSrc(entry),
+        download: mediaDownload(message.media!, entry.localSrc),
+      },
+    ]
   })
 }
 
