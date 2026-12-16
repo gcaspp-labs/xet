@@ -2621,3 +2621,64 @@ test('as abas ao vivo do supervisor mostram sempre o próprio setor e não segue
     expect(url).not.toContain('organizationId=')
   }
 })
+
+test('as abas ao vivo do atendente mostram sempre o próprio setor e não seguem Responsável nem Órgão', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  const h = await seedLiveFilters(baseURL!)
+  const urls = { tickets: [] as string[], pending: [] as string[] }
+  await page.route('**/api/dashboard/tickets**', async (route) => {
+    urls.tickets.push(route.request().url())
+    await route.continue()
+  })
+  await page.route('**/api/dashboard/pending**', async (route) => {
+    urls.pending.push(route.request().url())
+    await route.continue()
+  })
+
+  await openList(page, h.first.agent, userPassword)
+  const counts = async () => {
+    await expect(page.getByRole('tab', { name: /^Fila \(3\)$/ })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /^Em atendimento \(3\)$/ })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /^Pendentes \(1\)$/ })).toBeVisible()
+  }
+  const checkRows = async () => {
+    await page.getByRole('tab', { name: /^Fila/ }).click()
+    await expect(livePanel(page).getByText(h.names.filaA).filter({ visible: true })).toBeVisible()
+    await expect(livePanel(page).getByText(h.names.filaB).filter({ visible: true })).toBeVisible()
+    await expect(livePanel(page).getByText(h.names.filaSem).filter({ visible: true })).toBeVisible()
+    await expect(livePanel(page).getByText(h.names.outFilaA)).toHaveCount(0)
+    await page.getByRole('tab', { name: /^Em atendimento/ }).click()
+    await expect(livePanel(page).getByText(h.names.atendA).filter({ visible: true })).toBeVisible()
+    await expect(livePanel(page).getByText(h.names.atendB).filter({ visible: true })).toBeVisible()
+    await expect(
+      livePanel(page).getByText(h.names.atendSem).filter({ visible: true }),
+    ).toBeVisible()
+    await expect(livePanel(page).getByText(h.names.outAtendA)).toHaveCount(0)
+    await page.getByRole('tab', { name: /^Pendentes/ }).click()
+    await expect(livePanel(page).getByText(h.names.pendA).filter({ visible: true })).toBeVisible()
+    await expect(livePanel(page).getByText(h.names.outPend)).toHaveCount(0)
+    await page.getByRole('tab', { name: /^Fila/ }).click()
+  }
+
+  await counts()
+  await checkRows()
+
+  await chooseFilter(page, 'Responsável', [h.agent2Name])
+  await counts()
+  await checkRows()
+  await page.getByRole('button', { name: 'Remover filtro Responsável' }).click()
+  await counts()
+
+  await chooseFilter(page, 'Órgão', [h.organizations[1].name])
+  await counts()
+  await checkRows()
+
+  for (const url of [...urls.tickets, ...urls.pending]) {
+    expect(url).not.toContain('sectorId=')
+    expect(url).not.toContain('assigneeId=')
+    expect(url).not.toContain('organizationId=')
+  }
+})
