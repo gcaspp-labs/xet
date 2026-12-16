@@ -50,7 +50,7 @@ func closedTicketsFilter(w http.ResponseWriter, r *http.Request) (helpdesk.Close
 	}
 	filter := helpdesk.ClosedTicketsFilter{
 		Search: query.Get("q"), Protocol: query.Get("protocol"), Contact: query.Get("contact"),
-		ModuleNames: closedTicketList(query["module"]), Subjects: closedTicketList(query["subject"]),
+		ModuleNames: splitQueryValues(query["module"]), Subjects: splitQueryValues(query["subject"]),
 	}
 	if !applyClosedTicketListFilters(query, &filter) {
 		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
@@ -124,7 +124,7 @@ func applyClosedTicketListFilters(query url.Values, filter *helpdesk.ClosedTicke
 
 func closedTicketSituations(values []string) ([]db.ClosureType, bool) {
 	out := make([]db.ClosureType, 0, len(values))
-	for _, value := range closedTicketList(values) {
+	for _, value := range splitQueryValues(values) {
 		situation := db.ClosureType(value)
 		if !situation.Valid() {
 			return nil, false
@@ -146,7 +146,7 @@ var legacyStatusParams = map[string]helpdesk.LegacyLaunchState{
 
 func closedTicketsLegacyStatus(values []string) ([]helpdesk.LegacyLaunchState, bool) {
 	out := make([]helpdesk.LegacyLaunchState, 0, len(values))
-	for _, value := range closedTicketList(values) {
+	for _, value := range splitQueryValues(values) {
 		state, ok := legacyStatusParams[value]
 		if !ok {
 			return nil, false
