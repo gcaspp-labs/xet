@@ -354,8 +354,9 @@ returning id, protocol, sector_id, contact_id, organization_id, assignee_id, sta
 select
     t.id, t.protocol,
     case when t.status = 'pending' then 'pending' else 'closed' end::text as kind,
-    coalesce(t.pending_at, t.closed_at)::timestamptz as sort_at,
-    t.closed_at, t.pending_at, t.pending_reason, pu.name as pending_by_name,
+    case when t.status = 'pending' then t.pending_at else t.closed_at end::timestamptz as sort_at,
+    t.closed_at,
+    t.pending_at, t.pending_reason, pu.name as pending_by_name,
     t.subject, t.resolution,
     u.name as assignee_name,
     coalesce((select array_agg(md.name order by lower(md.name), md.id)

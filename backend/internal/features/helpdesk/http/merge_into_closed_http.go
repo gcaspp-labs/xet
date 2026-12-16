@@ -47,13 +47,18 @@ func (h *Handler) listMergeTargets(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]mergeTargetResponse, len(rows))
 	for i, row := range rows {
-		out[i] = mergeTargetResponse{
+		target := mergeTargetResponse{
 			ID: row.ID, Protocol: row.Protocol, Kind: row.Kind, SortAt: row.SortAt,
-			ClosedAt: row.ClosedAt, PendingAt: row.PendingAt, Reason: row.PendingReason,
-			PendingByName: row.PendingByName, Subject: row.Subject,
+			ClosedAt: row.ClosedAt, Subject: row.Subject,
 			Resolution: row.Resolution, Modules: row.ModuleNames, AssigneeName: row.AssigneeName,
 			Launch: mergeTargetLaunch(row),
 		}
+		if row.Kind == "pending" {
+			target.PendingAt = row.PendingAt
+			target.Reason = row.PendingReason
+			target.PendingByName = row.PendingByName
+		}
+		out[i] = target
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

@@ -86,6 +86,61 @@ func TestMergeTargetsIncludeThePendingOfTheContactByTheMostRecentDate(t *testing
 	}
 }
 
+func TestMergeTargetsSortAClosedThatWasPendingByItsClosing(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	e := c.e
+	c.assign()
+	c.markPending(pendingMergeReason)
+	closed := c.ticket
+	e.backdatePending(closed.ID, 2*time.Hour)
+
+	pending := e.newTicketOfContact(c.sector.ID, closed.ContactID, "MSG-2", mergePhone)
+	if resp := e.assign(pending.ID, c.biaToken); resp.Status != http.StatusOK {
+		t.Fatalf("assign pending: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := e.markPending(pending.ID, c.biaToken, "Aguardando retorno"); resp.Status != http.StatusOK {
+		t.Fatalf("mark pending: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	if resp := e.resume(closed.ID, c.anaToken); resp.Status != http.StatusOK {
+		t.Fatalf("resume closed: status %d, body %v", resp.Status, resp.Body)
+	}
+	org := e.Organization(c.supToken, "Prefeitura de Campinas", "")
+	c.registerContact(org, mergePhone)
+	module := e.moduleOf(c.sector.ID, "Folha")
+	if resp := e.closeForm(closed.ID, c.anaToken, map[string]any{
+		"subject": "Contracheque", "resolution": "Enviada a segunda via.",
+		"moduleIds": []int64{module}, "organizationId": org,
+	}); resp.Status != http.StatusOK {
+		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	next := e.newTicketOfContact(c.sector.ID, closed.ContactID, "MSG-3", mergePhone)
+	status, targets := e.mergeTargets(next.ID, c.biaToken)
+	if status != http.StatusOK {
+		t.Fatalf("merge targets: status %d", status)
+	}
+	if len(targets) != 2 {
+		t.Fatalf("merge targets = %v, want the closed that was pending and the pending", targets)
+	}
+	if int64(targets[0]["id"].(float64)) != closed.ID || targets[0]["kind"] != "closed" ||
+		targets[0]["sortAt"] == nil || targets[0]["closedAt"] == nil ||
+		targets[0]["pendingAt"] != nil || targets[0]["reason"] != nil || targets[0]["pendingByName"] != nil {
+		t.Fatalf("newest target = %v, want the closed ticket by its closing date", targets[0])
+	}
+	if int64(targets[1]["id"].(float64)) != pending.ID || targets[1]["kind"] != "pending" ||
+		targets[1]["pendingAt"] == nil || targets[1]["reason"] != "Aguardando retorno" ||
+		targets[1]["pendingByName"] != "bia@exemplo.com" {
+		t.Fatalf("older target = %v, want the pending", targets[1])
+	}
+	closedSort, _ := time.Parse(time.RFC3339Nano, targets[0]["sortAt"].(string))
+	pendingSort, _ := time.Parse(time.RFC3339Nano, targets[1]["sortAt"].(string))
+	if !closedSort.After(pendingSort) {
+		t.Fatalf("closed sortAt %v is not after the pending sortAt %v", closedSort, pendingSort)
+	}
+}
+
 func TestMergeNewTicketIntoPendingFromTheQueue(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)
