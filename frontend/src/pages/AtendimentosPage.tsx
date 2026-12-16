@@ -419,7 +419,7 @@ export default function AtendimentosPage() {
         open={registering}
         onOpenChange={setRegistering}
       />
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 pb-4 md:px-[30px] md:pb-[30px]">
         <ColumnFilterToolbar
           controls={{ config: filterConfig, useLookups: useClosedTicketLookups }}
           values={filter.values}

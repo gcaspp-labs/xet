@@ -21,8 +21,8 @@ export function Topbar({
   avatar?: ReactNode
 }) {
   return (
-    <header className="sticky top-(--header-height) z-10 border-b border-line-soft bg-background">
-      <div className="mx-auto flex max-w-(--content-max) flex-wrap items-center gap-3 px-4 py-3 md:px-[30px]">
+    <header className="shrink-0 bg-background">
+      <div className="mx-auto flex max-w-(--content-max) flex-wrap items-center gap-3 px-4 pt-4 md:px-[30px] md:pt-[30px]">
         {back && (
           <Link
             to={back.to}
@@ -53,7 +53,7 @@ export function Topbar({
 
 export function PageContent({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-(--content-max) flex-col gap-4 px-4 py-4 md:px-[30px] md:py-[30px]">
+    <div className="mx-auto flex w-full max-w-(--content-max) flex-col gap-4 px-4 pb-4 md:px-[30px] md:pb-[30px]">
       {children}
     </div>
   )

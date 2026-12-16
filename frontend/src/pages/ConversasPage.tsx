@@ -695,7 +695,7 @@ export default function ConversasPage() {
           )}
         </>
       )}
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-3 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 pb-3 md:px-[30px] md:pb-[30px]">
         <Tabs
           value={panel}
           onValueChange={(value) => {

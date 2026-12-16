@@ -2765,7 +2765,7 @@ export default function TicketPage() {
     return (
       <>
         <Topbar back={back} breadcrumb="Atendimentos" title="Chamado" />
-        <div className="px-4 py-4 md:px-[30px] md:py-[30px]">
+        <div className="px-4 pb-4 md:px-[30px] md:pb-[30px]">
           <Alert variant="warning">
             <CircleAlert strokeWidth={1.7} aria-hidden />
             <AlertDescription>{error.message}</AlertDescription>
@@ -2818,7 +2818,7 @@ export default function TicketPage() {
       )}
       {merging && <MergeIntoPendingSheet ticket={ticket} open onOpenChange={setMerging} />}
 
-      <div className="grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-4 px-4 py-4 md:px-[30px] md:py-[30px] lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)]">
+      <div className="grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-4 px-4 pb-4 md:px-[30px] md:pb-[30px] lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)]">
         {ticket.mergedInto ? (
           <MergedConversation ticket={ticket} />
         ) : ticket.channel === 'phone' ? (
