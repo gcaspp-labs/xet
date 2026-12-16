@@ -73,7 +73,7 @@ const homeItems: NavItem[] = [
     to: '/dashboard',
     label: 'Dashboard',
     icon: LayoutDashboard,
-    roles: ['agent', 'supervisor', 'admin'],
+    roles: ['supervisor', 'admin'],
   },
 ]
 
