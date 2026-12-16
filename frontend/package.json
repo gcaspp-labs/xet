@@ -10,6 +10,8 @@
     "lint": "oxlint && prettier --check .",
     "format": "prettier --write .",
     "typecheck:e2e": "tsc -p tsconfig.e2e.json",
+    "test:unit": "node --test unit/*.test.ts",
+    "pretest:e2e": "npm run test:unit",
     "test:e2e": "playwright test"
   },
   "dependencies": {
