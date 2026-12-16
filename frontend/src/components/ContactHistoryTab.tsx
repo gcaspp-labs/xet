@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { useContactHistoryPages, type TicketDetail } from '@/lib/conversation'
-import { TicketViewerDialog } from '@/pages/ticket/TicketPage'
+import { TicketViewerDialog } from '@/components/TicketViewer'
 
 const searchDelay = 250
 
