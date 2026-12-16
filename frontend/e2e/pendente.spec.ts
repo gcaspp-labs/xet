@@ -456,8 +456,8 @@ test('o aviso de falha ao retomar some em cada caminho de navegação e retomar 
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await expect(page).toHaveURL(/\/chamados$/)
   await failFromList()
-  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
-  await expect(page).toHaveURL(/\/dashboard$/)
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
+  await expect(page).toHaveURL(/\/contatos$/)
   await expectGoneByNavigation()
 
   expect(
