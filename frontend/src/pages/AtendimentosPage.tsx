@@ -432,7 +432,7 @@ export default function AtendimentosPage() {
           onClearFilter={filter.clearFilter}
           onClearAll={filter.clearAll}
         />
-        <LiveBlock values={filter.values} />
+        <LiveBlock />
         {!filter.datesValid && (
           <Alert variant="warning" className="shrink-0">
             <CircleAlert strokeWidth={1.7} aria-hidden />
