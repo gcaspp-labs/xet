@@ -23,7 +23,8 @@ const agentNameOf = (email: string) => {
   return match ? `${match[1]} ${match[2]}` : email
 }
 
-const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+const sheetOf = (page: Page) =>
+  page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
 
 async function seedClosedThenQueued(baseURL: string) {
   const { sector, agent, supervisor } = await seedSector(baseURL)
@@ -88,10 +89,13 @@ type MockLaunch = {
 }
 
 function targetJSON(seed: Seed, launch: MockLaunch = { status: 'pending' }) {
+  const closedAt = new Date().toISOString()
   return {
     id: seed.closed.id,
     protocol: seed.closed.protocol,
-    closedAt: new Date().toISOString(),
+    kind: 'closed',
+    sortAt: closedAt,
+    closedAt,
     subject: 'Segunda via do contracheque',
     modules: [seed.module.name],
     assigneeName: agentNameOf(seed.agent),
@@ -130,7 +134,7 @@ test('a janela mostra o último encerrado e a mesclagem leva a conversa para ele
 
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
-  await expect(sheet).toContainText('Último encerrado')
+  await expect(sheet).toContainText('Último')
   await expect(sheet).toContainText(seed.closed.protocol)
   await expect(sheet).toContainText('Segunda via do contracheque')
   await expect(sheet).toContainText(seed.module.name)
@@ -196,11 +200,13 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   const target = targetJSON(seed)
+  const later = new Date(Date.now() + 60_000).toISOString()
   const other = {
     ...target,
     id: target.id + 1_000_000,
     protocol: '2026-999999',
-    closedAt: new Date(Date.now() + 60_000).toISOString(),
+    sortAt: later,
+    closedAt: later,
   }
   let targetList = [target]
   await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>
@@ -238,11 +244,13 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
 test('se o destino sair da lista, o aviso de outro encerrado some', async ({ page, baseURL }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   const target = targetJSON(seed)
+  const later = new Date(Date.now() + 60_000).toISOString()
   const other = {
     ...target,
     id: target.id + 1_000_000,
     protocol: '2026-888888',
-    closedAt: new Date(Date.now() + 60_000).toISOString(),
+    sortAt: later,
+    closedAt: later,
   }
   let targetList = [target]
   await page.route(`**/api/tickets/${seed.newTicket.id}/merge-targets`, (route) =>

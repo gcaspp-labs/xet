@@ -1243,9 +1243,9 @@ test('o X da lista Fila do Dashboard abre a janela e cancela sem abrir o chamado
 
   await x.click()
   await expect(page).toHaveURL(/\/dashboard$/)
-  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+  const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
   await expect(sheet).toBeVisible()
-  await expect(sheet).toContainText('Nenhum atendimento encerrado para mesclar')
+  await expect(sheet).toContainText('Nenhum atendimento encerrado ou pendente para mesclar')
   await expect(sheet.getByRole('button', { name: 'Mesclar com este atendimento' })).toHaveCount(0)
 
   await sheet.getByRole('button', { name: 'Fechar', exact: true }).click()

@@ -542,7 +542,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expectContrast(page, 'painel')
 
     await page.getByRole('button', { name: `Cancelar chamado de ${queued}` }).click()
-    const queueSheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+    const queueSheet = page.getByRole('dialog', {
+      name: 'Mesclar com o último encerrado ou pendente',
+    })
     await expect(queueSheet).toBeVisible()
     await expectContrast(page, 'janela do X da fila')
     await page.keyboard.press('Escape')
@@ -721,7 +723,7 @@ for (const theme of ['light', 'dark'] as const) {
     await prefer(page, { theme })
     await signIn(page, agent, userPassword)
     await page.getByRole('button', { name: `Cancelar chamado de ${queued}` }).click()
-    const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado' })
+    const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
     await expect(sheet).toBeVisible()
 
     expect(
