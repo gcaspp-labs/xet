@@ -19,6 +19,7 @@ type Closing struct {
 	Resolution       string
 	ModuleIDs        []int64
 	OrganizationID   int64
+	ClassificationID *int64 `json:"classificationId"`
 	StartedAt        *time.Time
 	EndedAt          *time.Time
 	AddSubject       bool
@@ -30,6 +31,7 @@ type Closing struct {
 type ClosingForm struct {
 	Modules          []db.Module
 	Subjects         []Subject
+	Classifications  []db.Classification
 	ContactModuleIDs []int64
 	Organization     *db.GetOrganizationRow
 	StartedAt        time.Time
@@ -48,7 +50,14 @@ func (s *Service) closingFormData(ctx context.Context, sectorID, contactID int64
 	if err != nil {
 		return ClosingForm{}, err
 	}
-	return ClosingForm{Modules: modules, Subjects: subjects, ContactModuleIDs: contactModules, StartedAt: startedAt}, nil
+	classifications, err := s.ActiveClassifications(ctx, sectorID)
+	if err != nil {
+		return ClosingForm{}, err
+	}
+	return ClosingForm{
+		Modules: modules, Subjects: subjects, Classifications: classifications,
+		ContactModuleIDs: contactModules, StartedAt: startedAt,
+	}, nil
 }
 
 func (s *Service) ClosingForm(ctx context.Context, actor auth.User, ticketID int64) (ClosingForm, error) {
@@ -137,6 +146,9 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 	if err := lockClosingContact(ctx, q, t.ContactID, in.OrganizationID); err != nil {
 		return db.Ticket{}, nil, err
 	}
+	if err := validateClosingClassification(ctx, q, t.SectorID, in.ClassificationID); err != nil {
+		return db.Ticket{}, nil, err
+	}
 
 	startedAt := t.StartedAt
 	if in.StartedAt != nil {
@@ -154,16 +166,20 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 	}
 
 	ticket, err := db.AsTicket(q.CloseTicket(ctx, db.CloseTicketParams{
-		ID:             t.ID,
-		ClosureType:    db.ClosureTypeResolved,
-		Subject:        &in.Subject,
-		Resolution:     &in.Resolution,
-		OrganizationID: &in.OrganizationID,
-		StartedAt:      startedAt,
-		EndedAt:        in.EndedAt,
+		ID:               t.ID,
+		ClosureType:      db.ClosureTypeResolved,
+		Subject:          &in.Subject,
+		Resolution:       &in.Resolution,
+		OrganizationID:   &in.OrganizationID,
+		ClassificationID: in.ClassificationID,
+		StartedAt:        startedAt,
+		EndedAt:          in.EndedAt,
 	}))
 	if isConstraint(err, "tickets_ended_after_started") {
 		return db.Ticket{}, nil, ErrInvalidPeriod
+	}
+	if isConstraint(err, "tickets_classification_sector_fkey") {
+		return db.Ticket{}, nil, ErrInvalidClosingClassification
 	}
 	if err != nil {
 		return db.Ticket{}, nil, fmt.Errorf("close ticket: %w", err)
@@ -181,6 +197,7 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 	changes.Set("subject", t.Subject, ticket.Subject)
 	changes.Set("resolution", t.Resolution, ticket.Resolution)
 	changes.Set("organization_id", t.OrganizationID, ticket.OrganizationID)
+	changes.Set("classification_id", t.ClassificationID, ticket.ClassificationID)
 	changes["module_ids"] = audit.Change{From: []int64{}, To: in.ModuleIDs}
 	changes.Set("started_at", t.StartedAt.UTC(), ticket.StartedAt.UTC())
 	changes["ended_at"] = audit.Change{From: nil, To: ticket.EndedAt.UTC()}

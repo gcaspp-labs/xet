@@ -87,6 +87,8 @@ func (h *Handler) closingError(w http.ResponseWriter, r *http.Request, err error
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha módulos ativos do setor do chamado.")
 	case errors.Is(err, helpdesk.ErrInvalidPeriod):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "O fim precisa ser depois do início e não pode estar no futuro.")
+	case errors.Is(err, helpdesk.ErrInvalidClosingClassification):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "Escolha uma classificação ativa do setor do chamado.")
 	default:
 		h.ticketError(w, r, err)
 	}

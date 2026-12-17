@@ -36,12 +36,14 @@ export function ClosingFields({
   idPrefix,
   modules,
   subjects,
+  classifications,
   emptyModules,
   organizationFirst = false,
 }: {
   idPrefix: string
   modules: { id: number; name: string }[]
   subjects: FormSubject[]
+  classifications?: { id: number; name: string }[]
   emptyModules?: string
   organizationFirst?: boolean
 }) {
@@ -172,6 +174,40 @@ export function ClosingFields({
           </Field>
         )}
       </div>
+      {classifications !== undefined && (
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-classification`}>Classificação</FieldLabel>
+          <Controller
+            control={control}
+            name="classificationId"
+            render={({ field }) => (
+              <Select
+                items={classifications.map((classification) => ({
+                  value: classification.id.toString(),
+                  label: classification.name,
+                }))}
+                value={field.value != null ? field.value.toString() : null}
+                disabled={classifications.length === 0}
+                onValueChange={(value) => field.onChange(value ? Number(value) : null)}
+              >
+                <SelectTrigger id={`${idPrefix}-classification`} className="w-full">
+                  <SelectValue placeholder="Selecione a classificação" />
+                </SelectTrigger>
+                <SelectContent>
+                  {classifications.map((classification) => (
+                    <SelectItem key={classification.id} value={classification.id.toString()}>
+                      {classification.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+          {classifications.length === 0 && (
+            <FieldDescription>Nenhuma classificação cadastrada para o setor</FieldDescription>
+          )}
+        </Field>
+      )}
       <Field data-invalid={!!errors.resolution}>
         <FieldLabel htmlFor={`${idPrefix}-resolution`}>Resolução</FieldLabel>
         <Textarea

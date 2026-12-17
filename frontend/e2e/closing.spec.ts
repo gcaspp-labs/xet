@@ -2,8 +2,11 @@ import { expect, request as apiRequest } from '@playwright/test'
 import { format } from 'date-fns'
 import {
   admin,
+  adminApi,
   defaultMunicipality,
+  json,
   municipalityId,
+  seedContact,
   seedSector,
   signIn,
   test,
@@ -849,4 +852,137 @@ test('a janela de encerramento usa 720px, Resolução alta, combo de Módulos e 
   const contactSummary = await sheet.locator('dl > div').nth(0).boundingBox()
   const sectorSummary = await sheet.locator('dl > div').nth(1).boundingBox()
   expect(sectorSummary!.y).toBeGreaterThan(contactSummary!.y)
+})
+
+async function prepareClosingSector(baseURL: string) {
+  const { sector, agent } = await seedSector(baseURL)
+  const api = await adminApi(baseURL)
+  expect((await api.post(`/api/sectors/${sector.id}/connection`)).ok()).toBeTruthy()
+  expect((await api.post(`/api/test/messaging/sectors/${sector.id}/pair`)).ok()).toBeTruthy()
+  expect(
+    (await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: 'Folha' } })).ok(),
+  ).toBeTruthy()
+  const { id, phone } = unique()
+  const contactName = `Clara ${id}`
+  await seedContact(baseURL, sector.id, contactName, phone)
+  return { sector, agent, api, contactName, phone, id }
+}
+
+test('encerramento mostra as classificações ativas do setor, recusa a desativada e aceita a escolhida', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, api, contactName, phone, id } = await prepareClosingSector(baseURL!)
+  const active = await json<{ id: number }>(
+    await api.post('/api/classifications', {
+      data: { sectorId: sector.id, name: `Abertura ${id}`, legacyClassification: `Abertura ${id}` },
+    }),
+  )
+  await json<{ id: number }>(
+    await api.post('/api/classifications', {
+      data: { sectorId: sector.id, name: `Dúvidas ${id}`, legacyClassification: `Dúvidas ${id}` },
+    }),
+  )
+  const inactive = await json<{ id: number }>(
+    await api.post('/api/classifications', {
+      data: { sectorId: sector.id, name: `Antiga ${id}`, legacyClassification: `Antiga ${id}` },
+    }),
+  )
+  expect(
+    (
+      await api.put(`/api/classifications/${inactive.id}/active`, {
+        data: { active: false },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  const other = await seedSector(baseURL!)
+  expect(
+    (
+      await api.post('/api/classifications', {
+        data: {
+          sectorId: other.sector.id,
+          name: `Outra ${id}`,
+          legacyClassification: `Outra ${id}`,
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: { externalMessageId: `E2E-${unique().id}`, phone, contactName, body: 'Bom dia' },
+      })
+    ).ok(),
+  ).toBeTruthy()
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, contactName, phone)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
+  const classification = sheet.getByLabel('Classificação')
+  await expect(classification).toBeEnabled()
+  await expect(classification).toContainText('Selecione a classificação')
+  await classification.click()
+  await expect(page.getByRole('option', { name: `Abertura ${id}` })).toBeVisible()
+  await expect(page.getByRole('option', { name: `Dúvidas ${id}` })).toBeVisible()
+  await expect(page.getByRole('option', { name: `Antiga ${id}` })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: `Outra ${id}` })).toHaveCount(0)
+  await page.getByRole('option', { name: `Abertura ${id}` }).click()
+
+  await sheet.getByLabel('Assunto').fill('Contracheque')
+  await sheet.getByLabel('Resolução').fill('Enviada a segunda via.')
+  await toggleModules(page, sheet, ['Folha'])
+
+  expect(
+    (
+      await api.put(`/api/classifications/${active.id}/active`, {
+        data: { active: false },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await sheet.getByRole('button', { name: 'Encerrar' }).click()
+  await sheet.getByRole('button', { name: 'Não adicionar' }).click()
+  await expect(sheet).toContainText('Escolha uma classificação ativa do setor do chamado.')
+
+  await classification.click()
+  await page.getByRole('option', { name: `Dúvidas ${id}` }).click()
+  await sheet.getByRole('button', { name: 'Encerrar' }).click()
+  await sheet.getByRole('button', { name: 'Não adicionar' }).click()
+  await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
+  await api.dispose()
+})
+
+test('setor sem classificação ativa mostra o campo desabilitado e encerra sem classificação', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent, api, contactName, phone } = await prepareClosingSector(baseURL!)
+  expect(
+    (
+      await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
+        data: { externalMessageId: `E2E-${unique().id}`, phone, contactName, body: 'Bom dia' },
+      })
+    ).ok(),
+  ).toBeTruthy()
+
+  await signIn(page, agent, userPassword)
+  await openQueued(page, contactName, phone)
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
+  await expect(sheet.getByLabel('Classificação')).toBeDisabled()
+  await expect(sheet).toContainText('Nenhuma classificação cadastrada para o setor')
+
+  await sheet.getByLabel('Assunto').fill('Contracheque')
+  await sheet.getByLabel('Resolução').fill('Enviada a segunda via.')
+  await toggleModules(page, sheet, ['Folha'])
+  await sheet.getByRole('button', { name: 'Encerrar' }).click()
+  await sheet.getByRole('button', { name: 'Não adicionar' }).click()
+  await expect(page.getByText('Chamado encerrado', { exact: true })).toBeVisible()
+  await api.dispose()
 })

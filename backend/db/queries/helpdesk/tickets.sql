@@ -422,7 +422,8 @@ returning module_id;
 update tickets
 set status = 'closed', closure_type = @closure_type::closure_type, closed_at = now(), closed_by_id = assignee_id,
     subject = @subject, resolution = @resolution, organization_id = @organization_id,
-    started_at = @started_at, ended_at = coalesce(sqlc.narg(ended_at), now())
+    started_at = @started_at, ended_at = coalesce(sqlc.narg(ended_at), now()),
+    classification_id = @classification_id
 where id = @id
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id;
 
@@ -504,11 +505,11 @@ select distinct sector_id from later;
 -- name: CreatePhoneTicket :one
 insert into tickets (
     protocol, sector_id, contact_id, organization_id, status, channel, client_request_id,
-    assignee_id, closed_by_id, closure_type, subject, resolution,
+    assignee_id, closed_by_id, closure_type, subject, resolution, classification_id,
     arrived_at, assigned_at, started_at, ended_at, closed_at)
 values (
     @protocol, @sector_id, @contact_id, @organization_id, 'closed', 'phone', @client_request_id,
-    @actor_id, @actor_id, 'resolved', @subject, @resolution,
+    @actor_id, @actor_id, 'resolved', @subject, @resolution, @classification_id,
     @started_at, @started_at, @started_at, @ended_at, now())
 on conflict (client_request_id) where client_request_id is not null do nothing
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id;

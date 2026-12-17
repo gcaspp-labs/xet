@@ -534,3 +534,64 @@ test('no celular o atendimento avulso mostra cartões e o painel Filtros', async
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
 })
+
+test('o atendimento avulso mostra o campo Classificação desabilitado quando o setor não tem classificações', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  await chooseContact(dialog, seed.contactName)
+  await expect(dialog.getByLabel('Classificação')).toBeDisabled()
+  await expect(dialog).toContainText('Nenhuma classificação cadastrada para o setor')
+  await fillService(page, dialog, seed.solution)
+  await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
+  await expect(dialog).toBeHidden()
+  expect(await phoneRecords(baseURL!, seed.contact.id)).toHaveLength(1)
+})
+
+test('o atendimento avulso oferece só as classificações ativas do setor e registra a escolhida', async ({
+  page,
+  baseURL,
+}) => {
+  const seed = await seedPhoneSector(baseURL!)
+  const api = await adminApi(baseURL!)
+  const { id } = unique()
+  ok(
+    await api.post('/api/classifications', {
+      data: {
+        sectorId: seed.sector.id,
+        name: `Abertura ${id}`,
+        legacyClassification: `Abertura ${id}`,
+      },
+    }),
+  )
+  const inactive = await json<{ id: number }>(
+    await api.post('/api/classifications', {
+      data: {
+        sectorId: seed.sector.id,
+        name: `Antiga ${id}`,
+        legacyClassification: `Antiga ${id}`,
+      },
+    }),
+  )
+  ok(await api.put(`/api/classifications/${inactive.id}/active`, { data: { active: false } }))
+  await api.dispose()
+
+  await signIn(page, seed.agent, userPassword)
+  await page.goto('/atendimentos')
+  const dialog = await openWindow(page)
+  await chooseContact(dialog, seed.contactName)
+  const classification = dialog.getByLabel('Classificação')
+  await expect(classification).toBeEnabled()
+  await classification.click()
+  await expect(page.getByRole('option', { name: `Abertura ${id}` })).toBeVisible()
+  await expect(page.getByRole('option', { name: `Antiga ${id}` })).toHaveCount(0)
+  await page.getByRole('option', { name: `Abertura ${id}` }).click()
+  await fillService(page, dialog, seed.solution)
+  await dialog.getByRole('button', { name: 'Registrar atendimento' }).click()
+  await expect(dialog).toBeHidden()
+  expect(await phoneRecords(baseURL!, seed.contact.id)).toHaveLength(1)
+})

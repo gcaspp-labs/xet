@@ -20,6 +20,7 @@ type PhoneRegistration struct {
 	ModuleIDs        []int64
 	Subject          string
 	Resolution       string
+	ClassificationID *int64
 	StartedAt        time.Time
 	EndedAt          time.Time
 	AddSubject       bool
@@ -73,11 +74,11 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 	} else if err != nil {
 		return db.Ticket{}, fmt.Errorf("get sector: %w", err)
 	}
-	form, err := normalizeClosing(Closing{Subject: in.Subject, Resolution: in.Resolution, ModuleIDs: in.ModuleIDs})
+	form, err := normalizeClosing(Closing{Subject: in.Subject, Resolution: in.Resolution, ModuleIDs: in.ModuleIDs, ClassificationID: in.ClassificationID})
 	if err != nil {
 		return db.Ticket{}, err
 	}
-	in.Subject, in.Resolution, in.ModuleIDs = form.Subject, form.Resolution, form.ModuleIDs
+	in.Subject, in.Resolution, in.ModuleIDs, in.ClassificationID = form.Subject, form.Resolution, form.ModuleIDs, form.ClassificationID
 	in.StartedAt = in.StartedAt.Truncate(time.Microsecond).UTC()
 	in.EndedAt = in.EndedAt.Truncate(time.Microsecond).UTC()
 	if in.StartedAt.IsZero() || in.EndedAt.IsZero() || in.StartedAt.After(in.EndedAt) || in.EndedAt.After(time.Now()) {
@@ -93,24 +94,31 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		} else if err != nil {
 			return err
 		}
+		if err := validateClosingClassification(ctx, q, sectorID, in.ClassificationID); err != nil {
+			return err
+		}
 		protocol, err := nextProtocol(ctx, q)
 		if err != nil {
 			return err
 		}
 		ticket, err = db.AsTicket(q.CreatePhoneTicket(ctx, db.CreatePhoneTicketParams{
-			Protocol:        protocol,
-			SectorID:        sectorID,
-			ContactID:       in.ContactID,
-			OrganizationID:  &in.OrganizationID,
-			ClientRequestID: requestID,
-			ActorID:         &actor.ID,
-			Subject:         &in.Subject,
-			Resolution:      &in.Resolution,
-			StartedAt:       in.StartedAt,
-			EndedAt:         &in.EndedAt,
+			Protocol:         protocol,
+			SectorID:         sectorID,
+			ContactID:        in.ContactID,
+			OrganizationID:   &in.OrganizationID,
+			ClientRequestID:  requestID,
+			ActorID:          &actor.ID,
+			Subject:          &in.Subject,
+			Resolution:       &in.Resolution,
+			ClassificationID: in.ClassificationID,
+			StartedAt:        in.StartedAt,
+			EndedAt:          &in.EndedAt,
 		}))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errDuplicate
+		}
+		if isConstraint(err, "tickets_classification_sector_fkey") {
+			return ErrInvalidClosingClassification
 		}
 		if err != nil {
 			return fmt.Errorf("create phone ticket: %w", err)
@@ -132,6 +140,7 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		changes.Set("subject", (*string)(nil), ticket.Subject)
 		changes.Set("resolution", (*string)(nil), ticket.Resolution)
 		changes.Set("organization_id", (*int64)(nil), ticket.OrganizationID)
+		changes.Set("classification_id", (*int64)(nil), ticket.ClassificationID)
 		changes["module_ids"] = audit.Change{From: []int64{}, To: in.ModuleIDs}
 		changes["started_at"] = audit.Change{From: nil, To: ticket.StartedAt.UTC()}
 		changes["ended_at"] = audit.Change{From: nil, To: ticket.EndedAt.UTC()}

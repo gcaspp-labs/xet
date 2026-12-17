@@ -40,6 +40,23 @@ type ClassificationFilter struct {
 	Active    []bool
 }
 
+func validateClosingClassification(ctx context.Context, q *db.Queries, sectorID int64, id *int64) error {
+	if id == nil {
+		return nil
+	}
+	c, err := q.GetClassificationForUpdate(ctx, *id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidClosingClassification
+	}
+	if err != nil {
+		return fmt.Errorf("get classification: %w", err)
+	}
+	if c.SectorID != sectorID || !c.Active {
+		return ErrInvalidClosingClassification
+	}
+	return nil
+}
+
 func (s *Service) ActiveClassifications(ctx context.Context, sectorID int64) ([]db.Classification, error) {
 	rows, err := s.q.ListActiveClassifications(ctx, sectorID)
 	if err != nil {

@@ -561,3 +561,101 @@ func TestCloseChecksTheContactBeforeTheOrganization(t *testing.T) {
 		t.Fatal("a refused closing recorded something")
 	}
 }
+
+func TestCloseWithClassification(t *testing.T) {
+	t.Parallel()
+	c := newClosing(t)
+	e := c.e
+	c.register()
+
+	formPath := fmt.Sprintf("/api/tickets/%d/closing-form", c.ticket.ID)
+	formClassifications := func() []any {
+		t.Helper()
+		resp := e.Do(http.MethodGet, formPath, c.anaToken, nil)
+		if resp.Status != http.StatusOK {
+			t.Fatalf("closing form: status %d, body %v", resp.Status, resp.Body)
+		}
+		list, ok := resp.Body["classifications"].([]any)
+		if !ok {
+			t.Fatalf("classifications = %v", resp.Body["classifications"])
+		}
+		return list
+	}
+	if got := formClassifications(); len(got) != 0 {
+		t.Fatalf("sector without classifications: %v", got)
+	}
+
+	class := e.createClassification(0, c.supToken, "Abertura", "Abertura")
+	classID := int64(class["id"].(float64))
+	inactive := e.createClassification(0, c.supToken, "Desativada", "")
+	inactiveID := int64(inactive["id"].(float64))
+	if resp := e.Do(http.MethodPut, classificationActivePath(inactiveID), c.supToken, map[string]any{"active": false}); resp.Status != http.StatusOK {
+		t.Fatalf("deactivate classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	rh := e.Sector("Compras")
+	other := e.createClassification(rh.ID, c.adminToken, "Outra", "")
+	otherID := int64(other["id"].(float64))
+
+	got := formClassifications()
+	if len(got) != 1 {
+		t.Fatalf("form classifications = %v", got)
+	}
+	item := got[0].(map[string]any)
+	if item["id"] != float64(classID) || item["name"] != "Abertura" {
+		t.Fatalf("form classification = %v", item)
+	}
+
+	for name, id := range map[string]int64{
+		"inactive": inactiveID, "of another sector": otherID, "unknown": 999999,
+	} {
+		resp := e.closeForm(c.ticket.ID, c.anaToken, with(c.form(c.org), "classificationId", id))
+		if resp.Status != http.StatusUnprocessableEntity ||
+			resp.Body["error"] != "Escolha uma classificação ativa do setor do chamado." {
+			t.Fatalf("%s: status %d, body %v", name, resp.Status, resp.Body)
+		}
+	}
+	if got := e.assignment(c.ticket.ID); got.Status != "in_progress" {
+		t.Fatalf("ticket closed with invalid classification: %+v", got)
+	}
+	if n := e.Count("ticket_modules"); n != 0 {
+		t.Fatalf("ticket_modules rows = %d", n)
+	}
+
+	resp := e.closeForm(c.ticket.ID, c.anaToken, with(c.form(c.org), "classificationId", classID))
+	if resp.Status != http.StatusOK {
+		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
+	}
+	var linked *int64
+	if err := e.Pool.QueryRow(t.Context(), "select classification_id from tickets where id = $1", c.ticket.ID).Scan(&linked); err != nil {
+		t.Fatal(err)
+	}
+	if linked == nil || *linked != classID {
+		t.Fatalf("ticket classification = %v, want %d", linked, classID)
+	}
+	_, changes := c.ticketActions()
+	if changes[len(changes)-1]["classification_id"]["to"] != float64(classID) {
+		t.Fatalf("closing changes = %v", changes[len(changes)-1])
+	}
+}
+
+func TestCloseWithoutClassification(t *testing.T) {
+	t.Parallel()
+	c := newClosing(t)
+	e := c.e
+	c.register()
+	resp := e.closeForm(c.ticket.ID, c.anaToken, c.form(c.org))
+	if resp.Status != http.StatusOK {
+		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
+	}
+	var linked *int64
+	if err := e.Pool.QueryRow(t.Context(), "select classification_id from tickets where id = $1", c.ticket.ID).Scan(&linked); err != nil {
+		t.Fatal(err)
+	}
+	if linked != nil {
+		t.Fatalf("ticket classification = %v, want nil", linked)
+	}
+	_, changes := c.ticketActions()
+	if _, ok := changes[len(changes)-1]["classification_id"]; ok {
+		t.Fatalf("unchanged classification recorded: %v", changes[len(changes)-1])
+	}
+}

@@ -7,6 +7,7 @@ export const closingShape = {
   subject: z.string().trim().min(1, 'Informe o assunto.'),
   resolution: z.string().trim().min(1, 'Informe a resolução.'),
   moduleIds: z.array(z.number()).min(1, 'Selecione ao menos um módulo.'),
+  classificationId: z.number().nullable().optional(),
   organization: z
     .object({
       id: z.number(),
