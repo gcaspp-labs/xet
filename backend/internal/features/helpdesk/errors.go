@@ -122,5 +122,6 @@ var (
 	ErrClassificationForbidden      = errors.New("classification of a sector the user cannot access")
 	ErrInvalidLegacyClassification  = errors.New("legacy classification is blank")
 	ErrClassificationInUse          = errors.New("classification used by tickets")
+	ErrClassificationInHistory      = errors.New("classification used in ticket corrections")
 	ErrInvalidClosingClassification = errors.New("closing classification is not active in the ticket sector")
 )

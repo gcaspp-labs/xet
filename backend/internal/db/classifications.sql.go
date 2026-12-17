@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const countClassificationCorrections = `-- name: CountClassificationCorrections :one
+select count(*)
+from audit_logs
+where action = 'ticket_corrected'
+  and (
+    (changes -> 'classification_id' ->> 'from')::bigint = $1::bigint
+    or (changes -> 'classification_id' ->> 'to')::bigint = $1::bigint
+  )
+`
+
+func (q *Queries) CountClassificationCorrections(ctx context.Context, classificationID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countClassificationCorrections, classificationID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countClassifications = `-- name: CountClassifications :one
 select count(*)
 from classifications c

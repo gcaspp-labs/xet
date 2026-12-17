@@ -89,3 +89,12 @@ where id = @id;
 select count(*)
 from tickets
 where classification_id = @classification_id;
+
+-- name: CountClassificationCorrections :one
+select count(*)
+from audit_logs
+where action = 'ticket_corrected'
+  and (
+    (changes -> 'classification_id' ->> 'from')::bigint = sqlc.arg(classification_id)::bigint
+    or (changes -> 'classification_id' ->> 'to')::bigint = sqlc.arg(classification_id)::bigint
+  );

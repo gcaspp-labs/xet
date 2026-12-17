@@ -185,6 +185,53 @@ test('apagar a classificação usada é recusado com aviso para desativar', asyn
   await expect(page.locator('[data-classification="Erros"]')).toContainText('Desativada')
 })
 
+test('apagar a classificação que ficou só no histórico de correção é recusado', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor, ticketId, agent, modules, organization } = await seedClosedTicket(
+    baseURL!,
+  )
+  const api = await adminApi(baseURL!)
+  const classificationId = await createClassification(api, sector.id, 'Erros', 'Erros')
+  const ticket = await json<{ startedAt: string; endedAt: string }>(
+    await api.get(`/api/tickets/${ticketId}`),
+  )
+  await api.dispose()
+
+  const correctBody = (reason: string, id: number | null) => ({
+    subject: 'Contracheque',
+    resolution: 'Enviada a segunda via.',
+    moduleIds: modules.map((module) => module.id),
+    organizationId: organization.id,
+    classificationId: id,
+    startedAt: ticket.startedAt,
+    endedAt: ticket.endedAt,
+    reason,
+  })
+  await signIn(page, agent, userPassword)
+  const set = await page.request.post(`/api/tickets/${ticketId}/correct`, {
+    data: correctBody('Classificação registrada.', classificationId),
+  })
+  expect(set.status()).toBe(200)
+  const cleared = await page.request.post(`/api/tickets/${ticketId}/correct`, {
+    data: correctBody('Classificação removida.', null),
+  })
+  expect(cleared.status()).toBe(200)
+  await clearSession(page)
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto('/classificacoes')
+  await page.getByRole('button', { name: 'Apagar Erros' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Apagar classificação' })
+  await confirm.getByRole('button', { name: 'Apagar classificação' }).click()
+  await expect(confirm).toContainText(
+    'Esta classificação aparece no histórico de correções de chamados. Desative-a em vez de apagar.',
+  )
+  await expect(page.locator('[data-classification="Erros"]')).toHaveCount(1)
+  await confirm.getByRole('button', { name: 'Cancelar' }).click()
+})
+
 test('o administrador vê todos os setores, filtra por Setor e escolhe o setor ao adicionar', async ({
   page,
   baseURL,

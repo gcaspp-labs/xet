@@ -289,6 +289,8 @@ func (h *Handler) classificationError(w http.ResponseWriter, r *http.Request, er
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "O De-para no 4R não pode ficar em branco.")
 	case errors.Is(err, helpdesk.ErrClassificationInUse):
 		httpx.WriteError(w, http.StatusConflict, "Esta classificação está em uso por chamados. Desative-a em vez de apagar.")
+	case errors.Is(err, helpdesk.ErrClassificationInHistory):
+		httpx.WriteError(w, http.StatusConflict, "Esta classificação aparece no histórico de correções de chamados. Desative-a em vez de apagar.")
 	case errors.Is(err, helpdesk.ErrClassificationNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "Classificação não encontrada.")
 	case errors.Is(err, helpdesk.ErrClassificationForbidden):
