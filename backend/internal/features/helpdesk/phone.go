@@ -117,11 +117,8 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errDuplicate
 		}
-		if isConstraint(err, "tickets_classification_sector_fkey") {
-			return ErrInvalidClosingClassification
-		}
 		if err != nil {
-			return fmt.Errorf("create phone ticket: %w", err)
+			return fmt.Errorf("create phone ticket: %w", closingClassificationError(err))
 		}
 		added, err := q.AddTicketModules(ctx, db.AddTicketModulesParams{TicketID: ticket.ID, ModuleIds: in.ModuleIDs, SectorID: sectorID})
 		if err != nil {

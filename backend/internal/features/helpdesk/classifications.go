@@ -44,7 +44,7 @@ func validateClosingClassification(ctx context.Context, q *db.Queries, sectorID 
 	if id == nil {
 		return nil
 	}
-	c, err := q.GetClassificationForUpdate(ctx, *id)
+	c, err := q.GetClassificationForShare(ctx, *id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrInvalidClosingClassification
 	}
@@ -55,6 +55,15 @@ func validateClosingClassification(ctx context.Context, q *db.Queries, sectorID 
 		return ErrInvalidClosingClassification
 	}
 	return nil
+}
+
+// closingClassificationError turns the composite FK fallback on the closing
+// write into ErrInvalidClosingClassification.
+func closingClassificationError(err error) error {
+	if isConstraint(err, "tickets_classification_sector_fkey") {
+		return ErrInvalidClosingClassification
+	}
+	return err
 }
 
 func (s *Service) ActiveClassifications(ctx context.Context, sectorID int64) ([]db.Classification, error) {

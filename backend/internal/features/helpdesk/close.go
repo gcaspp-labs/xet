@@ -178,11 +178,8 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 	if isConstraint(err, "tickets_ended_after_started") {
 		return db.Ticket{}, nil, ErrInvalidPeriod
 	}
-	if isConstraint(err, "tickets_classification_sector_fkey") {
-		return db.Ticket{}, nil, ErrInvalidClosingClassification
-	}
 	if err != nil {
-		return db.Ticket{}, nil, fmt.Errorf("close ticket: %w", err)
+		return db.Ticket{}, nil, fmt.Errorf("close ticket: %w", closingClassificationError(err))
 	}
 	added, err := q.AddTicketModules(ctx, db.AddTicketModulesParams{TicketID: t.ID, ModuleIds: in.ModuleIDs, SectorID: t.SectorID})
 	if err != nil {
