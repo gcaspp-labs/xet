@@ -39,11 +39,12 @@ async function scopeSectorList(page: Page) {
       return
     }
     if (request.method() === 'POST') {
-      await patchJson<SectorData>(route, (sector, response) => {
-        if (response.ok()) {
-          testSectorIds.add(sector.id)
+      await forwardRoute(route, undefined, async (response) => {
+        if (!response.ok()) {
+          return
         }
-        return sector
+        const sector = (await response.json()) as SectorData
+        testSectorIds.add(sector.id)
       })
       return
     }
@@ -172,6 +173,9 @@ export function unrouteAfterEach() {
 // apoio para quando o contexto fecha antes de a página aparecer fechada. Qualquer outro erro sobe
 // para o teste, em vez de esconder uma falha real no tempo de espera.
 function isTestTeardown(error: unknown, route?: Route) {
+  if (error instanceof Error && error.name === 'TargetClosedError') {
+    return true
+  }
   if (route) {
     try {
       if (route.request().frame().page()?.isClosed()) {
@@ -195,22 +199,28 @@ function isTestTeardown(error: unknown, route?: Route) {
 // Busca a resposta original, deixa o chamador ajustar o JSON e devolve para a página.
 export async function patchJson<T>(
   route: Route,
-  patch: (body: T, response: APIResponse) => unknown,
+  patch: (body: T) => unknown,
   options?: Parameters<Route['fetch']>[0],
 ) {
   try {
     const response = await route.fetch(options)
     const body = (await response.json()) as T
-    await route.fulfill({ response, json: patch(body, response) })
+    await route.fulfill({ response, json: patch(body) })
   } catch (error) {
     if (!isTestTeardown(error, route)) throw error
   }
 }
 
-// Busca a resposta original e devolve para a página sem ajustar o corpo.
-export async function forwardRoute(route: Route, options?: Parameters<Route['fetch']>[0]) {
+// Busca a resposta original e devolve para a página sem ajustar o corpo. O `onResponse` roda antes
+// de devolver, para o chamador ler a resposta original (ex.: registrar um setor criado).
+export async function forwardRoute(
+  route: Route,
+  options?: Parameters<Route['fetch']>[0],
+  onResponse?: (response: APIResponse) => Promise<void> | void,
+) {
   try {
     const response = await route.fetch(options)
+    await onResponse?.(response)
     await route.fulfill({ response })
   } catch (error) {
     if (!isTestTeardown(error, route)) throw error
