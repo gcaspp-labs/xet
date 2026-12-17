@@ -869,3 +869,260 @@ export function useDeleteSolution(sectorId: number) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: subjectsKey(sectorId) }),
   })
 }
+
+export type Classification = {
+  id: number
+  sectorId: number
+  sectorName: string
+  name: string
+  legacyClassification: string | null
+  active: boolean
+}
+
+const classificationsKey = ['classifications']
+
+export type ClassificationSort = 'name' | 'legacy' | 'active' | 'sector'
+export type ClassificationColumnKey = 'nome' | 'depara' | 'situacao' | 'setor'
+
+export const classificationColumns: Record<ClassificationColumnKey, ClassificationSort> = {
+  nome: 'name',
+  depara: 'legacy',
+  situacao: 'active',
+  setor: 'sector',
+}
+export const defaultClassificationColumn = 'nome'
+
+export const classificationColumnLabels: Record<ClassificationColumnKey, string> = {
+  nome: 'Nome',
+  depara: 'De-para no 4R',
+  situacao: 'Situação',
+  setor: 'Setor',
+}
+
+export const sortableClassificationColumns: ClassificationColumnKey[] = [
+  'nome',
+  'depara',
+  'situacao',
+  'setor',
+]
+
+export type ClassificationStatus = 'active' | 'inactive'
+export const classificationStatusLabels: Record<ClassificationStatus, string> = {
+  active: 'Ativa',
+  inactive: 'Desativada',
+}
+export const classificationStatuses: ClassificationStatus[] = ['active', 'inactive']
+
+export type ClassificationFilterValues = {
+  name: string
+  legacy: string
+  statuses: ClassificationStatus[]
+  sectors: string[]
+}
+
+export type ClassificationFilterLookups = {
+  sectors: Sector[]
+  ready: boolean
+}
+
+export function useClassificationFilterLookups(
+  _values: ClassificationFilterValues,
+): ClassificationFilterLookups {
+  const { data: sectors, isPending } = useSectors()
+  return { sectors: sectors ?? [], ready: !isPending }
+}
+
+export function emptyClassificationFilterValues(): ClassificationFilterValues {
+  return { name: '', legacy: '', statuses: [], sectors: [] }
+}
+
+export function cloneClassificationFilterValues(
+  values: ClassificationFilterValues,
+): ClassificationFilterValues {
+  return {
+    ...values,
+    statuses: [...values.statuses],
+    sectors: [...values.sectors],
+  }
+}
+
+const classificationSectorLabel = (sector: string, lookups: ClassificationFilterLookups) =>
+  lookups.sectors.find((item) => String(item.id) === sector)?.name ?? `#${sector}`
+
+const classificationFilterColumns: ColumnFilterRules<
+  ClassificationColumnKey,
+  ClassificationFilterValues,
+  ClassificationFilterLookups
+> = {
+  nome: {
+    isActive: (values) => values.name.trim() !== '',
+    clear: (values) => ({ ...values, name: '' }),
+    text: (values) => values.name.trim(),
+  },
+  depara: {
+    isActive: (values) => values.legacy.trim() !== '',
+    clear: (values) => ({ ...values, legacy: '' }),
+    text: (values) => values.legacy.trim(),
+  },
+  situacao: {
+    isActive: (values) => values.statuses.length > 0,
+    clear: (values) => ({ ...values, statuses: [] }),
+    text: (values) =>
+      values.statuses.map((status) => classificationStatusLabels[status]).join(', '),
+  },
+  setor: {
+    isActive: (values) => values.sectors.length > 0,
+    clear: (values) => ({ ...values, sectors: [] }),
+    text: (values, lookups) =>
+      namesOrLoading(values.sectors, lookups.ready, (sector) =>
+        classificationSectorLabel(sector, lookups),
+      ),
+  },
+}
+
+export function isClassificationFilterActive(
+  column: ClassificationColumnKey,
+  values: ClassificationFilterValues,
+) {
+  return isColumnFilterActive(classificationFilterColumns, column, values)
+}
+
+export function classificationFilterTagText(
+  column: ClassificationColumnKey,
+  values: ClassificationFilterValues,
+  lookups: ClassificationFilterLookups,
+) {
+  return columnFilterTagText(classificationFilterColumns, column, values, lookups)
+}
+
+function classificationValuesFromUrl(params: URLSearchParams): ClassificationFilterValues {
+  const requestedStatuses = commaValues(params, 'situacao')
+  const sectors = [
+    ...new Set(
+      commaValues(params, 'setor')
+        .map((value) => {
+          const id = positiveId(value)
+          return id !== undefined ? String(id) : null
+        })
+        .filter((value): value is string => value !== null),
+    ),
+  ]
+  return {
+    name: params.get('nome') ?? '',
+    legacy: params.get('depara') ?? '',
+    statuses: classificationStatuses.filter((status) => requestedStatuses.includes(status)),
+    sectors,
+  }
+}
+
+function classificationValuesToUrl(
+  values: ClassificationFilterValues,
+): Record<string, string | null> {
+  return {
+    nome: values.name.trim() || null,
+    depara: values.legacy.trim() || null,
+    situacao: values.statuses.length > 0 ? values.statuses.join(',') : null,
+    setor: values.sectors.length > 0 ? values.sectors.join(',') : null,
+  }
+}
+
+export function useClassificationsFilter() {
+  return useColumnFilters<
+    ClassificationColumnKey,
+    ClassificationFilterValues,
+    ClassificationFilterLookups
+  >({
+    rules: classificationFilterColumns,
+    read: classificationValuesFromUrl,
+    write: classificationValuesToUrl,
+  })
+}
+
+export type ClassificationsFilter = ReturnType<typeof useClassificationsFilter>
+
+export function useClassifications(
+  filter: { query: string } & ClassificationFilterValues,
+  request: PageRequest<ClassificationSort>,
+) {
+  const name = filter.name.trim()
+  const legacy = filter.legacy.trim()
+  return useQuery({
+    queryKey: [
+      ...classificationsKey,
+      'page',
+      filter.query.trim(),
+      name,
+      legacy,
+      filter.statuses.join(','),
+      filter.sectors.join(','),
+      request.page,
+      request.sort,
+      request.direction,
+      request.pageSize,
+    ],
+    queryFn: () => {
+      const search = new URLSearchParams(pageParams(request))
+      if (filter.query.trim()) {
+        search.set('q', filter.query.trim())
+      }
+      if (name !== '') {
+        search.set('name', name)
+      }
+      if (legacy !== '') {
+        search.set('legacyClassification', legacy)
+      }
+      for (const status of filter.statuses) {
+        search.append('status', status)
+      }
+      for (const sector of filter.sectors) {
+        search.append('sectorId', sector)
+      }
+      return api<Page<Classification>>(`/classifications?${search}`)
+    },
+    placeholderData: keepPreviousData,
+  })
+}
+
+export type ClassificationInput = {
+  id?: number
+  sectorId?: number
+  name: string
+  legacyClassification: string
+}
+
+export function useSaveClassification() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, sectorId, name, legacyClassification }: ClassificationInput) =>
+      id === undefined
+        ? api<Classification>('/classifications', {
+            method: 'POST',
+            body: { sectorId, name, legacyClassification },
+          })
+        : api<Classification>(`/classifications/${id}`, {
+            method: 'PUT',
+            body: { name, legacyClassification },
+          }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: classificationsKey }),
+  })
+}
+
+export function useSetClassificationActive() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) =>
+      api<Classification>(`/classifications/${id}/active`, {
+        method: 'PUT',
+        body: { active },
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: classificationsKey }),
+  })
+}
+
+export function useDeleteClassification() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/classifications/${id}`, { method: 'DELETE' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: classificationsKey }),
+  })
+}

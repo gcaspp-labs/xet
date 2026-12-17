@@ -13,6 +13,7 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   MessagesSquare,
   Monitor,
@@ -247,6 +248,17 @@ function SettingsMenu({ role }: { role: Role }) {
             >
               <Users strokeWidth={1.7} aria-hidden />
               Usuários
+            </DropdownMenuItem>
+          )}
+          {role !== 'agent' && (
+            <DropdownMenuItem
+              onClick={() => {
+                setOpenMobile(false)
+                navigate('/classificacoes')
+              }}
+            >
+              <ListChecks strokeWidth={1.7} aria-hidden />
+              Classificações
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
