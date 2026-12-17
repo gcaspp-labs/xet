@@ -9,7 +9,10 @@ import {
   unique,
   userPassword,
   test,
+  unrouteAfterEach,
 } from './fixtures'
+
+unrouteAfterEach()
 
 async function connectSector(baseURL: string, request: APIRequestContext, sectorId: number) {
   const api = await apiRequest.newContext({ baseURL })
@@ -935,15 +938,19 @@ test('contato sem telefone não inicia chamado pela linha e explica o motivo', a
     [{ name, phone, organization: 0, sector: sector.id }],
   )
   await page.route('**/api/contacts?**', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
-    await route.fulfill({
-      response,
-      json: {
-        ...body,
-        items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
-      },
-    })
+    try {
+      const response = await route.fetch()
+      const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+        },
+      })
+    } catch {
+      await route.abort().catch(() => {})
+    }
   })
 
   await signIn(page, agent, userPassword)
