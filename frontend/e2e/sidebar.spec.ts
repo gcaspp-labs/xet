@@ -190,7 +190,13 @@ test('administrador vê tudo, com Usuários só em Configurações, e sem o brea
 
   await page.getByRole('button', { name: 'Configurações' }).click()
   const items = page.getByRole('menu').getByRole('menuitem')
-  await expect(items).toHaveText(['Usuários', 'Sistema legado', 'Alterar senha', 'Sair'])
+  await expect(items).toHaveText([
+    'Usuários',
+    'Classificações',
+    'Sistema legado',
+    'Alterar senha',
+    'Sair',
+  ])
   await items.first().click()
   await expect(page).toHaveURL(/\/admin\/usuarios$/)
   await expect(content.getByRole('heading', { name: 'Usuários' })).toBeVisible()
@@ -205,6 +211,7 @@ const topbarScreens = [
   { path: '/orgaos', title: 'Órgãos' },
   { path: '/modulos', title: 'Módulos' },
   { path: '/assuntos', title: 'Assuntos' },
+  { path: '/classificacoes', title: 'Classificações' },
   { path: '/admin/setores', title: 'Setores' },
   { path: '/admin/usuarios', title: 'Usuários' },
   { path: '/conexao', title: 'Conexão do WhatsApp' },
