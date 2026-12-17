@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"slices"
 	"testing"
-	"time"
 )
 
 func classificationID(t *testing.T, body map[string]any) int64 {
@@ -17,30 +16,55 @@ func classificationID(t *testing.T, body map[string]any) int64 {
 	return int64(value)
 }
 
-func (e *testEnv) setTicketClassification(ticketID, classificationID int64) {
-	e.T.Helper()
-	if _, err := e.Pool.Exec(e.T.Context(), "update tickets set classification_id = $2 where id = $1", ticketID, classificationID); err != nil {
-		e.T.Fatal(err)
+// closeClassification opens a ticket in the sector, registers its contact, assigns it and
+// closes it through the API with the given classification (nil for none).
+func (e *testEnv) closeClassification(t *testing.T, sectorID int64, token, phone, subject string, moduleID, organizationID int64, classificationID *int64) ticketRow {
+	t.Helper()
+	tk := e.queuedTicket(sectorID, "MSG-"+phone, phone)
+	if resp := e.Do(http.MethodPut, fmt.Sprintf("/api/contacts/%d", tk.ContactID), token,
+		map[string]any{"name": "Contato " + phone, "phone": phone, "organizationId": organizationID, "sectorIds": []int64{sectorID}}); resp.Status != http.StatusOK {
+		t.Fatalf("register contact: status %d, body %v", resp.Status, resp.Body)
 	}
+	if resp := e.assign(tk.ID, token); resp.Status != http.StatusOK {
+		t.Fatalf("assign: status %d, body %v", resp.Status, resp.Body)
+	}
+	body := map[string]any{
+		"subject": subject, "resolution": "Orientado.",
+		"moduleIds": []int64{moduleID}, "organizationId": organizationID,
+	}
+	if classificationID != nil {
+		body["classificationId"] = *classificationID
+	}
+	if resp := e.closeForm(tk.ID, token, body); resp.Status != http.StatusOK {
+		t.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
+	}
+	for _, row := range e.tickets(sectorID) {
+		if row.ID == tk.ID {
+			return row
+		}
+	}
+	t.Fatalf("closed ticket %d not found", tk.ID)
+	return ticketRow{}
 }
 
 func TestClosedTicketsShowAndFilterByClassification(t *testing.T) {
 	t.Parallel()
 	c := newClosedList(t)
 	e := c.e
+	e.connectSector(c.rh)
 
 	abertura := classificationID(t, e.createClassification(0, c.supToken, "Abertura", "Abertura"))
 	duvidas := classificationID(t, e.createClassification(0, c.supToken, "Dúvidas", "Dúvidas"))
 	erros := classificationID(t, e.createClassification(0, c.supToken, "Erros", "Erros"))
+	admissao := classificationID(t, e.createClassification(c.rh, c.adminToken, "Admissão", "Admissão"))
+
+	aberturaTicket := e.closeClassification(t, c.sector.ID, c.anaToken, "5511900000001", "Abertura", c.modules[0], c.org, &abertura)
+	duvidasTicket := e.closeClassification(t, c.sector.ID, c.anaToken, "5511900000002", "Dúvidas", c.modules[0], c.org, &duvidas)
+	errosTicket := e.closeClassification(t, c.sector.ID, c.anaToken, "5511900000003", "Erros", c.modules[0], c.org, &erros)
+	admissaoTicket := e.closeClassification(t, c.rh, c.rhToken, "5511900000004", "Admissão", c.rhModule, c.org, &admissao)
 	if resp := e.Do(http.MethodPut, classificationActivePath(erros), c.supToken, map[string]any{"active": false}); resp.Status != http.StatusOK {
 		t.Fatalf("deactivate classification: status %d, body %v", resp.Status, resp.Body)
 	}
-	admissao := classificationID(t, e.createClassification(c.rh, c.adminToken, "Admissão", "Admissão"))
-
-	e.setTicketClassification(c.closedToday, abertura)
-	e.setTicketClassification(c.closedYesterday, duvidas)
-	e.setTicketClassification(c.closedTenDaysAgo, erros)
-	e.setTicketClassification(c.rhDone, admissao)
 
 	byProtocol := map[string]map[string]any{}
 	for _, item := range e.DoPageItems("/api/closed-tickets", c.adminToken) {
@@ -50,11 +74,11 @@ func TestClosedTicketsShowAndFilterByClassification(t *testing.T) {
 		id   int64
 		name string
 	}{
-		"9001-000001": {abertura, "Abertura"},
-		"9001-000002": {duvidas, "Dúvidas"},
-		"9001-000003": {erros, "Erros"},
-		"9001-000004": {0, ""},
-		"9001-000005": {admissao, "Admissão"},
+		aberturaTicket.Protocol: {abertura, "Abertura"},
+		duvidasTicket.Protocol:  {duvidas, "Dúvidas"},
+		errosTicket.Protocol:    {erros, "Erros"},
+		"9001-000004":           {0, ""},
+		admissaoTicket.Protocol: {admissao, "Admissão"},
 	} {
 		item := byProtocol[protocol]
 		if want.id == 0 {
@@ -70,16 +94,16 @@ func TestClosedTicketsShowAndFilterByClassification(t *testing.T) {
 	}
 
 	id := func(v int64) string { return fmt.Sprint(v) }
-	c.expect(c.supToken, qs("classificationId", id(abertura)+","+id(duvidas)), "9001-000001", "9001-000002")
-	c.expect(c.supToken, qsm("classificationId", id(abertura), "classificationId", id(duvidas)), "9001-000001", "9001-000002")
-	c.expect(c.supToken, qs("classificationId", id(erros)), "9001-000003")
-	c.expect(c.supToken, qs("classificationId", "none"), "9001-000004")
-	c.expect(c.supToken, qs("classificationId", id(erros)+",none"), "9001-000003", "9001-000004")
+	c.expect(c.supToken, qs("classificationId", id(abertura)+","+id(duvidas)), duvidasTicket.Protocol, aberturaTicket.Protocol)
+	c.expect(c.supToken, qsm("classificationId", id(abertura), "classificationId", id(duvidas)), duvidasTicket.Protocol, aberturaTicket.Protocol)
+	c.expect(c.supToken, qs("classificationId", id(erros)), errosTicket.Protocol)
+	c.expect(c.supToken, qs("classificationId", "none"), "9001-000001", "9001-000002", "9001-000003", "9001-000004")
+	c.expect(c.supToken, qs("classificationId", id(erros)+",none"), errosTicket.Protocol, "9001-000001", "9001-000002", "9001-000003", "9001-000004")
 	c.expect(c.supToken, qs("classificationId", id(abertura)+","+id(duvidas), "situation", "cancelled"))
 	c.expect(c.supToken, qs("classificationId", id(erros)+",none", "situation", "cancelled"), "9001-000003")
 	c.expect(c.supToken, qs("classificationId", id(erros)+",none", "q", "imposto"), "9001-000004")
-	c.expect(c.adminToken, qs("classificationId", id(admissao)), "9001-000005")
-	c.expect(c.adminToken, qs("classificationId", id(abertura)+","+id(admissao)), "9001-000005", "9001-000001")
+	c.expect(c.adminToken, qs("classificationId", id(admissao)), admissaoTicket.Protocol)
+	c.expect(c.adminToken, qs("classificationId", id(abertura)+","+id(admissao)), admissaoTicket.Protocol, aberturaTicket.Protocol)
 
 	c.refuse(c.supToken, qs("classificationId", id(admissao)), http.StatusBadRequest)
 	c.refuse(c.anaToken, qs("classificationId", id(admissao)), http.StatusBadRequest)
@@ -95,21 +119,9 @@ func TestClosedTicketsClassificationCountsAndPages(t *testing.T) {
 	e := c.e
 
 	erros := classificationID(t, e.createClassification(0, c.supToken, "Erros", "Erros"))
-	for _, ticket := range []int64{c.closedToday, c.closedYesterday, c.closedTenDaysAgo} {
-		e.setTicketClassification(ticket, erros)
-	}
-	for index := 1; index <= 11; index++ {
-		inserted := e.insertClosed(closedTicket{
-			protocol:     fmt.Sprintf("9001-2000%02d", index),
-			closureType:  "resolved",
-			sector:       c.sector.ID,
-			contact:      c.maria,
-			organization: &c.org,
-			assignee:     c.ana.ID,
-			subject:      fmt.Sprintf("Classificado %02d", index),
-			closedAt:     dayStart(t, 0).AddDate(0, 0, -index).Add(time.Hour),
-		})
-		e.setTicketClassification(inserted, erros)
+	for index := 1; index <= 14; index++ {
+		e.closeClassification(t, c.sector.ID, c.anaToken,
+			fmt.Sprintf("55119100%05d", index), fmt.Sprintf("Classificado %02d", index), c.modules[0], c.org, &erros)
 	}
 
 	page := func(query string) ([]map[string]any, map[string]any) {
@@ -125,11 +137,11 @@ func TestClosedTicketsClassificationCountsAndPages(t *testing.T) {
 		t.Fatalf("classified page 2: total %v page %v items %d", body["total"], body["page"], len(items))
 	}
 	items, body = page(qs("classificationId", "none"))
-	if body["total"] != float64(1) || len(items) != 1 || items[0]["protocol"] != "9001-000004" {
+	if body["total"] != float64(4) || protocols(items) != "[9001-000001 9001-000002 9001-000003 9001-000004]" {
 		t.Fatalf("unclassified: total %v items %v", body["total"], protocols(items))
 	}
 	items, body = page(qs("classificationId", fmt.Sprint(erros)+",none", "pageSize", "10", "page", "2"))
-	if body["total"] != float64(15) || body["page"] != float64(2) || len(items) != 5 {
+	if body["total"] != float64(18) || body["page"] != float64(2) || len(items) != 8 {
 		t.Fatalf("classified or unclassified page 2: total %v page %v items %d", body["total"], body["page"], len(items))
 	}
 }
@@ -142,16 +154,18 @@ func TestClosedTicketsClassificationSortsLikeText(t *testing.T) {
 	zebra := classificationID(t, e.createClassification(0, c.supToken, "Zebra", "Zebra"))
 	abertura := classificationID(t, e.createClassification(0, c.supToken, "abertura", "abertura"))
 	arvore := classificationID(t, e.createClassification(0, c.supToken, "Árvore", "Árvore"))
-	e.setTicketClassification(c.closedToday, zebra)
-	e.setTicketClassification(c.closedYesterday, abertura)
-	e.setTicketClassification(c.closedTenDaysAgo, arvore)
+	zebraTicket := e.closeClassification(t, c.sector.ID, c.anaToken, "5511920000001", "Zebra", c.modules[0], c.org, &zebra)
+	aberturaTicket := e.closeClassification(t, c.sector.ID, c.anaToken, "5511920000002", "Abertura", c.modules[0], c.org, &abertura)
+	arvoreTicket := e.closeClassification(t, c.sector.ID, c.anaToken, "5511920000003", "Árvore", c.modules[0], c.org, &arvore)
 
 	c.expect(c.supToken, qs("sort", "classification", "direction", "asc"),
-		"9001-000002", "9001-000003", "9001-000001", "9001-000004")
+		aberturaTicket.Protocol, arvoreTicket.Protocol, zebraTicket.Protocol,
+		"9001-000001", "9001-000002", "9001-000003", "9001-000004")
 	c.expect(c.supToken, qs("sort", "classification", "direction", "desc"),
-		"9001-000001", "9001-000003", "9001-000002", "9001-000004")
+		zebraTicket.Protocol, arvoreTicket.Protocol, aberturaTicket.Protocol,
+		"9001-000004", "9001-000003", "9001-000002", "9001-000001")
 	c.expect(c.supToken, qs("sort", "classification", "direction", "asc", "classificationId", fmt.Sprint(arvore)),
-		"9001-000003")
+		arvoreTicket.Protocol)
 }
 
 func TestClosedTicketClassificationOptions(t *testing.T) {

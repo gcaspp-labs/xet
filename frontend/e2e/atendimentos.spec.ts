@@ -21,7 +21,6 @@ import {
   seedMergedTicket,
   seedSector,
   seedTransferredTicket,
-  setTicketClassificationDirect,
   test,
   unique,
   unrouteAfterEach,
@@ -303,11 +302,51 @@ async function seedClassifiedHistory(baseURL: string) {
   const erros = await create(`Erros ${h.id}`)
   const abertura = await create(`Abertura ${h.id}`)
   const duvidas = await create(`Dúvidas ${h.id}`)
+
+  const classify = async (
+    client: APIRequestContext,
+    ticketId: number,
+    subject: string,
+    moduleIds: number[],
+    organizationId: number,
+    classificationId: number,
+  ) => {
+    const detail = await json<{ startedAt: string; endedAt: string }>(
+      await client.get(`/api/tickets/${ticketId}`),
+    )
+    ok(
+      await client.post(`/api/tickets/${ticketId}/correct`, {
+        data: {
+          subject,
+          resolution: 'Resolvido.',
+          moduleIds,
+          organizationId,
+          classificationId,
+          startedAt: detail.startedAt,
+          endedAt: detail.endedAt,
+          reason: 'Classificação registrada.',
+        },
+      }),
+    )
+  }
+  await classify(
+    h.firstApi,
+    h.tickets[0].id,
+    'Contracheque',
+    [h.modules[0].id],
+    h.organizations[h.people[0].org].id,
+    erros.id,
+  )
+  await classify(
+    h.secondApi,
+    h.tickets[1].id,
+    'Férias do servidor',
+    h.modules.map((module) => module.id),
+    h.organizations[h.people[1].org].id,
+    abertura.id,
+  )
   ok(await api.put(`/api/classifications/${erros.id}/active`, { data: { active: false } }))
   await api.dispose()
-  setTicketClassificationDirect(h.tickets[0].id, erros.id)
-  setTicketClassificationDirect(h.tickets[1].id, abertura.id)
-  setTicketClassificationDirect(h.tickets[2].id, duvidas.id)
   return {
     ...h,
     names: { erros: `Erros ${h.id}`, abertura: `Abertura ${h.id}`, duvidas: `Dúvidas ${h.id}` },
@@ -2914,7 +2953,7 @@ test('a coluna Classificação mostra o nome, inclusive desativada, filtra vári
   await apply()
   await expect(page).toHaveURL(/classificacao=none/)
   await expect(page).not.toHaveURL(/pagina=/)
-  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(bodyRows(page)).toHaveCount(2)
   await expect(bodyRows(page).first()).toContainText(h.people[3].name)
   const generalSearch = page.getByRole('searchbox', { name: 'Buscar chamados' })
   await generalSearch.fill('ninguém')
@@ -2936,8 +2975,8 @@ test('a coluna Classificação mostra o nome, inclusive desativada, filtra vári
   )
   for (const [index, name] of [
     h.people[1].name,
-    h.people[2].name,
     h.people[0].name,
+    h.people[2].name,
     h.people[3].name,
   ].entries()) {
     await expect(bodyRows(page).nth(index)).toContainText(name)
@@ -2949,9 +2988,9 @@ test('a coluna Classificação mostra o nome, inclusive desativada, filtra vári
   await expect(page).toHaveURL(/direcao=desc/)
   for (const [index, name] of [
     h.people[0].name,
-    h.people[2].name,
     h.people[1].name,
     h.people[3].name,
+    h.people[2].name,
   ].entries()) {
     await expect(bodyRows(page).nth(index)).toContainText(name)
   }
@@ -2987,8 +3026,8 @@ test('no celular a Classificação vira parte do cartão e o filtro fica no pain
   await panel.getByRole('button', { name: 'Aplicar' }).click()
   await expect(panel).toHaveCount(0)
   await expect(page).toHaveURL(/classificacao=none/)
-  await expect(cards.getByRole('listitem')).toHaveCount(1)
-  await expect(cards.getByRole('listitem')).toContainText(h.people[3].name)
+  await expect(cards.getByRole('listitem')).toHaveCount(2)
+  await expect(cards.getByRole('listitem').first()).toContainText(h.people[3].name)
   await expect(page.getByText('Classificação: Sem classificação')).toBeVisible()
   await h.firstApi.dispose()
   await h.secondApi.dispose()
