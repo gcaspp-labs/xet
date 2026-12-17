@@ -368,7 +368,6 @@ export default function SubjectsPage() {
   const { update } = useQueryState()
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
-  const sector = sectors.find((s) => s.id === sectorId)
   const filter = useSubjectsFilter()
   const deferredQuery = useDeferredValue(filter.query)
   const list = usePagedList(subjectColumns, defaultSubjectColumn, 'asc', { pageSize: true })
@@ -466,7 +465,6 @@ export default function SubjectsPage() {
   return (
     <>
       <Topbar
-        breadcrumb={sector ? `Cadastro · ${sector.name}` : 'Cadastro'}
         title="Assuntos"
         action={
           sectorId !== undefined && (

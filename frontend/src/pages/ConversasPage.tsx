@@ -25,7 +25,7 @@ import { ContactHistoryTab } from '@/components/ContactHistoryTab'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { MergeIntoClosedSheet } from '@/components/MergeIntoClosedSheet'
-import { PhoneCopy } from '@/components/PhoneCopy'
+import { TicketSubtitle } from '@/components/TicketSubtitle'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { PendingSheet } from '@/components/PendingSheet'
 import { CancelQueueButton } from '@/components/QueueCancel'
@@ -570,10 +570,17 @@ export default function ConversasPage() {
       <Topbar
         back={back}
         wrapTitle
-        breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
         title={ticket ? contactHeading(ticket.contact.name, ticket.organization) : 'Chamados'}
         avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
-        subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}
+        subtitle={
+          ticket && (
+            <TicketSubtitle
+              phone={ticket.contact.phone}
+              sector={ticket.sector.name}
+              protocol={ticket.protocol}
+            />
+          )
+        }
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {user.role === 'admin' && sectors.length > 0 && (
@@ -695,7 +702,7 @@ export default function ConversasPage() {
           )}
         </>
       )}
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-3 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 pb-3 md:px-[30px] md:pb-[30px]">
         <Tabs
           value={panel}
           onValueChange={(value) => {

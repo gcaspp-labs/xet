@@ -233,7 +233,67 @@ test.describe('celular 390×844', () => {
         page.getByRole('banner').first().getByRole('button', { name: 'Abrir menu' }),
       )
       await expectInViewport(page, page.getByRole('navigation', { name: 'Paginação' }))
-      await expectInViewport(page, page.getByRole('searchbox', { name: 'Buscar chamados' }))
+      const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+      const register = page.getByRole('button', { name: 'Registrar atendimento', exact: true })
+      await expectInViewport(page, search)
+      await expect(register).toBeVisible()
+      await expect(page.getByRole('button', { name: /^Filtros/ })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Novo atendimento' })).toHaveCount(0)
+      const blockBox = (await block.boundingBox())!
+      const searchBox = (await search.boundingBox())!
+      const registerBox = (await register.boundingBox())!
+      const cardBox = (await cards.first().boundingBox())!
+      expect(searchBox.y).toBeGreaterThanOrEqual(blockBox.y + blockBox.height - 1)
+      expect(registerBox.y).toBeGreaterThanOrEqual(blockBox.y + blockBox.height - 1)
+      expect(cardBox.y).toBeGreaterThanOrEqual(searchBox.y + searchBox.height - 1)
+      expect(cardBox.y).toBeGreaterThanOrEqual(registerBox.y + registerBox.height - 1)
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true)
+      expect(await pageScrolls(page)).toBe(false)
+    })
+  }
+
+  for (const size of ['', 'large', 'larger']) {
+    test(`a barra com busca, Registrar atendimento e etiquetas fica entre o Ao vivo e os cartões, com o texto ${size || 'padrão'}`, async ({
+      page,
+      baseURL,
+    }) => {
+      if (size) {
+        await page.addInitScript((value) => localStorage.setItem('text-size', value), size)
+      }
+      await prepare(page, baseURL!)
+      await page.goto('/atendimentos?contato=Cliente')
+      await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
+      const block = page.getByRole('region', { name: 'Ao vivo', exact: true })
+      const search = page.getByRole('searchbox', { name: 'Buscar chamados' })
+      const register = page.getByRole('button', { name: 'Registrar atendimento', exact: true })
+      const filters = page.getByRole('button', { name: /^Filtros/ })
+      const tag = page.locator('[data-filter-tag="contato"]')
+      const clear = page.getByRole('button', { name: 'Limpar filtros' }).first()
+      await expect(block).toBeVisible()
+      await expect(search).toBeVisible()
+      await expect(register).toBeVisible()
+      await expect(filters).toBeVisible()
+      await expect(tag).toBeVisible()
+      await expect(clear).toBeVisible()
+      const viewport = page.viewportSize()!
+      const blockBox = (await block.boundingBox())!
+      const bar = [search, register, filters, tag, clear]
+      let barBottom = 0
+      for (const item of bar) {
+        const box = (await item.boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+        expect(box.y).toBeGreaterThanOrEqual(blockBox.y + blockBox.height - 1)
+        barBottom = Math.max(barBottom, box.y + box.height)
+      }
+      const cards = page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
+      const cardBox = (await cards.first().boundingBox())!
+      expect(cardBox.y).toBeGreaterThanOrEqual(barBottom - 1)
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true)
       expect(await pageScrolls(page)).toBe(false)
     })
   }
@@ -378,10 +438,12 @@ async function livePanelHeight(page: Page) {
 }
 const liveShownRows = (page: Page) => livePanel(page).locator('tbody tr:not([aria-hidden])')
 
-async function openAtendimentos(page: Page, sectorName: string) {
+async function openAtendimentos(page: Page) {
   await page.goto('/atendimentos')
   await expect(page.getByRole('heading', { name: 'Atendimentos' })).toBeVisible()
-  await expect(page.getByText(sectorName, { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('searchbox', { name: 'Buscar chamados' })).toBeVisible({
+    timeout: 15_000,
+  })
 }
 
 function overflowX(page: Page) {
@@ -404,7 +466,7 @@ test.describe('ao vivo com altura fixa no computador 1440×900', () => {
     await api.dispose()
 
     await signIn(page, agent, userPassword)
-    await openAtendimentos(page, sector.name)
+    await openAtendimentos(page)
     await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
     await expect(livePanel(page).getByText(names.queued[6]).filter({ visible: true })).toBeVisible()
 
@@ -455,7 +517,7 @@ test.describe('ao vivo com altura fixa no computador 1440×900', () => {
     await page.route('**/api/dashboard/pending**', (route) =>
       route.fulfill({ json: { count: 0, tickets: [] } }),
     )
-    await openAtendimentos(page, sector.name)
+    await openAtendimentos(page)
     await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
     await expect(livePanel(page).getByText('Nenhum chamado na fila.')).toBeVisible()
     await expectStable('fila vazia')
@@ -474,7 +536,7 @@ test.describe('ao vivo com altura fixa no computador 1440×900', () => {
     await page.route('**/api/dashboard/pending**', (route) =>
       route.fulfill({ status: 500, json: { error: 'Falha ao carregar pendentes.' } }),
     )
-    await openAtendimentos(page, sector.name)
+    await openAtendimentos(page)
     await expect(page.getByRole('tab', { name: /^Fila$/ })).toBeVisible()
     await page.getByRole('tab', { name: /^Fila$/ }).click()
     await expect(
@@ -500,7 +562,7 @@ test.describe('ao vivo com altura fixa no computador 1440×900', () => {
     await seedLive(singleApi, single.sector.id, { queued: 1, inProgress: 1, pending: 1 })
     await singleApi.dispose()
     await signIn(page, single.agent, userPassword)
-    await openAtendimentos(page, single.sector.name)
+    await openAtendimentos(page)
     await expect(page.getByRole('tab', { name: /^Fila \(1\)$/ })).toBeVisible()
     await expect(liveShownRows(page)).toHaveCount(1)
     expect(await livePanelHeight(page)).toBe(baseHeight)
@@ -523,7 +585,7 @@ test.describe('ao vivo com altura fixa no computador 1440×900', () => {
     await api.dispose()
 
     await signIn(page, agent, userPassword)
-    await openAtendimentos(page, sector.name)
+    await openAtendimentos(page)
     await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
     await expect(liveShownRows(page)).toHaveCount(5)
     const baseHeight = await livePanelHeight(page)
@@ -577,7 +639,7 @@ test.describe('ao vivo com altura fixa no celular 390×844', () => {
       }
       try {
         await signIn(page, agent, userPassword)
-        await openAtendimentos(page, sector.name)
+        await openAtendimentos(page)
         await expect(page.getByRole('tab', { name: /^Fila \(7\)$/ })).toBeVisible()
         await expect(
           livePanel(page).getByText(names.queued[6]).filter({ visible: true }),
@@ -624,7 +686,7 @@ test.describe('ao vivo com altura fixa no celular 390×844', () => {
         await page.route('**/api/dashboard/pending**', (route) =>
           route.fulfill({ json: { count: 0, tickets: [] } }),
         )
-        await openAtendimentos(page, sector.name)
+        await openAtendimentos(page)
         await expect(page.getByRole('tab', { name: /^Fila \(0\)$/ })).toBeVisible()
         await expect(livePanel(page).getByText('Nenhum chamado na fila.')).toBeVisible()
         await expectStable('fila vazia')
@@ -643,7 +705,7 @@ test.describe('ao vivo com altura fixa no celular 390×844', () => {
         await page.route('**/api/dashboard/pending**', (route) =>
           route.fulfill({ status: 500, json: { error: 'Falha ao carregar pendentes.' } }),
         )
-        await openAtendimentos(page, sector.name)
+        await openAtendimentos(page)
         await expect(page.getByRole('tab', { name: /^Fila$/ })).toBeVisible()
         await expect(
           livePanel(page).getByRole('alert').filter({ hasText: 'Falha ao carregar chamados.' }),
@@ -681,7 +743,7 @@ test.describe('ao vivo com altura fixa no celular 390×844', () => {
       }
       try {
         await signIn(page, agent, userPassword)
-        await openAtendimentos(page, sector.name)
+        await openAtendimentos(page)
         await expect(page.getByRole('tab', { name: /^Fila \(26\)$/ })).toBeVisible()
         const label = size || 'padrão'
         const pagination = livePanel(page).getByRole('navigation', { name: 'Paginação da Fila' })

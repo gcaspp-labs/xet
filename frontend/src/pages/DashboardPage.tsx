@@ -453,12 +453,10 @@ function PeriodTable({
 function StaffDashboard() {
   const filter = useDashboardFilter()
   const { data, error } = useDashboard(filter.search, filter.datesValid)
-  const { data: sectors = [] } = useSectors()
-  const sector = sectors.find((item) => item.id === filter.sectorId)
 
   return (
     <>
-      <Topbar breadcrumb={sector?.name} title="Dashboard" />
+      <Topbar title="Dashboard" />
       <PageContent>
         <Filters filter={filter} shownPeriod={data?.period} />
         {!filter.datesValid && (

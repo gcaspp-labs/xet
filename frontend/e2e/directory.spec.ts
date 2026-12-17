@@ -13,6 +13,7 @@ import {
   uniqueCnpj,
   userPassword,
   test,
+  topbarMetrics,
 } from './fixtures'
 
 async function expectOrganizationFieldOrder(page: Page, dialog: Locator) {
@@ -1968,4 +1969,22 @@ test('as ações do contato aparecem juntas, com o usuário ainda carregando', a
   await expect(page.getByRole('button', { name: `Histórico de ${name}` })).toBeVisible()
   await expect(page.getByRole('button', { name: `Editar ${name}` })).toBeVisible()
   await page.unroute('**/api/auth/me')
+})
+
+test('Contatos mantém Importar contatos e Novo contato no cabeçalho, sem breadcrumb', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(page, admin.email, admin.password)
+  await page.goto('/contatos')
+  const heading = page.getByRole('heading', { name: 'Contatos', exact: true })
+  await expect(heading).toBeVisible()
+  const header = heading.locator('xpath=ancestor::header')
+  await expect(header.getByRole('button', { name: 'Importar contatos' })).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Novo contato' })).toBeVisible()
+  await expect(header.getByText('Helpdesk')).toHaveCount(0)
+  const metrics = await topbarMetrics(heading)
+  expect(metrics.hasTextBeforeTitle).toBe(false)
+  expect(metrics.titleTop).toBeCloseTo(30, 0)
+  expect(metrics.contentGap).toBeCloseTo(16, 0)
 })

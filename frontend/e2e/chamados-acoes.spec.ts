@@ -210,12 +210,12 @@ test.describe('desktop 1440×900', () => {
     const { sector, agent } = await seedSector(baseURL!)
     const ticket = await seedTicket(baseURL!, sector.id, { email: agent })
     await signIn(page, agent, userPassword)
-    for (const [path, min, max] of [
-      ['/chamados', 68, 76],
-      [`/chamados/${ticket.id}`, 84, 94],
+    for (const [path, name, min, max] of [
+      ['/chamados', 'Chamados', 68, 76],
+      [`/chamados/${ticket.id}`, ticket.name, 84, 94],
     ] as const) {
       await page.goto(path)
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
       const height = (await headerOf(page).boundingBox())!.height
       expect(height).toBeGreaterThanOrEqual(min)
       expect(height).toBeLessThanOrEqual(max)
@@ -286,9 +286,10 @@ test.describe('seletor de setor do administrador', () => {
       const picker = page.getByRole('combobox', { name: 'Setor' })
       await expect(picker).toBeVisible()
       await expect(picker).toContainText('Setor: ')
-      const header = headerOf(page)
-      const box = (await header.boundingBox())!
-      expect(Math.abs((await centerY(picker)) - (box.y + box.height / 2))).toBeLessThanOrEqual(2)
+      const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!
+      expect(Math.abs((await centerY(picker)) - (title.y + title.height / 2))).toBeLessThanOrEqual(
+        2,
+      )
     })
 
     test('atendente e supervisor não veem o seletor', async ({ page, baseURL }) => {

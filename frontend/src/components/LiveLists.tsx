@@ -8,7 +8,7 @@ import {
   ArrowRight,
   type LucideIcon,
 } from 'lucide-react'
-import { type ReactNode, useCallback, useId, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
   ContactCell,
@@ -34,6 +34,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Table,
   TableBody,
   TableCell,
@@ -43,6 +50,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type User, useCurrentUser } from '@/lib/auth'
+import { useSectors } from '@/lib/admin'
 import { type LiveTicket, usePendingTickets, useLiveTickets } from '@/lib/dashboard'
 import type { LiveFilters } from '@/lib/live-filters'
 import { formatIdleTime } from '@/lib/format'
@@ -494,55 +502,117 @@ export function LiveTabs({
   )
 }
 
+const storedCache = new Map<string, unknown>()
+
+function useStoredValue<T>(
+  key: string,
+  parse: (raw: string | null) => T,
+  serialize: (value: T) => string | null,
+) {
+  const [value, setValue] = useState<T>(() => {
+    if (storedCache.has(key)) return storedCache.get(key) as T
+    let initial: T
+    try {
+      initial = parse(localStorage.getItem(key))
+    } catch {
+      initial = parse(null)
+    }
+    storedCache.set(key, initial)
+    return initial
+  })
+  const set = useCallback(
+    (next: T) => {
+      storedCache.set(key, next)
+      try {
+        const raw = serialize(next)
+        if (raw === null) {
+          localStorage.removeItem(key)
+        } else {
+          localStorage.setItem(key, raw)
+        }
+      } catch {
+        // Sem localStorage (bloqueado ou privado): a escolha vale só nesta aba.
+      }
+      setValue(next)
+    },
+    [key, serialize],
+  )
+  return [value, set] as const
+}
+
 const collapsedKey = 'atendimentos-live-collapsed'
 
-function readCollapsed() {
-  try {
-    return localStorage.getItem(collapsedKey) === 'on'
-  } catch {
-    return false
-  }
-}
-
-let liveCollapsed = readCollapsed()
-
-function writeCollapsed(collapsed: boolean) {
-  try {
-    if (collapsed) {
-      localStorage.setItem(collapsedKey, 'on')
-    } else {
-      localStorage.removeItem(collapsedKey)
-    }
-  } catch {
-    // Sem localStorage (bloqueado ou privado): o recolhimento vale só nesta aba.
-  }
-}
+const parseCollapsed = (raw: string | null) => raw === 'on'
+const serializeCollapsed = (collapsed: boolean) => (collapsed ? 'on' : null)
 
 function useLiveCollapsed() {
-  const [collapsed, setCollapsed] = useState(liveCollapsed)
-  const toggle = useCallback(() => {
-    const next = !liveCollapsed
-    liveCollapsed = next
-    writeCollapsed(next)
-    setCollapsed(next)
-  }, [])
+  const [collapsed, setCollapsed] = useStoredValue(collapsedKey, parseCollapsed, serializeCollapsed)
+  const toggle = useCallback(() => setCollapsed(!collapsed), [collapsed, setCollapsed])
   return [collapsed, toggle] as const
 }
 
 const liveScope: LiveFilters = { sectorIds: [], assigneeIds: [], organizationIds: [] }
 
+const liveSectorKey = 'atendimentos-live-sector'
+
+function parseLiveSector(raw: string | null): number | null {
+  const value = Number(raw)
+  return raw !== null && Number.isInteger(value) && value > 0 ? value : null
+}
+
+const serializeLiveSector = (value: number | null) => (value === null ? null : String(value))
+
+function useLiveSector() {
+  return useStoredValue(liveSectorKey, parseLiveSector, serializeLiveSector)
+}
+
 export function LiveBlock() {
   const id = useId()
   const { data: user } = useCurrentUser()
+  const { data: sectors = [] } = useSectors()
+  const [sectorId, setSectorId] = useLiveSector()
+  const { update } = useQueryState()
   const { tab, setTab } = useLiveTab()
-  const { data, error } = useLiveTickets(liveScope)
-  const pending = usePendingTickets(liveScope)
+  const isAdmin = user?.role === 'admin'
+  const chosenSector = isAdmin ? sectorId : null
+  const scope = useMemo<LiveFilters>(
+    () =>
+      chosenSector === null
+        ? liveScope
+        : { sectorIds: [chosenSector], assigneeIds: [], organizationIds: [] },
+    [chosenSector],
+  )
+  const { data, error } = useLiveTickets(scope)
+  const pending = usePendingTickets(scope)
   const [collapsed, toggle] = useLiveCollapsed()
   const Icon = collapsed ? ChevronDown : ChevronUp
+  useEffect(() => {
+    if (
+      isAdmin &&
+      sectorId !== null &&
+      sectors.length > 0 &&
+      !sectors.some((s) => s.id === sectorId)
+    ) {
+      setSectorId(null)
+    }
+  }, [isAdmin, sectorId, sectors, setSectorId])
   if (!user) {
     return null
   }
-  const showSector = user.role === 'admin'
+  const showSector = isAdmin && sectorId === null
+  const sectorItems = [
+    { value: 'all', label: 'Todos os setores' },
+    ...sectors.map((sector) => ({ value: sector.id.toString(), label: sector.name })),
+  ]
+  const chooseSector = (value: string | null) => {
+    const next = value === null || value === 'all' ? null : Number(value)
+    setSectorId(next)
+    update({
+      [livePageParams.queue]: null,
+      [livePageParams.progress]: null,
+      [livePageParams.pending]: null,
+    })
+  }
   return (
     <section aria-labelledby={id} className="flex min-h-0 flex-col gap-1">
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -564,6 +634,34 @@ export function LiveBlock() {
             <span>Em atendimento {data && <Count value={data.inProgress.length} />}</span>
             <span>Pendentes {pending.data && <Count value={pending.data.count} />}</span>
           </p>
+        )}
+        {isAdmin && !collapsed && (
+          <div className="ml-auto flex max-w-full flex-wrap items-center gap-2">
+            <label htmlFor={`${id}-sector`} className="caption text-ink-soft">
+              Setor do Ao vivo
+            </label>
+            <Select
+              items={sectorItems}
+              value={sectorId?.toString() ?? 'all'}
+              onValueChange={chooseSector}
+            >
+              <SelectTrigger
+                id={`${id}-sector`}
+                size="sm"
+                aria-label="Setor do Ao vivo"
+                className="w-[calc(190px*var(--text-scale))] max-w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sectorItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         )}
       </div>
       {!collapsed && (

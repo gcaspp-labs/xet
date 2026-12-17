@@ -298,14 +298,12 @@ test('supervisor abre pelo menu, vê só o próprio setor e não tem filtro de s
   await page.getByRole('link', { name: 'Dashboard' }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
-  await expect(page.getByText(own.sector.name, { exact: true })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Setor' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Hoje' })).toHaveAttribute('aria-pressed', 'true')
   await expectSectorNumber(page, 'Recebidos', '1')
 
   await page.goto(`/dashboard?sectorId=${other.sector.id}`)
   await expectSectorNumber(page, 'Recebidos', '1')
-  await expect(page.getByText(own.sector.name, { exact: true })).toBeVisible()
 })
 
 test('administrador alterna entre todos os setores e um setor; atendente e módulo dependem do setor', async ({

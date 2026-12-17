@@ -12,6 +12,7 @@ import {
   seedSector,
   signIn,
   test,
+  topbarMetrics,
   unique,
   userPassword,
 } from './fixtures'
@@ -389,7 +390,8 @@ test('supervisor cadastra e desativa módulos do próprio setor', async ({ page,
   await expect(page.getByRole('link', { name: 'Usuários' })).toHaveCount(0)
 
   await page.getByRole('link', { name: 'Módulos' }).click()
-  await expect(page.getByText(`Cadastro · ${sector.name}`)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Módulos' })).toBeVisible()
+  await expect(page.getByText(`Cadastro · ${sector.name}`)).toHaveCount(0)
   await expect(page.getByText('Nenhum módulo cadastrado.')).toBeVisible()
 
   for (const name of ['Folha de pagamento', 'Contabilidade geral']) {
@@ -428,7 +430,8 @@ test('administrador gerencia módulos de qualquer setor', async ({ page, baseURL
   await signIn(page, admin.email, admin.password)
   await page.getByRole('link', { name: 'Módulos' }).click()
   await chooseOption(page, 'Setor', sector.name)
-  await expect(page.getByText(`Cadastro · ${sector.name}`)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Módulos' })).toBeVisible()
+  await expect(page.getByText(`Cadastro · ${sector.name}`)).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Novo módulo' }).click()
   const drawer = page.getByRole('dialog', { name: 'Novo módulo' })
@@ -2273,4 +2276,31 @@ test('etiquetas de Módulo em Assuntos e de Setor em Usuários mostram esqueleto
   releaseSectors()
   await expect(sectorTag).toContainText(`Setor: ${sector.name}`)
   await expect(sectorTag.locator('[data-slot="skeleton"]')).toHaveCount(0)
+})
+
+test('a Topbar de Módulos e Assuntos não mostra breadcrumb e centraliza a ação do cabeçalho', async ({
+  page,
+  baseURL,
+}) => {
+  const { supervisor } = await seedSector(baseURL!)
+  await signIn(page, supervisor, userPassword)
+  for (const [name, action] of [
+    ['Módulos', 'Novo módulo'],
+    ['Assuntos', 'Novo assunto'],
+  ] as const) {
+    await page.getByRole('link', { name }).click()
+    const heading = page.getByRole('heading', { name, exact: true })
+    await expect(heading).toBeVisible()
+    expect(await page.getByText('Cadastro ·', { exact: false }).count()).toBe(0)
+    const metrics = await topbarMetrics(heading)
+    expect(metrics.titleTop).toBeCloseTo(30, 0)
+    expect(metrics.contentGap).toBeCloseTo(16, 0)
+    const button = page.getByRole('button', { name: action, exact: true })
+    await expect(button).toBeVisible()
+    const box = (await button.boundingBox())!
+    expect(Math.abs(box.y + box.height / 2 - metrics.titleCenter)).toBeLessThanOrEqual(1)
+    expect(
+      Math.abs(metrics.headerHeight - (metrics.titleTop + metrics.titleHeight + 16)),
+    ).toBeLessThanOrEqual(1)
+  }
 })

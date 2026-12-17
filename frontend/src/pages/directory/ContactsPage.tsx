@@ -249,7 +249,6 @@ export default function ContactsPage() {
   return (
     <>
       <Topbar
-        breadcrumb="Helpdesk"
         title="Contatos"
         action={
           <div className="flex flex-wrap justify-end gap-2">
