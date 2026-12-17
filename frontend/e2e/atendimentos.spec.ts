@@ -21,6 +21,7 @@ import {
   seedMergedTicket,
   seedSector,
   seedTransferredTicket,
+  setTicketClassificationDirect,
   test,
   unique,
   unrouteAfterEach,
@@ -288,6 +289,30 @@ async function seedSearchMatch(
   await system.dispose()
   await api.dispose()
   return { sector, agent, contactName, closed }
+}
+
+async function seedClassifiedHistory(baseURL: string) {
+  const h = await seedHistory(baseURL)
+  const api = await adminApi(baseURL)
+  const create = async (name: string) =>
+    json<{ id: number }>(
+      await api.post('/api/classifications', {
+        data: { sectorId: h.origin.sector.id, name, legacyClassification: name },
+      }),
+    )
+  const erros = await create(`Erros ${h.id}`)
+  const abertura = await create(`Abertura ${h.id}`)
+  const duvidas = await create(`Dúvidas ${h.id}`)
+  ok(await api.put(`/api/classifications/${erros.id}/active`, { data: { active: false } }))
+  await api.dispose()
+  setTicketClassificationDirect(h.tickets[0].id, erros.id)
+  setTicketClassificationDirect(h.tickets[1].id, abertura.id)
+  setTicketClassificationDirect(h.tickets[2].id, duvidas.id)
+  return {
+    ...h,
+    names: { erros: `Erros ${h.id}`, abertura: `Abertura ${h.id}`, duvidas: `Dúvidas ${h.id}` },
+    ids: { erros: erros.id, abertura: abertura.id, duvidas: duvidas.id },
+  }
 }
 
 test('o atendimento avulso aparece com a marca Avulso na linha', async ({ page, baseURL }) => {
@@ -2839,4 +2864,132 @@ test('sem acesso ao armazenamento, o setor do Ao vivo vale até recarregar', asy
     'Todos os setores',
   )
   await expect(page.getByRole('tab', { name: /^Fila \(2\)$/ })).toBeVisible()
+})
+
+test('a coluna Classificação mostra o nome, inclusive desativada, filtra várias com Sem classificação e ordena', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedClassifiedHistory(baseURL!)
+  await openList(page, h.origin.agent, userPassword)
+  const column = (name: string) => closedTable(page).getByRole('button', { name, exact: true })
+  const apply = () => page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  const rowOf = (name: string) => bodyRows(page).filter({ hasText: name })
+
+  await expect(closedTable(page).getByRole('columnheader', { name: 'Classificação' })).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(4)
+  await expect(rowOf(h.people[0].name)).toContainText(h.names.erros)
+
+  await column('Classificação').click()
+  await expect(page.getByRole('checkbox', { name: 'Sem classificação' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: h.names.erros })).toBeVisible()
+  const search = page.getByRole('searchbox', { name: 'Buscar valor de Classificação' })
+  await search.fill('duv')
+  await expect(page.getByRole('checkbox', { name: h.names.duvidas })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: h.names.erros })).toHaveCount(0)
+  await search.fill('')
+  await page.getByRole('checkbox', { name: h.names.abertura }).click()
+  await page.getByRole('checkbox', { name: h.names.erros }).click()
+  await expect(page).not.toHaveURL(/classificacao/)
+  await apply()
+  await expect
+    .poll(() =>
+      page.evaluate(() => new URLSearchParams(window.location.search).get('classificacao')),
+    )
+    .toBe(`${h.ids.abertura},${h.ids.erros}`)
+  await expect(page.getByText(`Classificação: ${h.names.abertura}, ${h.names.erros}`)).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(2)
+  await expect(rowOf(h.people[1].name)).toContainText(h.names.abertura)
+  await expect(rowOf(h.people[0].name)).toContainText(h.names.erros)
+  await page.reload()
+  await expect(page).toHaveURL(/classificacao=/)
+  await expect(bodyRows(page)).toHaveCount(2)
+  await page.getByRole('button', { name: 'Remover filtro Classificação' }).click()
+  await expect(page).not.toHaveURL(/classificacao/)
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await page.goto('/atendimentos?pagina=2')
+  await column('Classificação').click()
+  await page.getByRole('checkbox', { name: 'Sem classificação' }).click()
+  await apply()
+  await expect(page).toHaveURL(/classificacao=none/)
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await expect(bodyRows(page).first()).toContainText(h.people[3].name)
+  const generalSearch = page.getByRole('searchbox', { name: 'Buscar chamados' })
+  await generalSearch.fill('ninguém')
+  await expect(page.getByText('Nenhum chamado encontrado.')).toBeVisible()
+  await expect(column('Classificação')).toBeVisible()
+  await generalSearch.fill(h.people[3].name)
+  await expect(bodyRows(page)).toHaveCount(1)
+  await generalSearch.fill('')
+  await page.getByRole('button', { name: 'Remover filtro Classificação' }).click()
+  await expect(bodyRows(page)).toHaveCount(4)
+
+  await column('Classificação').click()
+  await page.getByRole('radio', { name: 'Crescente', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/ordem=classificacao/)
+  await expect(page.getByRole('columnheader', { name: 'Classificação' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  )
+  for (const [index, name] of [
+    h.people[1].name,
+    h.people[2].name,
+    h.people[0].name,
+    h.people[3].name,
+  ].entries()) {
+    await expect(bodyRows(page).nth(index)).toContainText(name)
+  }
+  await column('Classificação').click()
+  await page.getByRole('radio', { name: 'Decrescente', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/ordem=classificacao/)
+  await expect(page).toHaveURL(/direcao=desc/)
+  for (const [index, name] of [
+    h.people[0].name,
+    h.people[2].name,
+    h.people[1].name,
+    h.people[3].name,
+  ].entries()) {
+    await expect(bodyRows(page).nth(index)).toContainText(name)
+  }
+  await h.firstApi.dispose()
+  await h.secondApi.dispose()
+})
+
+test('no celular a Classificação vira parte do cartão e o filtro fica no painel Filtros', async ({
+  page,
+  baseURL,
+}) => {
+  const h = await seedClassifiedHistory(baseURL!)
+  await openList(page, h.origin.agent, userPassword)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const cards = page.getByRole('list', { name: 'Atendimentos' })
+  await expect(cards.getByRole('listitem')).toHaveCount(4)
+  const rita = cards.getByRole('listitem').filter({ hasText: h.people[0].name })
+  await expect(rita).toContainText(`Classificação: ${h.names.erros}`)
+  await expect(page.getByRole('table')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Filtros/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Filtros' })
+  await expect(panel).toBeVisible()
+  await panel.getByRole('button', { name: 'Classificação', exact: true }).click()
+  await expect(panel.getByRole('checkbox', { name: 'Sem classificação' })).toBeVisible()
+  await expect(panel.getByRole('checkbox', { name: h.names.erros })).toBeVisible()
+  const search = panel.getByRole('searchbox', { name: 'Buscar valor de Classificação' })
+  await search.fill('duv')
+  await expect(panel.getByRole('checkbox', { name: h.names.duvidas })).toBeVisible()
+  await expect(panel.getByRole('checkbox', { name: h.names.erros })).toHaveCount(0)
+  await search.fill('')
+  await panel.getByRole('checkbox', { name: 'Sem classificação' }).click()
+  await panel.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(page).toHaveURL(/classificacao=none/)
+  await expect(cards.getByRole('listitem')).toHaveCount(1)
+  await expect(cards.getByRole('listitem')).toContainText(h.people[3].name)
+  await expect(page.getByText('Classificação: Sem classificação')).toBeVisible()
+  await h.firstApi.dispose()
+  await h.secondApi.dispose()
 })

@@ -1,6 +1,7 @@
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
+  adminApi,
   agentDisplayName,
   clearSession,
   defaultMunicipality,
@@ -10,6 +11,7 @@ import {
   seedDirectory,
   seedMergedTicket,
   seedSector,
+  setTicketClassificationDirect,
   signIn,
   test,
   unique,
@@ -607,4 +609,28 @@ test('a ficha sem histórico resolvido e no celular nos três tamanhos de texto 
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
   }
+})
+
+test('a ficha do atendimento mostra a classificação junto aos dados do encerramento, inclusive desativada', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId, agent, sector } = await seedClosedTicket(baseURL!)
+  const api = await adminApi(baseURL!)
+  const { id } = unique()
+  const classification = await json<{ id: number }>(
+    await api.post('/api/classifications', {
+      data: { sectorId: sector.id, name: `Erros ${id}`, legacyClassification: `Erros ${id}` },
+    }),
+  )
+  ok(await api.put(`/api/classifications/${classification.id}/active`, { data: { active: false } }))
+  await api.dispose()
+  setTicketClassificationDirect(ticketId, classification.id)
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/atendimentos/${ticketId}`)
+  const details = page.getByRole('region', { name: 'Atendimento', exact: true })
+  await expect(details).toContainText('Classificação')
+  await expect(details).toContainText(`Erros ${id}`)
+  await expect(details).toContainText('Enviada a segunda via.')
 })
