@@ -45,6 +45,7 @@ import {
   type ClassificationFilterLookups,
   type ClassificationFilterValues,
   classificationFilterTagText,
+  classificationStatusLabels,
   cloneClassificationFilterValues,
   defaultClassificationColumn,
   emptyClassificationFilterValues,
@@ -285,6 +286,22 @@ export default function ClassificationsPage() {
   const hasAnyFilter =
     columns.some((column) => isClassificationFilterActive(column, filter.values)) ||
     filter.query.trim() !== ''
+  const emptyText = hasAnyFilter
+    ? 'Nenhuma classificação encontrada.'
+    : 'Nenhuma classificação cadastrada.'
+  const statusBadge = (classification: Classification) => (
+    <Badge tone={classification.active ? 'success' : 'neutral'}>
+      {classificationStatusLabels[classification.active ? 'active' : 'inactive']}
+    </Badge>
+  )
+  const emptyState = (
+    <Empty>
+      <EmptyMedia>
+        <ListChecks strokeWidth={1.7} aria-hidden />
+      </EmptyMedia>
+      <EmptyDescription>{emptyText}</EmptyDescription>
+    </Empty>
+  )
   const filterConfig: ColumnFilterConfig<
     ClassificationColumnKey,
     ClassificationFilterValues,
@@ -404,9 +421,7 @@ export default function ClassificationsPage() {
                       <p className="body-strong min-w-0 flex-1 [overflow-wrap:anywhere]">
                         {classification.name}
                       </p>
-                      <Badge tone={classification.active ? 'success' : 'neutral'}>
-                        {classification.active ? 'Ativa' : 'Desativada'}
-                      </Badge>
+                      {statusBadge(classification)}
                     </div>
                     <p className="caption text-ink-soft [overflow-wrap:anywhere]">
                       De-para no 4R: {classification.legacyClassification ?? '—'}
@@ -419,16 +434,7 @@ export default function ClassificationsPage() {
                 ))}
               </ul>
             ) : !isPending ? (
-              <Empty>
-                <EmptyMedia>
-                  <ListChecks strokeWidth={1.7} aria-hidden />
-                </EmptyMedia>
-                <EmptyDescription>
-                  {hasAnyFilter
-                    ? 'Nenhuma classificação encontrada.'
-                    : 'Nenhuma classificação cadastrada.'}
-                </EmptyDescription>
-              </Empty>
+              emptyState
             ) : null
           ) : classifications.length > 0 || (hasAnyFilter && !isPending) ? (
             <Table>
@@ -476,11 +482,7 @@ export default function ClassificationsPage() {
                           <span className="text-ink-faint">—</span>
                         )}
                       </TableCell>
-                      <TableCell>
-                        <Badge tone={classification.active ? 'success' : 'neutral'}>
-                          {classification.active ? 'Ativa' : 'Desativada'}
-                        </Badge>
-                      </TableCell>
+                      <TableCell>{statusBadge(classification)}</TableCell>
                       {isAdmin && (
                         <TableCell className="whitespace-normal">
                           {classification.sectorName}
@@ -492,21 +494,12 @@ export default function ClassificationsPage() {
                     </TableRow>
                   ))
                 ) : (
-                  <TableEmptyRow colSpan={columns.length + 1}>
-                    Nenhuma classificação encontrada.
-                  </TableEmptyRow>
+                  <TableEmptyRow colSpan={columns.length + 1}>{emptyText}</TableEmptyRow>
                 )}
               </TableBody>
             </Table>
           ) : (
-            !isPending && (
-              <Empty>
-                <EmptyMedia>
-                  <ListChecks strokeWidth={1.7} aria-hidden />
-                </EmptyMedia>
-                <EmptyDescription>Nenhuma classificação cadastrada.</EmptyDescription>
-              </Empty>
-            )
+            !isPending && emptyState
           )}
           {data && (
             <Pagination

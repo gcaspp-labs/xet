@@ -198,7 +198,7 @@ test('o administrador vê todos os setores, filtra por Setor e escolhe o setor a
   await api.dispose()
 
   await signIn(page, admin.email, admin.password)
-  await page.goto('/classificacoes')
+  await page.goto(`/classificacoes?busca=${encodeURIComponent(id)}`)
   const table = page.getByRole('table')
   await expect(page.getByRole('columnheader', { name: 'Setor' })).toBeVisible()
   await expect(table).toContainText(`Abertura ${id}`)
@@ -225,6 +225,9 @@ test('o administrador vê todos os setores, filtra por Setor e escolhe o setor a
   await page.getByRole('option', { name: second.sector.name }).click()
   await sheet.getByRole('button', { name: 'Cadastrar classificação' }).click()
   await expect(sheet).toHaveCount(0)
+  const search = page.getByRole('searchbox', { name: 'Buscar classificações' })
+  await search.fill(`Nova ${id}`)
+  await expect(page).toHaveURL(new RegExp(`busca=Nova`))
   await expect(page.locator(`[data-classification="Nova ${id}"]`)).toContainText(second.sector.name)
   const check = await adminApi(baseURL!)
   const list = await json<{ items: { sectorId: number; name: string }[] }>(

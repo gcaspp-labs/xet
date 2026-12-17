@@ -884,7 +884,7 @@ const classificationsKey = ['classifications']
 export type ClassificationSort = 'name' | 'legacy' | 'active' | 'sector'
 export type ClassificationColumnKey = 'nome' | 'depara' | 'situacao' | 'setor'
 
-export const classificationColumns: Record<string, ClassificationSort> = {
+export const classificationColumns: Record<ClassificationColumnKey, ClassificationSort> = {
   nome: 'name',
   depara: 'legacy',
   situacao: 'active',
