@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert, SearchX } from 'lucide-react'
+import { ChevronDown, CircleAlert, History, SearchX } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { SearchBox } from '@/components/SearchBox'
 import { TicketHistoryList } from '@/components/TicketHistory'
@@ -6,18 +6,23 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { useContactHistoryPages, type TicketDetail } from '@/lib/conversation'
+import { TicketViewerDialog } from '@/components/TicketViewer'
 
 const searchDelay = 250
 
 export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
   const [term, setTerm] = useState('')
   const [search, setSearch] = useState('')
+  const [viewing, setViewing] = useState<{ ticketId: number; trigger: HTMLElement } | null>(null)
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(term.trim()), searchDelay)
     return () => window.clearTimeout(timer)
   }, [term])
   const active = search.length >= 2 ? search : ''
-  const history = useContactHistoryPages(ticket.contact.id, active)
+  const history = useContactHistoryPages(ticket.contact.id, active, undefined, {
+    resolved: true,
+    exclude: ticket.id,
+  })
   const pages = history.data?.pages ?? []
   const entries = pages.flatMap((page) => page.items)
   const total = pages[0]?.total ?? 0
@@ -48,11 +53,6 @@ export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
           </>
         )}
       </p>
-      {!active && total === 1 && entries[0]?.id === ticket.id && (
-        <p className="caption -mt-1 text-ink-soft">
-          Primeiro chamado deste contato. O histórico começa aqui.
-        </p>
-      )}
       {history.error && (
         <Alert variant="warning">
           <CircleAlert strokeWidth={1.7} aria-hidden />
@@ -78,13 +78,22 @@ export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
                 Limpar busca
               </Button>
             </Empty>
+          ) : !active && entries.length === 0 ? (
+            <Empty>
+              <EmptyMedia>
+                <History strokeWidth={1.7} aria-hidden />
+              </EmptyMedia>
+              <EmptyDescription>
+                Primeiro chamado deste contato. O histórico começa aqui.
+              </EmptyDescription>
+            </Empty>
           ) : (
             <>
               <TicketHistoryList
                 label="Chamados do contato"
                 entries={entries}
-                currentTicketId={ticket.id}
                 highlight={active}
+                onView={(entry, trigger) => setViewing({ ticketId: entry.id, trigger })}
               />
               {history.hasNextPage && (
                 <div className="flex justify-center pt-2">
@@ -102,6 +111,11 @@ export function ContactHistoryTab({ ticket }: { ticket: TicketDetail }) {
             </>
           ))}
       </div>
+      <TicketViewerDialog
+        ticketId={viewing?.ticketId ?? null}
+        trigger={viewing?.trigger ?? null}
+        onClose={() => setViewing(null)}
+      />
     </div>
   )
 }

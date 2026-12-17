@@ -203,9 +203,8 @@ test('cancelamento tem motivo opcional, dispensa o cadastro e fica identificado'
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
   await details.getByRole('tab', { name: 'Histórico' }).click()
-  await expect(details.getByRole('list', { name: 'Chamados do contato' })).toContainText(
-    'Cancelado',
-  )
+  await expect(details.getByRole('list', { name: 'Chamados do contato' })).toHaveCount(0)
+  await expect(details).toContainText('Nenhum chamado no histórico.')
 
   expect((await receive('Última chance')).ok()).toBeTruthy()
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()

@@ -385,12 +385,13 @@ test('a ficha do atendimento avulso não tem conversa, e a correção salva com 
 
   await page.getByRole('tab', { name: 'Histórico' }).click()
   const contactHistory = page.getByRole('list', { name: 'Chamados do contato' })
-  await expect(contactHistory).toContainText(h.phone.protocol)
   await expect(contactHistory).toContainText(h.whatsapp.protocol)
-  await expect(contactHistory.getByText('Avulso', { exact: true })).toHaveCount(1)
+  await expect(contactHistory).not.toContainText(h.phone.protocol)
+  await expect(contactHistory.getByText('Avulso', { exact: true })).toHaveCount(0)
   const organizationHistory = page.getByRole('list', { name: 'Chamados do órgão' })
-  await expect(organizationHistory).toContainText(h.phone.protocol)
-  await expect(organizationHistory.getByText('Avulso', { exact: true })).toHaveCount(1)
+  await expect(organizationHistory).toContainText(h.whatsapp.protocol)
+  await expect(organizationHistory).not.toContainText(h.phone.protocol)
+  await expect(organizationHistory.getByText('Avulso', { exact: true })).toHaveCount(0)
 })
 
 test('abre com todos os chamados encerrados, do mais recente ao mais antigo, sem situação aberta nem Novo chamado', async ({
