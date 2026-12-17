@@ -21,6 +21,10 @@ where t.status = 'closed'
           where tm.ticket_id = t.id and md.name = any(sqlc.narg(module_names)::text[])))
   and (coalesce(cardinality(sqlc.narg(subjects)::text[]), 0) = 0 or t.subject = any(sqlc.narg(subjects)::text[]))
   and (coalesce(cardinality(sqlc.narg(situations)::text[]), 0) = 0 or t.closure_type::text = any(sqlc.narg(situations)::text[]))
+  and ((coalesce(cardinality(sqlc.narg(classification_ids)::bigint[]), 0) = 0
+        and not sqlc.arg(unclassified)::boolean)
+      or t.classification_id = any(sqlc.narg(classification_ids)::bigint[])
+      or (sqlc.arg(unclassified)::boolean and t.classification_id is null))
   and (sqlc.narg(protocol)::text is null
       or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(protocol)::text))) > 0)
   and (sqlc.narg(contact)::text is null
@@ -48,6 +52,7 @@ where t.status = 'closed'
 -- name: ListClosedTicketsPage :many
 select
     t.id, t.protocol, t.closure_type, t.channel, t.closed_at, t.subject,
+    t.classification_id, cl.name as classification_name,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
     c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
@@ -99,6 +104,8 @@ from (
                 case when @sort::text = 'assignee' and @direction::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
                 case when @sort::text = 'subject' and @direction::text = 'asc' then lower(unaccent(t.subject)) end asc nulls last,
                 case when @sort::text = 'subject' and @direction::text = 'desc' then lower(unaccent(t.subject)) end desc nulls last,
+                case when @sort::text = 'classification' and @direction::text = 'asc' then lower(unaccent(cl.name)) end asc nulls last,
+                case when @sort::text = 'classification' and @direction::text = 'desc' then lower(unaccent(cl.name)) end desc nulls last,
                 case when @sort::text = 'situation' and @direction::text = 'asc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end asc nulls last,
                 case when @sort::text = 'situation' and @direction::text = 'desc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end desc nulls last,
                 case when @direction::text = 'asc' then t.id end asc,
@@ -110,6 +117,7 @@ from (
     join contacts c on c.id = t.contact_id
     left join organizations o on o.id = t.organization_id
     left join users u on u.id = t.assignee_id
+    left join classifications cl on cl.id = t.classification_id
     cross join lateral ticket_legacy_state(
         t.id, sqlc.arg(legacy_sees_all)::boolean, sqlc.narg(legacy_sector_id)::bigint, sqlc.arg(legacy_actor_id)::bigint
     ) ls
@@ -122,6 +130,10 @@ from (
               where tm.ticket_id = t.id and md.name = any(sqlc.narg(module_names)::text[])))
       and (coalesce(cardinality(sqlc.narg(subjects)::text[]), 0) = 0 or t.subject = any(sqlc.narg(subjects)::text[]))
       and (coalesce(cardinality(sqlc.narg(situations)::text[]), 0) = 0 or t.closure_type::text = any(sqlc.narg(situations)::text[]))
+      and ((coalesce(cardinality(sqlc.narg(classification_ids)::bigint[]), 0) = 0
+            and not sqlc.arg(unclassified)::boolean)
+          or t.classification_id = any(sqlc.narg(classification_ids)::bigint[])
+          or (sqlc.arg(unclassified)::boolean and t.classification_id is null))
       and (sqlc.narg(protocol)::text is null
           or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(protocol)::text))) > 0)
       and (sqlc.narg(contact)::text is null
@@ -155,6 +167,7 @@ join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
+left join classifications cl on cl.id = t.classification_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join tickets mt on mt.id = t.merged_into_ticket_id

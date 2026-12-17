@@ -64,6 +64,12 @@ for share;
 select id, name from classifications
 where id = any(@ids::bigint[]);
 
+-- name: ListClosedTicketClassifications :many
+select id, name, active
+from classifications
+where (sqlc.narg(sector_id)::bigint is null or sector_id = sqlc.narg(sector_id))
+order by lower(immutable_unaccent(name)), id;
+
 -- name: CreateClassification :one
 insert into classifications (sector_id, name, legacy_classification)
 values (@sector_id, @name, @legacy_classification)

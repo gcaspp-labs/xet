@@ -78,6 +78,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/closed-tickets", h.listClosedTickets)
 	r.Get("/closed-tickets/filters", h.closedTicketFilterOptions)
 	r.Get("/closed-tickets/subjects", h.listClosedTicketSubjects)
+	r.Get("/closed-tickets/classifications", h.listClosedTicketClassifications)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAgent, db.UserRoleSupervisor, db.UserRoleAdmin))
 		r.Get("/dashboard/tickets", h.dashboardTickets)

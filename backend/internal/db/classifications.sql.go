@@ -239,6 +239,39 @@ func (q *Queries) ListClassificationNames(ctx context.Context, ids []int64) ([]L
 	return items, nil
 }
 
+const listClosedTicketClassifications = `-- name: ListClosedTicketClassifications :many
+select id, name, active
+from classifications
+where ($1::bigint is null or sector_id = $1)
+order by lower(immutable_unaccent(name)), id
+`
+
+type ListClosedTicketClassificationsRow struct {
+	ID     int64
+	Name   string
+	Active bool
+}
+
+func (q *Queries) ListClosedTicketClassifications(ctx context.Context, sectorID *int64) ([]ListClosedTicketClassificationsRow, error) {
+	rows, err := q.db.Query(ctx, listClosedTicketClassifications, sectorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListClosedTicketClassificationsRow
+	for rows.Next() {
+		var i ListClosedTicketClassificationsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Active); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchClassifications = `-- name: SearchClassifications :many
 select c.id, c.sector_id, c.name, c.legacy_classification, c.active, c.created_at, c.updated_at, s.name as sector_name
 from classifications c

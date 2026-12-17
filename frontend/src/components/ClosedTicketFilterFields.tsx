@@ -12,6 +12,7 @@ import {
   legacyLaunchRowStates,
   situationKinds,
   situationLabel,
+  useClosedTicketClassifications,
   useClosedTicketFilterOptions,
   useClosedTicketSubjects,
 } from '@/lib/closed-tickets'
@@ -50,6 +51,7 @@ const columnFields: Record<ClosedTicketColumnKey, (props: FilterFieldProps) => R
   responsavel: (props) => <AssigneeFilter {...props} />,
   modulos: (props) => <ModuleFilter {...props} />,
   assunto: (props) => <SubjectFilter {...props} />,
+  classificacao: (props) => <ClassificationFilter {...props} />,
   situacao: (props) => <SituationFilter {...props} />,
   legado: (props) => <LegacyStatusFilter {...props} />,
 }
@@ -242,6 +244,51 @@ function SubjectFilter({
       onSearch={setSearch}
       loading={isFetching && subjects.length === 0}
       onToggle={(value) => onChange({ ...values, subjects: toggleValue(values.subjects, value) })}
+    />
+  )
+}
+
+function ClassificationFilter({
+  values,
+  onChange,
+}: {
+  values: ClosedTicketFilterValues
+  onChange: (values: ClosedTicketFilterValues) => void
+}) {
+  const { data: user } = useCurrentUser()
+  const isAdmin = user?.role === 'admin'
+  const { data: classifications = [], isFetching } = useClosedTicketClassifications({
+    sectorIds: values.sectorIds,
+    isAdmin,
+  })
+  const [search, setSearch] = useState('')
+  const options = [
+    { value: 'none', label: 'Sem classificação' },
+    ...classifications.map((classification) => ({
+      value: String(classification.id),
+      label: classification.name,
+    })),
+  ].filter((option) => matchesLabel(option.label, search))
+  const selected = [
+    ...(values.unclassified ? ['none'] : []),
+    ...values.classificationIds.map(String),
+  ]
+  return (
+    <ListFilterContent
+      label="Classificação"
+      options={options}
+      selected={selected}
+      search={search}
+      onSearch={setSearch}
+      loading={isFetching && classifications.length === 0}
+      onToggle={(value) =>
+        value === 'none'
+          ? onChange({ ...values, unclassified: !values.unclassified })
+          : onChange({
+              ...values,
+              classificationIds: toggleValue(values.classificationIds, Number(value)),
+            })
+      }
     />
   )
 }

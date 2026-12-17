@@ -253,6 +253,7 @@ function DetailsTab({ ticket, readOnly = false }: { ticket: TicketDetail; readOn
               'Resolução',
               <span className="whitespace-pre-wrap break-words">{ticket.resolution}</span>,
             )}
+            {row('Classificação', ticket.classification?.name ?? 'Sem classificação')}
             {row(
               'Módulos',
               <span className="flex flex-wrap gap-1">
