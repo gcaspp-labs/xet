@@ -1,5 +1,6 @@
 import {
   type APIRequestContext,
+  type APIResponse,
   test as base,
   expect,
   type Locator,
@@ -31,26 +32,23 @@ async function scopeSectorList(page: Page) {
   scopedPages.add(page)
   await page.route('**/api/sectors', async (route) => {
     const request = route.request()
-    try {
-      const response = await route.fetch()
-      if (request.method() === 'GET') {
-        const sectors = (await response.json()) as SectorData[]
-        await route.fulfill({
-          response,
-          json: sectors.filter((sector) => testSectorIds.has(sector.id)),
-        })
-        return
-      }
-      if (request.method() === 'POST' && response.ok()) {
+    if (request.method() === 'GET') {
+      await patchJson<SectorData[]>(route, (sectors) =>
+        sectors.filter((sector) => testSectorIds.has(sector.id)),
+      )
+      return
+    }
+    if (request.method() === 'POST') {
+      await forwardRoute(route, undefined, async (response) => {
+        if (!response.ok()) {
+          return
+        }
         const sector = (await response.json()) as SectorData
         testSectorIds.add(sector.id)
-        await route.fulfill({ response, json: sector })
-        return
-      }
-      await route.fulfill({ response })
-    } catch (error) {
-      if (!isTestTeardown(error)) throw error
+      })
+      return
     }
+    await forwardRoute(route)
   })
 }
 
@@ -171,8 +169,22 @@ export function unrouteAfterEach() {
 }
 
 // Erros de quando o teste ou a página termina com uma busca em voo; nenhuma conferência a espera.
-// Qualquer outro erro sobe para o teste, em vez de esconder uma falha real no tempo de espera.
-function isTestTeardown(error: unknown) {
+// A página fechada é o sinal estruturado do fim do teste; as mensagens do Playwright ficam como
+// apoio para quando o contexto fecha antes de a página aparecer fechada. Qualquer outro erro sobe
+// para o teste, em vez de esconder uma falha real no tempo de espera.
+function isTestTeardown(error: unknown, route?: Route) {
+  if (error instanceof Error && error.name === 'TargetClosedError') {
+    return true
+  }
+  if (route) {
+    try {
+      if (route.request().frame().page()?.isClosed()) {
+        return true
+      }
+    } catch {
+      // Requisição de service worker não tem frame; cai na checagem pela mensagem.
+    }
+  }
   const message = String(error)
   return (
     message.includes('Test ended') ||
@@ -195,17 +207,23 @@ export async function patchJson<T>(
     const body = (await response.json()) as T
     await route.fulfill({ response, json: patch(body) })
   } catch (error) {
-    if (!isTestTeardown(error)) throw error
+    if (!isTestTeardown(error, route)) throw error
   }
 }
 
-// Busca a resposta original e devolve para a página sem ajustar o corpo.
-export async function forwardRoute(route: Route, options?: Parameters<Route['fetch']>[0]) {
+// Busca a resposta original e devolve para a página sem ajustar o corpo. O `onResponse` roda antes
+// de devolver, para o chamador ler a resposta original (ex.: registrar um setor criado).
+export async function forwardRoute(
+  route: Route,
+  options?: Parameters<Route['fetch']>[0],
+  onResponse?: (response: APIResponse) => Promise<void> | void,
+) {
   try {
     const response = await route.fetch(options)
+    await onResponse?.(response)
     await route.fulfill({ response })
   } catch (error) {
-    if (!isTestTeardown(error)) throw error
+    if (!isTestTeardown(error, route)) throw error
   }
 }
 
@@ -240,9 +258,9 @@ export const test = base.extend<{
       routed = true
       explicitSectorList.add(page)
       await page.route('**/api/sectors', async (route) => {
-        const response = await route.fetch()
-        const sectors = (await response.json()) as SectorData[]
-        await route.fulfill({ response, json: sectors.filter((s) => ids.includes(s.id)) })
+        await patchJson<SectorData[]>(route, (sectors) =>
+          sectors.filter((sector) => ids.includes(sector.id)),
+        )
       })
     })
     if (routed) {
