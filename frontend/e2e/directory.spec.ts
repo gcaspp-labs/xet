@@ -14,7 +14,10 @@ import {
   userPassword,
   test,
   topbarMetrics,
+  unrouteAfterEach,
 } from './fixtures'
+
+unrouteAfterEach()
 
 async function expectOrganizationFieldOrder(page: Page, dialog: Locator) {
   const cnpj = dialog.getByLabel('CNPJ')
@@ -1765,19 +1768,23 @@ test('cartões mostram contato sem órgão e sem setor, e órgão sem CNPJ só c
     [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
   )
   await page.route('**/api/contacts?**', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as {
-      items: { name: string; organization: unknown; sectors: unknown[] }[]
+    try {
+      const response = await route.fetch()
+      const body = (await response.json()) as {
+        items: { name: string; organization: unknown; sectors: unknown[] }[]
+      }
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: body.items.map((item) =>
+            item.name === name ? { ...item, organization: null, sectors: [] } : item,
+          ),
+        },
+      })
+    } catch {
+      // A página fechou no fim do teste com a busca em voo; nenhuma conferência a espera.
     }
-    await route.fulfill({
-      response,
-      json: {
-        ...body,
-        items: body.items.map((item) =>
-          item.name === name ? { ...item, organization: null, sectors: [] } : item,
-        ),
-      },
-    })
   })
 
   await signIn(page, agent, userPassword)
@@ -1790,21 +1797,25 @@ test('cartões mostram contato sem órgão e sem setor, e órgão sem CNPJ só c
 
   await page.unroute('**/api/contacts?**')
   await page.route('**/api/contacts?**', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as {
-      items: { name: string; organization: { cnpj: string | null } | null }[]
+    try {
+      const response = await route.fetch()
+      const body = (await response.json()) as {
+        items: { name: string; organization: { cnpj: string | null } | null }[]
+      }
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: body.items.map((item) =>
+            item.name === name && item.organization
+              ? { ...item, organization: { ...item.organization, cnpj: null } }
+              : item,
+          ),
+        },
+      })
+    } catch {
+      // A página fechou no fim do teste com a busca em voo; nenhuma conferência a espera.
     }
-    await route.fulfill({
-      response,
-      json: {
-        ...body,
-        items: body.items.map((item) =>
-          item.name === name && item.organization
-            ? { ...item, organization: { ...item.organization, cnpj: null } }
-            : item,
-        ),
-      },
-    })
   })
   await page.reload()
   await expect(card).toContainText(`Elias Fausto`)
