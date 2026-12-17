@@ -116,6 +116,27 @@ func (q *Queries) GetClassification(ctx context.Context, id int64) (Classificati
 	return i, err
 }
 
+const getClassificationForShare = `-- name: GetClassificationForShare :one
+select id, sector_id, name, legacy_classification, active, created_at, updated_at from classifications
+where id = $1
+for share
+`
+
+func (q *Queries) GetClassificationForShare(ctx context.Context, id int64) (Classification, error) {
+	row := q.db.QueryRow(ctx, getClassificationForShare, id)
+	var i Classification
+	err := row.Scan(
+		&i.ID,
+		&i.SectorID,
+		&i.Name,
+		&i.LegacyClassification,
+		&i.Active,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getClassificationForUpdate = `-- name: GetClassificationForUpdate :one
 select id, sector_id, name, legacy_classification, active, created_at, updated_at from classifications
 where id = $1

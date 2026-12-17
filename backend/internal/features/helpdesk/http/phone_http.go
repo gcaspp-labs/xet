@@ -19,6 +19,7 @@ type phoneTicketRequest struct {
 	ModuleIDs        []int64    `json:"moduleIds" validate:"required,min=1,max=100"`
 	Subject          string     `json:"subject" validate:"required"`
 	Resolution       string     `json:"resolution" validate:"required"`
+	ClassificationID *int64     `json:"classificationId"`
 	StartedAt        *time.Time `json:"startedAt" validate:"required"`
 	EndedAt          *time.Time `json:"endedAt" validate:"required"`
 	ClientRequestID  string     `json:"clientRequestId" validate:"required,uuid"`
@@ -79,6 +80,7 @@ func (h *Handler) registerPhoneTicket(w http.ResponseWriter, r *http.Request) {
 		ModuleIDs:        req.ModuleIDs,
 		Subject:          req.Subject,
 		Resolution:       req.Resolution,
+		ClassificationID: req.ClassificationID,
 		StartedAt:        *req.StartedAt,
 		EndedAt:          *req.EndedAt,
 		AddSubject:       req.AddSubject,

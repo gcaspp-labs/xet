@@ -796,6 +796,7 @@ export function useMergeIntoClosed(ticketId: number, sectorId: number) {
 export type ClosingForm = {
   modules: { id: number; name: string }[]
   subjects: FormSubject[]
+  classifications: { id: number; name: string }[]
   contactModuleIds: number[]
   organization: { id: number; name: string; municipality: { id: number; name: string } } | null
   startedAt: string
@@ -806,6 +807,7 @@ export type ClosingInput = {
   resolution: string
   moduleIds: number[]
   organizationId: number
+  classificationId?: number | null
   startedAt?: string
   endedAt?: string
   addSubject?: boolean

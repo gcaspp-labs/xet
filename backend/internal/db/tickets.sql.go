@@ -219,19 +219,21 @@ const closeTicket = `-- name: CloseTicket :one
 update tickets
 set status = 'closed', closure_type = $1::closure_type, closed_at = now(), closed_by_id = assignee_id,
     subject = $2, resolution = $3, organization_id = $4,
-    started_at = $5, ended_at = coalesce($6, now())
-where id = $7
+    started_at = $5, ended_at = coalesce($6, now()),
+    classification_id = $7
+where id = $8
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CloseTicketParams struct {
-	ClosureType    ClosureType
-	Subject        *string
-	Resolution     *string
-	OrganizationID *int64
-	StartedAt      time.Time
-	EndedAt        *time.Time
-	ID             int64
+	ClosureType      ClosureType
+	Subject          *string
+	Resolution       *string
+	OrganizationID   *int64
+	StartedAt        time.Time
+	EndedAt          *time.Time
+	ClassificationID *int64
+	ID               int64
 }
 
 func (q *Queries) CloseTicket(ctx context.Context, arg CloseTicketParams) (Ticket, error) {
@@ -242,6 +244,7 @@ func (q *Queries) CloseTicket(ctx context.Context, arg CloseTicketParams) (Ticke
 		arg.OrganizationID,
 		arg.StartedAt,
 		arg.EndedAt,
+		arg.ClassificationID,
 		arg.ID,
 	)
 	var i Ticket
@@ -474,27 +477,28 @@ func (q *Queries) CountOrganizationTickets(ctx context.Context, arg CountOrganiz
 const createPhoneTicket = `-- name: CreatePhoneTicket :one
 insert into tickets (
     protocol, sector_id, contact_id, organization_id, status, channel, client_request_id,
-    assignee_id, closed_by_id, closure_type, subject, resolution,
+    assignee_id, closed_by_id, closure_type, subject, resolution, classification_id,
     arrived_at, assigned_at, started_at, ended_at, closed_at)
 values (
     $1, $2, $3, $4, 'closed', 'phone', $5,
-    $6, $6, 'resolved', $7, $8,
-    $9, $9, $9, $10, now())
+    $6, $6, 'resolved', $7, $8, $9,
+    $10, $10, $10, $11, now())
 on conflict (client_request_id) where client_request_id is not null do nothing
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CreatePhoneTicketParams struct {
-	Protocol        string
-	SectorID        int64
-	ContactID       int64
-	OrganizationID  *int64
-	ClientRequestID pgtype.UUID
-	ActorID         *int64
-	Subject         *string
-	Resolution      *string
-	StartedAt       time.Time
-	EndedAt         *time.Time
+	Protocol         string
+	SectorID         int64
+	ContactID        int64
+	OrganizationID   *int64
+	ClientRequestID  pgtype.UUID
+	ActorID          *int64
+	Subject          *string
+	Resolution       *string
+	ClassificationID *int64
+	StartedAt        time.Time
+	EndedAt          *time.Time
 }
 
 func (q *Queries) CreatePhoneTicket(ctx context.Context, arg CreatePhoneTicketParams) (Ticket, error) {
@@ -507,6 +511,7 @@ func (q *Queries) CreatePhoneTicket(ctx context.Context, arg CreatePhoneTicketPa
 		arg.ActorID,
 		arg.Subject,
 		arg.Resolution,
+		arg.ClassificationID,
 		arg.StartedAt,
 		arg.EndedAt,
 	)

@@ -55,6 +55,11 @@ select * from classifications
 where id = @id
 for update;
 
+-- name: GetClassificationForShare :one
+select * from classifications
+where id = @id
+for share;
+
 -- name: CreateClassification :one
 insert into classifications (sector_id, name, legacy_classification)
 values (@sector_id, @name, @legacy_classification)
