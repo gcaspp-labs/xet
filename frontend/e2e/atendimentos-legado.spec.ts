@@ -395,7 +395,7 @@ test('o menu ⋯ abre e fecha pelo teclado e executa a ação com Enter', async 
 
   await trigger.focus()
   await page.keyboard.press(' ')
-  await expect(page.getByRole('menuitem', { name: 'Colocar na fila', exact: true })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Colocar na fila', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(rowOf(page, notSent)).toContainText('Na fila')
 })
