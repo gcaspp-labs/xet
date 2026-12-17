@@ -862,11 +862,9 @@ export default function ConversasPage() {
                 </TabsTrigger>
                 <TabsTrigger
                   value="progress"
-                  className="text-[calc(12.5px*var(--text-scale))]"
-                  aria-label="Em atendimento"
+                  className="text-center text-[calc(12.5px*var(--text-scale))] scaled-text:whitespace-normal"
                 >
-                  <span className="scaled-text:hidden">Em atendimento</span>
-                  <span className="hidden scaled-text:inline">Atendimento</span>
+                  Em atendimento
                 </TabsTrigger>
                 {showHistory && (
                   <TabsTrigger value="history" className="text-[calc(12.5px*var(--text-scale))]">

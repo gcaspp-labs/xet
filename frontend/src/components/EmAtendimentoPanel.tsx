@@ -1,34 +1,24 @@
 import { CircleAlert, MessagesSquare } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { EmptyList, byArrivalDesc, livePageSize } from '@/components/LiveListParts'
+import { useState } from 'react'
+import {
+  AssigneeOf,
+  ContactLine,
+  EmptyList,
+  byArrivalDesc,
+  livePageSize,
+  useLocalLivePage,
+} from '@/components/LiveListParts'
 import { Pagination } from '@/components/Pagination'
 import { TicketViewerDialog } from '@/components/TicketViewer'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import type { User } from '@/lib/auth'
 import type { LiveTicket } from '@/lib/dashboard'
-import { formatIdleTime, organizationLabel } from '@/lib/format'
+import { formatIdleTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const rowHeight = 'h-[calc(3.7rem*var(--text-scale)_+_1.25rem)]'
 const listHeight = 'h-[calc(18.5rem*var(--text-scale)_+_6.25rem)]'
 const paginationSlot = 'h-[calc(3rem*var(--text-scale)_+_1.75rem)]'
-
-function organizationOf(ticket: LiveTicket) {
-  return ticket.organizationName
-    ? organizationLabel(ticket.organizationName, ticket.municipalityName)
-    : 'Não cadastrado'
-}
-
-function assigneeOf(ticket: LiveTicket, user: User) {
-  return ticket.assignee?.id === user.id ? (
-    <Badge tone="success">Você</Badge>
-  ) : (
-    <span className="caption block truncate text-ink-soft">
-      {ticket.assignee?.name ?? 'Sem responsável'}
-    </span>
-  )
-}
 
 export function EmAtendimentoPanel({
   tickets,
@@ -43,12 +33,8 @@ export function EmAtendimentoPanel({
   user: User
   showSector: boolean
 }) {
-  const [page, setPage] = useState(1)
   const [viewing, setViewing] = useState<{ ticketId: number; trigger: HTMLElement } | null>(null)
-  const sorted = useMemo(() => [...tickets].sort(byArrivalDesc), [tickets])
-  const totalPages = Math.max(1, Math.ceil(sorted.length / livePageSize))
-  const current = Math.min(page, totalPages)
-  const shown = sorted.slice((current - 1) * livePageSize, current * livePageSize)
+  const { sorted, current, shown, setPage } = useLocalLivePage(tickets, byArrivalDesc)
   const visible = error ? [] : shown
 
   return (
@@ -89,14 +75,15 @@ export function EmAtendimentoPanel({
                   >
                     {ticket.contact.name}
                   </button>
-                  <div className="max-w-[45%] shrink-0">{assigneeOf(ticket, user)}</div>
+                  <div className="max-w-[45%] shrink-0">
+                    <AssigneeOf
+                      ticket={ticket}
+                      user={user}
+                      nameClassName="caption block text-ink-soft"
+                    />
+                  </div>
                 </div>
-                <p className="caption truncate text-ink-faint">
-                  <span className="mono-num">{ticket.protocol}</span>
-                  {' · '}
-                  {organizationOf(ticket)}
-                  {showSector && ticket.sector && ` · ${ticket.sector.name}`}
-                </p>
+                <ContactLine ticket={ticket} showSector={showSector} />
                 <p className="caption text-ink-faint">
                   há{' '}
                   <span className="mono-num">
