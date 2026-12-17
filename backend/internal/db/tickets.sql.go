@@ -335,18 +335,19 @@ func (q *Queries) CloseTransferredTicket(ctx context.Context, arg CloseTransferr
 const correctTicket = `-- name: CorrectTicket :one
 update tickets
 set subject = $1, resolution = $2, organization_id = $3,
-    started_at = $4, ended_at = $5
-where id = $6
+    started_at = $4, ended_at = $5, classification_id = $6
+where id = $7
 returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CorrectTicketParams struct {
-	Subject        *string
-	Resolution     *string
-	OrganizationID *int64
-	StartedAt      time.Time
-	EndedAt        *time.Time
-	ID             int64
+	Subject          *string
+	Resolution       *string
+	OrganizationID   *int64
+	StartedAt        time.Time
+	EndedAt          *time.Time
+	ClassificationID *int64
+	ID               int64
 }
 
 func (q *Queries) CorrectTicket(ctx context.Context, arg CorrectTicketParams) (Ticket, error) {
@@ -356,6 +357,7 @@ func (q *Queries) CorrectTicket(ctx context.Context, arg CorrectTicketParams) (T
 		arg.OrganizationID,
 		arg.StartedAt,
 		arg.EndedAt,
+		arg.ClassificationID,
 		arg.ID,
 	)
 	var i Ticket
@@ -1092,7 +1094,8 @@ select
     t.pending_reason, t.pending_at, t.pending_by_id, pu.name as pending_by_name,
     t.merged_into_ticket_id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
     l.status as legacy_launch_status, l.legacy_number, l.launched_at, l.error_reason,
-    l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name
+    l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name,
+    t.classification_id, cl.name as classification_name, cl.active as classification_active
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -1109,6 +1112,7 @@ left join users pu on pu.id = t.pending_by_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
 left join legacy_launches l on l.ticket_id = t.id
 left join users mb on mb.id = l.marked_by_id
+left join classifications cl on cl.id = t.classification_id
 where t.id = $1
 `
 
@@ -1165,6 +1169,9 @@ type GetTicketDetailRow struct {
 	LegacyMarkedByID       *int64
 	LegacyMarkedAt         *time.Time
 	LegacyMarkedByName     *string
+	ClassificationID       *int64
+	ClassificationName     *string
+	ClassificationActive   *bool
 }
 
 func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetailRow, error) {
@@ -1223,6 +1230,9 @@ func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetai
 		&i.LegacyMarkedByID,
 		&i.LegacyMarkedAt,
 		&i.LegacyMarkedByName,
+		&i.ClassificationID,
+		&i.ClassificationName,
+		&i.ClassificationActive,
 	)
 	return i, err
 }

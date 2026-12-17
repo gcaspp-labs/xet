@@ -371,3 +371,179 @@ func TestTransferredStepIsNotCorrected(t *testing.T) {
 		})
 	}
 }
+
+func TestCorrectionClassification(t *testing.T) {
+	t.Parallel()
+	c := newCorrection(t)
+	e := c.e
+	class := e.createClassification(0, c.supToken, "Abertura", "Abertura")
+	classID := int64(class["id"].(float64))
+	other := e.createClassification(0, c.supToken, "Dúvidas", "")
+	otherID := int64(other["id"].(float64))
+	inactive := e.createClassification(0, c.supToken, "Antiga", "")
+	inactiveID := int64(inactive["id"].(float64))
+	if resp := e.Do(http.MethodPut, classificationActivePath(inactiveID), c.supToken, map[string]any{"active": false}); resp.Status != http.StatusOK {
+		t.Fatalf("deactivate classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	rh := e.Sector("Compras")
+	otherSector := e.createClassification(rh.ID, c.adminToken, "Outra", "")
+	otherSectorID := int64(otherSector["id"].(float64))
+
+	detailPath := fmt.Sprintf("/api/tickets/%d", c.ticket.ID)
+	classificationOf := func() any {
+		t.Helper()
+		detail := e.Do(http.MethodGet, detailPath, c.anaToken, nil)
+		if detail.Status != http.StatusOK {
+			t.Fatalf("detail: status %d, body %v", detail.Status, detail.Body)
+		}
+		return detail.Body["classification"]
+	}
+	if got := classificationOf(); got != nil {
+		t.Fatalf("classification of ticket without one: %v", got)
+	}
+
+	linked := func() *int64 {
+		t.Helper()
+		var id *int64
+		if err := e.Pool.QueryRow(t.Context(), "select classification_id from tickets where id = $1", c.ticket.ID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	historyFields := func() map[string]map[string]any {
+		t.Helper()
+		history := e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/corrections", c.ticket.ID), c.biaToken)
+		fields := map[string]map[string]any{}
+		last := history[len(history)-1]["changes"].([]any)
+		for _, change := range last {
+			m := change.(map[string]any)
+			fields[m["field"].(string)] = m
+		}
+		return fields
+	}
+
+	body := c.data("Classificar o atendimento.")
+	body["classificationId"] = classID
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("put classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	if id := linked(); id == nil || *id != classID {
+		t.Fatalf("ticket classification = %v, want %d", id, classID)
+	}
+	if got := classificationOf().(map[string]any); got["id"] != float64(classID) || got["name"] != "Abertura" || got["active"] != true {
+		t.Fatalf("ticket detail classification = %v", got)
+	}
+	_, auditChanges := c.ticketActions()
+	lastChange := auditChanges[len(auditChanges)-1]
+	if len(lastChange) != 1 || lastChange["classification_id"]["from"] != nil || lastChange["classification_id"]["to"] != float64(classID) {
+		t.Fatalf("classification-only correction audit = %v", lastChange)
+	}
+	fields := historyFields()
+	if len(fields) != 1 || fields["classification"]["from"] != nil || fields["classification"]["to"] != "Abertura" {
+		t.Fatalf("classification history = %v", fields)
+	}
+
+	body = c.data("Trocar a classificação.")
+	body["classificationId"] = otherID
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("swap classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	if id := linked(); id == nil || *id != otherID {
+		t.Fatalf("ticket classification = %v, want %d", id, otherID)
+	}
+	fields = historyFields()
+	if len(fields) != 1 || fields["classification"]["from"] != "Abertura" || fields["classification"]["to"] != "Dúvidas" {
+		t.Fatalf("swap history = %v", fields)
+	}
+
+	body = c.data("Tirar a classificação.")
+	body["classificationId"] = nil
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("clear classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	if id := linked(); id != nil {
+		t.Fatalf("ticket classification = %v, want nil", id)
+	}
+	if got := classificationOf(); got != nil {
+		t.Fatalf("ticket detail classification = %v, want nil", got)
+	}
+	fields = historyFields()
+	if len(fields) != 1 || fields["classification"]["from"] != "Dúvidas" || fields["classification"]["to"] != nil {
+		t.Fatalf("clear history = %v", fields)
+	}
+	_, auditChanges = c.ticketActions()
+	lastChange = auditChanges[len(auditChanges)-1]
+	if lastChange["classification_id"]["from"] != float64(otherID) || lastChange["classification_id"]["to"] != nil {
+		t.Fatalf("clear audit = %v", lastChange)
+	}
+
+	if resp := e.correct(c.ticket.ID, c.anaToken, with(c.data("Sem mudança."), "classificationId", otherID)); resp.Status != http.StatusOK {
+		t.Fatalf("set classification back: status %d, body %v", resp.Status, resp.Body)
+	}
+	actionsBefore, _ := c.ticketActions()
+	for name, id := range map[string]int64{"inactive": inactiveID, "other sector": otherSectorID, "unknown": 999999} {
+		resp := e.correct(c.ticket.ID, c.anaToken, with(c.data("Tentar."), "classificationId", id))
+		if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "Escolha uma classificação ativa do setor do chamado." {
+			t.Fatalf("%s: status %d, body %v", name, resp.Status, resp.Body)
+		}
+	}
+	if id := linked(); id == nil || *id != otherID {
+		t.Fatalf("ticket classification changed by refusal: %v", id)
+	}
+	if actions, _ := c.ticketActions(); len(actions) != len(actionsBefore) {
+		t.Fatalf("refused corrections recorded: %v", actions)
+	}
+
+	body = c.data("Manter a classificação.")
+	body["classificationId"] = classID
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("set classification for keeping: status %d, body %v", resp.Status, resp.Body)
+	}
+	if resp := e.Do(http.MethodPut, classificationActivePath(classID), c.supToken, map[string]any{"active": false}); resp.Status != http.StatusOK {
+		t.Fatalf("deactivate chosen classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	if got := classificationOf().(map[string]any); got["id"] != float64(classID) || got["name"] != "Abertura" || got["active"] != false {
+		t.Fatalf("inactive classification in detail = %v", got)
+	}
+	form := e.Do(http.MethodGet, fmt.Sprintf("/api/tickets/%d/closing-form", c.ticket.ID), c.anaToken, nil)
+	if form.Status != http.StatusOK {
+		t.Fatalf("closing form: status %d, body %v", form.Status, form.Body)
+	}
+	for _, item := range form.Body["classifications"].([]any) {
+		if item.(map[string]any)["id"] == float64(classID) {
+			t.Fatalf("inactive classification offered in the form: %v", form.Body["classifications"])
+		}
+	}
+
+	body = c.data("Corrigir o assunto mantendo a classificação desativada.")
+	body["subject"] = "Contracheque ajustado"
+	body["classificationId"] = classID
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("keep inactive classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	if id := linked(); id == nil || *id != classID {
+		t.Fatalf("ticket classification = %v, want inactive %d", id, classID)
+	}
+	fields = historyFields()
+	if _, ok := fields["classification"]; ok || fields["subject"]["to"] != "Contracheque ajustado" {
+		t.Fatalf("kept classification in history = %v", fields)
+	}
+
+	resp := e.correct(c.ticket.ID, c.anaToken, with(c.data("Trocar para outra desativada."), "classificationId", inactiveID))
+	if resp.Status != http.StatusUnprocessableEntity || resp.Body["error"] != "Escolha uma classificação ativa do setor do chamado." {
+		t.Fatalf("swap to another inactive: status %d, body %v", resp.Status, resp.Body)
+	}
+
+	body = c.data("Tirar a classificação desativada.")
+	body["classificationId"] = nil
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("clear inactive classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	if id := linked(); id != nil {
+		t.Fatalf("ticket classification = %v, want nil", id)
+	}
+	fields = historyFields()
+	if fields["classification"]["from"] != "Abertura" || fields["classification"]["to"] != nil {
+		t.Fatalf("clear inactive history = %v", fields)
+	}
+}

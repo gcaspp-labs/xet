@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const countClassificationCorrections = `-- name: CountClassificationCorrections :one
+select count(*)
+from audit_logs
+where action = 'ticket_corrected'
+  and (
+    (changes -> 'classification_id' ->> 'from')::bigint = $1::bigint
+    or (changes -> 'classification_id' ->> 'to')::bigint = $1::bigint
+  )
+`
+
+func (q *Queries) CountClassificationCorrections(ctx context.Context, classificationID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countClassificationCorrections, classificationID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countClassifications = `-- name: CountClassifications :one
 select count(*)
 from classifications c
@@ -182,6 +199,36 @@ func (q *Queries) ListActiveClassifications(ctx context.Context, sectorID int64)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClassificationNames = `-- name: ListClassificationNames :many
+select id, name from classifications
+where id = any($1::bigint[])
+`
+
+type ListClassificationNamesRow struct {
+	ID   int64
+	Name string
+}
+
+func (q *Queries) ListClassificationNames(ctx context.Context, ids []int64) ([]ListClassificationNamesRow, error) {
+	rows, err := q.db.Query(ctx, listClassificationNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListClassificationNamesRow
+	for rows.Next() {
+		var i ListClassificationNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

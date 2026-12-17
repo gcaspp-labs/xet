@@ -519,7 +519,7 @@ export async function seedSubjects(
   }
 }
 
-export async function seedClosedTicket(baseURL: string) {
+export async function seedClosedTicket(baseURL: string, classificationId?: number) {
   const { sector, agent, supervisor } = await seedSector(baseURL)
   const { id, phone } = unique()
   const [organization] = await seedDirectory(
@@ -570,6 +570,7 @@ export async function seedClosedTicket(baseURL: string) {
         resolution: 'Enviada a segunda via.',
         moduleIds: modules.map((module) => module.id),
         organizationId: organization.id,
+        classificationId: classificationId ?? null,
       },
     }),
   )

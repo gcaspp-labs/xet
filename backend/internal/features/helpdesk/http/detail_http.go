@@ -34,6 +34,13 @@ type ticketDetailResponse struct {
 	CanMergeIntoPending bool                    `json:"canMergeIntoPending,omitempty"`
 	MergedInto          *mergedTicketResponse   `json:"mergedInto,omitempty"`
 	LegacyLaunch        *legacyLaunchResponse   `json:"legacyLaunch"`
+	Classification      *classificationRef      `json:"classification"`
+}
+
+type classificationRef struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
 }
 
 type legacyLaunchResponse struct {
@@ -113,6 +120,9 @@ func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if t.ClosureType.Valid {
 		out.ClosureType = &t.ClosureType.ClosureType
+	}
+	if t.ClassificationID != nil && t.ClassificationName != nil && t.ClassificationActive != nil {
+		out.Classification = &classificationRef{ID: *t.ClassificationID, Name: *t.ClassificationName, Active: *t.ClassificationActive}
 	}
 	if t.PreviousID != nil && t.PreviousProtocol != nil && t.PreviousSectorName != nil {
 		out.Previous = &previousTicketResponse{

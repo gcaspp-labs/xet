@@ -313,6 +313,49 @@ func TestClassificationInUseCannotBeDeleted(t *testing.T) {
 	}
 }
 
+func TestClassificationInCorrectionHistoryCannotBeDeleted(t *testing.T) {
+	t.Parallel()
+	c := newCorrection(t)
+	e := c.e
+	class := e.createClassification(0, c.supToken, "Abertura", "Abertura")
+	classID := int64(class["id"].(float64))
+
+	body := c.data("Classificação registrada.")
+	body["classificationId"] = classID
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("put classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	body = c.data("Classificação removida.")
+	body["classificationId"] = nil
+	if resp := e.correct(c.ticket.ID, c.anaToken, body); resp.Status != http.StatusOK {
+		t.Fatalf("clear classification: status %d, body %v", resp.Status, resp.Body)
+	}
+	var linked *int64
+	if err := e.Pool.QueryRow(t.Context(), "select classification_id from tickets where id = $1", c.ticket.ID).Scan(&linked); err != nil {
+		t.Fatal(err)
+	}
+	if linked != nil {
+		t.Fatalf("ticket classification = %v, want nil", linked)
+	}
+
+	resp := e.Do(http.MethodDelete, classificationPath(classID), c.supToken, nil)
+	if resp.Status != http.StatusConflict ||
+		resp.Body["error"] != "Esta classificação aparece no histórico de correções de chamados. Desative-a em vez de apagar." {
+		t.Fatalf("delete classification in correction history: status %d, body %v", resp.Status, resp.Body)
+	}
+	if got := e.classificationNames(c.supToken, ""); !slices.Contains(got, "Abertura") {
+		t.Fatalf("classifications after refused delete = %v", got)
+	}
+	actions, _ := e.AuditChanges("classification", classID)
+	if slices.Contains(actions, "classification_deleted") {
+		t.Fatalf("audit recorded deletion of a classification in correction history: %v", actions)
+	}
+
+	if resp := e.Do(http.MethodPut, classificationActivePath(classID), c.supToken, map[string]any{"active": false}); resp.Status != http.StatusOK {
+		t.Fatalf("deactivate classification in correction history: status %d, body %v", resp.Status, resp.Body)
+	}
+}
+
 func TestClassificationListFiltersAndSort(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

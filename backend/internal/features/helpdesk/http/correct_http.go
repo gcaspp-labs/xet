@@ -15,6 +15,7 @@ type correctRequest struct {
 	Resolution       string    `json:"resolution" validate:"required"`
 	ModuleIDs        []int64   `json:"moduleIds" validate:"required,min=1,max=100"`
 	OrganizationID   int64     `json:"organizationId" validate:"required"`
+	ClassificationID *int64    `json:"classificationId"`
 	StartedAt        time.Time `json:"startedAt" validate:"required"`
 	EndedAt          time.Time `json:"endedAt" validate:"required"`
 	Reason           string    `json:"reason" validate:"max=2000"`

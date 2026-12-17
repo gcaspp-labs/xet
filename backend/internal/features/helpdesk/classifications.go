@@ -40,7 +40,10 @@ type ClassificationFilter struct {
 	Active    []bool
 }
 
-func validateClosingClassification(ctx context.Context, q *db.Queries, sectorID int64, id *int64) error {
+// validateSectorClassification requires an active classification of the sector.
+// keepInactiveID allows keeping an inactive classification that is already on
+// the ticket (used by Correção).
+func validateSectorClassification(ctx context.Context, q *db.Queries, sectorID int64, id, keepInactiveID *int64) error {
 	if id == nil {
 		return nil
 	}
@@ -51,10 +54,14 @@ func validateClosingClassification(ctx context.Context, q *db.Queries, sectorID 
 	if err != nil {
 		return fmt.Errorf("get classification: %w", err)
 	}
-	if c.SectorID != sectorID || !c.Active {
+	if c.SectorID != sectorID || (!c.Active && (keepInactiveID == nil || *keepInactiveID != c.ID)) {
 		return ErrInvalidClosingClassification
 	}
 	return nil
+}
+
+func validateClosingClassification(ctx context.Context, q *db.Queries, sectorID int64, id *int64) error {
+	return validateSectorClassification(ctx, q, sectorID, id, nil)
 }
 
 // closingClassificationError turns the composite FK fallback on the closing
@@ -260,6 +267,13 @@ func (s *Service) DeleteClassification(ctx context.Context, actorID, id int64) e
 		}
 		if used > 0 {
 			return ErrClassificationInUse
+		}
+		inHistory, err := q.CountClassificationCorrections(ctx, id)
+		if err != nil {
+			return fmt.Errorf("count classification corrections: %w", err)
+		}
+		if inHistory > 0 {
+			return ErrClassificationInHistory
 		}
 		if err := q.DeleteClassification(ctx, id); err != nil {
 			if isConstraint(err, "tickets_classification_sector_fkey") {

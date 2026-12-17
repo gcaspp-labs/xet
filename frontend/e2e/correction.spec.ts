@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { expect, request as apiRequest } from '@playwright/test'
+import { expect, type Locator, request as apiRequest } from '@playwright/test'
 import {
   admin,
+  adminApi,
   clearSession,
   e2eDbContainer,
   expectLockedDialog,
@@ -228,4 +229,149 @@ test('etapa transferida sem formulário não tem correção', async ({ page, bas
     })
     await clearSession(page)
   }
+})
+
+test('correção põe, troca e tira a classificação e registra no histórico', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId, agent, sector } = await seedClosedTicket(baseURL!)
+  const api = await adminApi(baseURL!)
+  const createClassification = async (name: string) =>
+    json<{ id: number }>(
+      await api.post('/api/classifications', {
+        data: { sectorId: sector.id, name, legacyClassification: name },
+      }),
+    )
+  await createClassification('Abertura')
+  await createClassification('Dúvidas')
+  const antiga = await createClassification('Antiga')
+  ok(await api.put(`/api/classifications/${antiga.id}/active`, { data: { active: false } }))
+  await api.dispose()
+
+  await signIn(page, agent, userPassword)
+  await page.goto(`/atendimentos/${ticketId}`)
+  const history = page
+    .getByRole('region', { name: 'Atendimento', exact: true })
+    .getByRole('list', { name: 'Histórico de alterações' })
+  const lastHistory = history.getByRole('listitem').last()
+
+  const openCorrection = async () => {
+    await page.getByRole('button', { name: 'Corrigir' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Corrigir atendimento' })
+    const classification = sheet.getByLabel('Classificação')
+    await expect(classification).toBeEnabled()
+    return { sheet, classification }
+  }
+  const save = async (sheet: Locator, reason: string) => {
+    await sheet.getByLabel('Motivo da correção').fill(reason)
+    await sheet.getByRole('button', { name: 'Salvar correção' }).click()
+    await expect(sheet).toHaveCount(0)
+  }
+
+  let { sheet, classification } = await openCorrection()
+  await expect(classification).toContainText('Selecione a classificação')
+  await classification.click()
+  await expect(page.getByRole('option', { name: 'Abertura' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Dúvidas' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Sem classificação' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Antiga' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Abertura' }).click()
+  await save(sheet, 'Classificação registrada.')
+  await expect(lastHistory).toContainText('Classificação')
+  await expect(lastHistory).toContainText('Não informado → Abertura')
+
+  ;({ sheet, classification } = await openCorrection())
+  await expect(classification).toContainText('Abertura')
+  await classification.click()
+  await page.getByRole('option', { name: 'Dúvidas' }).click()
+  await save(sheet, 'Classificação corrigida.')
+  await expect(lastHistory).toContainText('Abertura → Dúvidas')
+
+  ;({ sheet, classification } = await openCorrection())
+  await expect(classification).toContainText('Dúvidas')
+  await classification.click()
+  await page.getByRole('option', { name: 'Sem classificação' }).click()
+  await save(sheet, 'Classificação removida.')
+  await expect(lastHistory).toContainText('Dúvidas → Não informado')
+})
+
+test('correção mantém a classificação desativada e recusa trocar para outra desativada', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId, agent, sector, modules, organization } = await seedClosedTicket(baseURL!)
+  const api = await adminApi(baseURL!)
+  const createClassification = async (name: string) =>
+    json<{ id: number }>(
+      await api.post('/api/classifications', {
+        data: { sectorId: sector.id, name, legacyClassification: name },
+      }),
+    )
+  const abertura = await createClassification('Abertura')
+  await createClassification('Dúvidas')
+  const antiga = await createClassification('Antiga')
+  ok(await api.put(`/api/classifications/${antiga.id}/active`, { data: { active: false } }))
+
+  const ticket = await json<{ startedAt: string; endedAt: string }>(
+    await api.get(`/api/tickets/${ticketId}`),
+  )
+  const body = (reason: string, classificationId: number | null, resolution: string) => ({
+    subject: 'Contracheque',
+    resolution,
+    moduleIds: modules.map((module) => module.id),
+    organizationId: organization.id,
+    classificationId,
+    startedAt: ticket.startedAt,
+    endedAt: ticket.endedAt,
+    reason,
+  })
+  await signIn(page, agent, userPassword)
+  const set = await page.request.post(`/api/tickets/${ticketId}/correct`, {
+    data: body('Classificação registrada.', abertura.id, 'Enviada a segunda via.'),
+  })
+  expect(set.status()).toBe(200)
+  ok(await api.put(`/api/classifications/${abertura.id}/active`, { data: { active: false } }))
+  await api.dispose()
+
+  await page.goto(`/atendimentos/${ticketId}`)
+  await page.getByRole('button', { name: 'Corrigir' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Corrigir atendimento' })
+  const classification = sheet.getByLabel('Classificação')
+  await expect(classification).toBeEnabled()
+  await expect(classification).toContainText('Abertura (desativada)')
+  await classification.click()
+  await expect(page.getByRole('option', { name: 'Abertura (desativada)' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Dúvidas' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Sem classificação' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Antiga' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Abertura (desativada)' }).click()
+  await sheet.getByLabel('Resolução').fill('Enviada por e-mail.')
+  await sheet.getByLabel('Motivo da correção').fill('Resolução corrigida.')
+  await sheet.getByRole('button', { name: 'Salvar correção' }).click()
+  await expect(sheet).toHaveCount(0)
+  const lastHistory = page
+    .getByRole('region', { name: 'Atendimento', exact: true })
+    .getByRole('list', { name: 'Histórico de alterações' })
+    .getByRole('listitem')
+    .last()
+  await expect(lastHistory).toContainText('Resolução')
+  await expect(lastHistory).not.toContainText('Classificação')
+
+  const detail = await json<{ classification: { id: number; name: string; active: boolean } }>(
+    await page.request.get(`/api/tickets/${ticketId}`),
+  )
+  expect(detail.classification).toMatchObject({
+    id: abertura.id,
+    name: 'Abertura',
+    active: false,
+  })
+
+  const refused = await page.request.post(`/api/tickets/${ticketId}/correct`, {
+    data: body('Trocar para outra desativada.', antiga.id, 'Enviada a segunda via.'),
+  })
+  expect(refused.status()).toBe(422)
+  expect(await refused.json()).toMatchObject({
+    error: 'Escolha uma classificação ativa do setor do chamado.',
+  })
 })
