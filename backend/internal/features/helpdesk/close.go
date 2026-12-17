@@ -146,7 +146,7 @@ func closeLocked(ctx context.Context, q *db.Queries, actor auth.User, ticketID i
 	if err := lockClosingContact(ctx, q, t.ContactID, in.OrganizationID); err != nil {
 		return db.Ticket{}, nil, err
 	}
-	if err := validateClosingClassification(ctx, q, t.SectorID, in.ClassificationID); err != nil {
+	if err := validateSectorClassification(ctx, q, t.SectorID, in.ClassificationID, nil); err != nil {
 		return db.Ticket{}, nil, err
 	}
 

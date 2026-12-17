@@ -1083,3 +1083,79 @@ func TestMessageTranscriptionsKeepOnePerMessageAndOneProcessing(t *testing.T) {
 		t.Fatalf("messages after down = %d, want 2", messages)
 	}
 }
+
+// Correções de classificação ganham índices parciais de expressão em
+// audit_logs, e a volta desfaz os índices sem tocar nas linhas.
+func TestClassificationCorrectionIndexes(t *testing.T) {
+	db, err := sql.Open("pgx", testdb.NewEmptyDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := migrations.NewProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := p.UpTo(ctx, 54); err != nil {
+		t.Fatalf("up to 54: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		insert into audit_logs (entity_type, entity_id, action, reason, changes)
+		values ('ticket', 1, 'ticket_corrected', 'correção',
+		        '{"classification_id": {"from": 7, "to": 9}}'::jsonb);`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := p.UpTo(ctx, 55); err != nil {
+		t.Fatalf("up to 55: %v", err)
+	}
+
+	const indexes = `select indexname from pg_indexes
+		where schemaname = 'public' and tablename = 'audit_logs'
+		  and indexname in ('audit_logs_ticket_corrected_classification_from_idx',
+		                    'audit_logs_ticket_corrected_classification_to_idx')
+		order by indexname`
+	countIndexes := func() int {
+		t.Helper()
+		rows, err := db.QueryContext(ctx, indexes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		n := 0
+		for rows.Next() {
+			n++
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := countIndexes(); got != 2 {
+		t.Fatalf("classification correction indexes after up = %d, want 2", got)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `
+		select count(*) from audit_logs
+		where action = 'ticket_corrected'
+		  and ((changes -> 'classification_id' ->> 'from')::bigint = 7
+		    or (changes -> 'classification_id' ->> 'to')::bigint = 7)`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("corrections with classification 7 = %d, want 1", count)
+	}
+
+	if _, err := p.DownTo(ctx, 54); err != nil {
+		t.Fatalf("down to 54: %v", err)
+	}
+	if got := countIndexes(); got != 0 {
+		t.Fatalf("classification correction indexes after down = %d, want 0", got)
+	}
+	if err := db.QueryRowContext(ctx, `select count(*) from audit_logs`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("audit_logs rows after down = %d, want 1", count)
+	}
+}

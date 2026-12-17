@@ -635,7 +635,7 @@ A mensagem de áudio recebida elegível é do tipo `audio`, da direção `inboun
 | `reason` | text | Obrigatório em correções e ao colocar como pendente; opcional no cancelamento, vazio quando não informado ([#395](https://github.com/gcaspp-labs/xet/issues/395)) |
 | `changes` | jsonb | Valores anteriores e novos: `{"campo": {"from": ..., "to": ...}}` |
 
-Índices: `(ticket_id, created_at)` e `(entity_type, entity_id)`.
+Índices: `(ticket_id, created_at)` e `(entity_type, entity_id)`; `(((changes -> 'classification_id' ->> 'from')::bigint)) where action = 'ticket_corrected'` e `(((changes -> 'classification_id' ->> 'to')::bigint)) where action = 'ticket_corrected'` para a recusa de apagar uma classificação que aparece no histórico de Correção ([#961](https://github.com/gcaspp-labs/xet/issues/961)).
 
 Restrição: `action in ('ticket_corrected', 'ticket_pending')` ⇒ `reason` preenchido e não em branco (`audit_logs_correction_reason`, ampliada para o pendente; o cancelamento saiu da lista na [#395](https://github.com/gcaspp-labs/xet/issues/395), que tornou o motivo opcional).
 
