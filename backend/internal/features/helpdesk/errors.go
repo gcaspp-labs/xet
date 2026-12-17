@@ -114,3 +114,12 @@ var errDuplicate = errors.New("message already recorded")
 var errOpenTicket = errors.New("contact has an open ticket in the sector")
 
 var ErrInvalidDashboardFilter = errors.New("dashboard filter outside the sector or without one")
+
+var (
+	ErrInvalidClassification       = errors.New("classification name missing")
+	ErrClassificationNameTaken     = errors.New("classification name already in use in the sector")
+	ErrClassificationNotFound      = errors.New("classification not found")
+	ErrClassificationForbidden     = errors.New("classification of a sector the user cannot access")
+	ErrInvalidLegacyClassification = errors.New("legacy classification is blank")
+	ErrClassificationInUse         = errors.New("classification used by tickets")
+)
