@@ -94,7 +94,7 @@ func (s *Service) RegisterPhone(ctx context.Context, actor auth.User, sectorID i
 		} else if err != nil {
 			return err
 		}
-		if err := validateClosingClassification(ctx, q, sectorID, in.ClassificationID); err != nil {
+		if err := validateSectorClassification(ctx, q, sectorID, in.ClassificationID, nil); err != nil {
 			return err
 		}
 		protocol, err := nextProtocol(ctx, q)

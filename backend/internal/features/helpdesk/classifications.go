@@ -60,10 +60,6 @@ func validateSectorClassification(ctx context.Context, q *db.Queries, sectorID i
 	return nil
 }
 
-func validateClosingClassification(ctx context.Context, q *db.Queries, sectorID int64, id *int64) error {
-	return validateSectorClassification(ctx, q, sectorID, id, nil)
-}
-
 // closingClassificationError turns the composite FK fallback on the closing
 // write into ErrInvalidClosingClassification.
 func closingClassificationError(err error) error {
