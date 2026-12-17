@@ -70,7 +70,7 @@ func queuedLegacyLaunch(t *testing.T) legacyLaunchSetup {
 	return c
 }
 
-func (c legacyLaunchSetup) anotherClosedTicket(t *testing.T, msgID, phone string) ticketRow {
+func (c legacyLaunchSetup) anotherClosedTicket(t *testing.T, msgID, phone string, extra ...map[string]any) ticketRow {
 	t.Helper()
 	e := c.e
 	org := e.Organization(c.supToken, "Prefeitura de Santos", "")
@@ -84,7 +84,13 @@ func (c legacyLaunchSetup) anotherClosedTicket(t *testing.T, msgID, phone string
 	}); resp.Status != http.StatusOK {
 		t.Fatalf("register contact %s: status %d, body %v", msgID, resp.Status, resp.Body)
 	}
-	if resp := e.closeForm(tk.ID, c.anaToken, c.form(org)); resp.Status != http.StatusOK {
+	form := c.form(org)
+	for _, fields := range extra {
+		for k, v := range fields {
+			form[k] = v
+		}
+	}
+	if resp := e.closeForm(tk.ID, c.anaToken, form); resp.Status != http.StatusOK {
 		t.Fatalf("close %s: status %d, body %v", msgID, resp.Status, resp.Body)
 	}
 	if err := helpdesk.EnqueueLegacyLaunch(t.Context(), e.Q, tk.ID); err != nil {
@@ -329,10 +335,7 @@ func TestLegacyInternalAPIClassification(t *testing.T) {
 			t.Fatalf("classification = %v, want Abertura", body["classification"])
 		}
 
-		second := c.anotherClosedTicket(t, "MSG-3", "5511977775555")
-		if _, err := c.e.Pool.Exec(t.Context(), "update tickets set classification_id = $1 where id = $2", classID, second.ID); err != nil {
-			t.Fatal(err)
-		}
+		second := c.anotherClosedTicket(t, "MSG-3", "5511977775555", map[string]any{"classificationId": classID})
 		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, second.ID); err != nil {
 			t.Fatal(err)
 		}
