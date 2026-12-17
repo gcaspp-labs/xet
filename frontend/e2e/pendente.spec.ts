@@ -89,7 +89,7 @@ const agentNameOf = (email: string) => {
 }
 
 const pendingTab = (page: Page) =>
-  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
 
 const pendingList = (page: Page) => pendingTab(page).locator('[role="tabpanel"]:visible')
 

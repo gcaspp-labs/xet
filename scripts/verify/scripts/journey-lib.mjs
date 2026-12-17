@@ -35,14 +35,14 @@ const TIMEOUT = 20_000
 export const expect = playwrightExpect.configure({ timeout: TIMEOUT })
 
 // As três áreas da tela Chamados que as jornadas procuram pelo papel: a lista de Meus chamados,
-// a coluna da direita (Fila, Pendentes e Assuntos são abas dela) e a conversa do chamado aberto.
+// a coluna da direita (Fila, Pendentes, Em atendimento e Histórico são abas dela) e a conversa do chamado aberto.
 export const mineOf = (page) => page.getByRole('region', { name: /^Meus chamados/ })
 export const panelOf = (page) =>
-  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
 export const conversationOf = (page) => page.getByRole('region', { name: 'Conversa', exact: true })
 
 // A linha do contato na aba aberta da coluna da direita. A aba que não está aberta não entra na
-// árvore de acessibilidade: a linha é sempre a da aba atual (Fila, Pendentes ou Assuntos).
+// árvore de acessibilidade: a linha é sempre a da aba atual.
 export const queueRowOf = (page, contact) =>
   panelOf(page).getByRole('listitem').filter({ hasText: contact.name })
 

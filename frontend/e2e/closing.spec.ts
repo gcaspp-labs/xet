@@ -147,7 +147,7 @@ test('encerramento exige o formulário completo e o cadastro do contato', async 
 
   expect((await receive('Agora é sobre férias')).ok()).toBeTruthy()
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await expect(queue.getByRole('button', { name: 'Assumir chamado de Paulo Cliente' })).toHaveCount(
     1,
   )
@@ -208,7 +208,7 @@ test('cancelamento tem motivo opcional, dispensa o cadastro e fica identificado'
 
   expect((await receive('Última chance')).ok()).toBeTruthy()
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await expect(queue.getByRole('button', { name: 'Assumir chamado de Paula Golpe' })).toHaveCount(1)
   await expect(queue).toContainText('Última chance')
 
@@ -480,7 +480,7 @@ test('cadastra o contato durante o atendimento, só com o nome ou por inteiro', 
   const otherPanel = await otherContext.newPage()
   await signIn(otherPanel, supervisor, userPassword)
   const otherQueue = otherPanel.getByRole('region', {
-    name: 'Fila, pendentes, assuntos e histórico',
+    name: 'Fila, pendentes, em atendimento e histórico',
   })
   await expect(
     otherQueue.getByRole('button', { name: `Assumir chamado de ${profile}` }),

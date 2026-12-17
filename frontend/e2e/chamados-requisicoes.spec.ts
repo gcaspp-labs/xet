@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import { admin, login, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
 const queueOf = (page: Page) =>
-  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
 
 const isListRequest = (pathname: string) =>
   /^\/api\/(sectors\/\d+\/(tickets|pending-tickets)|tickets\/(queue|pending))$/.test(pathname)

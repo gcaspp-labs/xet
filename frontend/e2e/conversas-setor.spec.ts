@@ -63,7 +63,7 @@ async function seedSectorTickets(api: APIRequestContext, sectorId: number) {
 const pickerOf = (page: Page) => page.getByRole('combobox', { name: 'Setor', exact: true })
 const myTicketsOf = (page: Page) => page.getByRole('navigation', { name: 'Meus chamados' })
 const panelOf = (page: Page) =>
-  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
 
 test('seletor de setor do administrador filtra a tela Chamados inteira', async ({
   page,

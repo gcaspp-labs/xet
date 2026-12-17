@@ -129,7 +129,7 @@ test('a janela mostra o último encerrado e a mesclagem leva a conversa para ele
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
 
   const sheet = sheetOf(page)
@@ -166,7 +166,7 @@ test('a janela mostra a situação do lançamento e bloqueia o envio ao 4R', asy
     route.fulfill({ json: [targetJSON(seed, launch)] }),
   )
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = sheetOf(page)
   await expect(sheet.getByText('A lançar', { exact: true })).toBeVisible()
@@ -213,7 +213,7 @@ test('outro atendimento encerrado com a janela aberta só avisa, e a mesclagem u
     route.fulfill({ json: targetList }),
   )
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
 
   const sheet = sheetOf(page)
@@ -261,7 +261,7 @@ test('se o destino sair da lista, o aviso de outro encerrado some', async ({ pag
       response.url().includes(`/api/tickets/${seed.newTicket.id}/merge-targets`),
     )
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = sheetOf(page)
   await expect(sheet).toBeVisible()
@@ -287,7 +287,7 @@ test('cancelar pela janela: com motivo, a conversa registra quem, quando e o mot
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   await sheetOf(page).getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
 
@@ -318,7 +318,7 @@ test('cancelar pela janela: sem motivo, o chamado é cancelado e some da fila', 
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   await sheetOf(page).getByRole('button', { name: 'Cancelar chamado', exact: true }).click()
   await page
@@ -354,7 +354,7 @@ test('a recusa do robô aparece na janela e nada muda', async ({ page, baseURL }
     }),
   )
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = sheetOf(page)
   await sheet.getByRole('button', { name: 'Mesclar com este atendimento' }).click()
@@ -373,7 +373,7 @@ test('se outra pessoa assumir o chamado, a mesclagem é recusada e nada muda', a
 }) => {
   const seed = await seedClosedThenQueued(baseURL!)
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = sheetOf(page)
 
