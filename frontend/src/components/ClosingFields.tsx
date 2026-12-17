@@ -43,7 +43,7 @@ export function ClosingFields({
   idPrefix: string
   modules: { id: number; name: string }[]
   subjects: FormSubject[]
-  classifications?: { id: number; name: string }[]
+  classifications?: { id: number; name: string; active?: boolean }[]
   emptyModules?: string
   organizationFirst?: boolean
 }) {
@@ -182,21 +182,31 @@ export function ClosingFields({
             name="classificationId"
             render={({ field }) => (
               <Select
-                items={classifications.map((classification) => ({
-                  value: classification.id.toString(),
-                  label: classification.name,
-                }))}
+                items={[
+                  { value: 'none', label: 'Sem classificação' },
+                  ...classifications.map((classification) => ({
+                    value: classification.id.toString(),
+                    label:
+                      classification.active === false
+                        ? `${classification.name} (desativada)`
+                        : classification.name,
+                  })),
+                ]}
                 value={field.value != null ? field.value.toString() : null}
                 disabled={classifications.length === 0}
-                onValueChange={(value) => field.onChange(value ? Number(value) : null)}
+                onValueChange={(value) =>
+                  field.onChange(value && value !== 'none' ? Number(value) : null)
+                }
               >
                 <SelectTrigger id={`${idPrefix}-classification`} className="w-full">
                   <SelectValue placeholder="Selecione a classificação" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="none">Sem classificação</SelectItem>
                   {classifications.map((classification) => (
                     <SelectItem key={classification.id} value={classification.id.toString()}>
                       {classification.name}
+                      {classification.active === false && ' (desativada)'}
                     </SelectItem>
                   ))}
                 </SelectContent>

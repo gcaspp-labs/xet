@@ -27,6 +27,7 @@ const correctionFields: Record<ShownField, string> = {
   modules: 'Módulos',
   started_at: 'Início',
   ended_at: 'Fim',
+  classification: 'Classificação',
 }
 
 type ShownChange = CorrectionChange & { field: ShownField }

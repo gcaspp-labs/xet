@@ -40,6 +40,13 @@ export function CorrectionSheet({
     ...recorded,
     ...(form?.modules ?? []).filter((module) => !recorded.some((r) => r.id === module.id)),
   ].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  const activeClassifications = form?.classifications ?? []
+  const currentClassification = ticket.classification
+  const classifications =
+    currentClassification &&
+    !activeClassifications.some((item) => item.id === currentClassification.id)
+      ? [...activeClassifications, currentClassification]
+      : activeClassifications
 
   const methods = useForm<FormValues, unknown, Values>({
     resolver: zodResolver(schema),
@@ -47,6 +54,7 @@ export function CorrectionSheet({
       subject: ticket.subject ?? '',
       resolution: ticket.resolution ?? '',
       moduleIds: recorded.map((module) => module.id),
+      classificationId: ticket.classification?.id ?? null,
       organization: ticket.organization ? { ...ticket.organization, cnpj: null } : null,
       ...original,
       reason: '',
@@ -76,6 +84,7 @@ export function CorrectionSheet({
         resolution: values.resolution,
         moduleIds: values.moduleIds,
         organizationId: values.organization!.id,
+        classificationId: values.classificationId ?? null,
         startedAt:
           values.startedAt !== original.startedAt
             ? new Date(values.startedAt).toISOString()
@@ -167,7 +176,12 @@ export function CorrectionSheet({
       question={questions.question}
     >
       <FormProvider {...methods}>
-        <ClosingFields idPrefix="correction" modules={modules} subjects={form?.subjects ?? []} />
+        <ClosingFields
+          idPrefix="correction"
+          modules={modules}
+          subjects={form?.subjects ?? []}
+          classifications={classifications}
+        />
       </FormProvider>
       <Field data-invalid={!!errors.reason}>
         <FieldLabel htmlFor="correction-reason">Motivo da correção</FieldLabel>

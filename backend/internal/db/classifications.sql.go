@@ -192,6 +192,36 @@ func (q *Queries) ListActiveClassifications(ctx context.Context, sectorID int64)
 	return items, nil
 }
 
+const listClassificationNames = `-- name: ListClassificationNames :many
+select id, name from classifications
+where id = any($1::bigint[])
+`
+
+type ListClassificationNamesRow struct {
+	ID   int64
+	Name string
+}
+
+func (q *Queries) ListClassificationNames(ctx context.Context, ids []int64) ([]ListClassificationNamesRow, error) {
+	rows, err := q.db.Query(ctx, listClassificationNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListClassificationNamesRow
+	for rows.Next() {
+		var i ListClassificationNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchClassifications = `-- name: SearchClassifications :many
 select c.id, c.sector_id, c.name, c.legacy_classification, c.active, c.created_at, c.updated_at, s.name as sector_name
 from classifications c

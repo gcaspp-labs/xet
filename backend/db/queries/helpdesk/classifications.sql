@@ -60,6 +60,10 @@ select * from classifications
 where id = @id
 for share;
 
+-- name: ListClassificationNames :many
+select id, name from classifications
+where id = any(@ids::bigint[]);
+
 -- name: CreateClassification :one
 insert into classifications (sector_id, name, legacy_classification)
 values (@sector_id, @name, @legacy_classification)

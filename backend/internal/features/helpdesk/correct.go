@@ -21,6 +21,7 @@ type Correction struct {
 	Resolution       string
 	ModuleIDs        []int64
 	OrganizationID   int64
+	ClassificationID *int64 `json:"classificationId"`
 	StartedAt        time.Time
 	EndedAt          time.Time
 	Reason           string
@@ -76,6 +77,9 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		} else if err != nil {
 			return fmt.Errorf("get organization: %w", err)
 		}
+		if err := validateCorrectionClassification(ctx, q, t, in.ClassificationID); err != nil {
+			return err
+		}
 
 		modules, err := q.GetModulesForShare(ctx, in.ModuleIDs)
 		if err != nil {
@@ -122,12 +126,13 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		}
 
 		ticket, err = db.AsTicket(q.CorrectTicket(ctx, db.CorrectTicketParams{
-			ID:             t.ID,
-			Subject:        &in.Subject,
-			Resolution:     &in.Resolution,
-			OrganizationID: &in.OrganizationID,
-			StartedAt:      in.StartedAt,
-			EndedAt:        &in.EndedAt,
+			ID:               t.ID,
+			Subject:          &in.Subject,
+			Resolution:       &in.Resolution,
+			OrganizationID:   &in.OrganizationID,
+			StartedAt:        in.StartedAt,
+			EndedAt:          &in.EndedAt,
+			ClassificationID: in.ClassificationID,
 		}))
 		if isConstraint(err, "tickets_ended_after_started") {
 			return ErrInvalidPeriod
@@ -145,6 +150,7 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		}
 		changes.Set("started_at", t.StartedAt.UTC(), ticket.StartedAt.UTC())
 		changes.Set("ended_at", t.EndedAt.UTC(), ticket.EndedAt.UTC())
+		changes.Set("classification_id", t.ClassificationID, ticket.ClassificationID)
 		if changes.Empty() {
 			return ErrNoChanges
 		}
@@ -179,6 +185,23 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 	return ticket, nil
 }
 
+func validateCorrectionClassification(ctx context.Context, q *db.Queries, t db.Ticket, id *int64) error {
+	if id == nil {
+		return nil
+	}
+	c, err := q.GetClassificationForShare(ctx, *id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidClosingClassification
+	}
+	if err != nil {
+		return fmt.Errorf("get classification: %w", err)
+	}
+	if c.SectorID != t.SectorID || (!c.Active && (t.ClassificationID == nil || *t.ClassificationID != c.ID)) {
+		return ErrInvalidClosingClassification
+	}
+	return nil
+}
+
 type CorrectionLog struct {
 	ID        int64
 	CreatedAt time.Time
@@ -209,7 +232,7 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 	}
 
 	parsed := make([]map[string]rawChange, len(rows))
-	var orgIDs, moduleIDs []int64
+	var orgIDs, moduleIDs, classificationIDs []int64
 	for i, r := range rows {
 		if err := json.Unmarshal(r.Changes, &parsed[i]); err != nil {
 			return nil, fmt.Errorf("decode correction %d: %w", r.ID, err)
@@ -234,6 +257,17 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 				moduleIDs = append(moduleIDs, ids...)
 			}
 		}
+		if c, ok := parsed[i]["classification_id"]; ok {
+			for _, v := range []json.RawMessage{c.From, c.To} {
+				var id *int64
+				if err := json.Unmarshal(v, &id); err != nil {
+					return nil, fmt.Errorf("decode classification of correction %d: %w", r.ID, err)
+				}
+				if id != nil {
+					classificationIDs = append(classificationIDs, *id)
+				}
+			}
+		}
 	}
 	orgNames := map[int64]string{}
 	if len(orgIDs) > 0 {
@@ -255,6 +289,16 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 			moduleNames[m.ID] = m.Name
 		}
 	}
+	classificationNames := map[int64]string{}
+	if len(classificationIDs) > 0 {
+		classifications, err := s.q.ListClassificationNames(ctx, classificationIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list classification names: %w", err)
+		}
+		for _, c := range classifications {
+			classificationNames[c.ID] = c.Name
+		}
+	}
 
 	out := make([]CorrectionLog, len(rows))
 	for i, r := range rows {
@@ -264,17 +308,18 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 		}
 		for _, f := range []struct{ key, field string }{
 			{"subject", "subject"}, {"resolution", "resolution"}, {"organization_id", "organization"},
-			{"module_ids", "modules"}, {"started_at", "started_at"}, {"ended_at", "ended_at"}, {"spoke_with", "spoke_with"},
+			{"module_ids", "modules"}, {"started_at", "started_at"}, {"ended_at", "ended_at"},
+			{"classification_id", "classification"}, {"spoke_with", "spoke_with"},
 		} {
 			c, ok := parsed[i][f.key]
 			if !ok {
 				continue
 			}
-			from, err := changeValue(f.field, c.From, orgNames, moduleNames)
+			from, err := changeValue(f.field, c.From, orgNames, moduleNames, classificationNames)
 			if err != nil {
 				return nil, fmt.Errorf("decode %s of correction %d: %w", f.key, r.ID, err)
 			}
-			to, err := changeValue(f.field, c.To, orgNames, moduleNames)
+			to, err := changeValue(f.field, c.To, orgNames, moduleNames, classificationNames)
 			if err != nil {
 				return nil, fmt.Errorf("decode %s of correction %d: %w", f.key, r.ID, err)
 			}
@@ -284,8 +329,17 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 	return out, nil
 }
 
-func changeValue(field string, raw json.RawMessage, orgNames, moduleNames map[int64]string) (any, error) {
+func changeValue(field string, raw json.RawMessage, orgNames, moduleNames, classificationNames map[int64]string) (any, error) {
 	switch field {
+	case "classification":
+		var id *int64
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return nil, err
+		}
+		if id == nil {
+			return nil, nil
+		}
+		return classificationNames[*id], nil
 	case "organization":
 		var id *int64
 		if err := json.Unmarshal(raw, &id); err != nil || id == nil {
