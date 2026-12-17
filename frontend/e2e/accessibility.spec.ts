@@ -366,7 +366,7 @@ test('o texto da janela de atendimento avulso acompanha o tamanho escolhido', as
 
   const open = async () => {
     await page.goto('/atendimentos')
-    await page.getByRole('button', { name: 'Novo atendimento' }).click()
+    await page.getByRole('button', { name: 'Registrar atendimento' }).click()
     const dialog = page.getByRole('dialog', { name: 'Registrar atendimento avulso' })
     await expect(dialog.getByLabel('Buscar contato')).toBeVisible()
   }
@@ -669,7 +669,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     await sheet.getByRole('button', { name: 'Cancelar', exact: true }).click()
     await page.goto('/atendimentos')
-    await page.getByRole('button', { name: 'Novo atendimento' }).click()
+    await page.getByRole('button', { name: 'Registrar atendimento' }).click()
     const phone = page.getByRole('dialog', { name: 'Registrar atendimento avulso' })
     await expect(phone.getByLabel('Buscar contato')).toBeVisible()
     await expectContrast(page, 'janela de registro por telefone')

@@ -570,10 +570,19 @@ export default function ConversasPage() {
       <Topbar
         back={back}
         wrapTitle
-        breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
         title={ticket ? contactHeading(ticket.contact.name, ticket.organization) : 'Chamados'}
         avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
-        subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}
+        subtitle={
+          ticket && (
+            <p className="caption flex flex-wrap items-center gap-x-1.5 text-ink-faint">
+              <PhoneCopy phone={ticket.contact.phone} />
+              <span aria-hidden>·</span>
+              <span>{ticket.sector.name}</span>
+              <span aria-hidden>·</span>
+              <span className="mono-num">{ticket.protocol}</span>
+            </p>
+          )
+        }
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {user.role === 'admin' && sectors.length > 0 && (
@@ -695,7 +704,7 @@ export default function ConversasPage() {
           )}
         </>
       )}
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-3 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 pb-3 md:px-[30px] md:pb-[30px]">
         <Tabs
           value={panel}
           onValueChange={(value) => {

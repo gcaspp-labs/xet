@@ -1,5 +1,15 @@
 import { expect, type Page } from '@playwright/test'
-import { admin, login, seedClosedTicket, seedSector, signIn, test, userPassword } from './fixtures'
+import {
+  admin,
+  login,
+  seedClosedTicket,
+  seedPendingWithNewTicket,
+  seedSector,
+  signIn,
+  test,
+  topbarMetrics,
+  userPassword,
+} from './fixtures'
 
 const sidebar = '[data-slot=sidebar-inner]'
 
@@ -143,12 +153,14 @@ test('supervisor vê também Conexão, Módulos, Assuntos e Setores, com o bread
 
   const content = page.locator('[data-slot=sidebar-inset]')
   await page.getByRole('link', { name: 'Conexão' }).click()
-  await expect(content.getByText(`Helpdesk · ${sector.name}`, { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Conexão do WhatsApp' })).toBeVisible()
+  await expect(content.getByText(`Helpdesk · ${sector.name}`, { exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: 'Módulos' }).click()
-  await expect(content.getByText(`Cadastro · ${sector.name}`, { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Módulos' })).toBeVisible()
+  await expect(content.getByText(`Cadastro · ${sector.name}`, { exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: 'Assuntos' }).click()
   await expect(page.getByRole('heading', { name: 'Assuntos' })).toBeVisible()
-  await expect(content.getByText(`Cadastro · ${sector.name}`, { exact: true })).toBeVisible()
+  await expect(content.getByText(`Cadastro · ${sector.name}`, { exact: true })).toHaveCount(0)
 })
 
 test('administrador vê tudo, com Usuários só em Configurações, e o breadcrumb do grupo', async ({
@@ -173,7 +185,7 @@ test('administrador vê tudo, com Usuários só em Configurações, e o breadcru
   ]) {
     await page.getByRole('link', { name }).click()
     await expect(content.getByRole('heading', { name })).toBeVisible()
-    await expect(content.getByText(breadcrumb, { exact: true })).toBeVisible()
+    await expect(content.getByText(breadcrumb, { exact: true })).toHaveCount(0)
   }
 
   await page.getByRole('button', { name: 'Configurações' }).click()
@@ -182,7 +194,125 @@ test('administrador vê tudo, com Usuários só em Configurações, e o breadcru
   await items.first().click()
   await expect(page).toHaveURL(/\/admin\/usuarios$/)
   await expect(content.getByRole('heading', { name: 'Usuários' })).toBeVisible()
-  await expect(content.getByText('Configurações', { exact: true })).toBeVisible()
+  await expect(content.getByText('Configurações', { exact: true })).toHaveCount(0)
+})
+
+const topbarScreens = [
+  { path: '/atendimentos', title: 'Atendimentos' },
+  { path: '/chamados', title: 'Chamados' },
+  { path: '/contatos', title: 'Contatos' },
+  { path: '/dashboard', title: 'Dashboard' },
+  { path: '/orgaos', title: 'Órgãos' },
+  { path: '/modulos', title: 'Módulos' },
+  { path: '/assuntos', title: 'Assuntos' },
+  { path: '/admin/setores', title: 'Setores' },
+  { path: '/admin/usuarios', title: 'Usuários' },
+  { path: '/conexao', title: 'Conexão do WhatsApp' },
+  { path: '/admin/legado', title: 'Sistema legado' },
+  { path: '/rota-inexistente', title: 'Não encontrado' },
+] as const
+
+test('a Topbar não tem breadcrumb e mantém título e primeiro bloco no padrão em todas as telas', async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(page, admin.email, admin.password)
+  for (const screen of topbarScreens) {
+    await page.goto(screen.path)
+    const heading = page.getByRole('heading', { name: screen.title, exact: true })
+    await expect(heading).toBeVisible()
+    const metrics = await topbarMetrics(heading)
+    expect(metrics.hasTextBeforeTitle).toBe(false)
+    expect(metrics.titleTop).toBeCloseTo(30, 0)
+    expect(metrics.contentGap).toBeCloseTo(16, 0)
+    const headerText = await heading.evaluate((element) => element.closest('header')!.innerText)
+    for (const old of ['Helpdesk', 'Cadastro', 'Configurações']) {
+      expect(headerText).not.toContain(old)
+    }
+  }
+
+  const opened = await seedPendingWithNewTicket(baseURL!)
+  await page.goto(`/chamados/${opened.ticketId}`)
+  const openedHeading = page.getByRole('heading', { name: opened.contact, exact: true })
+  await expect(openedHeading).toBeVisible()
+  const openedMetrics = await topbarMetrics(openedHeading)
+  expect(openedMetrics.hasTextBeforeTitle).toBe(false)
+  expect(openedMetrics.titleTop).toBeCloseTo(30, 0)
+  expect(openedMetrics.contentGap).toBeCloseTo(16, 0)
+  const openedHeader = await openedHeading.evaluate(
+    (element) => element.closest('header')!.innerText,
+  )
+  expect(openedHeader).toContain(opened.sector.name)
+  expect(openedHeader).toMatch(/\d{4}-\d{6}/)
+
+  const closed = await seedClosedTicket(baseURL!)
+  await page.goto(`/atendimentos/${closed.ticketId}`)
+  const closedHeading = page.getByRole('heading', { level: 1 })
+  await expect(closedHeading).toBeVisible()
+  const closedMetrics = await topbarMetrics(closedHeading)
+  expect(closedMetrics.hasTextBeforeTitle).toBe(false)
+  expect(closedMetrics.titleTop).toBeCloseTo(30, 0)
+  expect(closedMetrics.contentGap).toBeCloseTo(16, 0)
+  const closedHeader = await closedHeading.evaluate(
+    (element) => element.closest('header')!.innerText,
+  )
+  expect(closedHeader).toContain(closed.sector.name)
+  expect(closedHeader).toMatch(/\d{4}-\d{6}/)
+})
+
+test('no celular a Topbar começa o título a 16px e o conteúdo 16px abaixo do bloco do título', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, admin.email, admin.password)
+  for (const screen of topbarScreens) {
+    await page.goto(screen.path)
+    const heading = page.getByRole('heading', { name: screen.title, exact: true })
+    await expect(heading).toBeVisible()
+    const metrics = await topbarMetrics(heading)
+    expect(metrics.hasTextBeforeTitle).toBe(false)
+    expect(metrics.titleTop).toBeCloseTo(16, 0)
+    expect(metrics.contentGap).toBeCloseTo(16, 0)
+  }
+})
+
+test('a ação do cabeçalho fica centrada na linha do título sem aumentar a altura da faixa', async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await seedSector(baseURL!)
+  await signIn(page, admin.email, admin.password)
+  const cases = [
+    {
+      path: '/contatos',
+      title: 'Contatos',
+      action: page.getByRole('button', { name: 'Importar contatos' }),
+    },
+    {
+      path: '/chamados',
+      title: 'Chamados',
+      action: page.getByRole('combobox', { name: 'Setor', exact: true }),
+    },
+    {
+      path: '/modulos',
+      title: 'Módulos',
+      action: page.getByRole('button', { name: 'Novo módulo' }),
+    },
+  ]
+  for (const item of cases) {
+    await page.goto(item.path)
+    const heading = page.getByRole('heading', { name: item.title, exact: true })
+    await expect(heading).toBeVisible()
+    await expect(item.action).toBeVisible()
+    const metrics = await topbarMetrics(heading)
+    const box = (await item.action.boundingBox())!
+    expect(Math.abs(box.y + box.height / 2 - metrics.titleCenter)).toBeLessThanOrEqual(1)
+    expect(
+      Math.abs(metrics.headerHeight - (metrics.titleTop + metrics.titleHeight + 16)),
+    ).toBeLessThanOrEqual(1)
+  }
 })
 
 test('no celular, Usuários em Configurações fecha a gaveta', async ({ page }) => {

@@ -950,7 +950,6 @@ export default function LegacyLaunchPage() {
   return (
     <>
       <Topbar
-        breadcrumb="Configurações"
         title="Sistema legado"
         subtitle={
           scopeSubtitle !== undefined && <p className="caption text-ink-soft">{scopeSubtitle}</p>

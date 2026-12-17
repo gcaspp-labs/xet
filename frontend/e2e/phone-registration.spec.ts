@@ -58,7 +58,7 @@ async function seedPhoneSector(baseURL: string) {
 }
 
 async function openWindow(page: Page) {
-  await page.getByRole('button', { name: 'Novo atendimento' }).click()
+  await page.getByRole('button', { name: 'Registrar atendimento' }).click()
   const dialog = page.getByRole('dialog', { name: 'Registrar atendimento avulso' })
   await expect(dialog).toBeVisible()
   return dialog

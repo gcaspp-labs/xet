@@ -12,7 +12,7 @@ export default function NotFoundPage() {
   return (
     <>
       <Topbar title="Não encontrado" />
-      <div className="mx-auto flex w-full max-w-(--content-max) flex-col items-start gap-4 px-4 py-4 md:px-[30px] md:py-[30px]">
+      <div className="mx-auto flex w-full max-w-(--content-max) flex-col items-start gap-4 px-4 pb-4 md:px-[30px] md:pb-[30px]">
         <Alert variant="warning">
           <CircleAlert strokeWidth={1.7} aria-hidden />
           <AlertDescription>

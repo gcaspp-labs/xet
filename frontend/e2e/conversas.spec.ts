@@ -770,6 +770,18 @@ test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadas
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   const fullTitle = `${contact} · ${organization} — ${defaultMunicipality}`
   await expect(heading(fullTitle)).toBeVisible()
+  const ticketId = Number(new URL(page.url()).pathname.split('/').pop())
+  const detail = (await (await page.request.get(`/api/tickets/${ticketId}`)).json()) as {
+    protocol: string
+  }
+  const header = heading(fullTitle).locator('xpath=ancestor::header')
+  await expect(header).not.toContainText('Chamados ·')
+  await expect(header.getByRole('button', { name: 'Copiar telefone' })).toBeVisible()
+  await expect(header).toContainText(sector.name)
+  await expect(header).toContainText(detail.protocol)
+  const subtitleBox = (await header.locator('p', { hasText: detail.protocol }).boundingBox())!
+  const titleBox = (await heading(fullTitle).boundingBox())!
+  expect(subtitleBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 1)
 
   await page.setViewportSize({ width: 390, height: 800 })
   const title = heading(fullTitle)
