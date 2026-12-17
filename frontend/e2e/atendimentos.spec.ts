@@ -21,10 +21,13 @@ import {
   seedTransferredTicket,
   test,
   unique,
+  unrouteAfterEach,
   userPassword,
 } from './fixtures'
 
 type Ticket = { id: number; protocol: string; contact: { name: string } }
+
+unrouteAfterEach()
 
 async function agentApi(baseURL: string, email: string) {
   const api = await apiRequest.newContext({ baseURL })
@@ -2224,27 +2227,35 @@ function livePhone() {
 async function scopeAdminLive(page: Page, allowed: Set<number>) {
   const urls = { tickets: [] as string[], pending: [] as string[] }
   await page.route('**/api/dashboard/tickets**', async (route) => {
-    urls.tickets.push(route.request().url())
-    const response = await route.fetch()
-    const body = (await response.json()) as {
-      queued: { sector: { id: number } }[]
-      inProgress: { sector: { id: number } }[]
+    try {
+      urls.tickets.push(route.request().url())
+      const response = await route.fetch()
+      const body = (await response.json()) as {
+        queued: { sector: { id: number } }[]
+        inProgress: { sector: { id: number } }[]
+      }
+      body.queued = body.queued.filter((ticket) => allowed.has(ticket.sector.id))
+      body.inProgress = body.inProgress.filter((ticket) => allowed.has(ticket.sector.id))
+      await route.fulfill({ response, json: body })
+    } catch {
+      // A página fechou no fim do teste com a busca em voo; nenhuma conferência a espera.
     }
-    body.queued = body.queued.filter((ticket) => allowed.has(ticket.sector.id))
-    body.inProgress = body.inProgress.filter((ticket) => allowed.has(ticket.sector.id))
-    await route.fulfill({ response, json: body })
   })
   await page.route('**/api/dashboard/pending**', async (route) => {
-    const original = new URL(route.request().url())
-    urls.pending.push(original.toString())
-    const scoped = new URL(original)
-    if (!scoped.searchParams.has('sectorId')) {
-      for (const id of allowed) {
-        scoped.searchParams.append('sectorId', String(id))
+    try {
+      const original = new URL(route.request().url())
+      urls.pending.push(original.toString())
+      const scoped = new URL(original)
+      if (!scoped.searchParams.has('sectorId')) {
+        for (const id of allowed) {
+          scoped.searchParams.append('sectorId', String(id))
+        }
       }
+      const response = await route.fetch({ url: scoped.toString() })
+      await route.fulfill({ response })
+    } catch {
+      // A página fechou no fim do teste com a busca em voo; nenhuma conferência a espera.
     }
-    const response = await route.fetch({ url: scoped.toString() })
-    await route.fulfill({ response })
   })
   return urls
 }
