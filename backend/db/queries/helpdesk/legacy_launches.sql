@@ -12,12 +12,14 @@ select t.id, t.protocol, t.ended_at, t.subject, t.resolution,
        c.name as contact_name,
        o.name as organization_name, o.legacy_code,
        s.name as sector_name, s.legacy_sector,
-       u.name as closed_by_name, u.legacy_user
+       u.name as closed_by_name, u.legacy_user,
+       cl.name as classification_name, cl.legacy_classification
 from tickets t
 join contacts c on c.id = t.contact_id
 join organizations o on o.id = t.organization_id
 join sectors s on s.id = t.sector_id
 join users u on u.id = t.closed_by_id
+left join classifications cl on cl.id = t.classification_id
 where t.id = @ticket_id;
 
 -- name: ClaimLegacyLaunch :one

@@ -374,28 +374,32 @@ select t.id, t.protocol, t.ended_at, t.subject, t.resolution,
        c.name as contact_name,
        o.name as organization_name, o.legacy_code,
        s.name as sector_name, s.legacy_sector,
-       u.name as closed_by_name, u.legacy_user
+       u.name as closed_by_name, u.legacy_user,
+       cl.name as classification_name, cl.legacy_classification
 from tickets t
 join contacts c on c.id = t.contact_id
 join organizations o on o.id = t.organization_id
 join sectors s on s.id = t.sector_id
 join users u on u.id = t.closed_by_id
+left join classifications cl on cl.id = t.classification_id
 where t.id = $1
 `
 
 type GetLegacyLaunchTicketRow struct {
-	ID               int64
-	Protocol         string
-	EndedAt          *time.Time
-	Subject          *string
-	Resolution       *string
-	ContactName      string
-	OrganizationName string
-	LegacyCode       *string
-	SectorName       string
-	LegacySector     *string
-	ClosedByName     string
-	LegacyUser       *string
+	ID                   int64
+	Protocol             string
+	EndedAt              *time.Time
+	Subject              *string
+	Resolution           *string
+	ContactName          string
+	OrganizationName     string
+	LegacyCode           *string
+	SectorName           string
+	LegacySector         *string
+	ClosedByName         string
+	LegacyUser           *string
+	ClassificationName   *string
+	LegacyClassification *string
 }
 
 func (q *Queries) GetLegacyLaunchTicket(ctx context.Context, ticketID int64) (GetLegacyLaunchTicketRow, error) {
@@ -414,6 +418,8 @@ func (q *Queries) GetLegacyLaunchTicket(ctx context.Context, ticketID int64) (Ge
 		&i.LegacySector,
 		&i.ClosedByName,
 		&i.LegacyUser,
+		&i.ClassificationName,
+		&i.LegacyClassification,
 	)
 	return i, err
 }

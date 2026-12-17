@@ -203,6 +203,9 @@ func TestLegacyInternalAPINext(t *testing.T) {
 		if body["solution"] != "Enviada a segunda via." {
 			t.Fatalf("solution = %v", body["solution"])
 		}
+		if got, ok := body["classification"]; !ok || got != "" {
+			t.Fatalf("classification = %v (present %v), want empty", got, ok)
+		}
 		if status, _ := c.e.robotNext(t); status != http.StatusNoContent {
 			t.Fatalf("second next: status %d, want 204", status)
 		}
@@ -306,6 +309,82 @@ func TestLegacyInternalAPIMissingMappingDoesNotReachTheRobot(t *testing.T) {
 	if first.ClaimID.Valid || first.ClaimedAt != nil {
 		t.Fatalf("first claim was not released: %v/%v", first.ClaimID, first.ClaimedAt)
 	}
+}
+
+func TestLegacyInternalAPIClassification(t *testing.T) {
+	t.Parallel()
+
+	t.Run("delivers the current mapping and uses an edited mapping", func(t *testing.T) {
+		t.Parallel()
+		c, classID := newLegacyLaunchSetupWithClassification(t, "Abertura do Exercício", "Abertura")
+		c.configureLegacyMappings()
+		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+			t.Fatal(err)
+		}
+		status, body := c.e.robotNext(t)
+		if status != http.StatusOK {
+			t.Fatalf("status %d, want 200", status)
+		}
+		if body["classification"] != "Abertura" {
+			t.Fatalf("classification = %v, want Abertura", body["classification"])
+		}
+
+		second := c.anotherClosedTicket(t, "MSG-3", "5511977775555")
+		if _, err := c.e.Pool.Exec(t.Context(), "update tickets set classification_id = $1 where id = $2", classID, second.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, second.ID); err != nil {
+			t.Fatal(err)
+		}
+		resp := c.e.Do(http.MethodPut, classificationPath(classID), c.supToken,
+			map[string]string{"name": "Abertura do Exercício", "legacyClassification": "Abertura editada"})
+		if resp.Status != http.StatusOK {
+			t.Fatalf("update classification: status %d, body %v", resp.Status, resp.Body)
+		}
+		status, body = c.e.robotNext(t)
+		if status != http.StatusOK {
+			t.Fatalf("status %d, want 200", status)
+		}
+		if body["protocol"] != second.Protocol {
+			t.Fatalf("delivered %v, want %s", body["protocol"], second.Protocol)
+		}
+		if body["classification"] != "Abertura editada" {
+			t.Fatalf("classified with edited mapping = %v, want Abertura editada", body["classification"])
+		}
+	})
+
+	t.Run("classification without mapping does not reach the robot and retry after fixing sends it", func(t *testing.T) {
+		t.Parallel()
+		c, classID := newLegacyLaunchSetupWithClassification(t, "Sem de-para", "")
+		c.configureLegacyMappings()
+		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+			t.Fatal(err)
+		}
+		if status, body := c.e.robotNext(t); status != http.StatusNoContent {
+			t.Fatalf("next with a classification without mapping: status %d, body %v", status, body)
+		}
+		launch, ok := c.e.legacyLaunch(c.ticket.ID)
+		if !ok {
+			t.Fatal("launch disappeared")
+		}
+		c.e.assertMappingMissing(t, launch, "Classificação sem Classificação no legado: Sem de-para")
+
+		resp := c.e.Do(http.MethodPut, classificationPath(classID), c.supToken,
+			map[string]string{"name": "Sem de-para", "legacyClassification": "Corrigida"})
+		if resp.Status != http.StatusOK {
+			t.Fatalf("update classification: status %d, body %v", resp.Status, resp.Body)
+		}
+		if resp := c.e.retryLegacyLaunch(c.ticket.ID, c.supToken); resp.Status != http.StatusNoContent {
+			t.Fatalf("retry: status %d, body %v", resp.Status, resp.Body)
+		}
+		status, body := c.e.robotNext(t)
+		if status != http.StatusOK {
+			t.Fatalf("next after fixing the mapping: status %d, body %v", status, body)
+		}
+		if body["classification"] != "Corrigida" {
+			t.Fatalf("classification after retry = %v, want Corrigida", body["classification"])
+		}
+	})
 }
 
 func TestLegacyInternalAPIResults(t *testing.T) {
