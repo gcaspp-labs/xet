@@ -410,7 +410,7 @@ export default function AtendimentosPage() {
           onClearAll={filter.clearAll}
           stackedTags
           action={
-            <Button onClick={() => setRegistering(true)} aria-label="Registrar atendimento">
+            <Button onClick={() => setRegistering(true)}>
               <Plus strokeWidth={1.7} aria-hidden />
               Registrar atendimento
             </Button>

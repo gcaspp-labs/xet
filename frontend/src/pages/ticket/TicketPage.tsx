@@ -72,6 +72,7 @@ import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { useTouchTooltip } from '@/hooks/use-touch-tooltip'
 import type { HistoryReturnState } from '@/lib/history-return'
 import { PhoneCopy } from '@/components/PhoneCopy'
+import { TicketSubtitle } from '@/components/TicketSubtitle'
 import { Topbar } from '@/components/Topbar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -2793,13 +2794,11 @@ export default function TicketPage() {
         title={contactHeading(ticket.contact.name, ticket.organization)}
         avatar={<ContactPhotoButton contact={ticket.contact} />}
         subtitle={
-          <p className="caption flex flex-wrap items-center gap-x-1.5 text-ink-faint">
-            <PhoneCopy phone={ticket.contact.phone} />
-            <span aria-hidden>·</span>
-            <span>{ticket.sector.name}</span>
-            <span aria-hidden>·</span>
-            <span className="mono-num">{ticket.protocol}</span>
-          </p>
+          <TicketSubtitle
+            phone={ticket.contact.phone}
+            sector={ticket.sector.name}
+            protocol={ticket.protocol}
+          />
         }
         action={
           (correctable || canMerge) && (

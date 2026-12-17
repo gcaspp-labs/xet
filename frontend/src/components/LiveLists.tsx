@@ -502,38 +502,52 @@ export function LiveTabs({
   )
 }
 
+const storedCache = new Map<string, unknown>()
+
+function useStoredValue<T>(
+  key: string,
+  parse: (raw: string | null) => T,
+  serialize: (value: T) => string | null,
+) {
+  const [value, setValue] = useState<T>(() => {
+    if (storedCache.has(key)) return storedCache.get(key) as T
+    let initial: T
+    try {
+      initial = parse(localStorage.getItem(key))
+    } catch {
+      initial = parse(null)
+    }
+    storedCache.set(key, initial)
+    return initial
+  })
+  const set = useCallback(
+    (next: T) => {
+      storedCache.set(key, next)
+      try {
+        const raw = serialize(next)
+        if (raw === null) {
+          localStorage.removeItem(key)
+        } else {
+          localStorage.setItem(key, raw)
+        }
+      } catch {
+        // Sem localStorage (bloqueado ou privado): a escolha vale só nesta aba.
+      }
+      setValue(next)
+    },
+    [key, serialize],
+  )
+  return [value, set] as const
+}
+
 const collapsedKey = 'atendimentos-live-collapsed'
 
-function readCollapsed() {
-  try {
-    return localStorage.getItem(collapsedKey) === 'on'
-  } catch {
-    return false
-  }
-}
-
-let liveCollapsed = readCollapsed()
-
-function writeCollapsed(collapsed: boolean) {
-  try {
-    if (collapsed) {
-      localStorage.setItem(collapsedKey, 'on')
-    } else {
-      localStorage.removeItem(collapsedKey)
-    }
-  } catch {
-    // Sem localStorage (bloqueado ou privado): o recolhimento vale só nesta aba.
-  }
-}
+const parseCollapsed = (raw: string | null) => raw === 'on'
+const serializeCollapsed = (collapsed: boolean) => (collapsed ? 'on' : null)
 
 function useLiveCollapsed() {
-  const [collapsed, setCollapsed] = useState(liveCollapsed)
-  const toggle = useCallback(() => {
-    const next = !liveCollapsed
-    liveCollapsed = next
-    writeCollapsed(next)
-    setCollapsed(next)
-  }, [])
+  const [collapsed, setCollapsed] = useStoredValue(collapsedKey, parseCollapsed, serializeCollapsed)
+  const toggle = useCallback(() => setCollapsed(!collapsed), [collapsed, setCollapsed])
   return [collapsed, toggle] as const
 }
 
@@ -541,38 +555,15 @@ const liveScope: LiveFilters = { sectorIds: [], assigneeIds: [], organizationIds
 
 const liveSectorKey = 'atendimentos-live-sector'
 
-function readLiveSector(): number | null {
-  try {
-    const raw = localStorage.getItem(liveSectorKey)
-    const value = Number(raw)
-    return raw !== null && Number.isInteger(value) && value > 0 ? value : null
-  } catch {
-    return null
-  }
+function parseLiveSector(raw: string | null): number | null {
+  const value = Number(raw)
+  return raw !== null && Number.isInteger(value) && value > 0 ? value : null
 }
 
-let liveSector = readLiveSector()
-
-function writeLiveSector(value: number | null) {
-  try {
-    if (value === null) {
-      localStorage.removeItem(liveSectorKey)
-    } else {
-      localStorage.setItem(liveSectorKey, String(value))
-    }
-  } catch {
-    // Sem localStorage (bloqueado ou privado): a escolha vale só até recarregar.
-  }
-}
+const serializeLiveSector = (value: number | null) => (value === null ? null : String(value))
 
 function useLiveSector() {
-  const [sector, setSector] = useState(liveSector)
-  const choose = useCallback((next: number | null) => {
-    liveSector = next
-    writeLiveSector(next)
-    setSector(next)
-  }, [])
-  return [sector, choose] as const
+  return useStoredValue(liveSectorKey, parseLiveSector, serializeLiveSector)
 }
 
 export function LiveBlock() {

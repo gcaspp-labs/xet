@@ -131,7 +131,7 @@ test('atendente vê só os itens do seu papel, sem Usuários em Configurações'
   await expect(page.getByRole('menuitem', { name: 'Usuários' })).toHaveCount(0)
 })
 
-test('supervisor vê também Conexão, Módulos, Assuntos e Setores, com o breadcrumb do grupo', async ({
+test('supervisor vê também Conexão, Módulos, Assuntos e Setores, sem o breadcrumb do grupo', async ({
   page,
   baseURL,
 }) => {
@@ -163,7 +163,7 @@ test('supervisor vê também Conexão, Módulos, Assuntos e Setores, com o bread
   await expect(content.getByText(`Cadastro · ${sector.name}`, { exact: true })).toHaveCount(0)
 })
 
-test('administrador vê tudo, com Usuários só em Configurações, e o breadcrumb do grupo', async ({
+test('administrador vê tudo, com Usuários só em Configurações, e sem o breadcrumb do grupo', async ({
   page,
 }) => {
   await signIn(page, admin.email, admin.password)

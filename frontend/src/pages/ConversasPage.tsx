@@ -25,7 +25,7 @@ import { ContactHistoryTab } from '@/components/ContactHistoryTab'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { MergeIntoClosedSheet } from '@/components/MergeIntoClosedSheet'
-import { PhoneCopy } from '@/components/PhoneCopy'
+import { TicketSubtitle } from '@/components/TicketSubtitle'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { PendingSheet } from '@/components/PendingSheet'
 import { CancelQueueButton } from '@/components/QueueCancel'
@@ -574,13 +574,11 @@ export default function ConversasPage() {
         avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
         subtitle={
           ticket && (
-            <p className="caption flex flex-wrap items-center gap-x-1.5 text-ink-faint">
-              <PhoneCopy phone={ticket.contact.phone} />
-              <span aria-hidden>·</span>
-              <span>{ticket.sector.name}</span>
-              <span aria-hidden>·</span>
-              <span className="mono-num">{ticket.protocol}</span>
-            </p>
+            <TicketSubtitle
+              phone={ticket.contact.phone}
+              sector={ticket.sector.name}
+              protocol={ticket.protocol}
+            />
           )
         }
         action={
