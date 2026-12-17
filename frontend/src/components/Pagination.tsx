@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/select'
 import { compactPageNumbers, pageNumbers } from '@/lib/page-numbers'
 import { type PageSize, pageSizes } from '@/lib/paging'
+import { cn } from '@/lib/utils'
 
 export function Pagination({
   page,
@@ -19,6 +20,7 @@ export function Pagination({
   onPage,
   onPageSize,
   label = 'Paginação',
+  compact = false,
 }: {
   page: number
   pageSize: number
@@ -27,6 +29,7 @@ export function Pagination({
   onPage: (page: number) => void
   onPageSize?: (pageSize: PageSize) => void
   label?: string
+  compact?: boolean
 }) {
   const pageSizeId = useId()
   if (!onPageSize && total <= pageSize) {
@@ -54,7 +57,12 @@ export function Pagination({
       ),
     )
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-1.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:py-3">
+    <div
+      className={cn(
+        'flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-1.5',
+        !compact && 'md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:py-3',
+      )}
+    >
       <div className="flex flex-wrap items-center gap-4">
         <p className="caption text-ink-soft">
           Página <span className="mono-num">{page}</span> de{' '}
@@ -90,7 +98,10 @@ export function Pagination({
           </div>
         )}
       </div>
-      <nav aria-label={label} className="flex items-center gap-1 self-center md:self-auto">
+      <nav
+        aria-label={label}
+        className={cn('flex items-center gap-1 self-center', !compact && 'md:self-auto')}
+      >
         <Button
           variant="outline"
           size="sm"
@@ -99,12 +110,14 @@ export function Pagination({
           onClick={() => onPage(page - 1)}
         >
           <ChevronLeft strokeWidth={1.7} aria-hidden />
-          <span className="hidden md:inline">Anterior</span>
+          {!compact && <span className="hidden md:inline">Anterior</span>}
         </Button>
-        <span className="hidden items-center gap-1 md:flex">
-          {numbers(pageNumbers(page, totalPages))}
-        </span>
-        <span className="flex items-center gap-1 md:hidden">
+        {!compact && (
+          <span className="hidden items-center gap-1 md:flex">
+            {numbers(pageNumbers(page, totalPages))}
+          </span>
+        )}
+        <span className={cn('flex items-center gap-1', !compact && 'md:hidden')}>
           {numbers(compactPageNumbers(page, totalPages))}
         </span>
         <Button
@@ -114,7 +127,7 @@ export function Pagination({
           aria-label="Próxima"
           onClick={() => onPage(page + 1)}
         >
-          <span className="hidden md:inline">Próxima</span>
+          {!compact && <span className="hidden md:inline">Próxima</span>}
           <ChevronRight strokeWidth={1.7} aria-hidden />
         </Button>
       </nav>

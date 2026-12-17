@@ -90,7 +90,7 @@ await journey('instalar-como-app', async (t) => {
     await page.reload()
     await expect(page).toHaveURL(/\/chamados$/)
     await expect(
-      page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' }),
+      page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' }),
     ).toBeVisible()
     await t.shot(page, 'recarregado-com-service-worker')
   })

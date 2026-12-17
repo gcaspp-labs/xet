@@ -4,10 +4,11 @@ import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { CancelQueueButton } from '@/components/QueueCancel'
 import { QueueMergeDialog, type QueueMergeTicket } from '@/components/QueueMergeSheet'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { TableCell, TableRow } from '@/components/ui/table'
-import { useCurrentUser } from '@/lib/auth'
+import { type User, useCurrentUser } from '@/lib/auth'
 import { useAssignTicket } from '@/lib/conversation'
 import { type LiveTicket, type PendingTicket } from '@/lib/dashboard'
 import { formatIdleTime, organizationLabel } from '@/lib/format'
@@ -32,22 +33,55 @@ export function byArrivalDesc<T extends { arrivedAt: string }>(a: T, b: T) {
   return b.arrivedAt.localeCompare(a.arrivedAt)
 }
 
-export function useLivePage<T>(tickets: T[], name: string, sort?: (a: T, b: T) => number) {
-  const { params, update } = useQueryState()
+function usePagedTickets<T>(
+  tickets: T[],
+  asked: number,
+  setPage: (next: number) => void,
+  sort?: (a: T, b: T) => number,
+) {
   const sorted = useMemo(() => (sort ? [...tickets].sort(sort) : tickets), [tickets, sort])
   const totalPages = Math.max(1, Math.ceil(sorted.length / livePageSize))
-  const asked = pageIn(params, name)
   const current = Math.min(asked, totalPages)
   return {
     sorted,
     current,
     shown: sorted.slice((current - 1) * livePageSize, current * livePageSize),
-    setPage: (next: number) => update({ [name]: next === 1 ? null : String(next) }),
+    setPage,
   }
+}
+
+export function useLivePage<T>(tickets: T[], name: string, sort?: (a: T, b: T) => number) {
+  const { params, update } = useQueryState()
+  const asked = pageIn(params, name)
+  return usePagedTickets(
+    tickets,
+    asked,
+    (next: number) => update({ [name]: next === 1 ? null : String(next) }),
+    sort,
+  )
+}
+
+export function useLocalLivePage<T>(tickets: T[], sort?: (a: T, b: T) => number) {
+  const [page, setPage] = useState(1)
+  return usePagedTickets(tickets, page, setPage, sort)
 }
 
 export function Count({ value }: { value: number }) {
   return <span className="mono-num font-semibold text-accent-strong">({value})</span>
+}
+
+export function AssigneeOf({
+  ticket,
+  user,
+  nameClassName,
+}: {
+  ticket: LiveTicket
+  user: User
+  nameClassName?: string
+}) {
+  if (ticket.assignee?.id === user.id) return <Badge tone="success">Você</Badge>
+  if (!ticket.assignee) return null
+  return <span className={cn('min-w-0 truncate', nameClassName)}>{ticket.assignee.name}</span>
 }
 
 export function EmptyList({ icon: Icon, text }: { icon: LucideIcon; text: string }) {

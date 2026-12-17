@@ -31,7 +31,7 @@ scripts/verify/scripts/drive.sh pendente-retomada
 ```
 
 - O setor nasce conectado ao adaptador falso (`t.seedSector`), então as mensagens do cliente abrem chamados de verdade no banco da execução.
-- A Fila e a aba Pendentes são abas do painel `getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })`; a aba fechada não entra na árvore de acessibilidade, e por isso a linha do contato pode ser procurada direto no painel.
+- A Fila e a aba Pendentes são abas do painel `getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })`; a aba fechada não entra na árvore de acessibilidade, e por isso a linha do contato pode ser procurada direto no painel.
 - O pendente é criado pela tela (assumir, menu ⋯, janela), e o chamado novo nasce do `t.phone(setor).receive(...)` com o mesmo contato; o id de B sai do `t.sql`, porque a entrega devolve o id da mensagem.
 - O bloco ao vivo de Atendimentos é `getByRole('region', { name: 'Ao vivo', exact: true })`; a aba Pendentes tem a quantidade no nome acessível, como "Pendentes (1)", e o painel aberto é `getByRole('tabpanel')`.
 - A ordem das mensagens é conferida pela posição vertical (`boundingBox().y`), como nos testes de tela.

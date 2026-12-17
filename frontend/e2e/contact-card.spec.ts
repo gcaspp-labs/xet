@@ -127,7 +127,7 @@ test('contato recebido aparece como cartão só com o nome, com vários no mesmo
 
   await signIn(page, agent, userPassword)
 
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await expect(queue).toContainText('👤 Ana Beatriz Nunes')
 
   await openQueued(page, 'Clara Cliente', sender)

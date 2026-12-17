@@ -272,7 +272,7 @@ async function seedContactHistory(baseURL: string, { extraResolved = 0 } = {}) {
 }
 
 const panelOf = (page: import('@playwright/test').Page) =>
-  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
 
 test('aba Histórico do contato: só encerrados resolvidos, card novo, busca restrita e paginação', async ({
   page,
@@ -546,7 +546,7 @@ test('aba Histórico no celular, a janela de Visualizar ocupa a tela inteira e a
   const panel = panelOf(page)
   const tabs = panel.getByRole('tablist')
   await expect(tabs.getByRole('tab')).toHaveCount(4)
-  for (const name of ['Fila', 'Pendentes', 'Assuntos', 'Histórico']) {
+  for (const name of ['Fila', 'Pendentes', 'Em atendimento', 'Histórico']) {
     const tab = tabs.getByRole('tab', { name: new RegExp(`^${name}`) })
     await expect(tab).toBeVisible()
     expect(await tab.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)

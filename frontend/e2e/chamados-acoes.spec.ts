@@ -344,7 +344,7 @@ test('o X da fila abre a janela; sem destino, só oferece cancelar, e o motivo �
   const ticket = await seedTicket(baseURL!, sector.id)
   await signIn(page, agent, userPassword)
   await page.goto('/chamados')
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   const x = queue.getByRole('button', { name: `Cancelar chamado de ${ticket.name}` })
   await expect(x).toBeVisible()
 
@@ -403,7 +403,7 @@ test('com um chamado aberto, o Esc não fecha a janela do X da fila', async ({ p
   await page.goto(`/chamados/${mine.id}`)
   await expect(page.getByRole('heading', { name: mine.name })).toBeVisible()
 
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${queued.name}` }).click()
   const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
   await expect(sheet).toBeVisible()

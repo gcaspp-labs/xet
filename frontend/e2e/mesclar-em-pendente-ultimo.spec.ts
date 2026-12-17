@@ -143,7 +143,7 @@ test('pela Fila, contato só com pendente: o × mostra o pendente, mescla nele e
     await page.request.get(`/api/tickets/${seed.ticketId}`),
   )
 
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = queueDialogOf(page)
   await expect(sheet).toBeVisible()
@@ -189,7 +189,7 @@ test('pela Fila, contato com encerrado e pendente: o × mostra o pendente quando
 }) => {
   const seed = await seedClosedAndPending(baseURL!, 'pendingNewest')
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = queueDialogOf(page)
   await expect(sheet).toBeVisible()
@@ -216,7 +216,7 @@ test('pela Fila, contato com encerrado e pendente: o × mostra o encerrado quand
 }) => {
   const seed = await seedClosedAndPending(baseURL!, 'closedNewest')
   await signIn(page, seed.agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${seed.contact}` }).click()
   const sheet = queueDialogOf(page)
   await expect(sheet).toBeVisible()

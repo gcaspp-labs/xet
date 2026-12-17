@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
+  AssigneeOf,
   ContactCell,
   ContactLine,
   ContactLink,
@@ -30,7 +31,6 @@ import {
 } from '@/components/LiveListParts'
 import { Pagination } from '@/components/Pagination'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -241,11 +241,7 @@ function Fila({
 function assigneeLabel(ticket: LiveTicket, user: User) {
   return (
     <p className={tableRowLine}>
-      {ticket.assignee?.id === user.id ? (
-        <Badge tone="success">Você</Badge>
-      ) : (
-        <span className="min-w-0 truncate">{ticket.assignee?.name}</span>
-      )}
+      <AssigneeOf ticket={ticket} user={user} />
     </p>
   )
 }

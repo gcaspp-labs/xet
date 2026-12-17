@@ -157,7 +157,7 @@ test.describe('desktop 1440×900', () => {
     await signIn(page, agent, userPassword)
     await seedLongQueue(page, sector.id)
     await page.goto('/chamados')
-    const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+    const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
     const buttons = queue.getByRole('button', { name: /^Assumir chamado de/ })
     await expect(buttons.first()).toBeVisible()
     expect(await pageScrolls(page)).toBe(false)
@@ -184,7 +184,7 @@ test.describe('1024×768', () => {
     await expectScrollsAlone(page, history, history.getByRole('listitem').last())
 
     await selector.getByRole('tab', { name: /^Fila/ }).click()
-    const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+    const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
     await expect(queue).toBeVisible()
     await expect(conversation).toBeHidden()
     expect(await pageScrolls(page)).toBe(false)
@@ -200,7 +200,7 @@ test.describe('1024×768', () => {
     await page.goto('/chamados')
     const selector = page.getByRole('tablist', { name: 'Mostrar' })
     await selector.getByRole('tab', { name: /^Fila/ }).click()
-    const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+    const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
     const buttons = queue.getByRole('button', { name: /^Assumir chamado de/ })
     await expect(buttons).toHaveCount(16)
     expect(await pageScrolls(page)).toBe(false)
@@ -302,7 +302,7 @@ test.describe('celular 390×844', () => {
       'true',
     )
     await expect(
-      page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' }),
+      page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' }),
     ).toBeHidden()
     await expect(page.getByText('Você não tem atendimentos ativos.')).toBeVisible()
     await selector.getByRole('tab', { name: 'Conversa' }).click()
@@ -328,7 +328,7 @@ test.describe('seletor abaixo de xl com chamados', () => {
     const selector = page.getByRole('tablist', { name: 'Mostrar' })
     await expect(selector.getByRole('tab', { name: /^Fila \(2\)/ })).toBeVisible()
     await selector.getByRole('tab', { name: /^Fila/ }).click()
-    const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+    const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
     const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
     await expect(queue).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Meus chamados' })).toHaveCount(0)
