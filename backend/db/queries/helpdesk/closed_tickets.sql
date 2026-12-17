@@ -21,10 +21,8 @@ where t.status = 'closed'
           where tm.ticket_id = t.id and md.name = any(sqlc.narg(module_names)::text[])))
   and (coalesce(cardinality(sqlc.narg(subjects)::text[]), 0) = 0 or t.subject = any(sqlc.narg(subjects)::text[]))
   and (coalesce(cardinality(sqlc.narg(situations)::text[]), 0) = 0 or t.closure_type::text = any(sqlc.narg(situations)::text[]))
-  and ((coalesce(cardinality(sqlc.narg(classification_ids)::bigint[]), 0) = 0
-        and not sqlc.arg(unclassified)::boolean)
-      or t.classification_id = any(sqlc.narg(classification_ids)::bigint[])
-      or (sqlc.arg(unclassified)::boolean and t.classification_id is null))
+  and (coalesce(cardinality(sqlc.narg(classification_ids)::bigint[]), 0) = 0
+      or coalesce(t.classification_id, 0) = any(sqlc.narg(classification_ids)::bigint[]))
   and (sqlc.narg(protocol)::text is null
       or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(protocol)::text))) > 0)
   and (sqlc.narg(contact)::text is null
@@ -130,10 +128,8 @@ from (
               where tm.ticket_id = t.id and md.name = any(sqlc.narg(module_names)::text[])))
       and (coalesce(cardinality(sqlc.narg(subjects)::text[]), 0) = 0 or t.subject = any(sqlc.narg(subjects)::text[]))
       and (coalesce(cardinality(sqlc.narg(situations)::text[]), 0) = 0 or t.closure_type::text = any(sqlc.narg(situations)::text[]))
-      and ((coalesce(cardinality(sqlc.narg(classification_ids)::bigint[]), 0) = 0
-            and not sqlc.arg(unclassified)::boolean)
-          or t.classification_id = any(sqlc.narg(classification_ids)::bigint[])
-          or (sqlc.arg(unclassified)::boolean and t.classification_id is null))
+      and (coalesce(cardinality(sqlc.narg(classification_ids)::bigint[]), 0) = 0
+          or coalesce(t.classification_id, 0) = any(sqlc.narg(classification_ids)::bigint[]))
       and (sqlc.narg(protocol)::text is null
           or strpos(lower(unaccent(t.protocol)), lower(unaccent(sqlc.narg(protocol)::text))) > 0)
       and (sqlc.narg(contact)::text is null

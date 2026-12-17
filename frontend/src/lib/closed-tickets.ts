@@ -158,6 +158,17 @@ export type ClosedTicketClassificationOption = {
   active: boolean
 }
 
+function classificationParam(
+  values: Pick<ClosedTicketFilterValues, 'classificationIds' | 'unclassified'>,
+) {
+  if (values.classificationIds.length === 0 && !values.unclassified) {
+    return null
+  }
+  return [...values.classificationIds.map(String), ...(values.unclassified ? ['none'] : [])].join(
+    ',',
+  )
+}
+
 function repeatedValues(params: URLSearchParams, name: string) {
   return params
     .getAll(name)
@@ -452,11 +463,9 @@ export function useClosedTicketsFilter() {
   for (const name of values.subjects) {
     search.append('subject', name)
   }
-  if (values.classificationIds.length > 0 || values.unclassified) {
-    search.set(
-      'classificationId',
-      [...values.classificationIds.map(String), ...(values.unclassified ? ['none'] : [])].join(','),
-    )
+  const classification = classificationParam(values)
+  if (classification !== null) {
+    search.set('classificationId', classification)
   }
   for (const kind of values.situations) {
     search.append('situation', kind)
@@ -484,12 +493,7 @@ export function useClosedTicketsFilter() {
         responsavel: assigneeIds.length > 0 ? assigneeIds.join(',') : null,
         modulo: modules.length > 0 ? modules : null,
         assunto: next.subjects.length > 0 ? next.subjects : null,
-        classificacao:
-          next.classificationIds.length > 0 || next.unclassified
-            ? [...next.classificationIds.map(String), ...(next.unclassified ? ['none'] : [])].join(
-                ',',
-              )
-            : null,
+        classificacao: classificationParam(next),
         situacao:
           next.situations.length > 0
             ? situationKinds.filter((kind) => next.situations.includes(kind)).join(',')

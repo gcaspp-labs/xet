@@ -226,7 +226,7 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 			Sector:  httpx.Ref{ID: t.SectorID, Name: t.SectorName},
 			Modules: t.ModuleNames,
 		}
-		if t.ModuleNames == nil {
+		if item.Modules == nil {
 			item.Modules = []string{}
 		}
 		if t.ClassificationID != nil && t.ClassificationName != nil {

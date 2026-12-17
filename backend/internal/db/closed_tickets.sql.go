@@ -33,23 +33,21 @@ where t.status = 'closed'
           where tm.ticket_id = t.id and md.name = any($8::text[])))
   and (coalesce(cardinality($9::text[]), 0) = 0 or t.subject = any($9::text[]))
   and (coalesce(cardinality($10::text[]), 0) = 0 or t.closure_type::text = any($10::text[]))
-  and ((coalesce(cardinality($11::bigint[]), 0) = 0
-        and not $12::boolean)
-      or t.classification_id = any($11::bigint[])
-      or ($12::boolean and t.classification_id is null))
+  and (coalesce(cardinality($11::bigint[]), 0) = 0
+      or coalesce(t.classification_id, 0) = any($11::bigint[]))
+  and ($12::text is null
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent($12::text))) > 0)
   and ($13::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($13::text))) > 0)
-  and ($14::text is null
-      or strpos(lower(unaccent(c.name)), lower(unaccent($14::text))) > 0)
-  and ($15::timestamptz is null or t.closed_at >= $15::timestamptz)
-  and ($16::timestamptz is null or t.closed_at < $16::timestamptz)
-  and ($17::text[] is null
-      or (ls.visible and ls.state = any($17::text[])))
-  and ($18::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($18::text))) > 0
-      or strpos(lower(unaccent(c.name)), lower(unaccent($18::text))) > 0
-      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($18::text))) > 0
-      or ($19::text is not null and strpos(coalesce(c.phone, ''), $19::text) > 0)
+      or strpos(lower(unaccent(c.name)), lower(unaccent($13::text))) > 0)
+  and ($14::timestamptz is null or t.closed_at >= $14::timestamptz)
+  and ($15::timestamptz is null or t.closed_at < $15::timestamptz)
+  and ($16::text[] is null
+      or (ls.visible and ls.state = any($16::text[])))
+  and ($17::text is null
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent($17::text))) > 0
+      or strpos(lower(unaccent(c.name)), lower(unaccent($17::text))) > 0
+      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($17::text))) > 0
+      or ($18::text is not null and strpos(coalesce(c.phone, ''), $18::text) > 0)
       or (q.term is not null
           and (immutable_unaccent(t.subject) ilike q.term
             or immutable_unaccent(t.resolution) ilike q.term
@@ -74,7 +72,6 @@ type CountClosedTicketsPageParams struct {
 	Subjects          []string
 	Situations        []string
 	ClassificationIds []int64
-	Unclassified      bool
 	Protocol          *string
 	Contact           *string
 	ClosedFrom        *time.Time
@@ -97,7 +94,6 @@ func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTic
 		arg.Subjects,
 		arg.Situations,
 		arg.ClassificationIds,
-		arg.Unclassified,
 		arg.Protocol,
 		arg.Contact,
 		arg.ClosedFrom,
@@ -227,23 +223,21 @@ from (
               where tm.ticket_id = t.id and md.name = any($10::text[])))
       and (coalesce(cardinality($11::text[]), 0) = 0 or t.subject = any($11::text[]))
       and (coalesce(cardinality($12::text[]), 0) = 0 or t.closure_type::text = any($12::text[]))
-      and ((coalesce(cardinality($13::bigint[]), 0) = 0
-            and not $14::boolean)
-          or t.classification_id = any($13::bigint[])
-          or ($14::boolean and t.classification_id is null))
+      and (coalesce(cardinality($13::bigint[]), 0) = 0
+          or coalesce(t.classification_id, 0) = any($13::bigint[]))
+      and ($14::text is null
+          or strpos(lower(unaccent(t.protocol)), lower(unaccent($14::text))) > 0)
       and ($15::text is null
-          or strpos(lower(unaccent(t.protocol)), lower(unaccent($15::text))) > 0)
-      and ($16::text is null
-          or strpos(lower(unaccent(c.name)), lower(unaccent($16::text))) > 0)
-      and ($17::timestamptz is null or t.closed_at >= $17::timestamptz)
-      and ($18::timestamptz is null or t.closed_at < $18::timestamptz)
-      and ($19::text[] is null
-          or (ls.visible and ls.state = any($19::text[])))
-      and ($20::text is null
-          or strpos(lower(unaccent(t.protocol)), lower(unaccent($20::text))) > 0
-          or strpos(lower(unaccent(c.name)), lower(unaccent($20::text))) > 0
-          or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($20::text))) > 0
-          or ($21::text is not null and strpos(coalesce(c.phone, ''), $21::text) > 0)
+          or strpos(lower(unaccent(c.name)), lower(unaccent($15::text))) > 0)
+      and ($16::timestamptz is null or t.closed_at >= $16::timestamptz)
+      and ($17::timestamptz is null or t.closed_at < $17::timestamptz)
+      and ($18::text[] is null
+          or (ls.visible and ls.state = any($18::text[])))
+      and ($19::text is null
+          or strpos(lower(unaccent(t.protocol)), lower(unaccent($19::text))) > 0
+          or strpos(lower(unaccent(c.name)), lower(unaccent($19::text))) > 0
+          or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($19::text))) > 0
+          or ($20::text is not null and strpos(coalesce(c.phone, ''), $20::text) > 0)
           or (q.term is not null
               and (immutable_unaccent(t.subject) ilike q.term
                 or immutable_unaccent(t.resolution) ilike q.term
@@ -255,7 +249,7 @@ from (
                     where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
                       and immutable_unaccent(mt.text) ilike q.term))))
     order by page_order
-    limit $23 offset $22
+    limit $22 offset $21
 ) listed
 join tickets t on t.id = listed.id
 cross join lateral (select immutable_unaccent($3::text) as term) q
@@ -306,7 +300,6 @@ type ListClosedTicketsPageParams struct {
 	Subjects          []string
 	Situations        []string
 	ClassificationIds []int64
-	Unclassified      bool
 	Protocol          *string
 	Contact           *string
 	ClosedFrom        *time.Time
@@ -374,7 +367,6 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 		arg.Subjects,
 		arg.Situations,
 		arg.ClassificationIds,
-		arg.Unclassified,
 		arg.Protocol,
 		arg.Contact,
 		arg.ClosedFrom,
