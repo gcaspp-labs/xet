@@ -1,4 +1,4 @@
-import { expect, request } from '@playwright/test'
+import { expect, type Locator, request } from '@playwright/test'
 import {
   admin,
   adminApi,
@@ -14,6 +14,22 @@ import {
 } from './fixtures'
 
 type Ticket = { id: number; protocol: string; status: string; contact: { name: string } }
+
+function dropPrevented(target: Locator, type: 'dragover' | 'drop') {
+  return target.evaluate((el, eventType) => {
+    const data = new DataTransfer()
+    data.items.add(
+      new File([new Uint8Array([1, 2, 3])], 'balancete.pdf', { type: 'application/pdf' }),
+    )
+    const event = new DragEvent(eventType, {
+      dataTransfer: data,
+      bubbles: true,
+      cancelable: true,
+    })
+    el.dispatchEvent(event)
+    return event.defaultPrevented
+  }, type)
+}
 
 async function contactIdOf(baseURL: string, name: string) {
   const api = await adminApi(baseURL)
@@ -395,6 +411,15 @@ test('aba Histórico: Visualizar abre e fecha sem trocar de rota, devolve o foco
   await expect(
     dialog.getByRole('button', { name: /^(Reagir|Responder|Editar|Excluir)/ }),
   ).toHaveCount(0)
+
+  for (const target of [
+    dialog.getByRole('heading', { name: contactName }),
+    dialog.getByRole('complementary', { name: 'Detalhes do encerramento' }),
+  ]) {
+    expect(await dropPrevented(target, 'dragover')).toBe(true)
+    expect(await dropPrevented(target, 'drop')).toBe(true)
+  }
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
 
   await dialog.getByRole('button', { name: 'Fechar' }).click()
   await expect(dialog).toHaveCount(0)

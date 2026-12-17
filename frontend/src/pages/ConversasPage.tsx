@@ -98,6 +98,7 @@ import {
   canTransfer,
 } from '@/lib/permissions'
 import { ConversationCard } from '@/pages/ticket/TicketPage'
+import { ignoreFileDrop } from '@/components/TicketViewer'
 import { useConversasSearch } from '@/pages/ticket/useTicketView'
 
 import type { TicketDetail } from '@/lib/conversation'
@@ -566,7 +567,10 @@ export default function ConversasPage() {
   if (!user || (closed && action === '')) return null
 
   return (
-    <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
+    <div
+      className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0"
+      {...ignoreFileDrop}
+    >
       <Topbar
         back={back}
         wrapTitle

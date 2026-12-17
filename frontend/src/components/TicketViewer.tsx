@@ -57,12 +57,13 @@ export function readOnlyNote(ticket: TicketDetail) {
 
 export const ignoreFileDrop = {
   onDragOver: (event: DragEvent) => {
-    if (!event.dataTransfer.types.includes('Files')) return
+    if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'none'
   },
   onDrop: (event: DragEvent) => {
-    if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+    if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
   },
 }
 
@@ -254,6 +255,7 @@ export function TicketViewerDialog({
             'max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0',
           )}
           finalFocus={returnFocus}
+          {...ignoreFileDrop}
         >
           <DialogHeader className="pr-12">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -277,7 +279,6 @@ export function TicketViewerDialog({
             <section
               aria-label="Conversa"
               className="flex min-h-0 min-w-0 flex-1 flex-col max-md:flex-none"
-              {...ignoreFileDrop}
             >
               {ticket.channel === 'phone' ? (
                 <ViewerAvulso ticket={ticket} />

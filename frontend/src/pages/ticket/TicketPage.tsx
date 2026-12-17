@@ -1166,7 +1166,7 @@ function HistoryTab({ ticket }: { ticket: TicketDetail }) {
 
 function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   return (
-    <Card role="region" aria-label="Conversa" className="min-h-0" {...ignoreFileDrop}>
+    <Card role="region" aria-label="Conversa" className="min-h-0">
       <ReadOnlyTimeline
         ticket={ticket}
         listClassName="flex-1 overflow-y-auto px-4 py-4"
@@ -1294,7 +1294,10 @@ export default function TicketPage() {
       : 'details'
 
   return (
-    <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
+    <div
+      className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0"
+      {...ignoreFileDrop}
+    >
       <Topbar
         back={back}
         title={contactHeading(ticket.contact.name, ticket.organization)}

@@ -296,6 +296,29 @@ test('atendimento encerrado: soltar não anexa, não há destaque e o navegador 
   await page.goto(`/atendimentos/${ticketId}`)
   await expect(page.getByRole('status', { name: 'Só leitura' })).toBeVisible()
   await expectDropIgnored(page, page.getByRole('region', { name: 'Conversa', exact: true }))
+  await expectDropIgnored(page, page.getByRole('region', { name: 'Atendimento', exact: true }))
+  await expectDropIgnored(page, page.locator('main header'))
+})
+
+test('chamado aberto: soltar fora da conversa não anexa, não há destaque e o navegador não abre o arquivo', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { conversation } = await openOwnTicket(page, request, baseURL!)
+  const file = await transfer(page, [{ name: 'balancete.pdf', type: 'application/pdf' }])
+  const highlight = conversation.getByRole('status').filter({ hasText: 'Solte para anexar' })
+  for (const target of [
+    page.getByRole('region', { name: /Meus chamados/ }),
+    page.locator('main header'),
+  ]) {
+    await target.dispatchEvent('dragenter', { dataTransfer: file })
+    await expect(highlight).toHaveCount(0)
+    expect(await drag(target, 'dragover', file)).toBe(true)
+    expect(await drag(target, 'drop', file)).toBe(true)
+  }
+  await expect(conversation.getByText('balancete.pdf')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
 })
 
 test('durante a gravação e com o áudio gravado, colar e soltar não fazem nada', async ({
