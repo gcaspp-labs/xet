@@ -5,6 +5,7 @@ import {
   type Locator,
   request,
   type Page,
+  type Route,
 } from '@playwright/test'
 
 import { admin, userPassword } from './credentials'
@@ -47,8 +48,8 @@ async function scopeSectorList(page: Page) {
         return
       }
       await route.fulfill({ response })
-    } catch {
-      // A página fechou no fim do teste com a busca em voo; nenhuma conferência a espera.
+    } catch (error) {
+      if (!isTestTeardown(error)) throw error
     }
   })
 }
@@ -167,6 +168,45 @@ export function unrouteAfterEach() {
   test.afterEach(async ({ context }) => {
     await unrouteRoutes(...context.pages())
   })
+}
+
+// Erros de quando o teste ou a página termina com uma busca em voo; nenhuma conferência a espera.
+// Qualquer outro erro sobe para o teste, em vez de esconder uma falha real no tempo de espera.
+function isTestTeardown(error: unknown) {
+  const message = String(error)
+  return (
+    message.includes('Test ended') ||
+    message.includes('Test timeout') ||
+    message.includes('has been closed') ||
+    message.includes('Page closed') ||
+    message.includes('Request context disposed') ||
+    message.includes('Response has been disposed')
+  )
+}
+
+// Busca a resposta original, deixa o chamador ajustar o JSON e devolve para a página.
+export async function patchJson<T>(
+  route: Route,
+  patch: (body: T) => unknown,
+  options?: Parameters<Route['fetch']>[0],
+) {
+  try {
+    const response = await route.fetch(options)
+    const body = (await response.json()) as T
+    await route.fulfill({ response, json: patch(body) })
+  } catch (error) {
+    if (!isTestTeardown(error)) throw error
+  }
+}
+
+// Busca a resposta original e devolve para a página sem ajustar o corpo.
+export async function forwardRoute(route: Route, options?: Parameters<Route['fetch']>[0]) {
+  try {
+    const response = await route.fetch(options)
+    await route.fulfill({ response })
+  } catch (error) {
+    if (!isTestTeardown(error)) throw error
+  }
 }
 
 export async function unrouteRoutes(...pages: Page[]) {
