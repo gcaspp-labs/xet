@@ -8,27 +8,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { compactPageNumbers, pageNumbers } from '@/lib/page-numbers'
 import { type PageSize, pageSizes } from '@/lib/paging'
-
-function pageNumbers(current: number, total: number): (number | 'gap')[] {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1)
-  }
-  const pages: (number | 'gap')[] = [1]
-  const start = Math.max(2, current - 1)
-  const end = Math.min(total - 1, current + 1)
-  if (start > 2) {
-    pages.push('gap')
-  }
-  for (let p = start; p <= end; p++) {
-    pages.push(p)
-  }
-  if (end < total - 1) {
-    pages.push('gap')
-  }
-  pages.push(total)
-  return pages
-}
+import { cn } from '@/lib/utils'
 
 export function Pagination({
   page,
@@ -38,6 +20,7 @@ export function Pagination({
   onPage,
   onPageSize,
   label = 'Paginação',
+  compact = false,
 }: {
   page: number
   pageSize: number
@@ -46,14 +29,40 @@ export function Pagination({
   onPage: (page: number) => void
   onPageSize?: (pageSize: PageSize) => void
   label?: string
+  compact?: boolean
 }) {
   const pageSizeId = useId()
   if (!onPageSize && total <= pageSize) {
     return null
   }
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const numbers = (list: (number | 'gap')[]) =>
+    list.map((p, i) =>
+      p === 'gap' ? (
+        <span key={`gap-${i}`} className="px-1 text-ink-faint" aria-hidden>
+          …
+        </span>
+      ) : (
+        <Button
+          key={p}
+          variant={p === page ? 'default' : 'ghost'}
+          size="sm"
+          aria-label={`Página ${p}`}
+          aria-current={p === page ? 'page' : undefined}
+          className="mono-num min-w-8"
+          onClick={() => onPage(p)}
+        >
+          {p}
+        </Button>
+      ),
+    )
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+    <div
+      className={cn(
+        'flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-1.5',
+        !compact && 'md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:py-3',
+      )}
+    >
       <div className="flex flex-wrap items-center gap-4">
         <p className="caption text-ink-soft">
           Página <span className="mono-num">{page}</span> de{' '}
@@ -89,37 +98,36 @@ export function Pagination({
           </div>
         )}
       </div>
-      <nav aria-label={label} className="flex items-center gap-1">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+      <nav
+        aria-label={label}
+        className={cn('flex items-center gap-1 self-center', !compact && 'md:self-auto')}
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={page <= 1}
+          aria-label="Anterior"
+          onClick={() => onPage(page - 1)}
+        >
           <ChevronLeft strokeWidth={1.7} aria-hidden />
-          Anterior
+          {!compact && <span className="hidden md:inline">Anterior</span>}
         </Button>
-        {pageNumbers(page, totalPages).map((p, i) =>
-          p === 'gap' ? (
-            <span key={`gap-${i}`} className="px-1 text-ink-faint" aria-hidden>
-              …
-            </span>
-          ) : (
-            <Button
-              key={p}
-              variant={p === page ? 'default' : 'ghost'}
-              size="sm"
-              aria-label={`Página ${p}`}
-              aria-current={p === page ? 'page' : undefined}
-              className="mono-num min-w-8"
-              onClick={() => onPage(p)}
-            >
-              {p}
-            </Button>
-          ),
+        {!compact && (
+          <span className="hidden items-center gap-1 md:flex">
+            {numbers(pageNumbers(page, totalPages))}
+          </span>
         )}
+        <span className={cn('flex items-center gap-1', !compact && 'md:hidden')}>
+          {numbers(compactPageNumbers(page, totalPages))}
+        </span>
         <Button
           variant="outline"
           size="sm"
           disabled={page >= totalPages}
+          aria-label="Próxima"
           onClick={() => onPage(page + 1)}
         >
-          Próxima
+          {!compact && <span className="hidden md:inline">Próxima</span>}
           <ChevronRight strokeWidth={1.7} aria-hidden />
         </Button>
       </nav>

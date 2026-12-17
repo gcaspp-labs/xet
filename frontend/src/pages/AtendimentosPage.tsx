@@ -363,7 +363,6 @@ export default function AtendimentosPage() {
   const isMobile = useIsMobile()
   const [registering, setRegistering] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
-  const { data: sectors = [] } = useSectors()
   const { data, error } = useClosedTickets(filter, list.request)
   const tickets = data?.items
   const { data: user } = useCurrentUser()
@@ -388,38 +387,16 @@ export default function AtendimentosPage() {
     ),
   }
 
-  const selectedSector =
-    filter.isAdmin && filter.values.sectorIds.length === 1
-      ? sectors.find((item) => item.id === filter.values.sectorIds[0])
-      : filter.isAdmin
-        ? undefined
-        : sectors.find((item) => item.id === user?.sectorId)
-  const breadcrumb = filter.isAdmin
-    ? filter.values.sectorIds.length === 1
-      ? (selectedSector?.name ?? 'Todos os setores')
-      : filter.values.sectorIds.length > 1
-        ? `${filter.values.sectorIds.length} setores`
-        : 'Todos os setores'
-    : selectedSector?.name
-
   return (
     <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
-      <Topbar
-        breadcrumb={breadcrumb}
-        title="Atendimentos"
-        action={
-          <Button onClick={() => setRegistering(true)}>
-            <Plus strokeWidth={1.7} aria-hidden />
-            Novo atendimento
-          </Button>
-        }
-      />
+      <Topbar title="Atendimentos" />
       <PhoneRegistrationSheet
         key={registering ? 'open' : 'closed'}
         open={registering}
         onOpenChange={setRegistering}
       />
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 pb-4 md:px-[30px] md:pb-[30px]">
+        <LiveBlock />
         <ColumnFilterToolbar
           controls={{ config: filterConfig, useLookups: useClosedTicketLookups }}
           values={filter.values}
@@ -431,8 +408,14 @@ export default function AtendimentosPage() {
           onOpenPanel={() => setPanelOpen(true)}
           onClearFilter={filter.clearFilter}
           onClearAll={filter.clearAll}
+          stackedTags
+          action={
+            <Button onClick={() => setRegistering(true)}>
+              <Plus strokeWidth={1.7} aria-hidden />
+              Registrar atendimento
+            </Button>
+          }
         />
-        <LiveBlock values={filter.values} />
         {!filter.datesValid && (
           <Alert variant="warning" className="shrink-0">
             <CircleAlert strokeWidth={1.7} aria-hidden />

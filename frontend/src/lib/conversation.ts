@@ -195,11 +195,26 @@ export type HistoryEntry = {
   arrivedAt: string
   closedAt: string | null
   subject: string | null
+  resolution: string | null
   contactName: string
   organizationName: string | null
   municipalityName: string | null
   assigneeName: string | null
   match: HistoryMatch | null
+}
+
+export type HistoryFilter = { resolved?: boolean; exclude?: number }
+
+function historyParams(
+  request: PageRequest<HistorySort>,
+  filter?: HistoryFilter,
+): Record<string, string> {
+  const params = pageParams(request)
+  if (filter?.resolved) {
+    params.resolved = '1'
+    if (filter.exclude !== undefined) params.exclude = String(filter.exclude)
+  }
+  return params
 }
 
 export type AssignmentLog = {
@@ -296,12 +311,16 @@ export const defaultHistoryRequest: PageRequest<HistorySort> = {
   direction: 'desc',
 }
 
-export function useContactHistory(contactId: number | undefined, request = defaultHistoryRequest) {
+export function useContactHistory(
+  contactId: number | undefined,
+  request = defaultHistoryRequest,
+  filter?: HistoryFilter,
+) {
   return useQuery({
-    queryKey: [...historyKey, 'contact', contactId, request],
+    queryKey: [...historyKey, 'contact', contactId, request, filter],
     queryFn: () =>
       api<Page<HistoryEntry>>(
-        `/contacts/${contactId}/tickets?${new URLSearchParams(pageParams(request))}`,
+        `/contacts/${contactId}/tickets?${new URLSearchParams(historyParams(request, filter))}`,
       ),
     enabled: contactId !== undefined,
   })
@@ -311,12 +330,13 @@ export function useContactHistoryPages(
   contactId: number | undefined,
   search: string,
   request = defaultHistoryRequest,
+  filter?: HistoryFilter,
 ) {
   return useInfiniteQuery({
-    queryKey: [...historyKey, 'contact', contactId, 'pages', search, request],
+    queryKey: [...historyKey, 'contact', contactId, 'pages', search, request, filter],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
-      const params: Record<string, string> = { ...pageParams({ ...request, page: pageParam }) }
+      const params = historyParams({ ...request, page: pageParam }, filter)
       if (search) params.q = search
       return api<Page<HistoryEntry>>(
         `/contacts/${contactId}/tickets?${new URLSearchParams(params)}`,
@@ -334,12 +354,13 @@ export function useContactHistoryPages(
 export function useOrganizationHistory(
   organizationId: number | undefined,
   request = defaultHistoryRequest,
+  filter?: HistoryFilter,
 ) {
   return useQuery({
-    queryKey: [...historyKey, 'organization', organizationId, request],
+    queryKey: [...historyKey, 'organization', organizationId, request, filter],
     queryFn: () =>
       api<Page<HistoryEntry>>(
-        `/organizations/${organizationId}/tickets?${new URLSearchParams(pageParams(request))}`,
+        `/organizations/${organizationId}/tickets?${new URLSearchParams(historyParams(request, filter))}`,
       ),
     enabled: organizationId !== undefined,
   })

@@ -8,10 +8,10 @@ import {
 } from '@playwright/test'
 import {
   admin,
+  agentDisplayName,
   clearSession,
   defaultMunicipality,
   e2eDbContainer,
-  login,
   seedDirectory,
   seedSector,
   seedSubjects,
@@ -35,7 +35,7 @@ async function receiveText(
 }
 
 const queueOf = (page: Page) =>
-  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
 const queuedItems = (page: Page, contactName: string) =>
   queueOf(page).getByRole('listitem').filter({ hasText: contactName })
 
@@ -63,6 +63,85 @@ async function holdableRealtime(page: Page) {
 
 function assumeIn(page: Page, name: string) {
   return page.getByRole('button', { name: `Assumir chamado de ${name}` })
+}
+
+type ApiTicket = { id: number; protocol: string; status: string; contact: { name: string } }
+
+async function apiAs(baseURL: string, email: string) {
+  const api = await apiRequest.newContext({ baseURL })
+  expect(
+    (await api.post('/api/auth/login', { data: { email, password: userPassword } })).ok(),
+  ).toBeTruthy()
+  return api
+}
+
+async function receiveAndAssign(
+  baseURL: string,
+  sectorId: number,
+  agentEmail: string,
+  contactName: string,
+  { body = 'Olá', pending = false }: { body?: string; pending?: boolean } = {},
+) {
+  const api = await apiAs(baseURL, agentEmail)
+  try {
+    expect(
+      (
+        await api.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
+          data: {
+            externalMessageId: `E2E-${unique().id}`,
+            phone: unique().phone,
+            contactName,
+            body,
+          },
+        })
+      ).ok(),
+    ).toBeTruthy()
+    const tickets = (await (
+      await api.get(`/api/sectors/${sectorId}/tickets`)
+    ).json()) as ApiTicket[]
+    const ticket = tickets.find(
+      (item) => item.status === 'queued' && item.contact.name === contactName,
+    )
+    expect(ticket).toBeTruthy()
+    expect((await api.post(`/api/tickets/${ticket!.id}/assign`)).ok()).toBeTruthy()
+    if (pending) {
+      expect(
+        (
+          await api.post(`/api/tickets/${ticket!.id}/pending`, {
+            data: { reason: 'Aguardando retorno do órgão' },
+          })
+        ).ok(),
+      ).toBeTruthy()
+    }
+    return ticket!
+  } finally {
+    await api.dispose()
+  }
+}
+
+async function receiveQueued(
+  baseURL: string,
+  sectorId: number,
+  agentEmail: string,
+  contactName: string,
+) {
+  const api = await apiAs(baseURL, agentEmail)
+  try {
+    expect(
+      (
+        await api.post(`/api/test/messaging/sectors/${sectorId}/receive`, {
+          data: {
+            externalMessageId: `E2E-${unique().id}`,
+            phone: unique().phone,
+            contactName,
+            body: 'Olá',
+          },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  } finally {
+    await api.dispose()
+  }
 }
 
 test('Chamados funciona no menu recolhido e no celular', async ({ page, baseURL }) => {
@@ -95,7 +174,7 @@ test('menu Chamados abre a tela sem chamados', async ({ page, baseURL }) => {
   )
 })
 
-test('assumir pela fila abre o chamado e permite consultar assuntos', async ({
+test('assumir pela fila abre o chamado e o painel tem as abas novas, sem Assuntos', async ({
   page,
   request,
   baseURL,
@@ -122,8 +201,8 @@ test('assumir pela fila abre o chamado e permite consultar assuntos', async ({
   expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toContainText('Olá')
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Assuntos' }).click()
-  await expect(page.getByRole('searchbox', { name: 'Buscar assuntos e soluções' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Assuntos' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Em atendimento' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Ver chamado' })).toHaveCount(0)
   for (const name of ['Detalhes', 'Notas', 'Falou com']) {
     await expect(page.getByRole('tab', { name })).toHaveCount(0)
@@ -133,6 +212,7 @@ test('assumir pela fila abre o chamado e permite consultar assuntos', async ({
     'aria-current',
     'page',
   )
+  await page.getByRole('tab', { name: 'Histórico' }).click()
   const other = await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
     data: {
       externalMessageId: `E2E-${unique().id}`,
@@ -277,7 +357,7 @@ test('lista só atendimentos próprios, ordena pela atividade e permite alternar
   await receive('Primeiro cliente', first, 'Nova atividade')
   await expect(mine.getByRole('link').first()).toContainText('Primeiro cliente')
   await expect(mine.getByRole('link').first()).toContainText('Nova atividade')
-  await page.getByRole('tab', { name: 'Assuntos' }).click()
+  await page.getByRole('tab', { name: 'Histórico' }).click()
   await mine.getByRole('link', { name: /Primeiro cliente/ }).click()
   await expect(page.getByRole('tab', { name: /Fila/ })).toHaveAttribute('aria-selected', 'true')
   await expect(mine.getByRole('link').first()).toHaveAttribute('aria-current', 'page')
@@ -287,6 +367,7 @@ test('lista só atendimentos próprios, ordena pela atividade e permite alternar
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
   await expect(page.getByText('Selecione um atendimento')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Assuntos' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Histórico' })).toHaveCount(0)
   await clearSession(page)
   await signIn(page, supervisor, userPassword)
   await page.getByRole('link', { name: 'Chamados', exact: true }).click()
@@ -647,97 +728,287 @@ test('fila do administrador ignora setores inativos e preserva os demais perfis'
   await adminContext.close()
 })
 
-test('a busca de Assuntos é lembrada por chamado e a Fila abre ao trocar', async ({
+test('painel de Chamados tem Fila, Pendentes, Em atendimento e Histórico, sem Assuntos', async ({
   page,
   request,
   baseURL,
 }) => {
   const { sector, agent } = await seedSector(baseURL!)
-  await seedSubjects(baseURL!, sector.id, {
-    Férias: ['Regra de férias do setor'],
-    Ponto: ['Regra do ponto eletrônico'],
+  await seedSubjects(baseURL!, sector.id, { Férias: ['Regra de férias do setor'] })
+  await receiveText(request, sector.id, {
+    phone: unique().phone,
+    contactName: 'Cliente das abas',
+    body: 'Olá',
   })
-  for (const name of ['Cliente A', 'Cliente B']) {
-    expect(
-      (
-        await request.post(`/api/test/messaging/sectors/${sector.id}/receive`, {
-          data: {
-            externalMessageId: `E2E-${unique().id}`,
-            phone: unique().phone,
-            contactName: name,
-            body: 'Preciso de ajuda',
-          },
-        })
-      ).ok(),
-    ).toBeTruthy()
-  }
   await signIn(page, agent, userPassword)
-  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
-  const mine = page.getByRole('navigation', { name: 'Meus chamados' })
-  const search = page.getByRole('searchbox', { name: 'Buscar assuntos e soluções' })
-  const vacation = page.getByText('Regra de férias do setor')
-  const timeclock = page.getByText('Regra do ponto eletrônico')
-  const fila = page.getByRole('tab', { name: /Fila/ })
-  const openSubjects = () => page.getByRole('tab', { name: 'Assuntos' }).click()
+  const panel = queueOf(page)
+  const tabs = panel.getByRole('tablist')
+  await expect(tabs.getByRole('tab')).toHaveCount(3)
+  for (const name of ['Fila', 'Pendentes', 'Em atendimento']) {
+    await expect(tabs.getByRole('tab', { name: new RegExp(`^${name}`) })).toBeVisible()
+  }
+  await expect(tabs.getByRole('tab', { name: 'Histórico' })).toHaveCount(0)
+  await expect(tabs.getByRole('tab', { name: 'Assuntos' })).toHaveCount(0)
+  await tabs.getByRole('tab', { name: 'Em atendimento' }).click()
+  await expect(panel.getByText('Nenhum chamado em atendimento.')).toBeVisible()
+  await tabs.getByRole('tab', { name: /^Fila/ }).click()
 
-  await assumeIn(page, 'Cliente A').click()
-  await expect(mine.getByRole('link', { name: /Cliente A/ })).toHaveAttribute(
-    'aria-current',
-    'page',
+  await panel.getByRole('button', { name: 'Assumir chamado de Cliente das abas' }).click()
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  await expect(tabs.getByRole('tab')).toHaveCount(4)
+  for (const name of ['Fila', 'Pendentes', 'Em atendimento', 'Histórico']) {
+    await expect(tabs.getByRole('tab', { name: new RegExp(`^${name}`) })).toBeVisible()
+  }
+  await expect(tabs.getByRole('tab', { name: 'Assuntos' })).toHaveCount(0)
+  const order = await tabs
+    .getByRole('tab')
+    .evaluateAll((elements) =>
+      elements.map(
+        (element) =>
+          element.getAttribute('aria-label') ?? element.textContent?.replace(/\s+/g, ' ').trim(),
+      ),
+    )
+  expect(order.map((label) => label?.split(',')[0])).toEqual([
+    'Fila',
+    'Pendentes',
+    'Em atendimento',
+    'Histórico',
+  ])
+})
+
+test('Em atendimento segue o seletor Setor do topo para administrador, supervisor e atendente', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const first = await seedSector(baseURL!)
+  const second = await seedSector(baseURL!)
+  const { id } = unique()
+  const firstContact = `Atendimento Primeiro ${id}`
+  const secondContact = `Atendimento Segundo ${id}`
+  const firstTicket = await receiveAndAssign(baseURL!, first.sector.id, first.agent, firstContact)
+  await receiveAndAssign(baseURL!, second.sector.id, second.agent, secondContact)
+
+  await signIn(page, first.supervisor, userPassword)
+  await expect(page.getByRole('combobox', { name: 'Setor', exact: true })).toHaveCount(0)
+  let panel = queueOf(page)
+  await panel.getByRole('tab', { name: 'Em atendimento' }).click()
+  const firstRow = panel
+    .getByRole('list', { name: 'Chamados em atendimento' })
+    .getByRole('listitem')
+    .filter({ hasText: firstContact })
+  await expect(firstRow).toContainText(firstTicket.protocol)
+  await expect(firstRow).toContainText('Não cadastrado')
+  await expect(firstRow).toContainText(agentDisplayName(first.agent))
+  await expect(firstRow).toContainText(/há /)
+  await expect(panel).not.toContainText(secondContact)
+  await clearSession(page)
+
+  await signIn(page, first.agent, userPassword)
+  panel = queueOf(page)
+  await panel.getByRole('tab', { name: 'Em atendimento' }).click()
+  await expect(
+    panel
+      .getByRole('list', { name: 'Chamados em atendimento' })
+      .getByRole('listitem')
+      .filter({ hasText: firstContact }),
+  ).toContainText('Você')
+  await expect(panel).not.toContainText(secondContact)
+
+  const adminContext = await browser.newContext()
+  const adminPage = await adminContext.newPage()
+  await adminPage.route('**/api/dashboard/tickets**', async (route) => {
+    const url = new URL(route.request().url())
+    if (!url.searchParams.has('sectorId')) {
+      for (const sectorId of [first.sector.id, second.sector.id]) {
+        url.searchParams.append('sectorId', String(sectorId))
+      }
+    }
+    await route.continue({ url: url.toString() })
+  })
+  await signIn(adminPage, admin.email, admin.password)
+  const adminPanel = queueOf(adminPage)
+  await adminPanel.getByRole('tab', { name: 'Em atendimento' }).click()
+  const adminList = adminPanel.getByRole('list', { name: 'Chamados em atendimento' })
+  const adminFirst = adminList.getByRole('listitem').filter({ hasText: firstContact })
+  const adminSecond = adminList.getByRole('listitem').filter({ hasText: secondContact })
+  await expect(adminFirst).toContainText(first.sector.name)
+  await expect(adminSecond).toContainText(second.sector.name)
+  const picker = adminPage.getByRole('combobox', { name: 'Setor', exact: true })
+  await picker.click()
+  await adminPage.getByRole('option', { name: first.sector.name, exact: true }).click()
+  await expect(adminPage).toHaveURL(new RegExp(`setor=${first.sector.id}`))
+  await expect(adminFirst).toBeVisible()
+  await expect(adminSecond).toHaveCount(0)
+  await expect(adminFirst).not.toContainText(first.sector.name)
+  await adminContext.close()
+})
+
+test('Em atendimento pagina de 5 em 5 com altura fixa, página local, atualização ao vivo e vazio', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  await signIn(page, agent, userPassword)
+  const panel = queueOf(page)
+  const tabs = panel.getByRole('tablist')
+  await tabs.getByRole('tab', { name: 'Em atendimento' }).click()
+  await expect(panel.getByText('Nenhum chamado em atendimento.')).toBeVisible()
+  const emptyHeight = (await panel.boundingBox())!.height
+  const urlBefore = page.url()
+
+  const names = Array.from({ length: 6 }, (_, index) => `Atend pag ${id} ${index + 1}`)
+  for (const name of names.slice(0, 5)) {
+    await receiveAndAssign(baseURL!, sector.id, agent, name)
+  }
+  const list = panel.getByRole('list', { name: 'Chamados em atendimento' })
+  await expect(list.getByRole('listitem')).toHaveCount(5)
+  for (const [index, name] of names.slice(0, 5).reverse().entries()) {
+    await expect(list.getByRole('listitem').nth(index)).toContainText(name)
+  }
+  await expect(panel.getByRole('button', { name: 'Próxima' })).toHaveCount(0)
+  const fullHeight = (await list.boundingBox())!.height
+
+  await receiveAndAssign(baseURL!, sector.id, agent, names[5])
+  await expect(list.getByRole('listitem')).toHaveCount(5)
+  await expect(list.getByRole('listitem').first()).toContainText(names[5])
+  const next = panel.getByRole('button', { name: 'Próxima' })
+  await expect(next).toBeVisible()
+  expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+
+  await next.click()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(list.getByRole('listitem').first()).toContainText(names[0])
+  expect((await list.boundingBox())!.height).toBe(fullHeight)
+  expect((await panel.boundingBox())!.height).toBe(emptyHeight)
+  expect(page.url()).toBe(urlBefore)
+  await expect(page).not.toHaveURL(/pagina/)
+  await expect(panel.getByRole('button', { name: 'Anterior' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Anterior' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(5)
+})
+
+test('clicar em Em atendimento abre a janela de visualizar sem trocar de rota e devolve o foco', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const otherName = `Outro em atendimento ${id}`
+  await receiveAndAssign(baseURL!, sector.id, agent, otherName, {
+    body: 'Conversa do outro chamado',
+  })
+  const currentName = `Chamado aberto ${id}`
+  await receiveText(request, sector.id, {
+    phone: unique().phone,
+    contactName: currentName,
+    body: 'Conversa do chamado aberto',
+  })
+  await signIn(page, agent, userPassword)
+  const panel = queueOf(page)
+  await panel.getByRole('button', { name: `Assumir chamado de ${currentName}` }).click()
+  await expect(page).toHaveURL(/\/chamados\/\d+$/)
+  const openUrl = page.url()
+  await panel.getByRole('tab', { name: 'Em atendimento' }).click()
+  const list = panel.getByRole('list', { name: 'Chamados em atendimento' })
+  const trigger = list
+    .getByRole('listitem')
+    .filter({ hasText: otherName })
+    .getByRole('button', { name: otherName })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: otherName })
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveURL(openUrl)
+  await expect(dialog).toContainText('Conversa do outro chamado')
+  await expect(dialog).toContainText('Em atendimento')
+  await expect(dialog.getByRole('status', { name: 'Só leitura' })).toContainText(
+    'Em atendimento com',
   )
-  await openSubjects()
-  await search.fill('ferias')
-  await expect(vacation).toBeVisible()
-  await expect(timeclock).toHaveCount(0)
-
-  await fila.click()
-  await assumeIn(page, 'Cliente B').click()
-  await expect(mine.getByRole('link', { name: /Cliente B/ })).toHaveAttribute(
-    'aria-current',
-    'page',
+  await expect(dialog.getByRole('textbox', { name: 'Mensagem' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Encerrar', exact: true })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(openUrl)
+  await expect(trigger).toBeFocused()
+  await expect(panel.getByRole('tab', { name: 'Em atendimento' })).toHaveAttribute(
+    'aria-selected',
+    'true',
   )
-  await expect(fila).toHaveAttribute('aria-selected', 'true')
-  await openSubjects()
-  await expect(search).toHaveValue('')
-  await expect(vacation).toBeVisible()
-  await expect(timeclock).toBeVisible()
-  await search.fill('ponto')
-  await expect(timeclock).toBeVisible()
-  await expect(vacation).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
+    'Conversa do chamado aberto',
+  )
+  await trigger.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await expect(page).toHaveURL(openUrl)
+})
 
-  await mine.getByRole('link', { name: /Cliente A/ }).click()
-  await expect(fila).toHaveAttribute('aria-selected', 'true')
-  await openSubjects()
-  await expect(search).toHaveValue('ferias')
-  await expect(vacation).toBeVisible()
-  await expect(timeclock).toHaveCount(0)
-
-  await mine.getByRole('link', { name: /Cliente B/ }).click()
-  await expect(fila).toHaveAttribute('aria-selected', 'true')
-  await openSubjects()
-  await expect(search).toHaveValue('ponto')
-
-  await page.reload()
-  await expect(fila).toHaveAttribute('aria-selected', 'true')
-  await openSubjects()
-  await expect(search).toHaveValue('')
-  await search.fill('ponto')
-  await mine.getByRole('link', { name: /Cliente A/ }).click()
-  await openSubjects()
-  await expect(search).toHaveValue('')
-
-  await mine.getByRole('link', { name: /Cliente B/ }).click()
-  await openSubjects()
-  await expect(search).toHaveValue('ponto')
-  await page.getByRole('button', { name: 'Configurações' }).click()
-  await page.getByRole('menuitem', { name: 'Sair' }).click()
-  await expect(page).toHaveURL(/\/login$/)
-  await login(page, agent, userPassword)
-  await expect(page).not.toHaveURL(/\/login$/)
-  await page.getByRole('link', { name: 'Chamados', exact: true }).click()
-  await mine.getByRole('link', { name: /Cliente B/ }).click()
-  await openSubjects()
-  await expect(search).toHaveValue('')
+test('as quatro abas cabem no painel de 320px e no celular nos três tamanhos de texto', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const currentName = `Atual painel ${id}`
+  const currentTicket = await receiveAndAssign(baseURL!, sector.id, agent, currentName)
+  await receiveQueued(baseURL!, sector.id, agent, `Na fila painel ${id}`)
+  await receiveAndAssign(baseURL!, sector.id, agent, `Pendente painel ${id}`, { pending: true })
+  await signIn(page, agent, userPassword)
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport)
+    for (const size of ['', 'large', 'larger']) {
+      await page.evaluate((value) => {
+        if (value) localStorage.setItem('text-size', value)
+        else localStorage.removeItem('text-size')
+      }, size)
+      await page.goto(`/chamados/${currentTicket.id}`)
+      if (viewport.width < 1280) {
+        await page
+          .getByRole('tablist', { name: 'Mostrar' })
+          .getByRole('tab', { name: /^Fila/ })
+          .click()
+      }
+      const panel = queueOf(page)
+      const tabs = panel.getByRole('tablist')
+      await expect(tabs.getByRole('tab')).toHaveCount(4)
+      await tabs.getByRole('tab', { name: 'Em atendimento' }).click()
+      for (const name of ['Fila', 'Pendentes', 'Em atendimento', 'Histórico']) {
+        const tab = tabs.getByRole('tab', { name: new RegExp(`^${name}`) })
+        await expect(tab).toBeVisible()
+        expect(
+          await tab.evaluate((element) => element.scrollWidth <= element.clientWidth),
+          `aba ${name} texto ${size || 'padrão'} largura ${viewport.width}`,
+        ).toBe(true)
+      }
+      expect(
+        await tabs.evaluate((element) => element.scrollWidth <= element.clientWidth),
+        `abas texto ${size || 'padrão'} largura ${viewport.width}`,
+      ).toBe(true)
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        `página texto ${size || 'padrão'} largura ${viewport.width}`,
+      ).toBe(true)
+      const list = panel.getByRole('list', { name: 'Chamados em atendimento' })
+      await expect(list).toBeVisible()
+      expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      )
+      expect(
+        await list
+          .getByRole('listitem')
+          .first()
+          .evaluate((element) => element.scrollWidth <= element.clientWidth),
+      ).toBe(true)
+    }
+  }
 })
 
 test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadastro', async ({
@@ -770,6 +1041,18 @@ test('o cabeçalho do chamado mostra o órgão do contato e o acompanha no cadas
   await expect(page).toHaveURL(/\/chamados\/\d+$/)
   const fullTitle = `${contact} · ${organization} — ${defaultMunicipality}`
   await expect(heading(fullTitle)).toBeVisible()
+  const ticketId = Number(new URL(page.url()).pathname.split('/').pop())
+  const detail = (await (await page.request.get(`/api/tickets/${ticketId}`)).json()) as {
+    protocol: string
+  }
+  const header = heading(fullTitle).locator('xpath=ancestor::header')
+  await expect(header).not.toContainText('Chamados ·')
+  await expect(header.getByRole('button', { name: 'Copiar telefone' })).toBeVisible()
+  await expect(header).toContainText(sector.name)
+  await expect(header).toContainText(detail.protocol)
+  const subtitleBox = (await header.locator('p', { hasText: detail.protocol }).boundingBox())!
+  const titleBox = (await heading(fullTitle).boundingBox())!
+  expect(subtitleBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 1)
 
   await page.setViewportSize({ width: 390, height: 800 })
   const title = heading(fullTitle)

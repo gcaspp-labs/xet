@@ -81,7 +81,7 @@ await journey('nome-da-jornada', async (t) => {
   await t.step('Mensagem chega à fila sem recarregar', async () => {
     await phone.receive(t.customer('Maria Cliente'), 'Bom dia')
     await expect(
-      page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' }),
+      page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' }),
     ).toContainText('Bom dia')
     await t.shot(page, 'mensagem-na-fila')
   })

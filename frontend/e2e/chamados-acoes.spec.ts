@@ -210,12 +210,12 @@ test.describe('desktop 1440×900', () => {
     const { sector, agent } = await seedSector(baseURL!)
     const ticket = await seedTicket(baseURL!, sector.id, { email: agent })
     await signIn(page, agent, userPassword)
-    for (const [path, min, max] of [
-      ['/chamados', 68, 76],
-      [`/chamados/${ticket.id}`, 84, 94],
+    for (const [path, name, min, max] of [
+      ['/chamados', 'Chamados', 68, 76],
+      [`/chamados/${ticket.id}`, ticket.name, 84, 94],
     ] as const) {
       await page.goto(path)
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
       const height = (await headerOf(page).boundingBox())!.height
       expect(height).toBeGreaterThanOrEqual(min)
       expect(height).toBeLessThanOrEqual(max)
@@ -286,9 +286,10 @@ test.describe('seletor de setor do administrador', () => {
       const picker = page.getByRole('combobox', { name: 'Setor' })
       await expect(picker).toBeVisible()
       await expect(picker).toContainText('Setor: ')
-      const header = headerOf(page)
-      const box = (await header.boundingBox())!
-      expect(Math.abs((await centerY(picker)) - (box.y + box.height / 2))).toBeLessThanOrEqual(2)
+      const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!
+      expect(Math.abs((await centerY(picker)) - (title.y + title.height / 2))).toBeLessThanOrEqual(
+        2,
+      )
     })
 
     test('atendente e supervisor não veem o seletor', async ({ page, baseURL }) => {
@@ -343,7 +344,7 @@ test('o X da fila abre a janela; sem destino, só oferece cancelar, e o motivo �
   const ticket = await seedTicket(baseURL!, sector.id)
   await signIn(page, agent, userPassword)
   await page.goto('/chamados')
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   const x = queue.getByRole('button', { name: `Cancelar chamado de ${ticket.name}` })
   await expect(x).toBeVisible()
 
@@ -402,7 +403,7 @@ test('com um chamado aberto, o Esc não fecha a janela do X da fila', async ({ p
   await page.goto(`/chamados/${mine.id}`)
   await expect(page.getByRole('heading', { name: mine.name })).toBeVisible()
 
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await queue.getByRole('button', { name: `Cancelar chamado de ${queued.name}` }).click()
   const sheet = page.getByRole('dialog', { name: 'Mesclar com o último encerrado ou pendente' })
   await expect(sheet).toBeVisible()

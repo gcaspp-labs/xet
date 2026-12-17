@@ -366,7 +366,7 @@ test('o texto da janela de atendimento avulso acompanha o tamanho escolhido', as
 
   const open = async () => {
     await page.goto('/atendimentos')
-    await page.getByRole('button', { name: 'Novo atendimento' }).click()
+    await page.getByRole('button', { name: 'Registrar atendimento' }).click()
     const dialog = page.getByRole('dialog', { name: 'Registrar atendimento avulso' })
     await expect(dialog.getByLabel('Buscar contato')).toBeVisible()
   }
@@ -669,7 +669,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     await sheet.getByRole('button', { name: 'Cancelar', exact: true }).click()
     await page.goto('/atendimentos')
-    await page.getByRole('button', { name: 'Novo atendimento' }).click()
+    await page.getByRole('button', { name: 'Registrar atendimento' }).click()
     const phone = page.getByRole('dialog', { name: 'Registrar atendimento avulso' })
     await expect(phone.getByLabel('Buscar contato')).toBeVisible()
     await expectContrast(page, 'janela de registro por telefone')
@@ -818,7 +818,7 @@ test('em "Maior", no computador, as ações do painel e o título da conversa fi
   const page = await context.newPage()
   await prefer(page, { size: 'larger' })
   await signIn(page, agent, userPassword)
-  const queue = page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  const queue = page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
   await expect(queue.getByRole('button', { name: 'Assumir' })).toBeInViewport({ ratio: 1 })
 
   await openAssignedTicket(page, contact, contactPhone)

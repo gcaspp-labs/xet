@@ -15,17 +15,18 @@ import {
   UserCheck,
   UserRoundCog,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { CancelSheet } from '@/components/CancelSheet'
 import { ClosingSheet } from '@/components/ClosingSheet'
 import { ContactAvatar } from '@/components/ContactAvatar'
 import { ContactHistoryTab } from '@/components/ContactHistoryTab'
+import { EmAtendimentoPanel } from '@/components/EmAtendimentoPanel'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
 import { RegisterContactSheet } from '@/components/ContactSheet'
 import { MergeIntoClosedSheet } from '@/components/MergeIntoClosedSheet'
-import { PhoneCopy } from '@/components/PhoneCopy'
+import { TicketSubtitle } from '@/components/TicketSubtitle'
 import { NewConversationSheet } from '@/components/NewConversationSheet'
 import { PendingSheet } from '@/components/PendingSheet'
 import { CancelQueueButton } from '@/components/QueueCancel'
@@ -74,6 +75,8 @@ import {
   formatMessageTime,
   organizationLabel,
 } from '@/lib/format'
+import { useLiveTickets } from '@/lib/dashboard'
+import type { LiveFilters } from '@/lib/live-filters'
 import { setOpenTicket } from '@/lib/notifications'
 import {
   lastMessagePreview,
@@ -86,7 +89,6 @@ import {
 } from '@/lib/tickets'
 import { useQueryState, positiveId } from '@/lib/paging'
 import { useDocumentVisible } from '@/lib/visibility'
-import { SubjectsTab } from '@/pages/ticket/SubjectsTab'
 import {
   canCancel,
   canCancelFromQueue,
@@ -98,7 +100,7 @@ import {
   canTransfer,
 } from '@/lib/permissions'
 import { ConversationCard } from '@/pages/ticket/TicketPage'
-import { useConversasSearch } from '@/pages/ticket/useTicketView'
+import { ignoreFileDrop } from '@/lib/file-drop'
 
 import type { TicketDetail } from '@/lib/conversation'
 import type { User } from '@/lib/auth'
@@ -117,7 +119,7 @@ type Action =
 function TicketActions({
   ticket,
   user,
-  canSubjects,
+  canCloseTicket,
   onAction,
   onAssign,
   assigning,
@@ -126,7 +128,7 @@ function TicketActions({
 }: {
   ticket: TicketDetail
   user: User
-  canSubjects: boolean
+  canCloseTicket: boolean
   onAction: (action: Action) => void
   onAssign: () => void
   assigning: boolean
@@ -157,7 +159,7 @@ function TicketActions({
       label: 'Transferir',
       icon: UserRoundCog,
     },
-    canSubjects && { id: 'sector' as const, label: 'Outro setor', icon: ArrowRightLeft },
+    canCloseTicket && { id: 'sector' as const, label: 'Outro setor', icon: ArrowRightLeft },
   ].filter((item) => !!item)
   const resumePending = canResumePending(ticket, user)
   const cancel = canCancel(ticket, user)
@@ -171,7 +173,7 @@ function TicketActions({
           Assumir
         </Button>
       )}
-      {canSubjects && (
+      {canCloseTicket && (
         <Button onClick={() => onAction('close')}>
           <CircleCheck strokeWidth={1.7} aria-hidden />
           Encerrar
@@ -450,7 +452,6 @@ export default function ConversasPage() {
     const next = value === null || value === 'all' ? null : Number(value)
     update({ setor: next === null ? null : String(next) }, true)
   }
-  const [query, setQuery] = useConversasSearch(ticketId ?? 0)
   const [action, setAction] = useState('')
   const [closingKey, setClosingKey] = useState(0)
   const { reset: resetAssign } = assign
@@ -513,10 +514,17 @@ export default function ConversasPage() {
         activeSectorIds.has(item.sectorId),
     )
     .sort((a, b) => Date.parse(a.pendingAt ?? '') - Date.parse(b.pendingAt ?? ''))
-  const showSubjects = !!ticket && !!user && canClose(ticket, user)
+  const canCloseTicket = !!ticket && !!user && canClose(ticket, user)
   const showHistory = !!ticket
-  const currentTab =
-    (tab === 'subjects' && !showSubjects) || (tab === 'history' && !showHistory) ? 'queue' : tab
+  const currentTab = tab === 'history' && !showHistory ? 'queue' : tab
+  const liveFilters = useMemo<LiveFilters>(
+    () =>
+      filterSectorId === undefined
+        ? { sectorIds: [], assigneeIds: [], organizationIds: [] }
+        : { sectorIds: [filterSectorId], assigneeIds: [], organizationIds: [] },
+    [filterSectorId],
+  )
+  const { data: liveData, error: liveError } = useLiveTickets(liveFilters)
   const leave = () => void navigate(returnTo)
   const show = (which: Panel) => (panel === which ? undefined : 'max-xl:hidden')
   const rightPanel = panel === 'queue' || panel === 'pending'
@@ -566,14 +574,24 @@ export default function ConversasPage() {
   if (!user || (closed && action === '')) return null
 
   return (
-    <div className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0">
+    <div
+      className="flex h-[calc(100dvh-var(--header-height)-var(--realtime-note-height,0px))] flex-col overflow-clip [&>header]:shrink-0"
+      {...ignoreFileDrop}
+    >
       <Topbar
         back={back}
         wrapTitle
-        breadcrumb={ticket ? `Chamados · ${ticket.sector.name} · ${ticket.protocol}` : 'Helpdesk'}
         title={ticket ? contactHeading(ticket.contact.name, ticket.organization) : 'Chamados'}
         avatar={ticket ? <ContactPhotoButton contact={ticket.contact} /> : undefined}
-        subtitle={ticket && <PhoneCopy phone={ticket.contact.phone} />}
+        subtitle={
+          ticket && (
+            <TicketSubtitle
+              phone={ticket.contact.phone}
+              sector={ticket.sector.name}
+              protocol={ticket.protocol}
+            />
+          )
+        }
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {user.role === 'admin' && sectors.length > 0 && (
@@ -603,7 +621,7 @@ export default function ConversasPage() {
                   if (next === 'close' || next === 'sector') setClosingKey((n) => n + 1)
                   setAction(next)
                 }}
-                canSubjects={showSubjects}
+                canCloseTicket={canCloseTicket}
                 onAssign={() =>
                   assign.mutate(
                     { ticketId: ticket.id, sectorId: ticket.sector.id },
@@ -695,7 +713,7 @@ export default function ConversasPage() {
           )}
         </>
       )}
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-3 md:px-[30px] md:py-[30px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 pb-3 md:px-[30px] md:pb-[30px]">
         <Tabs
           value={panel}
           onValueChange={(value) => {
@@ -797,7 +815,7 @@ export default function ConversasPage() {
           )}
           <Card
             role="region"
-            aria-label="Fila, pendentes, assuntos e histórico"
+            aria-label="Fila, pendentes, em atendimento e histórico"
             className={cn('min-h-0', rightPanel ? undefined : 'max-xl:hidden')}
           >
             <Tabs
@@ -809,17 +827,17 @@ export default function ConversasPage() {
               }}
               className="min-h-0 flex-1 p-5"
             >
-              <TabsList className="gap-3">
+              <TabsList className="gap-2 scaled-text:gap-1">
                 <TabsTrigger
                   value="queue"
-                  className="gap-1"
+                  className="gap-1 text-[calc(12.5px*var(--text-scale))]"
                   aria-label={queue.length ? `Fila, ${queue.length} a assumir` : 'Fila'}
                 >
                   Fila
                   {currentTab !== 'queue' && queue.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
+                      className="mono-num absolute -top-2 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                     >
                       {queue.length}
                     </span>
@@ -827,7 +845,7 @@ export default function ConversasPage() {
                 </TabsTrigger>
                 <TabsTrigger
                   value="pending"
-                  className="gap-1"
+                  className="gap-1 text-[calc(12.5px*var(--text-scale))]"
                   aria-label={
                     pendings.length ? `Pendentes, ${pendings.length} para retomar` : 'Pendentes'
                   }
@@ -836,14 +854,23 @@ export default function ConversasPage() {
                   {currentTab !== 'pending' && pendings.length > 0 && (
                     <span
                       aria-hidden
-                      className="mono-num flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
+                      className="mono-num absolute -top-2 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs leading-none font-medium text-primary-foreground"
                     >
                       {pendings.length}
                     </span>
                   )}
                 </TabsTrigger>
-                {showSubjects && <TabsTrigger value="subjects">Assuntos</TabsTrigger>}
-                {showHistory && <TabsTrigger value="history">Histórico</TabsTrigger>}
+                <TabsTrigger
+                  value="progress"
+                  className="text-center text-[calc(12.5px*var(--text-scale))] scaled-text:whitespace-normal"
+                >
+                  Em atendimento
+                </TabsTrigger>
+                {showHistory && (
+                  <TabsTrigger value="history" className="text-[calc(12.5px*var(--text-scale))]">
+                    Histórico
+                  </TabsTrigger>
+                )}
               </TabsList>
               <TabsContent value="queue" className="min-h-0 overflow-y-auto">
                 {assign.error && (
@@ -939,16 +966,16 @@ export default function ConversasPage() {
                   </ul>
                 )}
               </TabsContent>
-              {showSubjects && (
-                <TabsContent value="subjects" className="flex min-h-0 flex-col overflow-y-auto">
-                  <SubjectsTab
-                    key={ticket.id}
-                    ticketId={ticket.id}
-                    query={query}
-                    onQueryChange={setQuery}
-                  />
-                </TabsContent>
-              )}
+              <TabsContent value="progress" className="flex min-h-0 flex-col">
+                <EmAtendimentoPanel
+                  key={filterSectorId ?? 'all'}
+                  tickets={liveData?.inProgress ?? []}
+                  loaded={!!liveData}
+                  error={liveError?.message ?? null}
+                  user={user}
+                  showSector={isAdmin && filterSectorId === undefined}
+                />
+              </TabsContent>
               {showHistory && (
                 <TabsContent value="history" className="flex min-h-0 flex-col">
                   <ContactHistoryTab key={ticket.id} ticket={ticket} />

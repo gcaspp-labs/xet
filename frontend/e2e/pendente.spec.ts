@@ -89,7 +89,7 @@ const agentNameOf = (email: string) => {
 }
 
 const pendingTab = (page: Page) =>
-  page.getByRole('region', { name: 'Fila, pendentes, assuntos e histórico' })
+  page.getByRole('region', { name: 'Fila, pendentes, em atendimento e histórico' })
 
 const pendingList = (page: Page) => pendingTab(page).locator('[role="tabpanel"]:visible')
 
@@ -645,10 +645,7 @@ test('a conversa mostra os avisos de pendente com o motivo e de retomada, na ord
   expect(texts[resumedAt]).toContain(agentNameOf(colleague))
 })
 
-test('o link do histórico para um pendente abre o chamado em Chamados', async ({
-  page,
-  baseURL,
-}) => {
+test('o histórico da ficha não lista o pendente do contato', async ({ page, baseURL }) => {
   const seed = await seedClosedTicket(baseURL!)
   const api = await apiAs(baseURL!, admin.email, admin.password)
   let closed: { contact: { name: string; phone: string } }
@@ -683,12 +680,10 @@ test('o link do histórico para um pendente abre o chamado em Chamados', async (
 
   await page.goto(`/atendimentos/${seed.ticketId}`)
   await page.getByRole('tab', { name: 'Histórico' }).click()
-  await page
-    .getByRole('list', { name: 'Chamados do contato' })
-    .getByRole('link', { name: protocol, exact: true })
-    .click()
-  await expect(page).toHaveURL(new RegExp(`/chamados/${pending.id}$`))
-  await expect(page.getByRole('heading', { name: closed.contact.name })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Chamados do contato' })).toHaveCount(0)
+  await expect(page.getByText('Nenhum chamado no histórico.').first()).toBeVisible()
+  await expect(page.getByText(protocol)).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/atendimentos/${seed.ticketId}$`))
 })
 
 const pendingNotice = (page: Page) =>
