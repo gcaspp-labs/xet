@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
-	"github.com/gcaspp-labs/xet/backend/internal/db"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/httpx"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
@@ -98,19 +97,31 @@ func classificationStatuses(values []string) ([]bool, bool) {
 }
 
 func classificationScope(actor auth.User, requested []int64) ([]int64, error) {
-	if actor.Role == db.UserRoleAdmin {
-		return requested, nil
-	}
-	if actor.SectorID == nil {
+	scope, ok := actor.SectorScope()
+	if !ok {
 		return nil, helpdesk.ErrClassificationForbidden
 	}
-	own := *actor.SectorID
+	if scope == nil {
+		return requested, nil
+	}
+	own := *scope
 	for _, sectorID := range requested {
 		if sectorID != own {
 			return nil, helpdesk.ErrClassificationForbidden
 		}
 	}
 	return []int64{own}, nil
+}
+
+func classificationCreateSector(actor auth.User, requested int64) (int64, bool) {
+	if requested != 0 {
+		return requested, true
+	}
+	scope, ok := actor.SectorScope()
+	if !ok || scope == nil {
+		return 0, false
+	}
+	return *scope, true
 }
 
 func (h *Handler) listClassifications(w http.ResponseWriter, r *http.Request) {
@@ -175,13 +186,10 @@ func (h *Handler) createClassification(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	sectorID := req.SectorID
-	if sectorID == 0 {
-		if actor.SectorID == nil {
-			httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o setor da classificação.")
-			return
-		}
-		sectorID = *actor.SectorID
+	sectorID, ok := classificationCreateSector(actor, req.SectorID)
+	if !ok {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "Informe o setor da classificação.")
+		return
 	}
 	if !actor.CanAccessSector(sectorID) {
 		h.classificationError(w, r, helpdesk.ErrClassificationForbidden)
