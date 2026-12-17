@@ -59,6 +59,7 @@ import {
   ReadOnlyFooter,
   ReadOnlyTimeline,
   TicketViewerDialog,
+  ignoreFileDrop,
   readOnlyNote,
 } from '@/components/TicketViewer'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
@@ -1164,7 +1165,7 @@ function HistoryTab({ ticket }: { ticket: TicketDetail }) {
 
 function ReadOnlyConversation({ ticket }: { ticket: TicketDetail }) {
   return (
-    <Card role="region" aria-label="Conversa" className="min-h-0">
+    <Card role="region" aria-label="Conversa" className="min-h-0" {...ignoreFileDrop}>
       <ReadOnlyTimeline
         ticket={ticket}
         listClassName="flex-1 overflow-y-auto px-4 py-4"

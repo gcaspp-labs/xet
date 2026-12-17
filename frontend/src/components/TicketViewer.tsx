@@ -55,7 +55,7 @@ export function readOnlyNote(ticket: TicketDetail) {
   return `Encerrado em ${at}${by}.`
 }
 
-const ignoreFileDrop = {
+export const ignoreFileDrop = {
   onDragOver: (event: DragEvent) => {
     if (!event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
@@ -130,7 +130,7 @@ export function ReadOnlyTimeline({
 
   return (
     <PhotoGalleryProvider photos={photos}>
-      <div ref={list} className={listClassName} {...ignoreFileDrop}>
+      <div ref={list} className={listClassName}>
         {rows.length > 0 ? (
           <ol className="flex flex-col gap-2">
             {rows.map((row) => {
@@ -277,6 +277,7 @@ export function TicketViewerDialog({
             <section
               aria-label="Conversa"
               className="flex min-h-0 min-w-0 flex-1 flex-col max-md:flex-none"
+              {...ignoreFileDrop}
             >
               {ticket.channel === 'phone' ? (
                 <ViewerAvulso ticket={ticket} />
