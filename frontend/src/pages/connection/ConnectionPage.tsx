@@ -192,10 +192,7 @@ export default function ConnectionPage() {
 
   return (
     <>
-      <Topbar
-        breadcrumb={sector ? `Helpdesk · ${sector.name}` : 'Helpdesk'}
-        title="Conexão do WhatsApp"
-      />
+      <Topbar title="Conexão do WhatsApp" />
       <PageContent>
         {user?.role === 'admin' && sectors.length > 0 && (
           <Field className="max-w-[260px]">

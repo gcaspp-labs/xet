@@ -855,3 +855,40 @@ export async function openQueued(
   await page.goto(`/chamados/${await queuedTicketId(page, phone, sectorId)}`)
   await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
 }
+
+export async function topbarMetrics(heading: Locator) {
+  return heading.evaluate((h1) => {
+    const header = h1.closest('header')
+    const inset = document.querySelector('[data-slot=sidebar-inset]')
+    if (!header || !inset) throw new Error('Topbar ou conteúdo não encontrados')
+    const title = h1.getBoundingClientRect()
+    const subtitle = h1.nextElementSibling
+    const blockBottom = subtitle ? subtitle.getBoundingClientRect().bottom : title.bottom
+    const visible = (el: Element) => {
+      const style = getComputedStyle(el)
+      const rect = el.getBoundingClientRect()
+      return (
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.position !== 'fixed' &&
+        style.position !== 'absolute' &&
+        rect.width > 0 &&
+        rect.height > 0
+      )
+    }
+    let next: Element | null = header.nextElementSibling
+    while (next && !visible(next)) next = next.nextElementSibling
+    const headerRect = header.getBoundingClientRect()
+    const insetRect = inset.getBoundingClientRect()
+    return {
+      titleTop: title.top - insetRect.top,
+      hasTextBeforeTitle: h1.previousElementSibling !== null,
+      titleHeight: title.height,
+      titleCenter: (title.top + title.bottom) / 2,
+      blockBottom,
+      contentTop: next ? next.getBoundingClientRect().top : null,
+      contentGap: next ? next.getBoundingClientRect().top - blockBottom : null,
+      headerHeight: headerRect.height,
+    }
+  })
+}

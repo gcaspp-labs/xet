@@ -223,7 +223,6 @@ export default function ModulesPage() {
   const { data: sectors = [] } = useSectors()
   const [chosen, setChosen] = useState<number | null>(null)
   const sectorId = user?.sectorId ?? chosen ?? sectors[0]?.id
-  const sector = sectors.find((s) => s.id === sectorId)
   const filter = useModulesFilter()
   const deferredQuery = useDeferredValue(filter.query)
   const list = usePagedList(moduleColumns, defaultModuleColumn, 'asc', { paginated: false })
@@ -261,7 +260,6 @@ export default function ModulesPage() {
   return (
     <>
       <Topbar
-        breadcrumb={sector ? `Cadastro · ${sector.name}` : 'Cadastro'}
         title="Módulos"
         action={
           sectorId !== undefined && (

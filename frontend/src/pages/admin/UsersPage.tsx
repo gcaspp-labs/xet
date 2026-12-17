@@ -421,7 +421,6 @@ export default function UsersPage() {
   return (
     <>
       <Topbar
-        breadcrumb="Configurações"
         title="Usuários"
         action={
           <Button onClick={() => openSheet(null)}>

@@ -320,11 +320,23 @@ test('o cabeçalho da ficha mostra o órgão do chamado e, sem órgão, só o no
   page,
   baseURL,
 }) => {
-  const { ticketId, agent } = await seedClosedTicket(baseURL!)
+  const { ticketId, agent, sector } = await seedClosedTicket(baseURL!)
   const title = new RegExp(`^Rita \\d+ · Prefeitura \\d+ — ${defaultMunicipality}$`)
   await signIn(page, agent, userPassword)
   await page.goto(`/atendimentos/${ticketId}`)
-  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  const heading = page.getByRole('heading', { name: title })
+  await expect(heading).toBeVisible()
+  const detail = (await (await page.request.get(`/api/tickets/${ticketId}`)).json()) as {
+    protocol: string
+  }
+  const header = heading.locator('xpath=ancestor::header')
+  await expect(header).not.toContainText('Atendimentos')
+  await expect(header.getByRole('button', { name: 'Copiar telefone' })).toBeVisible()
+  await expect(header).toContainText(sector.name)
+  await expect(header).toContainText(detail.protocol)
+  const subtitleBox = (await header.locator('p', { hasText: detail.protocol }).boundingBox())!
+  const titleBox = (await heading.boundingBox())!
+  expect(subtitleBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 1)
 
   await page.setViewportSize({ width: 390, height: 800 })
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
