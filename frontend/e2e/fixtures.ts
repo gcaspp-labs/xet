@@ -179,7 +179,8 @@ function isTestTeardown(error: unknown) {
     message.includes('Test timeout') ||
     message.includes('has been closed') ||
     message.includes('Page closed') ||
-    message.includes('Request context disposed')
+    message.includes('Request context disposed') ||
+    message.includes('Response has been disposed')
   )
 }
 
