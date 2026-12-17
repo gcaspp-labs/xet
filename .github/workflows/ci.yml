@@ -187,7 +187,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: e2e
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - name: Conferir resultado das partes
         run: |
