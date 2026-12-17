@@ -59,11 +59,11 @@ import {
   ReadOnlyFooter,
   ReadOnlyTimeline,
   TicketViewerDialog,
-  ignoreFileDrop,
   readOnlyNote,
 } from '@/components/TicketViewer'
 import { ContactPhotoButton } from '@/components/ContactPhoto'
 import type { ContactCardActions } from '@/components/ContactCards'
+import { ignoreFileDrop } from '@/lib/file-drop'
 import type { HistoryReturnState } from '@/lib/history-return'
 import { TicketSubtitle } from '@/components/TicketSubtitle'
 import { Topbar } from '@/components/Topbar'

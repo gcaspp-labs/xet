@@ -98,7 +98,7 @@ import {
   canTransfer,
 } from '@/lib/permissions'
 import { ConversationCard } from '@/pages/ticket/TicketPage'
-import { ignoreFileDrop } from '@/components/TicketViewer'
+import { ignoreFileDrop } from '@/lib/file-drop'
 import { useConversasSearch } from '@/pages/ticket/useTicketView'
 
 import type { TicketDetail } from '@/lib/conversation'

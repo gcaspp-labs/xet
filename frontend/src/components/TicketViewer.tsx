@@ -1,13 +1,5 @@
 import { Lock, MessagesSquare, Phone } from 'lucide-react'
-import {
-  type DragEvent,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageChangesDialog } from '@/components/MessageChanges'
 import { DetailsTab } from '@/components/TicketDetails'
 import { PhoneTag } from '@/components/TicketChannel'
@@ -38,6 +30,7 @@ import {
   useTicket,
   useTranscribeMessage,
 } from '@/lib/conversation'
+import { ignoreFileDrop } from '@/lib/file-drop'
 import { formatDateTime, formatTime, ticketStatusLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { PhotoGalleryProvider } from '@/pages/ticket/ImageViewer'
@@ -53,18 +46,6 @@ export function readOnlyNote(ticket: TicketDetail) {
     return `Transferido para ${ticket.next?.sectorName ?? 'outro setor'} em ${at}${by}.`
   }
   return `Encerrado em ${at}${by}.`
-}
-
-export const ignoreFileDrop = {
-  onDragOver: (event: DragEvent) => {
-    if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'none'
-  },
-  onDrop: (event: DragEvent) => {
-    if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return
-    event.preventDefault()
-  },
 }
 
 export function ReadOnlyTimeline({
