@@ -206,8 +206,15 @@ func TestClassificationScopeByProfile(t *testing.T) {
 	if got := e.classificationNames(c.adminToken, "?sectorId="+fmt.Sprint(rh.ID)); !slices.Equal(got, []string{"Férias"}) {
 		t.Fatalf("admin list filtered by sector = %v", got)
 	}
+	// O banco impede admin com setor (users_admin_without_sector, migração 00002):
+	// todo admin tem sector_id nulo. Aqui se prova que o create sem sectorId é
+	// recusado com 422 e que nenhuma classificação é gravada.
+	before := e.Count("classifications")
 	if resp := e.Do(http.MethodPost, classificationsPath, c.adminToken, map[string]any{"name": "Sem setor"}); resp.Status != http.StatusUnprocessableEntity {
-		t.Fatalf("admin create without sectorId: status %d", resp.Status)
+		t.Fatalf("admin create without sectorId: status %d, body %v", resp.Status, resp.Body)
+	}
+	if got := e.Count("classifications"); got != before {
+		t.Fatalf("admin create without sectorId saved a classification: %d, want %d", got, before)
 	}
 	if resp := e.Do(http.MethodPut, classificationPath(cID), c.adminToken, map[string]string{"name": "Abertura editada"}); resp.Status != http.StatusOK {
 		t.Fatalf("admin edits any sector: status %d, body %v", resp.Status, resp.Body)
