@@ -12,7 +12,7 @@ Nomes de tabelas, colunas e valores estão em inglês, como no código. Todas as
 | Conexão do número | `internal/features/helpdesk` | — (colunas do WhatsApp em Setor) | Ligar e desligar o número de WhatsApp de cada setor |
 | Acesso | `internal/core/auth`, `internal/core/users` | Usuário, Sessão, Tentativas de login | Login, papéis e permissões; cadastro de usuários e senhas |
 | Cadastro de clientes | `internal/core/directory` | Município, Órgão, Contato | Pessoas atendidas, os órgãos a que pertencem e os municípios desses órgãos |
-| Atendimento | `internal/features/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos e soluções do formulário; situação do lançamento no legado e configuração do automático |
+| Atendimento | `internal/features/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução, Classificação, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos, soluções e classificações do formulário; situação do lançamento no legado e configuração do automático |
 | Mensagens | `internal/features/helpdesk` | Mensagem, Arquivo, Transcrição | Histórico de mensagens, anexos e transcrições de áudio |
 | Mensageria | `internal/features/helpdesk/messaging` | — (sessões do Whatsmeow) | Interface de envio e recebimento e implementação com Whatsmeow |
 | Auditoria | `internal/core/audit` | Registro de auditoria | Histórico de alterações relevantes |
@@ -27,6 +27,8 @@ erDiagram
     sectors ||--o{ modules : possui
     sectors ||--o{ tickets : "fila do setor"
     sectors ||--o{ subjects : possui
+    sectors ||--o{ classifications : possui
+    classifications |o--o{ tickets : "classificação do atendimento"
     modules ||--o{ subjects : possui
     subjects ||--o{ subject_solutions : possui
     users ||--o{ sessions : possui
@@ -252,6 +254,7 @@ Nota interna e "Falou com" saíram do modelo ([#173](https://github.com/gcaspp-l
 | `closure_type` | closure_type | Preenchido ao encerrar |
 | `subject` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores |
 | `resolution` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores |
+| `classification_id` | bigint → `classifications` | Opcional; guarda a referência à classificação, não o texto. A chave composta `(classification_id, sector_id)` referencia `classifications (id, sector_id)`, então a classificação precisa ser do setor do chamado |
 | `transfer_reason` | text | Motivo da transferência entre setores, texto livre e opcional, na etapa de origem; vazio quando não informado (nunca em branco) |
 | `channel` | ticket_channel | Obrigatório; padrão `whatsapp`. Os chamados anteriores à coluna ficaram `whatsapp` |
 | `client_request_id` | uuid | Chave de idempotência do registro por telefone, gerada pela tela; único quando preenchido; vazio nos chamados do WhatsApp |
@@ -276,10 +279,11 @@ Restrições:
 - Índice único parcial `tickets_open_contact_key` em `(sector_id, contact_id) where status in ('queued', 'in_progress')`: um chamado na fila ou em atendimento por contato e setor. Os pendentes ficam fora: um contato pode ter vários pendentes no setor e, ao mesmo tempo, um chamado na fila ou em atendimento. Neste documento e no código, "chamado aberto" quer dizer na fila ou em atendimento.
 - Encerrar exige ao menos um registro em `ticket_modules` (validado na transação de encerramento), exceto na transferência entre setores.
 - O contato do chamado precisa estar com `registered = true` para encerrar, exceto na transferência entre setores.
+- `classification_id` preenchido ⇒ a classificação é do setor do chamado (`tickets_classification_sector_fkey`).
 
 Não lidas (#313, spec #310). A quantidade é calculada na consulta da lista, sem contador guardado: `count(*)` das mensagens do chamado com `direction = 'inbound'` e `origin = 'customer'` gravadas depois de `assignee_read_at`. A comparação usa `messages.created_at`, o horário em que o servidor gravou a mensagem, e não `messages.sent_at`, que vem do relógio do celular: assim um relógio adiantado não esconde uma mensagem. Os dois lados usam `clock_timestamp()`, o instante da gravação, e não `now()`, o início da transação: uma mensagem gravada por uma transação que já estava aberta quando a leitura foi gravada continua depois dela e conta como não lida. Reações, edições e exclusões não criam mensagem e não entram na contagem (as duas últimas só atualizam `updated_at`). A mensagem enviada pelo XET ou pelo celular do setor é `outbound`, e a nota e o aviso do sistema não são mensagens, então também não contam. Os chamados em atendimento na migração receberam o momento dela, para começarem sem não lidas.
 
-Índices: `(sector_id, status)` para a fila; `(assignee_id) where status = 'in_progress'` para a contagem por atendente; `(contact_id)` e `(organization_id)` para o histórico; `(sector_id, closed_at) where status = 'closed'` para os realizados do dia.
+Índices: `(sector_id, status)` para a fila; `(classification_id) where classification_id is not null` para a recusa de apagar a classificação usada; `(assignee_id) where status = 'in_progress'` para a contagem por atendente; `(contact_id)` e `(organization_id)` para o histórico; `(sector_id, closed_at) where status = 'closed'` para os realizados do dia.
 
 ### `ticket_modules` — Módulos atendidos no chamado
 
@@ -297,6 +301,17 @@ Não lidas (#313, spec #310). A quantidade é calculada na consulta da lista, se
 | `name` | text | Obrigatório, não em branco, até 500 caracteres; único por módulo, ignorando maiúsculas e espaços nas pontas; assuntos sem módulo são únicos entre si no setor |
 
 A migração mantém os assuntos e suas soluções sem classificá-los. Assuntos são excluídos de verdade. `tickets.subject` guarda o próprio texto, sem ligação com esta tabela.
+
+### `classifications` — Classificação do atendimento
+
+| Coluna | Tipo | Regras |
+| --- | --- | --- |
+| `sector_id` | bigint → `sectors` | Obrigatório; a classificação pertence a um setor |
+| `name` | text | Obrigatório, não em branco; único por setor sem diferenciar maiúsculas e sem os espaços das pontas (`classifications_sector_name_key`, em `(sector_id, lower(btrim(name)))`) |
+| `legacy_classification` | text | Opcional; classificação correspondente no legado (4R), que preenche o campo Classificação do lançamento; vazio gravado como nulo e recusa texto em branco (`classifications_legacy_classification_not_blank`). Sem unicidade |
+| `active` | boolean | Padrão `true`; desativada sai da lista ativa do formulário, mas os chamados que já a têm continuam mostrando-a |
+
+Classificações são excluídas de verdade quando nenhum chamado as usa; a usada só é desativada. `tickets.classification_id` guarda a referência: mudar o nome ou o de-para altera o que aparece nos chamados e o que vai ao lançamento. A chave composta `(id, sector_id)` é única (`classifications_id_sector_id_key`), para a chave estrangeira do chamado garantir o mesmo setor.
 
 ### `subject_solutions` — Solução da lista do assunto
 
@@ -648,6 +663,7 @@ A chave estrangeira de `ticket_id` para `tickets` foi adicionada depois da tabel
 | `sector_created`, `sector_updated`, `sector_connected`, `sector_disconnected` | Administração e conexão de setores |
 | `module_created`, `module_updated` | Administração de módulos |
 | `subject_created`, `subject_updated`, `subject_deleted` | Tela de assuntos e, em `subject_created`, também a pergunta do formulário. `changes` com `sector_id` e `name`; criação e edição incluem `module_id`; `subject_deleted` guarda também o texto das soluções apagadas (`solutions`) |
+| `classification_created`, `classification_updated`, `classification_deleted` | Tela de classificações. `changes` com `sector_id`, `name` e `legacy_classification`; `classification_updated` registra também `active` quando desativada ou reativada; `classification_deleted` registra os valores apagados (os campos vão para vazio) |
 | `solution_created`, `solution_updated`, `solution_deleted` | Tela de assuntos e, em `solution_created`, também a pergunta do formulário. `changes` com `subject_id` e `body`. Excluir um assunto não grava um registro por solução: elas ficam em `subject_deleted` |
 | `organization_created`, `organization_updated` | Administração de órgãos |
 | `contact_links_updated` | Cadastro ou edição muda setores ou módulos do contato, na entidade `contact`: `changes` só com o que mudou entre `sector_ids` e `module_ids` (listas ordenadas) |
