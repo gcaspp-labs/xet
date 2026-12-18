@@ -888,6 +888,11 @@ export async function queuedTicketId(page: Page, phone: string, sectorId?: numbe
   throw new Error(`o chamado do telefone ${phone} não está na fila`)
 }
 
+export async function expectFieldOrder(root: Locator, selector: string, labels: string[]) {
+  const texts = await root.locator(selector).allTextContents()
+  expect(texts.filter((text) => labels.includes(text))).toEqual(labels)
+}
+
 export function modulesField(dialog: Locator) {
   return dialog.getByRole('group', { name: 'Módulos' })
 }
