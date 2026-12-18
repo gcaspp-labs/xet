@@ -381,8 +381,8 @@ export class FourRAdapter implements LegacyAdapter {
     await this.setChoice(page, SELECTORS.fields.user, data.user, optionTimeout)
     this.step = 'sistema'
     await this.setChoice(page, SELECTORS.fields.system, data.system, optionTimeout)
-    this.step = 'classificacao'
     if (data.classification.trim() !== '') {
+      this.step = 'classificacao'
       const classificationField: FieldSelector = {
         ...SELECTORS.fields.classification,
         missing: (value: string) =>

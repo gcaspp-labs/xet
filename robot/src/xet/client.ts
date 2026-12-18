@@ -188,7 +188,7 @@ export function parseClaim(body: unknown): Claim {
     sector: textField(body, 'sector'),
     user: textField(body, 'user'),
     system: textField(body, 'system'),
-    classification: textFieldAllowingEmpty(body, 'classification'),
+    classification: textField(body, 'classification', { allowEmpty: true }),
     request: textField(body, 'request'),
     solution: textField(body, 'solution'),
   }
@@ -200,17 +200,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function textField(record: Record<string, unknown>, name: string): string {
+function textField(
+  record: Record<string, unknown>,
+  name: string,
+  { allowEmpty = false }: { allowEmpty?: boolean } = {},
+): string {
   const value = record[name]
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new XetContractError(`o XET devolveu uma reserva sem o campo "${name}"`)
-  }
-  return value
-}
-
-function textFieldAllowingEmpty(record: Record<string, unknown>, name: string): string {
-  const value = record[name]
-  if (typeof value !== 'string') {
+  if (typeof value !== 'string' || (!allowEmpty && value.trim() === '')) {
     throw new XetContractError(`o XET devolveu uma reserva sem o campo "${name}"`)
   }
   return value
