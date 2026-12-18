@@ -43,6 +43,10 @@ export function parseLaunchData(input: unknown): LaunchData {
     }
   }
 
+  if (typeof record.classification !== 'string') {
+    throw new LaunchDataError('campo "classification" ausente ou não é texto')
+  }
+
   const data = record as unknown as LaunchData
   if (!ISO_WITH_ZONE.test(data.finishedAt)) {
     throw new LaunchDataError(

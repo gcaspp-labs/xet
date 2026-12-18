@@ -69,7 +69,8 @@ tela (GeneXus) e não carregam dado de ninguém.
 | Sistema | `system` | `select#SISTEMACODIGO` | escolhe pelo texto da opção | Sim (lista com 5 itens de sistema, além do SELECIONE) |
 | Solicitação | `request` | `textarea#ATENDIMENTOCONTEUDOTEXTO` | texto com quebras de linha | Sim |
 | Solução | `solution` | `textarea#ATENDIMENTOSOLUCAOTEXTO` | texto com quebras de linha | Sim |
-| Classificação, Menu, Complexidade, Prioridade, Instrução técnica | — | listas e texto | deixados em branco | Sim |
+| Classificação | `classification` | `select#CLASSIFICACAOID`, com o rótulo `CLASSIFICAÇÃO` num `span#TEXTBLOCKCLASSIFICACAOID` (sem `<label for>`) | escolhe pelo texto da opção, depois do Setor, do Cliente (lupa) e do Sistema; vazia, não toca no campo | Sim (conferido só lendo em 18/12/2026) |
+| Menu, Complexidade, Prioridade, Instrução técnica | — | listas e texto | deixados em branco | Sim |
 
 ### Cliente e Empresa são campos diferentes
 
@@ -93,22 +94,25 @@ falha com `fieldRefused` ("Cliente não encontrado na lista do legado"), sem lan
 Conferido na tela real em 02/12/2026 (só leitura: a lupa foi aberta e fechada sem
 selecionar nada, e o campo Cliente continuou em `0`).
 
-### Listas de escolha (Setor, Usuário, Sistema)
+### Listas de escolha (Setor, Usuário, Sistema, Classificação)
 
-**Usuário e Sistema mudam com o Setor** — mas só depois de a tela recarregar.
-Trocar o Setor sozinho não dispara a recarga (o `onchange` do campo só marca a
-tela como alterada). A recarga vem na escolha do **Cliente pela lupa**: ao voltar
-da "Pesquisa de Clientes", o Setor continua escolhido e as listas de Usuário e
-Sistema já são as daquele setor. Conferido na tela real em 02/12/2026.
+**Usuário, Sistema e Classificação mudam com o Setor** — mas só depois de a tela
+recarregar. Trocar o Setor sozinho não dispara a recarga (o `onchange` do campo só
+marca a tela como alterada). A recarga vem na escolha do **Cliente pela lupa**: ao
+voltar da "Pesquisa de Clientes", o Setor continua escolhido e as listas de
+Usuário, Sistema e Classificação já são as daquele setor. Conferido na tela real
+em 02/12/2026 para Usuário e Sistema e em 18/12/2026 para Classificação (só
+leitura).
 
-Por isso a ordem do robô é: Setor → Cliente (lupa) → Usuário → Sistema → Status →
-Contato → Solicitação → Solução → Confirmar.
+Por isso a ordem do robô é: Setor → Cliente (lupa) → Usuário → Sistema →
+Classificação → Status → Contato → Solicitação → Solução → Confirmar.
 
 | Lista | Itens |
 | --- | --- |
 | Setor | 15 (além do SELECIONE) |
 | Usuário | de 8 a 34 por setor (além do SELECIONE) |
 | Sistema | de 1 a 25 por setor (além do SELECIONE) |
+| Classificação | de 14 a 15 nos setores que têm opções; nos demais, só o SELECIONE |
 
 A conferência dessas listas contra os setores, atendentes e módulos ativos do XET
 está em [`pilot-validation.md`](../pilot-validation.md) ("Conferência das listas").
