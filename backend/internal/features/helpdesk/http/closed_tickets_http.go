@@ -4,6 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
@@ -20,6 +23,7 @@ type closedTicketResponse struct {
 	Channel          db.TicketChannel         `json:"channel"`
 	ClosedAt         *time.Time               `json:"closedAt"`
 	Subject          *string                  `json:"subject"`
+	Classification   *httpx.Ref               `json:"classification"`
 	Contact          ticketContactResponse    `json:"contact"`
 	OrganizationName *string                  `json:"organizationName"`
 	MunicipalityName *string                  `json:"municipalityName"`
@@ -117,9 +121,38 @@ func applyClosedTicketListFilters(query url.Values, filter *helpdesk.ClosedTicke
 	if !ok {
 		return false
 	}
+	classificationIDs, unclassified, ok := closedTicketClassificationValues(query["classificationId"])
+	if !ok {
+		return false
+	}
 	filter.SectorIDs, filter.AssigneeIDs, filter.OrganizationIDs = sectorIDs, assigneeIDs, organizationIDs
 	filter.Situations, filter.LegacyStatus = situations, legacyStatus
+	filter.ClassificationIDs, filter.Unclassified = classificationIDs, unclassified
 	return true
+}
+
+func closedTicketClassificationValues(values []string) ([]int64, bool, bool) {
+	var ids []int64
+	unclassified := false
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			switch part = strings.TrimSpace(part); part {
+			case "", "all":
+				continue
+			case "none":
+				unclassified = true
+				continue
+			}
+			id, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || id <= 0 {
+				return nil, false, false
+			}
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, unclassified, true
 }
 
 func closedTicketSituations(values []string) ([]db.ClosureType, bool) {
@@ -195,6 +228,9 @@ func (h *Handler) listClosedTickets(w http.ResponseWriter, r *http.Request) {
 		}
 		if item.Modules == nil {
 			item.Modules = []string{}
+		}
+		if t.ClassificationID != nil && t.ClassificationName != nil {
+			item.Classification = &httpx.Ref{ID: *t.ClassificationID, Name: *t.ClassificationName}
 		}
 		if t.ClosureType.Valid {
 			item.ClosureType = &t.ClosureType.ClosureType
@@ -274,4 +310,22 @@ func (h *Handler) listClosedTicketSubjects(w http.ResponseWriter, r *http.Reques
 		subjects = []string{}
 	}
 	httpx.WriteJSON(w, http.StatusOK, subjects)
+}
+
+func (h *Handler) listClosedTicketClassifications(w http.ResponseWriter, r *http.Request) {
+	sectorID, ok := dashboardFilterID(r, "sectorId")
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "Filtro inválido.")
+		return
+	}
+	rows, err := h.service.ClosedTicketClassifications(r.Context(), auth.CurrentUser(r.Context()), sectorID)
+	if err != nil {
+		h.writeClosedTicketsError(w, r, err)
+		return
+	}
+	out := make([]closedTicketOption, len(rows))
+	for i, row := range rows {
+		out[i] = closedTicketOption{ID: row.ID, Name: row.Name, Active: row.Active}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }

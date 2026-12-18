@@ -48,6 +48,7 @@ export type ClosedTicket = {
   channel: TicketChannel
   closedAt: string | null
   subject: string | null
+  classification: Ref | null
   contact: {
     id: number
     name: string
@@ -67,7 +68,15 @@ export type ClosedTicket = {
 }
 
 export type ClosedTicketSort =
-  'protocol' | 'date' | 'contact' | 'organization' | 'sector' | 'assignee' | 'subject' | 'situation'
+  | 'protocol'
+  | 'date'
+  | 'contact'
+  | 'organization'
+  | 'sector'
+  | 'assignee'
+  | 'subject'
+  | 'classification'
+  | 'situation'
 
 export const closedTicketColumns: Record<string, ClosedTicketSort> = {
   protocolo: 'protocol',
@@ -77,6 +86,7 @@ export const closedTicketColumns: Record<string, ClosedTicketSort> = {
   setor: 'sector',
   responsavel: 'assignee',
   assunto: 'subject',
+  classificacao: 'classification',
   situacao: 'situation',
 }
 
@@ -90,6 +100,7 @@ export type ClosedTicketColumnKey =
   | 'setor'
   | 'responsavel'
   | 'assunto'
+  | 'classificacao'
   | 'modulos'
   | 'situacao'
   | 'legado'
@@ -102,6 +113,7 @@ export const closedTicketColumnLabels: Record<ClosedTicketColumnKey, string> = {
   setor: 'Setor',
   responsavel: 'Responsável',
   assunto: 'Assunto',
+  classificacao: 'Classificação',
   modulos: 'Módulos',
   situacao: 'Situação',
   legado: 'Status no legado',
@@ -120,6 +132,8 @@ export type ClosedTicketFilterValues = {
   assigneeIds: number[]
   modules: string[]
   subjects: string[]
+  classificationIds: number[]
+  unclassified: boolean
   situations: ClosureKind[]
   legacyStatus: LegacyLaunchRowState[]
 }
@@ -136,6 +150,23 @@ export const closedTicketsKey = ['closed-tickets']
 export type ClosedTicketFilterOptions = {
   assignees: { id: number; name: string; active: boolean }[]
   modules: { id: number; name: string; active: boolean }[]
+}
+
+export type ClosedTicketClassificationOption = {
+  id: number
+  name: string
+  active: boolean
+}
+
+function classificationParam(
+  values: Pick<ClosedTicketFilterValues, 'classificationIds' | 'unclassified'>,
+) {
+  if (values.classificationIds.length === 0 && !values.unclassified) {
+    return null
+  }
+  return [...values.classificationIds.map(String), ...(values.unclassified ? ['none'] : [])].join(
+    ',',
+  )
 }
 
 function repeatedValues(params: URLSearchParams, name: string) {
@@ -162,6 +193,8 @@ export function emptyFilterValues(): ClosedTicketFilterValues {
     assigneeIds: [],
     modules: [],
     subjects: [],
+    classificationIds: [],
+    unclassified: false,
     situations: [],
     legacyStatus: [],
   }
@@ -176,6 +209,7 @@ export function cloneFilterValues(values: ClosedTicketFilterValues): ClosedTicke
     assigneeIds: [...values.assigneeIds],
     modules: [...values.modules],
     subjects: [...values.subjects],
+    classificationIds: [...values.classificationIds],
     situations: [...values.situations],
     legacyStatus: [...values.legacyStatus],
   }
@@ -189,9 +223,11 @@ export type ClosedTicketFilterScope = {
 export type ClosedTicketFilterLookups = {
   sectors: { id: number; name: string }[]
   assignees: { id: number; name: string }[]
+  classifications: ClosedTicketClassificationOption[]
   organizationNames: Record<number, string>
   sectorsReady: boolean
   assigneesReady: boolean
+  classificationsReady: boolean
   organizationNamesReady: boolean
 }
 
@@ -250,6 +286,25 @@ const filterColumns: Record<ClosedTicketColumnKey, FilterColumn> = {
     isActive: (values) => values.subjects.length > 0,
     clear: (values) => ({ ...values, subjects: [] }),
     text: (values) => values.subjects.join(', '),
+  },
+  classificacao: {
+    isActive: (values) => values.classificationIds.length > 0 || values.unclassified,
+    clear: (values) => ({ ...values, classificationIds: [], unclassified: false }),
+    text: (values, lookups) => {
+      const names: string[] = []
+      if (values.classificationIds.length > 0) {
+        if (!lookups.classificationsReady) {
+          return null
+        }
+        for (const id of values.classificationIds) {
+          names.push(lookups.classifications.find((item) => item.id === id)?.name ?? `#${id}`)
+        }
+      }
+      if (values.unclassified) {
+        names.push('Sem classificação')
+      }
+      return names.join(', ')
+    },
   },
   modulos: {
     isActive: (values) => values.modules.length > 0,
@@ -349,6 +404,7 @@ export function useClosedTicketsFilter() {
     const hasSector = isAdmin ? sectorIds.length > 0 : user !== undefined
     const requestedSituations = commaValues(params, 'situacao')
     const requestedLegacy = commaValues(params, 'status-legado')
+    const requestedClassifications = commaValues(params, 'classificacao')
     return {
       protocol: params.get('protocolo') ?? '',
       contact: params.get('contato') ?? '',
@@ -358,6 +414,10 @@ export function useClosedTicketsFilter() {
       assigneeIds: hasSector ? idValues(params, 'responsavel') : [],
       modules: hasSector ? repeatedValues(params, 'modulo') : [],
       subjects: repeatedValues(params, 'assunto'),
+      classificationIds: requestedClassifications
+        .map((raw) => positiveId(raw))
+        .filter((id): id is number => id !== undefined),
+      unclassified: requestedClassifications.includes('none'),
       situations: situationKinds.filter((kind) => requestedSituations.includes(kind)),
       legacyStatus: legacyLaunchRowStates.filter((state) => requestedLegacy.includes(state)),
     }
@@ -403,6 +463,10 @@ export function useClosedTicketsFilter() {
   for (const name of values.subjects) {
     search.append('subject', name)
   }
+  const classification = classificationParam(values)
+  if (classification !== null) {
+    search.set('classificationId', classification)
+  }
   for (const kind of values.situations) {
     search.append('situation', kind)
   }
@@ -429,6 +493,7 @@ export function useClosedTicketsFilter() {
         responsavel: assigneeIds.length > 0 ? assigneeIds.join(',') : null,
         modulo: modules.length > 0 ? modules : null,
         assunto: next.subjects.length > 0 ? next.subjects : null,
+        classificacao: classificationParam(next),
         situacao:
           next.situations.length > 0
             ? situationKinds.filter((kind) => next.situations.includes(kind)).join(',')
@@ -492,6 +557,7 @@ export function useClosedTicketsFilter() {
         responsavel: null,
         modulo: null,
         assunto: null,
+        classificacao: null,
         situacao: null,
         'status-legado': null,
         pagina: null,
@@ -580,6 +646,36 @@ export function useClosedTicketSubjects(scope: ClosedTicketFilterScope, text: st
       const unique = [...new Set(lists.flat())]
       unique.sort((a, b) => a.localeCompare(b, 'pt-BR'))
       return unique
+    },
+    placeholderData: keepPreviousData,
+  })
+}
+
+function classificationsPath(sectorId: number | undefined) {
+  return sectorId === undefined
+    ? '/closed-tickets/classifications'
+    : `/closed-tickets/classifications?sectorId=${sectorId}`
+}
+
+export function useClosedTicketClassifications(scope: ClosedTicketFilterScope) {
+  const { sectorIds, isAdmin } = scope
+  const ids = isAdmin ? sectorIds : []
+  const paths =
+    isAdmin && ids.length > 0
+      ? ids.map((id) => classificationsPath(id))
+      : [classificationsPath(undefined)]
+  const key = paths.join('|')
+  return useQuery({
+    queryKey: [...closedTicketsKey, 'classifications', key],
+    queryFn: async () => {
+      const lists = await Promise.all(
+        paths.map((path) => api<ClosedTicketClassificationOption[]>(path)),
+      )
+      const byId = new Map<number, ClosedTicketClassificationOption>()
+      for (const item of lists.flat()) {
+        byId.set(item.id, item)
+      }
+      return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
     },
     placeholderData: keepPreviousData,
   })

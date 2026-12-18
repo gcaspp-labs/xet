@@ -1,6 +1,7 @@
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   admin,
+  adminApi,
   agentDisplayName,
   clearSession,
   defaultMunicipality,
@@ -607,4 +608,44 @@ test('a ficha sem histórico resolvido e no celular nos três tamanhos de texto 
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
   }
+})
+
+test('a ficha do atendimento mostra a classificação junto aos dados do encerramento, inclusive desativada', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId, agent, sector, modules, organization } = await seedClosedTicket(baseURL!)
+  const api = await adminApi(baseURL!)
+  const { id } = unique()
+  const classification = await json<{ id: number }>(
+    await api.post('/api/classifications', {
+      data: { sectorId: sector.id, name: `Erros ${id}`, legacyClassification: `Erros ${id}` },
+    }),
+  )
+  const ticket = await json<{ startedAt: string; endedAt: string }>(
+    await api.get(`/api/tickets/${ticketId}`),
+  )
+
+  await signIn(page, agent, userPassword)
+  const corrected = await page.request.post(`/api/tickets/${ticketId}/correct`, {
+    data: {
+      subject: 'Contracheque',
+      resolution: 'Enviada a segunda via.',
+      moduleIds: modules.map((module) => module.id),
+      organizationId: organization.id,
+      classificationId: classification.id,
+      startedAt: ticket.startedAt,
+      endedAt: ticket.endedAt,
+      reason: 'Classificação registrada.',
+    },
+  })
+  expect(corrected.status()).toBe(200)
+  ok(await api.put(`/api/classifications/${classification.id}/active`, { data: { active: false } }))
+  await api.dispose()
+
+  await page.goto(`/atendimentos/${ticketId}`)
+  const details = page.getByRole('region', { name: 'Atendimento', exact: true })
+  await expect(details).toContainText('Classificação')
+  await expect(details).toContainText(`Erros ${id}`)
+  await expect(details).toContainText('Enviada a segunda via.')
 })

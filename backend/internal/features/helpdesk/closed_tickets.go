@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,7 +17,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/platform/paging"
 )
 
-var ClosedTicketSortColumns = []string{"protocol", "date", "contact", "organization", "sector", "assignee", "subject", "situation"}
+var ClosedTicketSortColumns = []string{"protocol", "date", "contact", "organization", "sector", "assignee", "subject", "classification", "situation"}
 
 var ClosedTicketPageSizes = []int{10, 20, 50, 100}
 
@@ -29,11 +30,16 @@ type ClosedTicketsFilter struct {
 	OrganizationIDs         []int64
 	ModuleNames             []string
 	Subjects                []string
+	ClassificationIDs       []int64
+	Unclassified            bool
 	Situations              []db.ClosureType
 	LegacyStatus            []LegacyLaunchState
 }
 
 var phoneSearch = regexp.MustCompile(`^[\d\s()+.-]+$`)
+
+// unclassifiedClassificationID filters tickets without a classification; real IDs are always positive.
+const unclassifiedClassificationID int64 = 0
 
 const closedTicketsContentMin = 3
 
@@ -133,6 +139,10 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	if err != nil {
 		return nil, 0, page, err
 	}
+	classifications, err := s.closedTicketClassifications(ctx, actor, filter.ClassificationIDs, filter.Unclassified)
+	if err != nil {
+		return nil, 0, page, err
+	}
 	subjects := filter.Subjects
 	search := nonEmpty(filter.Search)
 	content := closedTicketsContent(search)
@@ -144,7 +154,8 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	total, err := s.q.CountClosedTicketsPage(ctx, db.CountClosedTicketsPageParams{
 		SectorIds: sectorIDs, AssigneeIds: assignees, OrganizationIds: organizations,
 		ModuleNames: modules, Subjects: subjects, Situations: closureTypeValues(filter.Situations),
-		Protocol: nonEmpty(filter.Protocol), Contact: nonEmpty(filter.Contact),
+		ClassificationIds: classifications,
+		Protocol:          nonEmpty(filter.Protocol), Contact: nonEmpty(filter.Contact),
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
 		Search: search, SearchDigits: digits, ContentPattern: content,
 		LegacyStatus: legacyStatusValues(filter.LegacyStatus), LegacySeesAll: seesAll, LegacySectorID: legacySectorID,
@@ -157,7 +168,8 @@ func (s *Service) ClosedTickets(ctx context.Context, actor auth.User, filter Clo
 	rows, err := s.q.ListClosedTicketsPage(ctx, db.ListClosedTicketsPageParams{
 		SectorIds: sectorIDs, AssigneeIds: assignees, OrganizationIds: organizations,
 		ModuleNames: modules, Subjects: subjects, Situations: closureTypeValues(filter.Situations),
-		Protocol: nonEmpty(filter.Protocol), Contact: nonEmpty(filter.Contact),
+		ClassificationIds: classifications,
+		Protocol:          nonEmpty(filter.Protocol), Contact: nonEmpty(filter.Contact),
 		ClosedFrom: filter.ClosedFrom, ClosedUntil: filter.ClosedUntil,
 		Search: search, SearchDigits: digits, ContentPattern: content,
 		LegacyStatus: legacyStatusValues(filter.LegacyStatus), LegacySeesAll: seesAll, LegacySectorID: legacySectorID,
@@ -238,6 +250,39 @@ func (s *Service) closedTicketsOrganizations(ctx context.Context, organizations 
 	return organizations, nil
 }
 
+func (s *Service) closedTicketClassifications(ctx context.Context, actor auth.User, classificationIDs []int64, unclassified bool) ([]int64, error) {
+	if len(classificationIDs) == 0 && !unclassified {
+		return nil, nil
+	}
+	if len(classificationIDs) > 0 {
+		var sectorID *int64
+		if !actor.HasRole(db.UserRoleAdmin) {
+			if actor.SectorID == nil {
+				return nil, ErrForbidden
+			}
+			sectorID = actor.SectorID
+		}
+		rows, err := s.q.ListClosedTicketClassifications(ctx, sectorID)
+		if err != nil {
+			return nil, fmt.Errorf("list closed ticket classifications: %w", err)
+		}
+		allowed := make(map[int64]bool, len(rows))
+		for _, row := range rows {
+			allowed[row.ID] = true
+		}
+		for _, id := range classificationIDs {
+			if !allowed[id] {
+				return nil, ErrInvalidDashboardFilter
+			}
+		}
+	}
+	out := slices.Clone(classificationIDs)
+	if unclassified {
+		out = append(out, unclassifiedClassificationID)
+	}
+	return out, nil
+}
+
 func closureTypeValues(situations []db.ClosureType) []string {
 	if len(situations) == 0 {
 		return nil
@@ -301,4 +346,16 @@ func (s *Service) ClosedTicketSubjects(ctx context.Context, actor auth.User, sec
 		return nil, fmt.Errorf("list closed ticket subjects: %w", err)
 	}
 	return subjects, nil
+}
+
+func (s *Service) ClosedTicketClassifications(ctx context.Context, actor auth.User, sectorID *int64) ([]db.ListClosedTicketClassificationsRow, error) {
+	scope, err := s.CheckDashboardFilter(ctx, actor, DashboardFilter{SectorID: sectorID})
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListClosedTicketClassifications(ctx, scope.SectorID)
+	if err != nil {
+		return nil, fmt.Errorf("list closed ticket classifications: %w", err)
+	}
+	return rows, nil
 }

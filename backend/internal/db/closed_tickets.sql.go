@@ -33,19 +33,21 @@ where t.status = 'closed'
           where tm.ticket_id = t.id and md.name = any($8::text[])))
   and (coalesce(cardinality($9::text[]), 0) = 0 or t.subject = any($9::text[]))
   and (coalesce(cardinality($10::text[]), 0) = 0 or t.closure_type::text = any($10::text[]))
-  and ($11::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($11::text))) > 0)
+  and (coalesce(cardinality($11::bigint[]), 0) = 0
+      or coalesce(t.classification_id, 0) = any($11::bigint[]))
   and ($12::text is null
-      or strpos(lower(unaccent(c.name)), lower(unaccent($12::text))) > 0)
-  and ($13::timestamptz is null or t.closed_at >= $13::timestamptz)
-  and ($14::timestamptz is null or t.closed_at < $14::timestamptz)
-  and ($15::text[] is null
-      or (ls.visible and ls.state = any($15::text[])))
-  and ($16::text is null
-      or strpos(lower(unaccent(t.protocol)), lower(unaccent($16::text))) > 0
-      or strpos(lower(unaccent(c.name)), lower(unaccent($16::text))) > 0
-      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($16::text))) > 0
-      or ($17::text is not null and strpos(coalesce(c.phone, ''), $17::text) > 0)
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent($12::text))) > 0)
+  and ($13::text is null
+      or strpos(lower(unaccent(c.name)), lower(unaccent($13::text))) > 0)
+  and ($14::timestamptz is null or t.closed_at >= $14::timestamptz)
+  and ($15::timestamptz is null or t.closed_at < $15::timestamptz)
+  and ($16::text[] is null
+      or (ls.visible and ls.state = any($16::text[])))
+  and ($17::text is null
+      or strpos(lower(unaccent(t.protocol)), lower(unaccent($17::text))) > 0
+      or strpos(lower(unaccent(c.name)), lower(unaccent($17::text))) > 0
+      or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($17::text))) > 0
+      or ($18::text is not null and strpos(coalesce(c.phone, ''), $18::text) > 0)
       or (q.term is not null
           and (immutable_unaccent(t.subject) ilike q.term
             or immutable_unaccent(t.resolution) ilike q.term
@@ -59,23 +61,24 @@ where t.status = 'closed'
 `
 
 type CountClosedTicketsPageParams struct {
-	ContentPattern  *string
-	LegacySeesAll   bool
-	LegacySectorID  *int64
-	LegacyActorID   int64
-	SectorIds       []int64
-	AssigneeIds     []int64
-	OrganizationIds []int64
-	ModuleNames     []string
-	Subjects        []string
-	Situations      []string
-	Protocol        *string
-	Contact         *string
-	ClosedFrom      *time.Time
-	ClosedUntil     *time.Time
-	LegacyStatus    []string
-	Search          *string
-	SearchDigits    *string
+	ContentPattern    *string
+	LegacySeesAll     bool
+	LegacySectorID    *int64
+	LegacyActorID     int64
+	SectorIds         []int64
+	AssigneeIds       []int64
+	OrganizationIds   []int64
+	ModuleNames       []string
+	Subjects          []string
+	Situations        []string
+	ClassificationIds []int64
+	Protocol          *string
+	Contact           *string
+	ClosedFrom        *time.Time
+	ClosedUntil       *time.Time
+	LegacyStatus      []string
+	Search            *string
+	SearchDigits      *string
 }
 
 func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTicketsPageParams) (int64, error) {
@@ -90,6 +93,7 @@ func (q *Queries) CountClosedTicketsPage(ctx context.Context, arg CountClosedTic
 		arg.ModuleNames,
 		arg.Subjects,
 		arg.Situations,
+		arg.ClassificationIds,
 		arg.Protocol,
 		arg.Contact,
 		arg.ClosedFrom,
@@ -141,6 +145,7 @@ func (q *Queries) ListClosedTicketSubjects(ctx context.Context, arg ListClosedTi
 const listClosedTicketsPage = `-- name: ListClosedTicketsPage :many
 select
     t.id, t.protocol, t.closure_type, t.channel, t.closed_at, t.subject,
+    t.classification_id, cl.name as classification_name,
     t.contact_id, c.name as contact_name, c.phone as contact_phone, c.registered as contact_registered,
     c.photo_external_id as contact_photo_external_id,
     o.name as organization_name, m.name as municipality_name,
@@ -192,6 +197,8 @@ from (
                 case when $1::text = 'assignee' and $2::text = 'desc' then lower(unaccent(u.name)) end desc nulls last,
                 case when $1::text = 'subject' and $2::text = 'asc' then lower(unaccent(t.subject)) end asc nulls last,
                 case when $1::text = 'subject' and $2::text = 'desc' then lower(unaccent(t.subject)) end desc nulls last,
+                case when $1::text = 'classification' and $2::text = 'asc' then lower(unaccent(cl.name)) end asc nulls last,
+                case when $1::text = 'classification' and $2::text = 'desc' then lower(unaccent(cl.name)) end desc nulls last,
                 case when $1::text = 'situation' and $2::text = 'asc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end asc nulls last,
                 case when $1::text = 'situation' and $2::text = 'desc' then case t.closure_type when 'cancelled' then 'cancelado' when 'transferred' then 'transferido' when 'merged' then 'mesclado' else 'encerrado' end end desc nulls last,
                 case when $2::text = 'asc' then t.id end asc,
@@ -203,6 +210,7 @@ from (
     join contacts c on c.id = t.contact_id
     left join organizations o on o.id = t.organization_id
     left join users u on u.id = t.assignee_id
+    left join classifications cl on cl.id = t.classification_id
     cross join lateral ticket_legacy_state(
         t.id, $4::boolean, $5::bigint, $6::bigint
     ) ls
@@ -215,19 +223,21 @@ from (
               where tm.ticket_id = t.id and md.name = any($10::text[])))
       and (coalesce(cardinality($11::text[]), 0) = 0 or t.subject = any($11::text[]))
       and (coalesce(cardinality($12::text[]), 0) = 0 or t.closure_type::text = any($12::text[]))
-      and ($13::text is null
-          or strpos(lower(unaccent(t.protocol)), lower(unaccent($13::text))) > 0)
+      and (coalesce(cardinality($13::bigint[]), 0) = 0
+          or coalesce(t.classification_id, 0) = any($13::bigint[]))
       and ($14::text is null
-          or strpos(lower(unaccent(c.name)), lower(unaccent($14::text))) > 0)
-      and ($15::timestamptz is null or t.closed_at >= $15::timestamptz)
-      and ($16::timestamptz is null or t.closed_at < $16::timestamptz)
-      and ($17::text[] is null
-          or (ls.visible and ls.state = any($17::text[])))
-      and ($18::text is null
-          or strpos(lower(unaccent(t.protocol)), lower(unaccent($18::text))) > 0
-          or strpos(lower(unaccent(c.name)), lower(unaccent($18::text))) > 0
-          or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($18::text))) > 0
-          or ($19::text is not null and strpos(coalesce(c.phone, ''), $19::text) > 0)
+          or strpos(lower(unaccent(t.protocol)), lower(unaccent($14::text))) > 0)
+      and ($15::text is null
+          or strpos(lower(unaccent(c.name)), lower(unaccent($15::text))) > 0)
+      and ($16::timestamptz is null or t.closed_at >= $16::timestamptz)
+      and ($17::timestamptz is null or t.closed_at < $17::timestamptz)
+      and ($18::text[] is null
+          or (ls.visible and ls.state = any($18::text[])))
+      and ($19::text is null
+          or strpos(lower(unaccent(t.protocol)), lower(unaccent($19::text))) > 0
+          or strpos(lower(unaccent(c.name)), lower(unaccent($19::text))) > 0
+          or strpos(lower(unaccent(coalesce(o.name, ''))), lower(unaccent($19::text))) > 0
+          or ($20::text is not null and strpos(coalesce(c.phone, ''), $20::text) > 0)
           or (q.term is not null
               and (immutable_unaccent(t.subject) ilike q.term
                 or immutable_unaccent(t.resolution) ilike q.term
@@ -239,7 +249,7 @@ from (
                     where m.ticket_id = t.id and m.deleted_at is null and mt.status = 'done'
                       and immutable_unaccent(mt.text) ilike q.term))))
     order by page_order
-    limit $21 offset $20
+    limit $22 offset $21
 ) listed
 join tickets t on t.id = listed.id
 cross join lateral (select immutable_unaccent($3::text) as term) q
@@ -248,6 +258,7 @@ join contacts c on c.id = t.contact_id
 left join organizations o on o.id = t.organization_id
 left join municipalities m on m.id = o.municipality_id
 left join users u on u.id = t.assignee_id
+left join classifications cl on cl.id = t.classification_id
 left join tickets n on n.previous_ticket_id = t.id
 left join sectors ns on ns.id = n.sector_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
@@ -276,27 +287,28 @@ order by listed.page_order
 `
 
 type ListClosedTicketsPageParams struct {
-	Sort            string
-	Direction       string
-	ContentPattern  *string
-	LegacySeesAll   bool
-	LegacySectorID  *int64
-	LegacyActorID   int64
-	SectorIds       []int64
-	AssigneeIds     []int64
-	OrganizationIds []int64
-	ModuleNames     []string
-	Subjects        []string
-	Situations      []string
-	Protocol        *string
-	Contact         *string
-	ClosedFrom      *time.Time
-	ClosedUntil     *time.Time
-	LegacyStatus    []string
-	Search          *string
-	SearchDigits    *string
-	PageOffset      int32
-	PageSize        int32
+	Sort              string
+	Direction         string
+	ContentPattern    *string
+	LegacySeesAll     bool
+	LegacySectorID    *int64
+	LegacyActorID     int64
+	SectorIds         []int64
+	AssigneeIds       []int64
+	OrganizationIds   []int64
+	ModuleNames       []string
+	Subjects          []string
+	Situations        []string
+	ClassificationIds []int64
+	Protocol          *string
+	Contact           *string
+	ClosedFrom        *time.Time
+	ClosedUntil       *time.Time
+	LegacyStatus      []string
+	Search            *string
+	SearchDigits      *string
+	PageOffset        int32
+	PageSize          int32
 }
 
 type ListClosedTicketsPageRow struct {
@@ -306,6 +318,8 @@ type ListClosedTicketsPageRow struct {
 	Channel                TicketChannel
 	ClosedAt               *time.Time
 	Subject                *string
+	ClassificationID       *int64
+	ClassificationName     *string
 	ContactID              int64
 	ContactName            string
 	ContactPhone           *string
@@ -352,6 +366,7 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 		arg.ModuleNames,
 		arg.Subjects,
 		arg.Situations,
+		arg.ClassificationIds,
 		arg.Protocol,
 		arg.Contact,
 		arg.ClosedFrom,
@@ -376,6 +391,8 @@ func (q *Queries) ListClosedTicketsPage(ctx context.Context, arg ListClosedTicke
 			&i.Channel,
 			&i.ClosedAt,
 			&i.Subject,
+			&i.ClassificationID,
+			&i.ClassificationName,
 			&i.ContactID,
 			&i.ContactName,
 			&i.ContactPhone,

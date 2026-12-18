@@ -39,6 +39,7 @@ import {
   filterTagText,
   isFilterActive,
   sortableClosedTicketColumns,
+  useClosedTicketClassifications,
   useClosedTicketFilterOptions,
   useClosedTickets,
   useClosedTicketsFilter,
@@ -167,6 +168,9 @@ function TicketRow({
         <TableCell className="max-w-[110px] truncate" title={ticket.subject ?? undefined}>
           {ticket.subject ?? <Faint>—</Faint>}
         </TableCell>
+        <TableCell className="max-w-[110px] truncate" title={ticket.classification?.name}>
+          {ticket.classification?.name ?? <Faint>—</Faint>}
+        </TableCell>
         <TableCell>
           <ModulesCell modules={ticket.modules} />
         </TableCell>
@@ -263,6 +267,9 @@ function TicketCard({
         {isAdmin && <span>· {ticket.sector.name}</span>}
       </div>
       {ticket.subject && <p className="body-sm line-clamp-2">{ticket.subject}</p>}
+      {ticket.classification && (
+        <p className="caption text-ink-soft">Classificação: {ticket.classification.name}</p>
+      )}
       {ticket.mergedInto && (
         <MergedIntoLink mergedInto={ticket.mergedInto} className="relative z-10 self-start" />
       )}
@@ -323,6 +330,7 @@ function visibleColumns(isAdmin: boolean, showsLegacyLaunch: boolean): ClosedTic
     ...(isAdmin ? (['setor'] as ClosedTicketColumnKey[]) : []),
     'responsavel',
     'assunto',
+    'classificacao',
     'modulos',
     'situacao',
     ...(showsLegacyLaunch ? (['legado'] as ClosedTicketColumnKey[]) : []),
@@ -342,15 +350,19 @@ function useClosedTicketLookups(values: ClosedTicketFilterValues): ClosedTicketF
     sectorIds: values.sectorIds,
     isAdmin,
   })
+  const { data: classifications = [], isPending: classificationsPending } =
+    useClosedTicketClassifications({ sectorIds: values.sectorIds, isAdmin })
   const { names: organizationNames, ready: organizationNamesReady } = useOrganizationNames(
     values.organizationIds,
   )
   return {
     sectors,
     assignees: options?.assignees ?? [],
+    classifications,
     organizationNames,
     sectorsReady: !sectorsPending,
     assigneesReady: !optionsPending || (isAdmin && values.sectorIds.length === 0),
+    classificationsReady: !classificationsPending,
     organizationNamesReady,
   }
 }
