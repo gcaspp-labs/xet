@@ -35,7 +35,6 @@ type FieldSelector = {
   /**
    * Mensagem do erro de de-para quando o valor não está na lista do legado.
    * Sem ela, a opção ausente é tratada como tela inesperada (pausa o robô).
-   * Pode depender do valor procurado (ex.: o de-para e o setor do legado).
    */
   missing?: string | ((value: string) => string)
 }

@@ -208,7 +208,6 @@ function textField(record: Record<string, unknown>, name: string): string {
   return value
 }
 
-/** Campo de texto que o XET pode mandar vazio (ex.: chamado sem classificação). */
 function textFieldAllowingEmpty(record: Record<string, unknown>, name: string): string {
   const value = record[name]
   if (typeof value !== 'string') {

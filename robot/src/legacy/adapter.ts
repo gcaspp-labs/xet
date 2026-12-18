@@ -23,7 +23,6 @@ export type LaunchData = {
   user: string
   /** Sistema do legado, resolvido do módulo do chamado. */
   system: string
-  /** Classificação do 4R (de-para da classificação do chamado); vazia deixa em branco. */
   classification: string
   /** Solicitação: assunto, uma linha em branco e a linha "Protocolo: ...". */
   request: string

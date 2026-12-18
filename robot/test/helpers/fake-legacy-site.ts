@@ -101,11 +101,6 @@ export type FakeLegacyOptions = {
   sameDocumentSearch?: 'hash' | 'pushState'
   /** Lançamentos que a lista já tem quando o robô entra (sem passar pelo cadastro). */
   seedLaunches?: readonly FakeLaunch[]
-  /**
-   * A lista de Classificação do setor só é preenchida depois deste tempo,
-   * imitando a tela que recarrega e monta a lista em seguida. O robô tem de
-   * esperar a opção aparecer, não desistir na primeira leitura.
-   */
   classificationDelayMs?: number
 }
 

@@ -107,12 +107,6 @@ describe('FourRAdapter contra a tela falsa', () => {
   })
 })
 
-/**
- * A Classificação do 4R: a lista depende do setor e pode carregar depois da
- * recarga. A tela falsa tem a lista por setor; o lançamento sem classificação
- * deixa o campo em branco e a opção ausente vira `fieldRefused` com o motivo
- * exato, sem chegar ao Confirmar.
- */
 describe('FourRAdapter: Classificação no 4R', () => {
   it('escolhe a Classificação pelo texto da lista do setor e a envia no lançamento', async () => {
     const site = await startFakeLegacySite()
