@@ -8,7 +8,7 @@ import type { LaunchData } from '../legacy/adapter.js'
  *
  * - `POST {XET_INTERNAL_URL}/internal/legacy/next` responde `200` com
  *   `{claimId, protocol, finishedAt, contactName, clientCode, sector, user,
- *   system, request, solution}` ou `204` quando não há nada a fazer.
+ *   system, classification, request, solution}` ou `204` quando não há nada a fazer.
  * - `POST {XET_INTERNAL_URL}/internal/legacy/results` recebe
  *   `{claimId, outcome: "launched", legacyNumber}` ou
  *   `{claimId, outcome: "failed", errorKind, errorReason}`. O `errorKind` usa
@@ -188,6 +188,7 @@ export function parseClaim(body: unknown): Claim {
     sector: textField(body, 'sector'),
     user: textField(body, 'user'),
     system: textField(body, 'system'),
+    classification: textFieldAllowingEmpty(body, 'classification'),
     request: textField(body, 'request'),
     solution: textField(body, 'solution'),
   }
@@ -202,6 +203,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function textField(record: Record<string, unknown>, name: string): string {
   const value = record[name]
   if (typeof value !== 'string' || value.trim() === '') {
+    throw new XetContractError(`o XET devolveu uma reserva sem o campo "${name}"`)
+  }
+  return value
+}
+
+/** Campo de texto que o XET pode mandar vazio (ex.: chamado sem classificação). */
+function textFieldAllowingEmpty(record: Record<string, unknown>, name: string): string {
+  const value = record[name]
+  if (typeof value !== 'string') {
     throw new XetContractError(`o XET devolveu uma reserva sem o campo "${name}"`)
   }
   return value

@@ -35,8 +35,9 @@ type FieldSelector = {
   /**
    * Mensagem do erro de de-para quando o valor não está na lista do legado.
    * Sem ela, a opção ausente é tratada como tela inesperada (pausa o robô).
+   * Pode depender do valor procurado (ex.: o de-para e o setor do legado).
    */
-  missing?: string
+  missing?: string | ((value: string) => string)
 }
 
 const SELECTORS = {
@@ -67,6 +68,9 @@ const SELECTORS = {
       id: '#SISTEMACODIGO',
       labels: ['Sistema'],
       missing: 'Sistema não encontrado na lista do legado',
+    },
+    classification: {
+      labels: ['Classificação', 'Classificacao'],
     },
     request: { id: '#ATENDIMENTOCONTEUDOTEXTO', labels: ['Solicitação', 'Solicitacao'] },
     solution: { id: '#ATENDIMENTOSOLUCAOTEXTO', labels: ['Solução', 'Solucao'] },
@@ -167,7 +171,7 @@ type LegacySession = {
 }
 
 /** Os passos do preenchimento e da busca; o mais específico que o robô sabe. */
-type FillStep = 'busca' | 'cliente' | 'setor' | 'usuario' | 'sistema' | 'textos' | 'confirmar'
+type FillStep = 'busca' | 'cliente' | 'setor' | 'usuario' | 'sistema' | 'classificacao' | 'textos' | 'confirmar'
 
 type Step = NavigationStep | FillStep
 
@@ -378,6 +382,15 @@ export class FourRAdapter implements LegacyAdapter {
     await this.setChoice(page, SELECTORS.fields.user, data.user, optionTimeout)
     this.step = 'sistema'
     await this.setChoice(page, SELECTORS.fields.system, data.system, optionTimeout)
+    this.step = 'classificacao'
+    if (data.classification.trim() !== '') {
+      const classificationField: FieldSelector = {
+        ...SELECTORS.fields.classification,
+        missing: (value: string) =>
+          `Classificação não encontrada no legado: ${value} no setor ${data.sector}`,
+      }
+      await this.setChoice(page, classificationField, data.classification, optionTimeout)
+    }
     this.step = 'textos'
     await this.setChoice(page, SELECTORS.fields.status, CONCLUDED_STATUS)
     await this.fillFinishedAt(page, data)
@@ -1105,8 +1118,9 @@ export class FourRAdapter implements LegacyAdapter {
     options: readonly string[] = [],
   ): LegacyError {
     const details = { field: field.labels[0] ?? '', value, options }
-    if (field.missing !== undefined) {
-      return new LegacyError('fieldRefused', { fieldMessage: field.missing, details })
+    const missing = typeof field.missing === 'function' ? field.missing(value) : field.missing
+    if (missing !== undefined) {
+      return new LegacyError('fieldRefused', { fieldMessage: missing, details })
     }
     return new LegacyError('screenUnknown', {
       cause: new Error(`opção "${value}" não está na lista do campo "${field.labels[0] ?? ''}"`),

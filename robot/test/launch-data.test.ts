@@ -26,8 +26,16 @@ describe('parseLaunchData', () => {
       assert.throws(() => parseLaunchData(missing), LaunchDataError, `sem ${field}`)
 
       assert.throws(() => parseLaunchData({ ...sampleData, [field]: 1 }), LaunchDataError, `${field} numérico`)
-      assert.throws(() => parseLaunchData({ ...sampleData, [field]: '   ' }), LaunchDataError, `${field} vazio`)
+      if (field !== 'classification') {
+        assert.throws(() => parseLaunchData({ ...sampleData, [field]: '   ' }), LaunchDataError, `${field} vazio`)
+      }
     }
+  })
+
+  it('aceita classification vazia, sem erro', () => {
+    const data = parseLaunchData({ ...sampleData, classification: '' })
+    assert.equal(data.classification, '')
+    assert.doesNotThrow(() => parseLaunchData({ ...sampleData, classification: '   ' }))
   })
 
   it('exige fim do chamado em ISO 8601 com fuso', () => {
