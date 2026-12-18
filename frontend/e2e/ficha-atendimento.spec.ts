@@ -5,6 +5,7 @@ import {
   agentDisplayName,
   clearSession,
   defaultMunicipality,
+  expectFieldOrder,
   json,
   ok,
   seedClosedTicket,
@@ -648,4 +649,10 @@ test('a ficha do atendimento mostra a classificação junto aos dados do encerra
   await expect(details).toContainText('Classificação')
   await expect(details).toContainText(`Erros ${id}`)
   await expect(details).toContainText('Enviada a segunda via.')
+  await expectFieldOrder(details.locator('dl').first(), ':scope > div > dt', [
+    'Módulos',
+    'Classificação',
+    'Assunto',
+    'Resolução',
+  ])
 })

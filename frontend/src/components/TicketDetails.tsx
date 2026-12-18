@@ -248,12 +248,6 @@ function DetailsTab({ ticket, readOnly = false }: { ticket: TicketDetail; readOn
           )}
         {closed && (
           <>
-            {row('Assunto', ticket.subject)}
-            {row(
-              'Resolução',
-              <span className="whitespace-pre-wrap break-words">{ticket.resolution}</span>,
-            )}
-            {row('Classificação', ticket.classification?.name ?? 'Sem classificação')}
             {row(
               'Módulos',
               <span className="flex flex-wrap gap-1">
@@ -263,6 +257,12 @@ function DetailsTab({ ticket, readOnly = false }: { ticket: TicketDetail; readOn
                   </Badge>
                 ))}
               </span>,
+            )}
+            {row('Classificação', ticket.classification?.name ?? 'Sem classificação')}
+            {row('Assunto', ticket.subject)}
+            {row(
+              'Resolução',
+              <span className="whitespace-pre-wrap break-words">{ticket.resolution}</span>,
             )}
             {row('Início', <span className="mono-num">{formatDateTime(ticket.startedAt)}</span>)}
             {ticket.endedAt &&

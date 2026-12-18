@@ -13,6 +13,7 @@ import {
   unique,
   userPassword,
   chooseAction,
+  expectFieldOrder,
   modulesField,
   modulesTrigger,
   openQueued,
@@ -922,8 +923,19 @@ test('encerramento mostra as classificações ativas do setor, recusa a desativa
   await expect(page.getByText('Chamado assumido')).toBeVisible()
   await page.getByRole('button', { name: 'Encerrar', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Encerrar chamado' })
+  await expectFieldOrder(sheet, '[data-slot="field-label"]', [
+    'Módulos',
+    'Classificação',
+    'Assunto',
+    'Resolução',
+  ])
   const classification = sheet.getByLabel('Classificação')
   await expect(classification).toBeEnabled()
+  await modulesTrigger(sheet).focus()
+  await page.keyboard.press('Tab')
+  await expect(classification).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(sheet.getByLabel('Assunto')).toBeFocused()
   await expect(classification).toContainText('Selecione a classificação')
   await classification.click()
   await expect(page.getByRole('option', { name: `Abertura ${id}` })).toBeVisible()

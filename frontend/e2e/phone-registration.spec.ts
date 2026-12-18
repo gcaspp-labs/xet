@@ -3,8 +3,10 @@ import { format } from 'date-fns'
 import {
   admin,
   adminApi,
+  expectFieldOrder,
   json,
   modulesField,
+  modulesTrigger,
   municipalityId,
   ok,
   recordToasts,
@@ -584,8 +586,19 @@ test('o atendimento avulso oferece só as classificações ativas do setor e reg
   await page.goto('/atendimentos')
   const dialog = await openWindow(page)
   await chooseContact(dialog, seed.contactName)
+  await expectFieldOrder(dialog, '[data-slot="field-label"]', [
+    'Módulos',
+    'Classificação',
+    'Assunto',
+    'Resolução',
+  ])
   const classification = dialog.getByLabel('Classificação')
   await expect(classification).toBeEnabled()
+  await modulesTrigger(dialog).focus()
+  await page.keyboard.press('Tab')
+  await expect(classification).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByLabel('Assunto')).toBeFocused()
   await classification.click()
   await expect(page.getByRole('option', { name: `Abertura ${id}` })).toBeVisible()
   await expect(page.getByRole('option', { name: `Antiga ${id}` })).toHaveCount(0)

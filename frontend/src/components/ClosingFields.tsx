@@ -129,6 +129,50 @@ export function ClosingFields({
           />
         )}
       />
+      {classifications !== undefined && (
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-classification`}>Classificação</FieldLabel>
+          <Controller
+            control={control}
+            name="classificationId"
+            render={({ field }) => (
+              <Select
+                items={[
+                  { value: 'none', label: 'Sem classificação' },
+                  ...classifications.map((classification) => ({
+                    value: classification.id.toString(),
+                    label:
+                      classification.active === false
+                        ? `${classification.name} (desativada)`
+                        : classification.name,
+                  })),
+                ]}
+                value={field.value != null ? field.value.toString() : null}
+                disabled={classifications.length === 0}
+                onValueChange={(value) =>
+                  field.onChange(value && value !== 'none' ? Number(value) : null)
+                }
+              >
+                <SelectTrigger id={`${idPrefix}-classification`} className="w-full">
+                  <SelectValue placeholder="Selecione a classificação" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem classificação</SelectItem>
+                  {classifications.map((classification) => (
+                    <SelectItem key={classification.id} value={classification.id.toString()}>
+                      {classification.name}
+                      {classification.active === false && ' (desativada)'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+          {classifications.length === 0 && (
+            <FieldDescription>Nenhuma classificação cadastrada para o setor</FieldDescription>
+          )}
+        </Field>
+      )}
       <div className={cn('grid gap-[15px]', solutions.length > 0 && 'sm:grid-cols-2')}>
         <Field data-invalid={!!errors.subject}>
           <FieldLabel htmlFor={`${idPrefix}-subject`}>Assunto</FieldLabel>
@@ -174,50 +218,6 @@ export function ClosingFields({
           </Field>
         )}
       </div>
-      {classifications !== undefined && (
-        <Field>
-          <FieldLabel htmlFor={`${idPrefix}-classification`}>Classificação</FieldLabel>
-          <Controller
-            control={control}
-            name="classificationId"
-            render={({ field }) => (
-              <Select
-                items={[
-                  { value: 'none', label: 'Sem classificação' },
-                  ...classifications.map((classification) => ({
-                    value: classification.id.toString(),
-                    label:
-                      classification.active === false
-                        ? `${classification.name} (desativada)`
-                        : classification.name,
-                  })),
-                ]}
-                value={field.value != null ? field.value.toString() : null}
-                disabled={classifications.length === 0}
-                onValueChange={(value) =>
-                  field.onChange(value && value !== 'none' ? Number(value) : null)
-                }
-              >
-                <SelectTrigger id={`${idPrefix}-classification`} className="w-full">
-                  <SelectValue placeholder="Selecione a classificação" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Sem classificação</SelectItem>
-                  {classifications.map((classification) => (
-                    <SelectItem key={classification.id} value={classification.id.toString()}>
-                      {classification.name}
-                      {classification.active === false && ' (desativada)'}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-          {classifications.length === 0 && (
-            <FieldDescription>Nenhuma classificação cadastrada para o setor</FieldDescription>
-          )}
-        </Field>
-      )}
       <Field data-invalid={!!errors.resolution}>
         <FieldLabel htmlFor={`${idPrefix}-resolution`}>Resolução</FieldLabel>
         <Textarea
