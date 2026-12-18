@@ -6,7 +6,7 @@ Cadastro de usuários, setores e módulos. O administrador cadastra usuários e 
 
 1. O administrador cadastra usuários, setores e permissões.
 2. O supervisor gerencia a lista de módulos (sistemas) do próprio setor. As listas são cadastradas no sistema, sem precisar defini-las antes.
-3. O supervisor gerencia também os assuntos e as soluções do próprio setor (ver [subjects.md](subjects.md)).
+3. O supervisor gerencia também os assuntos e as soluções do próprio setor (ver [subjects.md](subjects.md)) e as classificações do próprio setor (ver [classifications.md](classifications.md)).
 4. Setores são cadastrados e editados pelo nome e por um e-mail opcional, o e-mail universal do setor. Dois setores não podem ter o mesmo e-mail, sem diferenciar maiúsculas.
 5. O e-mail do setor é só cadastro: o sistema não envia nada para ele.
 6. Não há desativação de setor.
@@ -38,7 +38,7 @@ Cadastro de usuários, setores e módulos. O administrador cadastra usuários e 
 
 ## Relacionado
 
-- Dados: `users`, `sectors`, `modules`, `audit_logs`.
+- Dados: `users`, `sectors`, `modules`, `classifications`, `audit_logs`.
 
 ## Histórico
 
@@ -47,3 +47,4 @@ Cadastro de usuários, setores e módulos. O administrador cadastra usuários e 
 - 2026-12-03: regras 19 a 24 acrescentadas (Setor no legado do setor, Sistema e Setor no legado do módulo, Código no legado do órgão e a linha "No legado" nas listas); spec [#410](https://github.com/gcaspp-labs/xet/issues/410), ticket [#414](https://github.com/gcaspp-labs/xet/issues/414).
 - 2026-12-08: regra 25 acrescentada (módulo salvo antes do de-para, que se completa no mesmo módulo depois de uma falha), que estava só num comentário do código; ticket [#695](https://github.com/gcaspp-labs/xet/issues/695), pela [#663](https://github.com/gcaspp-labs/xet/issues/663).
 - 2026-12-15: regras 17 e 18 alteradas e regras 26 e 27 acrescentadas (filtros e ordenação no cabeçalho de Usuários, com o filtro de Situação novo, 10 por página com escolha de 10, 20, 50 ou 100, e as listas de Setores e Módulos com filtro e ordenação no navegador, sem paginação); spec [#835](https://github.com/gcaspp-labs/xet/issues/835), tickets [#840](https://github.com/gcaspp-labs/xet/issues/840), [#841](https://github.com/gcaspp-labs/xet/issues/841), [#842](https://github.com/gcaspp-labs/xet/issues/842), [#843](https://github.com/gcaspp-labs/xet/issues/843) e [#852](https://github.com/gcaspp-labs/xet/issues/852), PRs [#850](https://github.com/gcaspp-labs/xet/pull/850), [#858](https://github.com/gcaspp-labs/xet/pull/858), [#863](https://github.com/gcaspp-labs/xet/pull/863), [#864](https://github.com/gcaspp-labs/xet/pull/864) e [#869](https://github.com/gcaspp-labs/xet/pull/869). A regra 17 dizia "A lista de usuários é paginada em 20 e ordena por Usuário (padrão), Papel, Setor ou Situação, como em [interface.md](interface.md); a coluna de ações não ordena. A busca procura por nome, apelido ou e-mail, sem diferenciar maiúsculas nem acentos, no servidor, antes de contar e paginar, e fica no endereço junto da página e da ordem (`?busca=`). Sem resultado, "Nenhum usuário encontrado."; sem usuários cadastrados, "Nenhum usuário cadastrado."."; a 18 dizia "Papel ordena por Administrador, Atendente e Supervisor; quem não tem setor aparece como "Todos" e fica por último por setor nas duas direções; a ordem por Situação põe os ativos primeiro na crescente e os inativos primeiro na decrescente. Ativos e inativos ficam na mesma lista, sem filtro separado, e no celular Papel e Setor viram a legenda "Atendente · Tributos Municipais" embaixo do nome.".
+- 2026-12-18: regra 3 alterada (o supervisor gerencia também as classificações do próprio setor, ver [classifications.md](classifications.md)); spec [#941](https://github.com/gcaspp-labs/xet/issues/941), tickets [#942](https://github.com/gcaspp-labs/xet/issues/942) e [#943](https://github.com/gcaspp-labs/xet/issues/943), PRs [#949](https://github.com/gcaspp-labs/xet/pull/949) e [#953](https://github.com/gcaspp-labs/xet/pull/953). A regra dizia "O supervisor gerencia também os assuntos e as soluções do próprio setor (ver [subjects.md](subjects.md)).".
