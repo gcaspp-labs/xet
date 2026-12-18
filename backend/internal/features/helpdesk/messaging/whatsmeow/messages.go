@@ -205,7 +205,7 @@ func (s *session) chatContact(ctx context.Context, info types.MessageInfo) (id, 
 func (s *session) translate(ctx context.Context, evt *events.Message) (messaging.Message, bool) {
 	info := evt.Info
 	m := evt.Message
-	if m == nil || evt.IsEdit || m.GetProtocolMessage() != nil || info.Chat == types.StatusBroadcastJID {
+	if m == nil || evt.IsEdit || m.GetProtocolMessage() != nil || m.GetAlbumMessage() != nil || info.Chat == types.StatusBroadcastJID {
 		return messaging.Message{}, false
 	}
 
@@ -221,6 +221,10 @@ func (s *session) translate(ctx context.Context, evt *events.Message) (messaging
 	msg.ExternalContactID, msg.Phone = s.chatContact(ctx, info)
 	if !info.IsFromMe {
 		msg.ContactName = info.PushName
+	}
+	if ci := contextInfo(m); ci.GetIsForwarded() {
+		msg.Forwarded = true
+		msg.ForwardedFrequently = ci.GetForwardingScore() >= 5
 	}
 
 	switch {
@@ -306,17 +310,21 @@ func linkPreview(ext *waE2E.ExtendedTextMessage) *messaging.Preview {
 	}
 }
 
-func quote(m *waE2E.Message) *messaging.Quote {
-	var info *waE2E.ContextInfo
+func contextInfo(m *waE2E.Message) *waE2E.ContextInfo {
 	for _, c := range []interface{ GetContextInfo() *waE2E.ContextInfo }{
 		m.GetExtendedTextMessage(), m.GetImageMessage(), m.GetVideoMessage(),
 		m.GetAudioMessage(), m.GetDocumentMessage(), m.GetContactMessage(), m.GetContactsArrayMessage(),
 		m.GetStickerMessage(),
 	} {
-		if info = c.GetContextInfo(); info != nil {
-			break
+		if info := c.GetContextInfo(); info != nil {
+			return info
 		}
 	}
+	return nil
+}
+
+func quote(m *waE2E.Message) *messaging.Quote {
+	info := contextInfo(m)
 	if info.GetStanzaID() == "" {
 		return nil
 	}

@@ -44,12 +44,14 @@ func (a *Adapter) Handler() http.Handler {
 	})
 	r.Post("/messaging/sectors/{sectorID}/receive", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ExternalMessageID string                `json:"externalMessageId"`
-			Phone             string                `json:"phone"`
-			ContactName       string                `json:"contactName"`
-			Type              messaging.MessageType `json:"type"`
-			Body              string                `json:"body"`
-			Media             *struct {
+			ExternalMessageID   string                `json:"externalMessageId"`
+			Phone               string                `json:"phone"`
+			ContactName         string                `json:"contactName"`
+			Type                messaging.MessageType `json:"type"`
+			Body                string                `json:"body"`
+			Forwarded           bool                  `json:"forwarded"`
+			ForwardedFrequently bool                  `json:"forwardedFrequently"`
+			Media               *struct {
 				Data            []byte `json:"data"`
 				MimeType        string `json:"mimeType"`
 				FileName        string `json:"fileName"`
@@ -82,13 +84,15 @@ func (a *Adapter) Handler() http.Handler {
 			return
 		}
 		msg := messaging.Message{
-			ExternalMessageID: body.ExternalMessageID,
-			ExternalContactID: body.Phone + "@s.whatsapp.net",
-			Phone:             body.Phone,
-			ContactName:       body.ContactName,
-			Type:              messaging.TypeText,
-			Body:              body.Body,
-			SentAt:            time.Now(),
+			ExternalMessageID:   body.ExternalMessageID,
+			ExternalContactID:   body.Phone + "@s.whatsapp.net",
+			Phone:               body.Phone,
+			ContactName:         body.ContactName,
+			Type:                messaging.TypeText,
+			Body:                body.Body,
+			Forwarded:           body.Forwarded,
+			ForwardedFrequently: body.ForwardedFrequently,
+			SentAt:              time.Now(),
 		}
 		if body.Type != "" {
 			msg.Type = body.Type

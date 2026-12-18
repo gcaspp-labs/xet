@@ -23,24 +23,26 @@ import (
 const multipartOverhead = 1 << 20
 
 type messageResponse struct {
-	ID            int64                         `json:"id"`
-	TicketID      int64                         `json:"ticketId"`
-	Direction     db.MessageDirection           `json:"direction"`
-	Origin        db.MessageOrigin              `json:"origin"`
-	Type          db.MessageType                `json:"type"`
-	Body          *string                       `json:"body"`
-	Status        *db.MessageStatus             `json:"status"`
-	FailureReason *string                       `json:"failureReason"`
-	SentAt        time.Time                     `json:"sentAt"`
-	Author        *httpx.Ref                    `json:"author"`
-	Media         *mediaResponse                `json:"media"`
-	Reactions     reactionsResponse             `json:"reactions"`
-	Quote         *quoteResponse                `json:"quote"`
-	EditedAt      *time.Time                    `json:"editedAt"`
-	Deletion      *deletionResponse             `json:"deletion"`
-	ContactCards  []contactCardResponse         `json:"contactCards"`
-	Preview       *previewResponse              `json:"preview"`
-	Transcription *messageTranscriptionResponse `json:"transcription"`
+	ID                  int64                         `json:"id"`
+	TicketID            int64                         `json:"ticketId"`
+	Direction           db.MessageDirection           `json:"direction"`
+	Origin              db.MessageOrigin              `json:"origin"`
+	Type                db.MessageType                `json:"type"`
+	Body                *string                       `json:"body"`
+	Status              *db.MessageStatus             `json:"status"`
+	FailureReason       *string                       `json:"failureReason"`
+	SentAt              time.Time                     `json:"sentAt"`
+	Author              *httpx.Ref                    `json:"author"`
+	Media               *mediaResponse                `json:"media"`
+	Reactions           reactionsResponse             `json:"reactions"`
+	Quote               *quoteResponse                `json:"quote"`
+	EditedAt            *time.Time                    `json:"editedAt"`
+	Deletion            *deletionResponse             `json:"deletion"`
+	ContactCards        []contactCardResponse         `json:"contactCards"`
+	Preview             *previewResponse              `json:"preview"`
+	Transcription       *messageTranscriptionResponse `json:"transcription"`
+	Forwarded           bool                          `json:"forwarded"`
+	ForwardedFrequently bool                          `json:"forwardedFrequently"`
 }
 
 type messageTranscriptionResponse struct {
@@ -118,6 +120,7 @@ func toMessageResponse(m db.ListTicketMessagesRow, transcription *helpdesk.Trans
 		ID: m.ID, TicketID: m.TicketID, Direction: m.Direction, Origin: m.Origin, Type: m.Type,
 		Body: m.Body, FailureReason: m.FailureReason, SentAt: m.SentAt, EditedAt: m.EditedAt,
 		ContactCards: toContactCardResponses(cards),
+		Forwarded:    m.Forwarded, ForwardedFrequently: m.ForwardedFrequently,
 	}
 	if transcription != nil {
 		out.Transcription = &messageTranscriptionResponse{Status: transcription.Status, Text: transcription.Text}

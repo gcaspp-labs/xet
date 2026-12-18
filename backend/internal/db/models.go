@@ -1211,6 +1211,8 @@ type Message struct {
 	PreviewTitle            *string
 	PreviewDescription      *string
 	PreviewMediaID          *int64
+	Forwarded               bool
+	ForwardedFrequently     bool
 }
 
 type MessageAction struct {

@@ -193,17 +193,19 @@ func (s *Service) record(ctx context.Context, sectorID int64, msg messaging.Mess
 		}
 
 		params := db.CreateProviderMessageParams{
-			TicketID:          ticket.ID,
-			SectorID:          sectorID,
-			ContactID:         contact.ID,
-			Direction:         db.MessageDirectionInbound,
-			Origin:            origin,
-			Type:              db.MessageType(msg.Type),
-			Body:              nullable.String(msg.Body),
-			MediaID:           mediaID,
-			ExternalMessageID: &msg.ExternalMessageID,
-			SentAt:            sentAt,
-			ContactCards:      cards,
+			TicketID:            ticket.ID,
+			SectorID:            sectorID,
+			ContactID:           contact.ID,
+			Direction:           db.MessageDirectionInbound,
+			Origin:              origin,
+			Type:                db.MessageType(msg.Type),
+			Body:                nullable.String(msg.Body),
+			MediaID:             mediaID,
+			ExternalMessageID:   &msg.ExternalMessageID,
+			SentAt:              sentAt,
+			ContactCards:        cards,
+			Forwarded:           msg.Forwarded,
+			ForwardedFrequently: msg.Forwarded && msg.ForwardedFrequently,
 		}
 		if preview != nil {
 			params.PreviewUrl = &preview.URL
