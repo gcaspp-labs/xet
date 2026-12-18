@@ -213,6 +213,23 @@ describe('FourRAdapter: Classificação no 4R', () => {
       await site.close()
     }
   })
+
+  it('só escolhe a Classificação depois da recarga do Cliente pela lupa', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site, { optionTimeoutMs: 300 })
+    try {
+      assert.deepEqual(await adapter.launch({ ...sampleData, classification: 'Erros' }), {
+        legacyNumber: '700001',
+      })
+      const [record] = site.launches
+      assert.ok(record !== undefined)
+      assert.equal(record.sector, sampleData.sector)
+      assert.equal(record.classification, 'Erros')
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
 })
 
 /**

@@ -69,6 +69,7 @@ const SELECTORS = {
       missing: 'Sistema não encontrado na lista do legado',
     },
     classification: {
+      id: '#CLASSIFICACAOID',
       labels: ['Classificação', 'Classificacao'],
     },
     request: { id: '#ATENDIMENTOCONTEUDOTEXTO', labels: ['Solicitação', 'Solicitacao'] },

@@ -17,15 +17,16 @@ export async function firstExisting(page: Page, labels: readonly string[]): Prom
   }
   // Formulário em tabela: o rótulo é o texto da célula anterior.
   for (const label of labels) {
-    const node = page.getByText(new RegExp(`^\\s*${escapeRegExp(label)}\\s*:?\\s*$`)).first()
-    if ((await node.count()) === 0) {
-      continue
-    }
-    const row = node.locator('xpath=ancestor::tr[1]')
-    const scope = (await row.count()) > 0 ? row : node.locator('xpath=..')
-    const control = await firstVisible(scope.locator('input:not([type="hidden"]), select, textarea'))
-    if (control !== undefined) {
-      return control
+    const nodes = page.getByText(new RegExp(`^\\s*${escapeRegExp(label)}\\s*:?\\s*$`, 'i'))
+    const count = Math.min(await nodes.count(), 30)
+    for (let index = 0; index < count; index += 1) {
+      const node = nodes.nth(index)
+      const row = node.locator('xpath=ancestor::tr[1]')
+      const scope = (await row.count()) > 0 ? row : node.locator('xpath=..')
+      const control = await firstVisible(scope.locator('input:not([type="hidden"]), select, textarea'))
+      if (control !== undefined) {
+        return control
+      }
     }
   }
   return undefined

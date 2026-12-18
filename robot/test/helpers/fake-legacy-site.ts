@@ -657,14 +657,14 @@ function registrationPage(state: State, selection: RegistrationSelection = {}): 
   const classificationOptions = options(classificationValues)
   const classificationSelect =
     state.classificationDelayMs > 0
-      ? `<select id="ATENDIMENTOCLASSIFICACAOID" name="classificacao">
+      ? `<select id="CLASSIFICACAOID" name="classificacao">
            <option value="">SELECIONE</option>
          </select>
          <script>setTimeout(function () {
-           document.getElementById('ATENDIMENTOCLASSIFICACAOID').innerHTML =
+           document.getElementById('CLASSIFICACAOID').innerHTML =
              ${JSON.stringify(`<option value="">SELECIONE</option>${classificationOptions}`)}
          }, ${state.classificationDelayMs})</script>`
-      : `<select id="ATENDIMENTOCLASSIFICACAOID" name="classificacao">
+      : `<select id="CLASSIFICACAOID" name="classificacao">
            <option value="">SELECIONE</option>${classificationOptions}
          </select>`
 
@@ -708,7 +708,7 @@ function registrationPage(state: State, selection: RegistrationSelection = {}): 
              <option>SELECIONE</option>${options(sector?.systems ?? [])}
            </select>
          </td></tr>
-         <tr><td><label for="ATENDIMENTOCLASSIFICACAOID">Classificação</label></td><td>
+         <tr><td><span id="TEXTBLOCKCLASSIFICACAOID">CLASSIFICAÇÃO</span></td><td>
            ${classificationSelect}
          </td></tr>
          <tr><td><label for="ATENDIMENTOCONTEUDOTEXTO">Solicitação</label></td><td><textarea id="ATENDIMENTOCONTEUDOTEXTO" name="solicitacao"></textarea></td></tr>
