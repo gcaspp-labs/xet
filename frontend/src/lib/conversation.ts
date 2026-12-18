@@ -145,6 +145,8 @@ export type Message = {
   contactCards: ContactCard[] | null
   preview: MessagePreview | null
   transcription: MessageTranscription | null
+  forwarded: boolean
+  forwardedFrequently: boolean
 }
 
 export type MessageTranscription = {

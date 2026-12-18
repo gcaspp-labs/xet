@@ -27,6 +27,8 @@ var (
 
 var phoneAccount = regexp.MustCompile(`^[0-9]{10,15}$`)
 
+const albumMessage messaging.MessageType = "album"
+
 type session struct {
 	status    messaging.ConnectionStatus
 	accountID string
@@ -215,6 +217,9 @@ func (a *Adapter) LogOut(ctx context.Context, sectorID int64) error {
 }
 
 func (a *Adapter) Receive(ctx context.Context, sectorID int64, msg messaging.Message) error {
+	if msg.Type == albumMessage {
+		return nil
+	}
 	return a.handler(ctx, messaging.MessageReceived{SectorID: sectorID, Message: msg})
 }
 

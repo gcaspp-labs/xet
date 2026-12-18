@@ -28,6 +28,39 @@ func connected(t *testing.T) *Adapter {
 	return a
 }
 
+func TestReceiveAcceptsForwardedAndIgnoresAlbumMessages(t *testing.T) {
+	var events []messaging.Event
+	a := New(func(_ context.Context, ev messaging.Event) error {
+		events = append(events, ev)
+		return nil
+	})
+	handler := a.Handler()
+
+	post := func(body string) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/messaging/sectors/1/receive", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("receive = %d %s", rec.Code, rec.Body)
+		}
+	}
+
+	post(`{"externalMessageId":"FWD-1","phone":"5511988887777","body":"Olha isso","forwarded":true,"forwardedFrequently":true}`)
+	if len(events) != 1 {
+		t.Fatalf("events = %#v, want one", events)
+	}
+	got := events[0].(messaging.MessageReceived).Message
+	if !got.Forwarded || !got.ForwardedFrequently || got.Body != "Olha isso" {
+		t.Fatalf("message = %+v, want forwarded and frequent", got)
+	}
+
+	post(`{"externalMessageId":"ALB-1","phone":"5511988887777","type":"album"}`)
+	if len(events) != 1 {
+		t.Fatalf("album created an event: %#v", events)
+	}
+}
+
 func TestProfilePicture(t *testing.T) {
 	a := connected(t)
 	a.SetProfilePictureBaseURL("http://fake.test/messaging")
