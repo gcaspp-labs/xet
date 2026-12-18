@@ -5,6 +5,7 @@ import {
   adminApi,
   json,
   modulesField,
+  modulesTrigger,
   municipalityId,
   ok,
   recordToasts,
@@ -584,8 +585,17 @@ test('o atendimento avulso oferece só as classificações ativas do setor e reg
   await page.goto('/atendimentos')
   const dialog = await openWindow(page)
   await chooseContact(dialog, seed.contactName)
+  const labels = await dialog.locator('[data-slot="field-label"]').allTextContents()
+  expect(
+    labels.filter((label) => ['Módulos', 'Classificação', 'Assunto', 'Resolução'].includes(label)),
+  ).toEqual(['Módulos', 'Classificação', 'Assunto', 'Resolução'])
   const classification = dialog.getByLabel('Classificação')
   await expect(classification).toBeEnabled()
+  await modulesTrigger(dialog).focus()
+  await page.keyboard.press('Tab')
+  await expect(classification).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByLabel('Assunto')).toBeFocused()
   await classification.click()
   await expect(page.getByRole('option', { name: `Abertura ${id}` })).toBeVisible()
   await expect(page.getByRole('option', { name: `Antiga ${id}` })).toHaveCount(0)

@@ -648,4 +648,8 @@ test('a ficha do atendimento mostra a classificação junto aos dados do encerra
   await expect(details).toContainText('Classificação')
   await expect(details).toContainText(`Erros ${id}`)
   await expect(details).toContainText('Enviada a segunda via.')
+  const labels = await details.locator('dt').allTextContents()
+  expect(
+    labels.filter((label) => ['Módulos', 'Classificação', 'Assunto', 'Resolução'].includes(label)),
+  ).toEqual(['Módulos', 'Classificação', 'Assunto', 'Resolução'])
 })
