@@ -12,6 +12,7 @@ import {
   Download,
   Eye,
   FileText,
+  Forward,
   History,
   Loader2,
   Merge,
@@ -50,6 +51,7 @@ import {
   senderPrefix,
 } from '@/lib/conversation'
 import { formatFileSize, formatMessageTime } from '@/lib/format'
+import { forwardedLabel, groupForwardedLabel } from '@/lib/forwarded'
 import type { OutboxItem } from '@/lib/message-outbox'
 import { cn } from '@/lib/utils'
 import { type GalleryPhoto, ImageViewer, usePhotoGallery } from '@/pages/ticket/ImageViewer'
@@ -123,6 +125,30 @@ function opensInBrowser(mimeType: string) {
     mimeType.startsWith('video/') ||
     mimeType.startsWith('audio/') ||
     mimeType === 'application/pdf'
+  )
+}
+
+function ForwardedLabel({
+  label,
+  onPrimary,
+  className,
+}: {
+  label: string
+  onPrimary: boolean
+  className?: string
+}) {
+  return (
+    <p
+      data-slot="forwarded-label"
+      className={cn(
+        'caption flex items-center gap-1 italic',
+        onPrimary ? 'text-primary-foreground/85' : 'text-ink-soft',
+        className,
+      )}
+    >
+      <Forward strokeWidth={1.7} className="size-[13px] shrink-0" aria-hidden />
+      {label}
+    </p>
   )
 }
 
@@ -602,6 +628,7 @@ export function MessageBubble({
   const statusTooltip = failedReason || status?.label || ''
   const failureTooltip = useTouchTooltip()
   const hidden = hideDeleted && isHiddenByXet(message)
+  const forwardedText = hidden ? null : forwardedLabel(message)
   const author =
     message.origin === 'phone'
       ? 'Enviada fora do sistema'
@@ -657,6 +684,7 @@ export function MessageBubble({
                 : 'border-line-soft bg-card',
           )}
         >
+          {forwardedText && <ForwardedLabel label={forwardedText} onPrimary={onPrimary} />}
           {author && (
             <p
               className={cn(
@@ -997,6 +1025,7 @@ export function PhotoGroupBubble({
   const count = entries.length
   const visible = entries.slice(0, 4)
   const last = entries[count - 1].message
+  const forwarded = groupForwardedLabel(entries.map((entry) => entry.message))
   const gridClass =
     count === 2
       ? 'grid-cols-2'
@@ -1021,6 +1050,9 @@ export function PhotoGroupBubble({
             : 'rounded-bl-(--radius-6) border-line bg-card text-foreground',
         )}
       >
+        {forwarded && (
+          <ForwardedLabel label={forwarded} onPrimary={outbound} className="px-2 pt-1" />
+        )}
         <div
           data-slot="photo-group"
           data-count={count}

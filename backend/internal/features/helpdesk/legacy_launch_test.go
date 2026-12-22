@@ -105,6 +105,18 @@ func (e *testEnv) setModuleLegacy(moduleID, sectorID int64, system, sector *stri
 	}
 }
 
+func newLegacyLaunchSetupWithClassification(t *testing.T, name, legacy string) (legacyLaunchSetup, int64) {
+	t.Helper()
+	c := legacyLaunchSetup{closing: newClosing(t)}
+	c.register()
+	class := c.e.createClassification(0, c.supToken, name, legacy)
+	classID := int64(class["id"].(float64))
+	if resp := c.e.closeForm(c.ticket.ID, c.anaToken, with(c.form(c.org), "classificationId", classID)); resp.Status != http.StatusOK {
+		c.e.T.Fatalf("close: status %d, body %v", resp.Status, resp.Body)
+	}
+	return c, classID
+}
+
 func (c legacyLaunchSetup) configureLegacyMappings() {
 	c.e.T.Helper()
 	c.e.setLegacyOrganization(c.org, "CLI-1")
@@ -593,6 +605,110 @@ func TestLegacyLaunchMappingMissing(t *testing.T) {
 			c.e.assertMappingMissing(t, launch, tt.reason)
 		})
 	}
+}
+
+func TestLegacyLaunchClassification(t *testing.T) {
+	t.Parallel()
+
+	t.Run("sends the current mapping of the ticket classification", func(t *testing.T) {
+		t.Parallel()
+		c, _ := newLegacyLaunchSetupWithClassification(t, "Abertura do Exercício", "Abertura")
+		c.configureLegacyMappings()
+		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+			t.Fatal(err)
+		}
+		claim := c.e.claimLegacyLaunch()
+		data, err := helpdesk.PrepareLegacyLaunch(t.Context(), c.e.Q, claim.TicketID, claim.ClaimID)
+		if err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		if data.Classification != "Abertura" {
+			t.Fatalf("classification = %q, want %q", data.Classification, "Abertura")
+		}
+	})
+
+	t.Run("ticket without classification sends it empty", func(t *testing.T) {
+		t.Parallel()
+		c := newLegacyLaunchSetup(t)
+		c.configureLegacyMappings()
+		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+			t.Fatal(err)
+		}
+		claim := c.e.claimLegacyLaunch()
+		data, err := helpdesk.PrepareLegacyLaunch(t.Context(), c.e.Q, claim.TicketID, claim.ClaimID)
+		if err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		if data.Classification != "" {
+			t.Fatalf("classification = %q, want empty", data.Classification)
+		}
+	})
+
+	t.Run("mapping edited after closing is used on the next prepare", func(t *testing.T) {
+		t.Parallel()
+		c, classID := newLegacyLaunchSetupWithClassification(t, "Abertura do Exercício", "Abertura antiga")
+		c.configureLegacyMappings()
+		resp := c.e.Do(http.MethodPut, classificationPath(classID), c.supToken,
+			map[string]string{"name": "Abertura do Exercício", "legacyClassification": "Abertura nova"})
+		if resp.Status != http.StatusOK {
+			t.Fatalf("update classification: status %d, body %v", resp.Status, resp.Body)
+		}
+		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+			t.Fatal(err)
+		}
+		claim := c.e.claimLegacyLaunch()
+		data, err := helpdesk.PrepareLegacyLaunch(t.Context(), c.e.Q, claim.TicketID, claim.ClaimID)
+		if err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		if data.Classification != "Abertura nova" {
+			t.Fatalf("classification = %q, want %q", data.Classification, "Abertura nova")
+		}
+	})
+
+	t.Run("classification without mapping fails with the exact reason and retry resends", func(t *testing.T) {
+		t.Parallel()
+		c, classID := newLegacyLaunchSetupWithClassification(t, "Sem de-para", "")
+		c.configureLegacyMappings()
+		if err := helpdesk.EnqueueLegacyLaunch(t.Context(), c.e.Q, c.ticket.ID); err != nil {
+			t.Fatal(err)
+		}
+		claim := c.e.claimLegacyLaunch()
+		data, err := helpdesk.PrepareLegacyLaunch(t.Context(), c.e.Q, claim.TicketID, claim.ClaimID)
+		var missing *helpdesk.MappingMissingError
+		if !errors.As(err, &missing) {
+			t.Fatalf("err = %v, want *MappingMissingError", err)
+		}
+		wantReason := "Classificação sem Classificação no legado: Sem de-para"
+		if missing.Reason != wantReason {
+			t.Fatalf("reason = %q, want %q", missing.Reason, wantReason)
+		}
+		if data != (helpdesk.LaunchData{}) {
+			t.Fatalf("data = %+v, want none", data)
+		}
+		launch, ok := c.e.legacyLaunch(c.ticket.ID)
+		if !ok {
+			t.Fatal("launch disappeared")
+		}
+		c.e.assertMappingMissing(t, launch, wantReason)
+
+		resp := c.e.Do(http.MethodPut, classificationPath(classID), c.supToken,
+			map[string]string{"name": "Sem de-para", "legacyClassification": "Corrigida"})
+		if resp.Status != http.StatusOK {
+			t.Fatalf("update classification: status %d, body %v", resp.Status, resp.Body)
+		}
+		if resp := c.e.retryLegacyLaunch(c.ticket.ID, c.supToken); resp.Status != http.StatusNoContent {
+			t.Fatalf("retry: status %d, body %v", resp.Status, resp.Body)
+		}
+		claim = c.e.claimLegacyLaunch()
+		data, err = helpdesk.PrepareLegacyLaunch(t.Context(), c.e.Q, claim.TicketID, claim.ClaimID)
+		if err != nil {
+			t.Fatalf("prepare after retry: %v", err)
+		}
+		if data.Classification != "Corrigida" {
+			t.Fatalf("classification after retry = %q, want %q", data.Classification, "Corrigida")
+		}
+	})
 }
 
 func TestLegacyLaunchCorrectionAfterLaunchDoesNotQueueAgain(t *testing.T) {

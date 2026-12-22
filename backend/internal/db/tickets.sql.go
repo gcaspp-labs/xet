@@ -51,7 +51,7 @@ const assignTicket = `-- name: AssignTicket :one
 update tickets
 set assignee_id = $1, status = 'in_progress', assigned_at = coalesce(assigned_at, now()), assignee_read_at = clock_timestamp()
 where id = $2 and status = 'queued'
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type AssignTicketParams struct {
@@ -91,6 +91,7 @@ func (q *Queries) AssignTicket(ctx context.Context, arg AssignTicketParams) (Tic
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -100,7 +101,7 @@ update tickets
 set status = 'closed', closure_type = 'cancelled', closed_at = now(), closed_by_id = $1::bigint,
     assignee_id = coalesce(assignee_id, $1::bigint), ended_at = greatest(now(), started_at)
 where id = $2
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CancelTicketParams struct {
@@ -140,6 +141,7 @@ func (q *Queries) CancelTicket(ctx context.Context, arg CancelTicketParams) (Tic
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -151,7 +153,7 @@ set status = 'closed', closure_type = $1::closure_type,
     ended_at = $5::timestamptz, closed_at = $6::timestamptz,
     closed_by_id = $7::bigint, assignee_id = $8::bigint
 where id = $9
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type ClosePendingByMergeParams struct {
@@ -208,6 +210,7 @@ func (q *Queries) ClosePendingByMerge(ctx context.Context, arg ClosePendingByMer
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -216,19 +219,21 @@ const closeTicket = `-- name: CloseTicket :one
 update tickets
 set status = 'closed', closure_type = $1::closure_type, closed_at = now(), closed_by_id = assignee_id,
     subject = $2, resolution = $3, organization_id = $4,
-    started_at = $5, ended_at = coalesce($6, now())
-where id = $7
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+    started_at = $5, ended_at = coalesce($6, now()),
+    classification_id = $7
+where id = $8
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CloseTicketParams struct {
-	ClosureType    ClosureType
-	Subject        *string
-	Resolution     *string
-	OrganizationID *int64
-	StartedAt      time.Time
-	EndedAt        *time.Time
-	ID             int64
+	ClosureType      ClosureType
+	Subject          *string
+	Resolution       *string
+	OrganizationID   *int64
+	StartedAt        time.Time
+	EndedAt          *time.Time
+	ClassificationID *int64
+	ID               int64
 }
 
 func (q *Queries) CloseTicket(ctx context.Context, arg CloseTicketParams) (Ticket, error) {
@@ -239,6 +244,7 @@ func (q *Queries) CloseTicket(ctx context.Context, arg CloseTicketParams) (Ticke
 		arg.OrganizationID,
 		arg.StartedAt,
 		arg.EndedAt,
+		arg.ClassificationID,
 		arg.ID,
 	)
 	var i Ticket
@@ -271,6 +277,7 @@ func (q *Queries) CloseTicket(ctx context.Context, arg CloseTicketParams) (Ticke
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -280,7 +287,7 @@ update tickets
 set status = 'closed', closure_type = 'transferred', closed_at = now(), closed_by_id = assignee_id,
     started_at = least(started_at, now()), ended_at = now(), transfer_reason = $1
 where id = $2
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CloseTransferredTicketParams struct {
@@ -320,6 +327,7 @@ func (q *Queries) CloseTransferredTicket(ctx context.Context, arg CloseTransferr
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -327,18 +335,19 @@ func (q *Queries) CloseTransferredTicket(ctx context.Context, arg CloseTransferr
 const correctTicket = `-- name: CorrectTicket :one
 update tickets
 set subject = $1, resolution = $2, organization_id = $3,
-    started_at = $4, ended_at = $5
-where id = $6
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+    started_at = $4, ended_at = $5, classification_id = $6
+where id = $7
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CorrectTicketParams struct {
-	Subject        *string
-	Resolution     *string
-	OrganizationID *int64
-	StartedAt      time.Time
-	EndedAt        *time.Time
-	ID             int64
+	Subject          *string
+	Resolution       *string
+	OrganizationID   *int64
+	StartedAt        time.Time
+	EndedAt          *time.Time
+	ClassificationID *int64
+	ID               int64
 }
 
 func (q *Queries) CorrectTicket(ctx context.Context, arg CorrectTicketParams) (Ticket, error) {
@@ -348,6 +357,7 @@ func (q *Queries) CorrectTicket(ctx context.Context, arg CorrectTicketParams) (T
 		arg.OrganizationID,
 		arg.StartedAt,
 		arg.EndedAt,
+		arg.ClassificationID,
 		arg.ID,
 	)
 	var i Ticket
@@ -380,6 +390,7 @@ func (q *Queries) CorrectTicket(ctx context.Context, arg CorrectTicketParams) (T
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -468,27 +479,28 @@ func (q *Queries) CountOrganizationTickets(ctx context.Context, arg CountOrganiz
 const createPhoneTicket = `-- name: CreatePhoneTicket :one
 insert into tickets (
     protocol, sector_id, contact_id, organization_id, status, channel, client_request_id,
-    assignee_id, closed_by_id, closure_type, subject, resolution,
+    assignee_id, closed_by_id, closure_type, subject, resolution, classification_id,
     arrived_at, assigned_at, started_at, ended_at, closed_at)
 values (
     $1, $2, $3, $4, 'closed', 'phone', $5,
-    $6, $6, 'resolved', $7, $8,
-    $9, $9, $9, $10, now())
+    $6, $6, 'resolved', $7, $8, $9,
+    $10, $10, $10, $11, now())
 on conflict (client_request_id) where client_request_id is not null do nothing
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CreatePhoneTicketParams struct {
-	Protocol        string
-	SectorID        int64
-	ContactID       int64
-	OrganizationID  *int64
-	ClientRequestID pgtype.UUID
-	ActorID         *int64
-	Subject         *string
-	Resolution      *string
-	StartedAt       time.Time
-	EndedAt         *time.Time
+	Protocol         string
+	SectorID         int64
+	ContactID        int64
+	OrganizationID   *int64
+	ClientRequestID  pgtype.UUID
+	ActorID          *int64
+	Subject          *string
+	Resolution       *string
+	ClassificationID *int64
+	StartedAt        time.Time
+	EndedAt          *time.Time
 }
 
 func (q *Queries) CreatePhoneTicket(ctx context.Context, arg CreatePhoneTicketParams) (Ticket, error) {
@@ -501,6 +513,7 @@ func (q *Queries) CreatePhoneTicket(ctx context.Context, arg CreatePhoneTicketPa
 		arg.ActorID,
 		arg.Subject,
 		arg.Resolution,
+		arg.ClassificationID,
 		arg.StartedAt,
 		arg.EndedAt,
 	)
@@ -534,6 +547,7 @@ func (q *Queries) CreatePhoneTicket(ctx context.Context, arg CreatePhoneTicketPa
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -542,7 +556,7 @@ const createQueuedTicket = `-- name: CreateQueuedTicket :one
 insert into tickets (protocol, sector_id, contact_id, organization_id, status, arrived_at, started_at)
 values ($1, $2, $3, $4, 'queued', $5, $5)
 on conflict (sector_id, contact_id) where status in ('queued', 'in_progress') do nothing
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CreateQueuedTicketParams struct {
@@ -591,6 +605,7 @@ func (q *Queries) CreateQueuedTicket(ctx context.Context, arg CreateQueuedTicket
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -599,7 +614,7 @@ const createStartedTicket = `-- name: CreateStartedTicket :one
 insert into tickets (protocol, sector_id, contact_id, organization_id, status, assignee_id, created_by_id, arrived_at, assigned_at, started_at, assignee_read_at)
 values ($1, $2, $3, $4, 'in_progress', $5, $5, now(), now(), now(), clock_timestamp())
 on conflict (sector_id, contact_id) where status in ('queued', 'in_progress') do nothing
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CreateStartedTicketParams struct {
@@ -648,6 +663,7 @@ func (q *Queries) CreateStartedTicket(ctx context.Context, arg CreateStartedTick
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -656,7 +672,7 @@ const createTransferredTicket = `-- name: CreateTransferredTicket :one
 insert into tickets (protocol, sector_id, contact_id, organization_id, status, previous_ticket_id, arrived_at, started_at)
 values ($1, $2, $3, $4, 'queued', $5, now(), now())
 on conflict (sector_id, contact_id) where status in ('queued', 'in_progress') do nothing
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type CreateTransferredTicketParams struct {
@@ -705,6 +721,7 @@ func (q *Queries) CreateTransferredTicket(ctx context.Context, arg CreateTransfe
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -722,7 +739,7 @@ const endClosedTicketAtMerge = `-- name: EndClosedTicketAtMerge :one
 update tickets
 set ended_at = greatest(now(), started_at)
 where id = $1
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 func (q *Queries) EndClosedTicketAtMerge(ctx context.Context, id int64) (Ticket, error) {
@@ -757,12 +774,13 @@ func (q *Queries) EndClosedTicketAtMerge(ctx context.Context, id int64) (Ticket,
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
 
 const getOpenTicketForUpdate = `-- name: GetOpenTicketForUpdate :one
-select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at from tickets
+select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id from tickets
 where sector_id = $1 and contact_id = $2 and status in ('queued', 'in_progress')
 for update
 `
@@ -804,6 +822,7 @@ func (q *Queries) GetOpenTicketForUpdate(ctx context.Context, arg GetOpenTicketF
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -861,7 +880,7 @@ func (q *Queries) GetOpenTicketOfContactInSector(ctx context.Context, arg GetOpe
 }
 
 const getOpenTicketsOfContactForUpdate = `-- name: GetOpenTicketsOfContactForUpdate :many
-select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at from tickets
+select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id from tickets
 where contact_id = $1 and status in ('queued', 'in_progress')
 order by id
 for update
@@ -905,6 +924,7 @@ func (q *Queries) GetOpenTicketsOfContactForUpdate(ctx context.Context, contactI
 			&i.PendingAt,
 			&i.MergedIntoTicketID,
 			&i.AssigneeReadAt,
+			&i.ClassificationID,
 		); err != nil {
 			return nil, err
 		}
@@ -917,7 +937,7 @@ func (q *Queries) GetOpenTicketsOfContactForUpdate(ctx context.Context, contactI
 }
 
 const getPendingTicketsOfContactForUpdate = `-- name: GetPendingTicketsOfContactForUpdate :many
-select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at from tickets
+select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id from tickets
 where contact_id = $1 and status = 'pending'
 order by id
 for update
@@ -961,6 +981,7 @@ func (q *Queries) GetPendingTicketsOfContactForUpdate(ctx context.Context, conta
 			&i.PendingAt,
 			&i.MergedIntoTicketID,
 			&i.AssigneeReadAt,
+			&i.ClassificationID,
 		); err != nil {
 			return nil, err
 		}
@@ -973,7 +994,7 @@ func (q *Queries) GetPendingTicketsOfContactForUpdate(ctx context.Context, conta
 }
 
 const getTicket = `-- name: GetTicket :one
-select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at from tickets
+select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id from tickets
 where id = $1
 `
 
@@ -1009,12 +1030,13 @@ func (q *Queries) GetTicket(ctx context.Context, id int64) (Ticket, error) {
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
 
 const getTicketByClientRequestID = `-- name: GetTicketByClientRequestID :one
-select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at from tickets
+select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id from tickets
 where client_request_id = $1
 `
 
@@ -1050,6 +1072,7 @@ func (q *Queries) GetTicketByClientRequestID(ctx context.Context, clientRequestI
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -1071,7 +1094,8 @@ select
     t.pending_reason, t.pending_at, t.pending_by_id, pu.name as pending_by_name,
     t.merged_into_ticket_id as merged_into_id, mt.protocol as merged_into_protocol, mt.status as merged_into_status,
     l.status as legacy_launch_status, l.legacy_number, l.launched_at, l.error_reason,
-    l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name
+    l.marked_by_id as legacy_marked_by_id, l.marked_at as legacy_marked_at, mb.name as legacy_marked_by_name,
+    t.classification_id, cl.name as classification_name, cl.active as classification_active
 from tickets t
 join sectors s on s.id = t.sector_id
 join contacts c on c.id = t.contact_id
@@ -1088,6 +1112,7 @@ left join users pu on pu.id = t.pending_by_id
 left join tickets mt on mt.id = t.merged_into_ticket_id
 left join legacy_launches l on l.ticket_id = t.id
 left join users mb on mb.id = l.marked_by_id
+left join classifications cl on cl.id = t.classification_id
 where t.id = $1
 `
 
@@ -1144,6 +1169,9 @@ type GetTicketDetailRow struct {
 	LegacyMarkedByID       *int64
 	LegacyMarkedAt         *time.Time
 	LegacyMarkedByName     *string
+	ClassificationID       *int64
+	ClassificationName     *string
+	ClassificationActive   *bool
 }
 
 func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetailRow, error) {
@@ -1202,12 +1230,15 @@ func (q *Queries) GetTicketDetail(ctx context.Context, id int64) (GetTicketDetai
 		&i.LegacyMarkedByID,
 		&i.LegacyMarkedAt,
 		&i.LegacyMarkedByName,
+		&i.ClassificationID,
+		&i.ClassificationName,
+		&i.ClassificationActive,
 	)
 	return i, err
 }
 
 const getTicketForUpdate = `-- name: GetTicketForUpdate :one
-select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at from tickets
+select id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id from tickets
 where id = $1
 for update
 `
@@ -1244,6 +1275,7 @@ func (q *Queries) GetTicketForUpdate(ctx context.Context, id int64) (Ticket, err
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2031,7 +2063,7 @@ update tickets
 set status = 'pending', assignee_id = null, assignee_read_at = null,
     pending_reason = $1, pending_by_id = $2, pending_at = now()
 where id = $3
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type MarkTicketPendingParams struct {
@@ -2072,6 +2104,7 @@ func (q *Queries) MarkTicketPending(ctx context.Context, arg MarkTicketPendingPa
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2101,7 +2134,7 @@ update tickets
 set closure_type = 'merged', merged_into_ticket_id = $1::bigint,
     subject = null, resolution = null
 where id = $2
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type MergeClosedTicketParams struct {
@@ -2141,6 +2174,7 @@ func (q *Queries) MergeClosedTicket(ctx context.Context, arg MergeClosedTicketPa
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2153,7 +2187,7 @@ set status = 'closed', closure_type = 'merged', merged_into_ticket_id = $1::bigi
     assignee_id = coalesce(assignee_id, $2::bigint),
     subject = null, resolution = null
 where id = $3
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type MergeNewTicketIntoClosedParams struct {
@@ -2194,6 +2228,7 @@ func (q *Queries) MergeNewTicketIntoClosed(ctx context.Context, arg MergeNewTick
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2204,7 +2239,7 @@ set status = 'closed', closure_type = 'merged', merged_into_ticket_id = $1,
     closed_at = now(), closed_by_id = $2::bigint,
     ended_at = greatest(now(), started_at), subject = null, resolution = null
 where id = $3
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type MergeTicketIntoPendingParams struct {
@@ -2245,6 +2280,7 @@ func (q *Queries) MergeTicketIntoPending(ctx context.Context, arg MergeTicketInt
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2344,7 +2380,7 @@ const resumeTicket = `-- name: ResumeTicket :one
 update tickets
 set status = 'in_progress', assignee_id = $1, assignee_read_at = clock_timestamp()
 where id = $2
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type ResumeTicketParams struct {
@@ -2384,6 +2420,7 @@ func (q *Queries) ResumeTicket(ctx context.Context, arg ResumeTicketParams) (Tic
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2392,7 +2429,7 @@ const returnTicketToQueue = `-- name: ReturnTicketToQueue :one
 update tickets
 set status = 'queued', assignee_id = null, assignee_read_at = null
 where id = $1
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 func (q *Queries) ReturnTicketToQueue(ctx context.Context, id int64) (Ticket, error) {
@@ -2427,6 +2464,7 @@ func (q *Queries) ReturnTicketToQueue(ctx context.Context, id int64) (Ticket, er
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2435,7 +2473,7 @@ const setTicketOrganization = `-- name: SetTicketOrganization :one
 update tickets
 set organization_id = $1
 where id = $2
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type SetTicketOrganizationParams struct {
@@ -2475,6 +2513,7 @@ func (q *Queries) SetTicketOrganization(ctx context.Context, arg SetTicketOrgani
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2483,7 +2522,7 @@ const setTicketResolution = `-- name: SetTicketResolution :one
 update tickets
 set resolution = $1::text
 where id = $2
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type SetTicketResolutionParams struct {
@@ -2523,6 +2562,7 @@ func (q *Queries) SetTicketResolution(ctx context.Context, arg SetTicketResoluti
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }
@@ -2531,7 +2571,7 @@ const transferTicket = `-- name: TransferTicket :one
 update tickets
 set assignee_id = $1, assignee_read_at = clock_timestamp()
 where id = $2
-returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at
+returning id, protocol, sector_id, contact_id, organization_id, assignee_id, status, previous_ticket_id, created_by_id, arrived_at, assigned_at, started_at, ended_at, closed_at, closed_by_id, closure_type, subject, resolution, created_at, updated_at, transfer_reason, channel, client_request_id, pending_reason, pending_by_id, pending_at, merged_into_ticket_id, assignee_read_at, classification_id
 `
 
 type TransferTicketParams struct {
@@ -2571,6 +2611,7 @@ func (q *Queries) TransferTicket(ctx context.Context, arg TransferTicketParams) 
 		&i.PendingAt,
 		&i.MergedIntoTicketID,
 		&i.AssigneeReadAt,
+		&i.ClassificationID,
 	)
 	return i, err
 }

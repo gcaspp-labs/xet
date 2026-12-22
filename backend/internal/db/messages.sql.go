@@ -58,7 +58,7 @@ values (
     $9, $10, $11, $12, $13
 )
 on conflict (client_request_id) where client_request_id is not null do nothing
-returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id
+returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently
 `
 
 type CreateAgentMessageParams struct {
@@ -125,6 +125,8 @@ func (q *Queries) CreateAgentMessage(ctx context.Context, arg CreateAgentMessage
 		&i.PreviewTitle,
 		&i.PreviewDescription,
 		&i.PreviewMediaID,
+		&i.Forwarded,
+		&i.ForwardedFrequently,
 	)
 	return i, err
 }
@@ -232,15 +234,15 @@ const createProviderMessage = `-- name: CreateProviderMessage :one
 insert into messages (
     ticket_id, sector_id, contact_id, direction, origin, type, body, media_id, external_message_id, status, sent_at,
     quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, contact_cards,
-    preview_url, preview_title, preview_description, preview_media_id
+    preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently
 )
 values (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
     $12, $13, $14, $15, $16,
-    $17, $18, $19, $20
+    $17, $18, $19, $20, $21, $22
 )
 on conflict (sector_id, external_message_id) where external_message_id is not null do nothing
-returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id
+returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently
 `
 
 type CreateProviderMessageParams struct {
@@ -264,6 +266,8 @@ type CreateProviderMessageParams struct {
 	PreviewTitle            *string
 	PreviewDescription      *string
 	PreviewMediaID          *int64
+	Forwarded               bool
+	ForwardedFrequently     bool
 }
 
 func (q *Queries) CreateProviderMessage(ctx context.Context, arg CreateProviderMessageParams) (Message, error) {
@@ -288,6 +292,8 @@ func (q *Queries) CreateProviderMessage(ctx context.Context, arg CreateProviderM
 		arg.PreviewTitle,
 		arg.PreviewDescription,
 		arg.PreviewMediaID,
+		arg.Forwarded,
+		arg.ForwardedFrequently,
 	)
 	var i Message
 	err := row.Scan(
@@ -321,6 +327,8 @@ func (q *Queries) CreateProviderMessage(ctx context.Context, arg CreateProviderM
 		&i.PreviewTitle,
 		&i.PreviewDescription,
 		&i.PreviewMediaID,
+		&i.Forwarded,
+		&i.ForwardedFrequently,
 	)
 	return i, err
 }
@@ -427,7 +435,7 @@ func (q *Queries) GetMediaFileTicket(ctx context.Context, mediaID *int64) (int64
 }
 
 const getMessage = `-- name: GetMessage :one
-select id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id from messages
+select id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently from messages
 where id = $1
 `
 
@@ -465,12 +473,14 @@ func (q *Queries) GetMessage(ctx context.Context, id int64) (Message, error) {
 		&i.PreviewTitle,
 		&i.PreviewDescription,
 		&i.PreviewMediaID,
+		&i.Forwarded,
+		&i.ForwardedFrequently,
 	)
 	return i, err
 }
 
 const getMessageByClientRequestID = `-- name: GetMessageByClientRequestID :one
-select id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id from messages
+select id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently from messages
 where client_request_id = $1
 `
 
@@ -508,6 +518,8 @@ func (q *Queries) GetMessageByClientRequestID(ctx context.Context, clientRequest
 		&i.PreviewTitle,
 		&i.PreviewDescription,
 		&i.PreviewMediaID,
+		&i.Forwarded,
+		&i.ForwardedFrequently,
 	)
 	return i, err
 }
@@ -735,6 +747,7 @@ select
     m.quoted_external_message_id, m.quoted_message_id, m.quoted_type, m.quoted_body,
     m.edited_at, m.deleted_at, m.deletion_scope, m.deletion_origin, m.contact_cards,
     m.preview_url, m.preview_title, m.preview_description, m.preview_media_id,
+    m.forwarded, m.forwarded_frequently,
     t.status as transcription_status, t.text as transcription_text
 from messages m
 left join users u on u.id = m.author_id
@@ -784,6 +797,8 @@ type ListTicketMessagesRow struct {
 	PreviewTitle             *string
 	PreviewDescription       *string
 	PreviewMediaID           *int64
+	Forwarded                bool
+	ForwardedFrequently      bool
 	TranscriptionStatus      NullMessageTranscriptionStatus
 	TranscriptionText        *string
 }
@@ -834,6 +849,8 @@ func (q *Queries) ListTicketMessages(ctx context.Context, ticketID int64) ([]Lis
 			&i.PreviewTitle,
 			&i.PreviewDescription,
 			&i.PreviewMediaID,
+			&i.Forwarded,
+			&i.ForwardedFrequently,
 			&i.TranscriptionStatus,
 			&i.TranscriptionText,
 		); err != nil {
@@ -893,7 +910,7 @@ const markMessageFailed = `-- name: MarkMessageFailed :one
 update messages
 set status = 'failed', failure_reason = $1
 where id = $2 and status = 'pending'
-returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id
+returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently
 `
 
 type MarkMessageFailedParams struct {
@@ -935,6 +952,8 @@ func (q *Queries) MarkMessageFailed(ctx context.Context, arg MarkMessageFailedPa
 		&i.PreviewTitle,
 		&i.PreviewDescription,
 		&i.PreviewMediaID,
+		&i.Forwarded,
+		&i.ForwardedFrequently,
 	)
 	return i, err
 }
@@ -943,7 +962,7 @@ const markMessageSent = `-- name: MarkMessageSent :one
 update messages
 set status = 'sent', external_message_id = $1, failure_reason = null
 where id = $2 and status = 'pending'
-returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id
+returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently
 `
 
 type MarkMessageSentParams struct {
@@ -985,6 +1004,8 @@ func (q *Queries) MarkMessageSent(ctx context.Context, arg MarkMessageSentParams
 		&i.PreviewTitle,
 		&i.PreviewDescription,
 		&i.PreviewMediaID,
+		&i.Forwarded,
+		&i.ForwardedFrequently,
 	)
 	return i, err
 }
@@ -1083,7 +1104,7 @@ const retryMessage = `-- name: RetryMessage :one
 update messages
 set status = 'pending', failure_reason = null
 where id = $1 and status = 'failed' and deleted_at is null
-returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id
+returning id, ticket_id, sector_id, contact_id, direction, origin, author_id, type, body, media_id, external_message_id, client_request_id, status, failure_reason, sent_at, created_at, updated_at, quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, edited_at, deleted_at, deletion_scope, deletion_origin, contact_cards, preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently
 `
 
 func (q *Queries) RetryMessage(ctx context.Context, id int64) (Message, error) {
@@ -1120,6 +1141,8 @@ func (q *Queries) RetryMessage(ctx context.Context, id int64) (Message, error) {
 		&i.PreviewTitle,
 		&i.PreviewDescription,
 		&i.PreviewMediaID,
+		&i.Forwarded,
+		&i.ForwardedFrequently,
 	)
 	return i, err
 }

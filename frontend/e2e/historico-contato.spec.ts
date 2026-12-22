@@ -5,15 +5,19 @@ import {
   agentDisplayName,
   json,
   ok,
+  patchJson,
   seedDirectory,
   seedSector,
   signIn,
   test,
   unique,
+  unrouteAfterEach,
   userPassword,
 } from './fixtures'
 
 type Ticket = { id: number; protocol: string; status: string; contact: { name: string } }
+
+unrouteAfterEach()
 
 function dropPrevented(target: Locator, type: 'dragover' | 'drop') {
   return target.evaluate((el, eventType) => {
@@ -458,19 +462,14 @@ test('aba Histórico: a janela aberta por chamado em andamento mostra só a conv
   const target = tickets[1]
   await page.route(`**/api/tickets/${target.id}`, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    const body = (await response.json()) as Record<string, unknown>
-    await route.fulfill({
-      response,
-      json: {
-        ...body,
-        status: 'in_progress',
-        closureType: null,
-        closedAt: null,
-        closedBy: null,
-        assignee: { id: 1, name: 'Atendente Exemplo' },
-      },
-    })
+    await patchJson<Record<string, unknown>>(route, (body) => ({
+      ...body,
+      status: 'in_progress',
+      closureType: null,
+      closedAt: null,
+      closedBy: null,
+      assignee: { id: 1, name: 'Atendente Exemplo' },
+    }))
   })
 
   const trigger = list

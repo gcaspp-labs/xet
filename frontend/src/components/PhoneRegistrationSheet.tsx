@@ -35,6 +35,7 @@ const defaults = (): FormValues => ({
   subject: '',
   resolution: '',
   moduleIds: [],
+  classificationId: null,
   organization: null,
   startedAt: localInput(new Date()),
   endedAt: localInput(new Date()),
@@ -279,6 +280,7 @@ function PhoneFormDialog({
         moduleIds: values.moduleIds,
         subject: values.subject,
         resolution: values.resolution,
+        classificationId: values.classificationId ?? null,
         startedAt: new Date(values.startedAt).toISOString(),
         endedAt: new Date(values.endedAt).toISOString(),
         clientRequestId: requestId.current,
@@ -339,6 +341,7 @@ function PhoneFormDialog({
           organizationFirst
           modules={form?.modules ?? []}
           subjects={form?.subjects ?? []}
+          classifications={form?.classifications ?? []}
           emptyModules={
             form && form.modules.length === 0
               ? 'O setor não tem módulos ativos. Peça a um supervisor para cadastrá-los.'

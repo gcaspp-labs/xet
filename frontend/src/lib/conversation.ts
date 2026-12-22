@@ -50,6 +50,7 @@ export type TicketDetail = {
   assignee: { id: number; name: string } | null
   closedBy: { id: number; name: string } | null
   closureType: ClosureKind | null
+  classification: { id: number; name: string; active: boolean } | null
   mergedInto?: MergedInto | null
   pending: { reason: string; by: { id: number; name: string }; at: string } | null
   pendingTickets?: PendingChoice[]
@@ -144,6 +145,8 @@ export type Message = {
   contactCards: ContactCard[] | null
   preview: MessagePreview | null
   transcription: MessageTranscription | null
+  forwarded: boolean
+  forwardedFrequently: boolean
 }
 
 export type MessageTranscription = {
@@ -796,6 +799,7 @@ export function useMergeIntoClosed(ticketId: number, sectorId: number) {
 export type ClosingForm = {
   modules: { id: number; name: string }[]
   subjects: FormSubject[]
+  classifications: { id: number; name: string }[]
   contactModuleIds: number[]
   organization: { id: number; name: string; municipality: { id: number; name: string } } | null
   startedAt: string
@@ -806,6 +810,7 @@ export type ClosingInput = {
   resolution: string
   moduleIds: number[]
   organizationId: number
+  classificationId?: number | null
   startedAt?: string
   endedAt?: string
   addSubject?: boolean
@@ -872,6 +877,7 @@ export type CorrectionInput = {
   resolution: string
   moduleIds: number[]
   organizationId: number
+  classificationId?: number | null
   startedAt: string
   endedAt: string
   reason: string
@@ -883,7 +889,14 @@ export type CorrectionInput = {
 
 export type CorrectionChange = {
   field:
-    'subject' | 'resolution' | 'organization' | 'modules' | 'started_at' | 'ended_at' | 'spoke_with'
+    | 'subject'
+    | 'resolution'
+    | 'organization'
+    | 'modules'
+    | 'started_at'
+    | 'ended_at'
+    | 'classification'
+    | 'spoke_with'
   from: string | string[] | null
   to: string | string[] | null
 }

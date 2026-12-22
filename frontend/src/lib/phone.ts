@@ -27,6 +27,7 @@ export type PhoneRegistration = {
   moduleIds: number[]
   subject: string
   resolution: string
+  classificationId?: number | null
   startedAt: string
   endedAt: string
   clientRequestId: string

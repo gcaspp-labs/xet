@@ -21,6 +21,7 @@ type formSubjectResponse struct {
 type closingFormResponse struct {
 	Modules          []httpx.Ref            `json:"modules"`
 	Subjects         []formSubjectResponse  `json:"subjects"`
+	Classifications  []httpx.Ref            `json:"classifications"`
 	ContactModuleIDs []int64                `json:"contactModuleIds"`
 	Organization     *httpx.OrganizationRef `json:"organization"`
 	StartedAt        time.Time              `json:"startedAt"`
@@ -43,11 +44,15 @@ func toClosingFormResponse(form helpdesk.ClosingForm) closingFormResponse {
 	out := closingFormResponse{
 		Modules:          make([]httpx.Ref, len(form.Modules)),
 		Subjects:         make([]formSubjectResponse, 0, len(form.Subjects)),
+		Classifications:  make([]httpx.Ref, len(form.Classifications)),
 		ContactModuleIDs: append([]int64{}, form.ContactModuleIDs...),
 		StartedAt:        form.StartedAt,
 	}
 	for i, m := range form.Modules {
 		out.Modules[i] = httpx.Ref{ID: m.ID, Name: m.Name}
+	}
+	for i, c := range form.Classifications {
+		out.Classifications[i] = httpx.Ref{ID: c.ID, Name: c.Name}
 	}
 	for _, s := range form.Subjects {
 		if s.ModuleID != nil {
@@ -68,6 +73,7 @@ type closeRequest struct {
 	Resolution       string     `json:"resolution" validate:"required"`
 	ModuleIDs        []int64    `json:"moduleIds" validate:"required,min=1,max=100"`
 	OrganizationID   int64      `json:"organizationId" validate:"required"`
+	ClassificationID *int64     `json:"classificationId"`
 	StartedAt        *time.Time `json:"startedAt"`
 	EndedAt          *time.Time `json:"endedAt"`
 	AddSubject       bool       `json:"addSubject"`

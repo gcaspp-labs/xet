@@ -16,12 +16,12 @@ where sector_id = @sector_id and external_message_id = @external_message_id and 
 insert into messages (
     ticket_id, sector_id, contact_id, direction, origin, type, body, media_id, external_message_id, status, sent_at,
     quoted_external_message_id, quoted_message_id, quoted_type, quoted_body, contact_cards,
-    preview_url, preview_title, preview_description, preview_media_id
+    preview_url, preview_title, preview_description, preview_media_id, forwarded, forwarded_frequently
 )
 values (
     @ticket_id, @sector_id, @contact_id, @direction, @origin, @type, @body, @media_id, @external_message_id, @status, @sent_at,
     @quoted_external_message_id, @quoted_message_id, @quoted_type, @quoted_body, @contact_cards,
-    @preview_url, @preview_title, @preview_description, @preview_media_id
+    @preview_url, @preview_title, @preview_description, @preview_media_id, @forwarded, @forwarded_frequently
 )
 on conflict (sector_id, external_message_id) where external_message_id is not null do nothing
 returning *;
@@ -109,6 +109,7 @@ select
     m.quoted_external_message_id, m.quoted_message_id, m.quoted_type, m.quoted_body,
     m.edited_at, m.deleted_at, m.deletion_scope, m.deletion_origin, m.contact_cards,
     m.preview_url, m.preview_title, m.preview_description, m.preview_media_id,
+    m.forwarded, m.forwarded_frequently,
     t.status as transcription_status, t.text as transcription_text
 from messages m
 left join users u on u.id = m.author_id

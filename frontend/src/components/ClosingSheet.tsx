@@ -85,6 +85,7 @@ function ClosingFormSheet({
       subject: '',
       resolution: '',
       moduleIds: form.contactModuleIds,
+      classificationId: null,
       organization: form.organization ? { ...form.organization, cnpj: null } : null,
       ...suggested,
     },
@@ -106,6 +107,7 @@ function ClosingFormSheet({
       resolution: values.resolution,
       moduleIds: values.moduleIds,
       organizationId: values.organization!.id,
+      classificationId: values.classificationId ?? null,
       startedAt:
         values.startedAt !== suggested.startedAt
           ? new Date(values.startedAt).toISOString()
@@ -229,6 +231,7 @@ function ClosingFormSheet({
             idPrefix="closing"
             modules={form.modules}
             subjects={form.subjects}
+            classifications={form.classifications}
             emptyModules={
               form.modules.length === 0
                 ? 'O setor não tem módulos ativos. Peça a um supervisor para cadastrá-los.'

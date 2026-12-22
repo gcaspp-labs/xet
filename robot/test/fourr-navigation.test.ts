@@ -49,6 +49,7 @@ describe('FourRAdapter contra a tela falsa', () => {
       assert.equal(record.sector, sampleData.sector)
       assert.equal(record.user, sampleData.user)
       assert.equal(record.system, sampleData.system)
+      assert.equal(record.classification, sampleData.classification)
       // O formulário HTTP manda textarea com CRLF; o conteúdo é o mesmo.
       assert.equal(record.request.replaceAll('\r\n', '\n'), sampleData.request)
       assert.equal(record.solution, sampleData.solution)
@@ -99,6 +100,114 @@ describe('FourRAdapter contra a tela falsa', () => {
       assert.ok(record !== undefined)
       assert.equal(record.finishedAt, '')
       assert.equal(record.request.replaceAll('\r\n', '\n'), sampleData.request)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+})
+
+describe('FourRAdapter: Classificação no 4R', () => {
+  it('escolhe a Classificação pelo texto da lista do setor e a envia no lançamento', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site, { optionTimeoutMs: 300 })
+    try {
+      assert.deepEqual(await adapter.launch({ ...sampleData, classification: 'Erros' }), {
+        legacyNumber: '700001',
+      })
+      const [record] = site.launches
+      assert.ok(record !== undefined)
+      assert.equal(record.classification, 'Erros')
+      assert.equal(record.sector, sampleData.sector)
+      assert.equal(record.system, sampleData.system)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('sem classificação deixa o campo em branco no 4R e lança', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site)
+    try {
+      assert.deepEqual(await adapter.launch({ ...sampleData, classification: '' }), {
+        legacyNumber: '700001',
+      })
+      const [record] = site.launches
+      assert.ok(record !== undefined)
+      assert.equal(record.classification, '')
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('opção ausente vira fieldRefused com o motivo exato, sem clicar em Confirmar', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site, { optionTimeoutMs: 300 })
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, classification: 'Classificação Inexistente' }),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'fieldRefused' &&
+          error.fieldMessage ===
+            'Classificação não encontrada no legado: Classificação Inexistente no setor Setor de Teste',
+      )
+      assert.equal(site.launches.length, 0)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('a lista de Classificação é a do setor escolhido', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site)
+    try {
+      assert.deepEqual(
+        await adapter.launch({
+          ...sampleData,
+          sector: 'Setor Outro',
+          classification: 'Classificação do Outro',
+        }),
+        { legacyNumber: '700001' },
+      )
+      const [record] = site.launches
+      assert.ok(record !== undefined)
+      assert.equal(record.sector, 'Setor Outro')
+      assert.equal(record.classification, 'Classificação do Outro')
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('classificação de outro setor não é encontrada no setor do chamado', async () => {
+    const site = await startFakeLegacySite()
+    const adapter = adapterFor(site, { optionTimeoutMs: 300 })
+    try {
+      await assert.rejects(
+        () => adapter.launch({ ...sampleData, classification: 'Classificação do Outro' }),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'fieldRefused' &&
+          error.fieldMessage ===
+            'Classificação não encontrada no legado: Classificação do Outro no setor Setor de Teste',
+      )
+      assert.equal(site.launches.length, 0)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('espera a lista de Classificação do setor carregar antes de escolher', async () => {
+    const site = await startFakeLegacySite({ classificationDelayMs: 900 })
+    const adapter = adapterFor(site, { optionTimeoutMs: 4_000 })
+    try {
+      assert.deepEqual(await adapter.launch(sampleData), { legacyNumber: '700001' })
+      assert.equal(site.launches[0]?.classification, sampleData.classification)
     } finally {
       await adapter.close()
       await site.close()
@@ -459,6 +568,7 @@ describe('FourRAdapter: sessão por chamado e filtro da busca', () => {
         sector: sampleData.sector,
         user: sampleData.user,
         system: sampleData.system,
+        classification: '',
         request: sampleData.request,
         solution: sampleData.solution,
       },
@@ -685,6 +795,7 @@ describe('FourRAdapter: formatos da linha do protocolo', () => {
     sector: sampleData.sector,
     user: sampleData.user,
     system: sampleData.system,
+    classification: '',
     request,
     solution: sampleData.solution,
   })

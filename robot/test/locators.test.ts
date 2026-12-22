@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { waitUntil } from '../src/legacy/locators.js'
+import { chromium } from 'playwright'
+import { firstExisting, waitUntil } from '../src/legacy/locators.js'
 
 /**
  * A corrida de `submitFilter` usa o mesmo sinal nos dois lados: quem responde
@@ -51,5 +52,30 @@ describe('waitUntil com sinal', () => {
     const controller = new AbortController()
     const result = await waitUntil(async () => true, 5_000, controller.signal)
     assert.equal(result, true)
+  })
+})
+
+describe('firstExisting pelo rótulo', () => {
+  it('aceita o rótulo em maiúsculas e pula o item de menu com o mesmo texto', async () => {
+    const browser = await chromium.launch({ headless: true })
+    try {
+      const page = await browser.newPage()
+      await page.setContent(`
+        <table>
+          <tr><td>Utilitários</td><td>Classificação</td><td>Cadastro</td></tr>
+        </table>
+        <table>
+          <tr>
+            <td><span id="TEXTBLOCKCLASSIFICACAOID">CLASSIFICAÇÃO</span></td>
+            <td><select id="CLASSIFICACAOID"><option value="">SELECIONE</option></select></td>
+          </tr>
+        </table>
+      `)
+      const found = await firstExisting(page, ['Classificação', 'Classificacao'])
+      assert.ok(found !== undefined)
+      assert.equal(await found.evaluate((element) => element.id), 'CLASSIFICACAOID')
+    } finally {
+      await browser.close()
+    }
   })
 })

@@ -21,6 +21,7 @@ type Correction struct {
 	Resolution       string
 	ModuleIDs        []int64
 	OrganizationID   int64
+	ClassificationID *int64 `json:"classificationId"`
 	StartedAt        time.Time
 	EndedAt          time.Time
 	Reason           string
@@ -76,6 +77,9 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		} else if err != nil {
 			return fmt.Errorf("get organization: %w", err)
 		}
+		if err := validateSectorClassification(ctx, q, t.SectorID, in.ClassificationID, t.ClassificationID); err != nil {
+			return err
+		}
 
 		modules, err := q.GetModulesForShare(ctx, in.ModuleIDs)
 		if err != nil {
@@ -122,12 +126,13 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		}
 
 		ticket, err = db.AsTicket(q.CorrectTicket(ctx, db.CorrectTicketParams{
-			ID:             t.ID,
-			Subject:        &in.Subject,
-			Resolution:     &in.Resolution,
-			OrganizationID: &in.OrganizationID,
-			StartedAt:      in.StartedAt,
-			EndedAt:        &in.EndedAt,
+			ID:               t.ID,
+			Subject:          &in.Subject,
+			Resolution:       &in.Resolution,
+			OrganizationID:   &in.OrganizationID,
+			StartedAt:        in.StartedAt,
+			EndedAt:          &in.EndedAt,
+			ClassificationID: in.ClassificationID,
 		}))
 		if isConstraint(err, "tickets_ended_after_started") {
 			return ErrInvalidPeriod
@@ -145,6 +150,7 @@ func (s *Service) Correct(ctx context.Context, actor auth.User, ticketID int64, 
 		}
 		changes.Set("started_at", t.StartedAt.UTC(), ticket.StartedAt.UTC())
 		changes.Set("ended_at", t.EndedAt.UTC(), ticket.EndedAt.UTC())
+		changes.Set("classification_id", t.ClassificationID, ticket.ClassificationID)
 		if changes.Empty() {
 			return ErrNoChanges
 		}
@@ -209,7 +215,7 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 	}
 
 	parsed := make([]map[string]rawChange, len(rows))
-	var orgIDs, moduleIDs []int64
+	var orgIDs, moduleIDs, classificationIDs []int64
 	for i, r := range rows {
 		if err := json.Unmarshal(r.Changes, &parsed[i]); err != nil {
 			return nil, fmt.Errorf("decode correction %d: %w", r.ID, err)
@@ -234,25 +240,48 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 				moduleIDs = append(moduleIDs, ids...)
 			}
 		}
+		if c, ok := parsed[i]["classification_id"]; ok {
+			for _, v := range []json.RawMessage{c.From, c.To} {
+				var id *int64
+				if err := json.Unmarshal(v, &id); err != nil {
+					return nil, fmt.Errorf("decode classification of correction %d: %w", r.ID, err)
+				}
+				if id != nil {
+					classificationIDs = append(classificationIDs, *id)
+				}
+			}
+		}
 	}
-	orgNames := map[int64]string{}
+	names := correctionNames{
+		organizations:   map[int64]string{},
+		modules:         map[int64]string{},
+		classifications: map[int64]string{},
+	}
 	if len(orgIDs) > 0 {
 		orgs, err := s.q.ListOrganizationNames(ctx, orgIDs)
 		if err != nil {
 			return nil, fmt.Errorf("list organization names: %w", err)
 		}
 		for _, o := range orgs {
-			orgNames[o.ID] = o.Name + " — " + o.MunicipalityName
+			names.organizations[o.ID] = o.Name + " — " + o.MunicipalityName
 		}
 	}
-	moduleNames := map[int64]string{}
 	if len(moduleIDs) > 0 {
 		modules, err := s.q.ListModuleNames(ctx, moduleIDs)
 		if err != nil {
 			return nil, fmt.Errorf("list module names: %w", err)
 		}
 		for _, m := range modules {
-			moduleNames[m.ID] = m.Name
+			names.modules[m.ID] = m.Name
+		}
+	}
+	if len(classificationIDs) > 0 {
+		classifications, err := s.q.ListClassificationNames(ctx, classificationIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list classification names: %w", err)
+		}
+		for _, c := range classifications {
+			names.classifications[c.ID] = c.Name
 		}
 	}
 
@@ -264,17 +293,18 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 		}
 		for _, f := range []struct{ key, field string }{
 			{"subject", "subject"}, {"resolution", "resolution"}, {"organization_id", "organization"},
-			{"module_ids", "modules"}, {"started_at", "started_at"}, {"ended_at", "ended_at"}, {"spoke_with", "spoke_with"},
+			{"module_ids", "modules"}, {"started_at", "started_at"}, {"ended_at", "ended_at"},
+			{"classification_id", "classification"}, {"spoke_with", "spoke_with"},
 		} {
 			c, ok := parsed[i][f.key]
 			if !ok {
 				continue
 			}
-			from, err := changeValue(f.field, c.From, orgNames, moduleNames)
+			from, err := changeValue(f.field, c.From, names)
 			if err != nil {
 				return nil, fmt.Errorf("decode %s of correction %d: %w", f.key, r.ID, err)
 			}
-			to, err := changeValue(f.field, c.To, orgNames, moduleNames)
+			to, err := changeValue(f.field, c.To, names)
 			if err != nil {
 				return nil, fmt.Errorf("decode %s of correction %d: %w", f.key, r.ID, err)
 			}
@@ -284,25 +314,40 @@ func (s *Service) Corrections(ctx context.Context, actor auth.User, ticketID int
 	return out, nil
 }
 
-func changeValue(field string, raw json.RawMessage, orgNames, moduleNames map[int64]string) (any, error) {
+type correctionNames struct {
+	organizations   map[int64]string
+	modules         map[int64]string
+	classifications map[int64]string
+}
+
+func changeValue(field string, raw json.RawMessage, names correctionNames) (any, error) {
 	switch field {
+	case "classification":
+		var id *int64
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return nil, err
+		}
+		if id == nil {
+			return nil, nil
+		}
+		return names.classifications[*id], nil
 	case "organization":
 		var id *int64
 		if err := json.Unmarshal(raw, &id); err != nil || id == nil {
 			return nil, err
 		}
-		return orgNames[*id], nil
+		return names.organizations[*id], nil
 	case "modules":
 		var ids []int64
 		if err := json.Unmarshal(raw, &ids); err != nil {
 			return nil, err
 		}
-		names := make([]string, len(ids))
+		list := make([]string, len(ids))
 		for i, id := range ids {
-			names[i] = moduleNames[id]
+			list[i] = names.modules[id]
 		}
-		slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
-		return names, nil
+		slices.SortFunc(list, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+		return list, nil
 	case "started_at", "ended_at":
 		var t *time.Time
 		if err := json.Unmarshal(raw, &t); err != nil || t == nil {

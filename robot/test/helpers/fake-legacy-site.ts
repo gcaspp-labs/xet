@@ -20,6 +20,7 @@ export type FakeLaunch = {
   sector: string
   user: string
   system: string
+  classification: string
   request: string
   solution: string
 }
@@ -100,6 +101,7 @@ export type FakeLegacyOptions = {
   sameDocumentSearch?: 'hash' | 'pushState'
   /** Lançamentos que a lista já tem quando o robô entra (sem passar pelo cadastro). */
   seedLaunches?: readonly FakeLaunch[]
+  classificationDelayMs?: number
 }
 
 const ROBOT_USER = 'robo'
@@ -117,10 +119,26 @@ const FAKE_CLIENTS: readonly { code: string; name: string }[] = [
 /** A pesquisa real mostra dez linhas por página; aqui são duas para paginar. */
 const CLIENTS_PER_PAGE = 2
 
-/** Setores fictícios, cada um com a sua lista de usuários e sistemas. */
-const FAKE_SECTORS: readonly { name: string; users: readonly string[]; systems: readonly string[] }[] = [
-  { name: 'Setor de Teste', users: ['Atendente de Teste', 'Atendente Dois'], systems: ['Sistema de Teste'] },
-  { name: 'Setor Sem Nada', users: [], systems: [] },
+/** Setores fictícios, cada um com as suas listas de usuários, sistemas e classificações. */
+const FAKE_SECTORS: readonly {
+  name: string
+  users: readonly string[]
+  systems: readonly string[]
+  classifications: readonly string[]
+}[] = [
+  {
+    name: 'Setor de Teste',
+    users: ['Atendente de Teste', 'Atendente Dois'],
+    systems: ['Sistema de Teste'],
+    classifications: ['Abertura do Exercício', 'Dúvidas na execução', 'Erros'],
+  },
+  { name: 'Setor Sem Nada', users: [], systems: [], classifications: [] },
+  {
+    name: 'Setor Outro',
+    users: ['Atendente de Teste'],
+    systems: ['Sistema de Teste'],
+    classifications: ['Classificação do Outro'],
+  },
 ]
 const TRANSPARENT_GIF =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
@@ -148,6 +166,7 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     unreadableNextButton: options.unreadableNextButton ?? false,
     asyncSearch: options.asyncSearch ?? false,
     sameDocumentSearch: options.sameDocumentSearch,
+    classificationDelayMs: options.classificationDelayMs ?? 0,
     liveSearchCount: 0,
     clientLookupServedAt: undefined as number | undefined,
   }
@@ -199,6 +218,7 @@ type State = {
   unreadableNextButton: boolean
   asyncSearch: boolean
   sameDocumentSearch: 'hash' | 'pushState' | undefined
+  classificationDelayMs: number
   liveSearchCount: number
   clientLookupServedAt: number | undefined
 }
@@ -237,6 +257,7 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
       sector: body.get('setor') ?? '',
       user: body.get('usuario') ?? '',
       system: body.get('sistema') ?? '',
+      classification: body.get('classificacao') ?? '',
       request: body.get('solicitacao') ?? '',
       solution: body.get('solucao') ?? '',
     }
@@ -632,6 +653,20 @@ function registrationPage(state: State, selection: RegistrationSelection = {}): 
           `<option${value === selected ? ' selected' : ''}>${escapeHtml(value)}</option>`,
       )
       .join('')
+  const classificationValues = sector?.classifications ?? []
+  const classificationOptions = options(classificationValues)
+  const classificationSelect =
+    state.classificationDelayMs > 0
+      ? `<select id="CLASSIFICACAOID" name="classificacao">
+           <option value="">SELECIONE</option>
+         </select>
+         <script>setTimeout(function () {
+           document.getElementById('CLASSIFICACAOID').innerHTML =
+             ${JSON.stringify(`<option value="">SELECIONE</option>${classificationOptions}`)}
+         }, ${state.classificationDelayMs})</script>`
+      : `<select id="CLASSIFICACAOID" name="classificacao">
+           <option value="">SELECIONE</option>${classificationOptions}
+         </select>`
 
   return page(
     'Atendimento',
@@ -672,6 +707,9 @@ function registrationPage(state: State, selection: RegistrationSelection = {}): 
            <select id="SISTEMACODIGO" name="sistema">
              <option>SELECIONE</option>${options(sector?.systems ?? [])}
            </select>
+         </td></tr>
+         <tr><td><span id="TEXTBLOCKCLASSIFICACAOID">CLASSIFICAÇÃO</span></td><td>
+           ${classificationSelect}
          </td></tr>
          <tr><td><label for="ATENDIMENTOCONTEUDOTEXTO">Solicitação</label></td><td><textarea id="ATENDIMENTOCONTEUDOTEXTO" name="solicitacao"></textarea></td></tr>
          <tr><td><label for="ATENDIMENTOSOLUCAOTEXTO">Solução</label></td><td><textarea id="ATENDIMENTOSOLUCAOTEXTO" name="solucao"></textarea></td></tr>

@@ -14,15 +14,16 @@ import (
 )
 
 type LaunchData struct {
-	Protocol    string    `json:"protocol"`
-	FinishedAt  time.Time `json:"finishedAt"`
-	ContactName string    `json:"contactName"`
-	ClientCode  string    `json:"clientCode"`
-	Sector      string    `json:"sector"`
-	User        string    `json:"user"`
-	System      string    `json:"system"`
-	Request     string    `json:"request"`
-	Solution    string    `json:"solution"`
+	Protocol       string    `json:"protocol"`
+	FinishedAt     time.Time `json:"finishedAt"`
+	ContactName    string    `json:"contactName"`
+	ClientCode     string    `json:"clientCode"`
+	Sector         string    `json:"sector"`
+	User           string    `json:"user"`
+	System         string    `json:"system"`
+	Request        string    `json:"request"`
+	Solution       string    `json:"solution"`
+	Classification string    `json:"classification"`
 }
 
 type MappingMissingError struct {
@@ -98,21 +99,29 @@ func buildLegacyLaunch(ctx context.Context, q *db.Queries, ticketID int64) (Laun
 	if row.LegacyCode == nil {
 		return refuse("Órgão sem Código no legado: " + row.OrganizationName)
 	}
+	classification := ""
+	if row.ClassificationName != nil {
+		if row.LegacyClassification == nil {
+			return refuse("Classificação sem Classificação no legado: " + *row.ClassificationName)
+		}
+		classification = *row.LegacyClassification
+	}
 
 	var finishedAt time.Time
 	if row.EndedAt != nil {
 		finishedAt = *row.EndedAt
 	}
 	return LaunchData{
-		Protocol:    row.Protocol,
-		FinishedAt:  finishedAt,
-		ContactName: row.ContactName,
-		ClientCode:  *row.LegacyCode,
-		Sector:      *sector,
-		User:        *row.LegacyUser,
-		System:      *chosen.LegacySystem,
-		Request:     legacyRequest(optional(row.Subject), row.Protocol),
-		Solution:    optional(row.Resolution),
+		Protocol:       row.Protocol,
+		FinishedAt:     finishedAt,
+		ContactName:    row.ContactName,
+		ClientCode:     *row.LegacyCode,
+		Sector:         *sector,
+		User:           *row.LegacyUser,
+		System:         *chosen.LegacySystem,
+		Request:        legacyRequest(optional(row.Subject), row.Protocol),
+		Solution:       optional(row.Resolution),
+		Classification: classification,
 	}, nil
 }
 

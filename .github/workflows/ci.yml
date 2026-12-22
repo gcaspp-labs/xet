@@ -123,9 +123,13 @@ jobs:
       - run: make test-robot
 
   e2e:
-    name: Testes ponta a ponta
+    name: Testes ponta a ponta (parte ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -167,12 +171,28 @@ jobs:
           else
             npx playwright install --with-deps chromium
           fi
-      - run: make test-e2e
+      - run: make test-e2e E2E_ARGS="--shard=${{ matrix.shard }}/2"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-parte-${{ matrix.shard }}
           path: |
             frontend/playwright-report
             frontend/test-results
           retention-days: 7
+
+  # A trava de merge confere o job por este nome exato; as partes acima rodam em matriz.
+  e2e-final:
+    name: Testes ponta a ponta
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: e2e
+    if: ${{ !cancelled() }}
+    steps:
+      - name: Conferir resultado das partes
+        run: |
+          if [ "${{ needs.e2e.result }}" != "success" ]; then
+            echo "Alguma parte dos testes ponta a ponta não terminou em success: ${{ needs.e2e.result }}"
+            exit 1
+          fi
+          echo "Todas as partes dos testes ponta a ponta passaram."

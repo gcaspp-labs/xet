@@ -6,6 +6,7 @@ import LoginPage from '@/pages/LoginPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import AtendimentosPage from '@/pages/AtendimentosPage'
 import ConversasPage from '@/pages/ConversasPage'
+import ClassificationsPage from '@/pages/admin/ClassificationsPage'
 import LegacyLaunchPage from '@/pages/admin/LegacyLaunchPage'
 import ModulesPage from '@/pages/admin/ModulesPage'
 import SubjectsPage from '@/pages/admin/SubjectsPage'
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/modulos" element={<ModulesPage />} />
             <Route path="/assuntos" element={<SubjectsPage />} />
+            <Route path="/classificacoes" element={<ClassificationsPage />} />
             <Route path="/conexao" element={<ConnectionPage />} />
             <Route path="/admin/setores" element={<SectorsPage />} />
           </Route>

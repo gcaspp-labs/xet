@@ -36,6 +36,18 @@ describe('XetClient', () => {
     }
   })
 
+  it('aceita a reserva com classification vazia', async () => {
+    const data = { ...sampleData, classification: '' }
+    const xet = new FakeXetServer({ claims: [{ claimId: 'c1', data }] })
+    await xet.start()
+    try {
+      const client = new XetClient({ baseUrl: xet.url, token: 'test-token' })
+      assert.deepEqual(await client.next(), { claimId: 'c1', data })
+    } finally {
+      await xet.close()
+    }
+  })
+
   it('token errado vira XetError 401', async () => {
     const xet = new FakeXetServer({ claims: [claim('c1')] })
     await xet.start()

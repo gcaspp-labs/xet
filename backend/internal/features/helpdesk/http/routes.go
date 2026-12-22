@@ -60,6 +60,16 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Delete("/{subjectID}/solutions/{solutionID}", h.deleteSolution)
 	})
 
+	r.Route("/classifications", func(r chi.Router) {
+		r.Use(auth.RequireRole(db.UserRoleSupervisor, db.UserRoleAdmin))
+		r.Get("/", h.listClassifications)
+		r.Post("/", h.createClassification)
+		r.Put("/{classificationID}", h.updateClassification)
+		r.Put("/{classificationID}/active", h.setClassificationActive)
+		r.Delete("/{classificationID}", h.deleteClassification)
+	})
+	r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/active-classifications", h.listActiveClassifications)
+
 	r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/tickets", h.listTickets)
 	r.With(auth.RequireSector("sectorID")).Get("/sectors/{sectorID}/pending-tickets", h.listPendingTickets)
 	r.Get("/tickets/queue", h.listQueueTicketsAllSectors)
@@ -68,6 +78,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/closed-tickets", h.listClosedTickets)
 	r.Get("/closed-tickets/filters", h.closedTicketFilterOptions)
 	r.Get("/closed-tickets/subjects", h.listClosedTicketSubjects)
+	r.Get("/closed-tickets/classifications", h.listClosedTicketClassifications)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAgent, db.UserRoleSupervisor, db.UserRoleAdmin))
 		r.Get("/dashboard/tickets", h.dashboardTickets)

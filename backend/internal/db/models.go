@@ -1100,6 +1100,16 @@ type AuditLog struct {
 	CreatedAt  time.Time
 }
 
+type Classification struct {
+	ID                   int64
+	SectorID             int64
+	Name                 string
+	LegacyClassification *string
+	Active               bool
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
 type Contact struct {
 	ID                    int64
 	Name                  string
@@ -1201,6 +1211,8 @@ type Message struct {
 	PreviewTitle            *string
 	PreviewDescription      *string
 	PreviewMediaID          *int64
+	Forwarded               bool
+	ForwardedFrequently     bool
 }
 
 type MessageAction struct {
@@ -1360,6 +1372,7 @@ type Ticket struct {
 	PendingAt          *time.Time
 	MergedIntoTicketID *int64
 	AssigneeReadAt     *time.Time
+	ClassificationID   *int64
 }
 
 type TicketModule struct {

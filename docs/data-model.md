@@ -12,7 +12,7 @@ Nomes de tabelas, colunas e valores estão em inglês, como no código. Todas as
 | Conexão do número | `internal/features/helpdesk` | — (colunas do WhatsApp em Setor) | Ligar e desligar o número de WhatsApp de cada setor |
 | Acesso | `internal/core/auth`, `internal/core/users` | Usuário, Sessão, Tentativas de login | Login, papéis e permissões; cadastro de usuários e senhas |
 | Cadastro de clientes | `internal/core/directory` | Município, Órgão, Contato | Pessoas atendidas, os órgãos a que pertencem e os municípios desses órgãos |
-| Atendimento | `internal/features/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos e soluções do formulário; situação do lançamento no legado e configuração do automático |
+| Atendimento | `internal/features/helpdesk` | Chamado, Módulos do chamado, Contador de protocolo, Assunto, Solução, Classificação, Lançamento no legado, Configuração do automático | Ciclo de vida do chamado: fila, responsável, transferências, encerramento e correções; listas de assuntos, soluções e classificações do formulário; situação do lançamento no legado e configuração do automático |
 | Mensagens | `internal/features/helpdesk` | Mensagem, Arquivo, Transcrição | Histórico de mensagens, anexos e transcrições de áudio |
 | Mensageria | `internal/features/helpdesk/messaging` | — (sessões do Whatsmeow) | Interface de envio e recebimento e implementação com Whatsmeow |
 | Auditoria | `internal/core/audit` | Registro de auditoria | Histórico de alterações relevantes |
@@ -27,6 +27,8 @@ erDiagram
     sectors ||--o{ modules : possui
     sectors ||--o{ tickets : "fila do setor"
     sectors ||--o{ subjects : possui
+    sectors ||--o{ classifications : possui
+    classifications |o--o{ tickets : "classificação do atendimento"
     modules ||--o{ subjects : possui
     subjects ||--o{ subject_solutions : possui
     users ||--o{ sessions : possui
@@ -252,6 +254,7 @@ Nota interna e "Falou com" saíram do modelo ([#173](https://github.com/gcaspp-l
 | `closure_type` | closure_type | Preenchido ao encerrar |
 | `subject` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores |
 | `resolution` | text | Obrigatório para encerrar, exceto no cancelamento e na transferência entre setores |
+| `classification_id` | bigint → `classifications` | Opcional; guarda a referência à classificação, não o texto. A chave composta `(classification_id, sector_id)` referencia `classifications (id, sector_id)`, então a classificação precisa ser do setor do chamado |
 | `transfer_reason` | text | Motivo da transferência entre setores, texto livre e opcional, na etapa de origem; vazio quando não informado (nunca em branco) |
 | `channel` | ticket_channel | Obrigatório; padrão `whatsapp`. Os chamados anteriores à coluna ficaram `whatsapp` |
 | `client_request_id` | uuid | Chave de idempotência do registro por telefone, gerada pela tela; único quando preenchido; vazio nos chamados do WhatsApp |
@@ -276,10 +279,11 @@ Restrições:
 - Índice único parcial `tickets_open_contact_key` em `(sector_id, contact_id) where status in ('queued', 'in_progress')`: um chamado na fila ou em atendimento por contato e setor. Os pendentes ficam fora: um contato pode ter vários pendentes no setor e, ao mesmo tempo, um chamado na fila ou em atendimento. Neste documento e no código, "chamado aberto" quer dizer na fila ou em atendimento.
 - Encerrar exige ao menos um registro em `ticket_modules` (validado na transação de encerramento), exceto na transferência entre setores.
 - O contato do chamado precisa estar com `registered = true` para encerrar, exceto na transferência entre setores.
+- `classification_id` preenchido ⇒ a classificação é do setor do chamado (`tickets_classification_sector_fkey`).
 
 Não lidas (#313, spec #310). A quantidade é calculada na consulta da lista, sem contador guardado: `count(*)` das mensagens do chamado com `direction = 'inbound'` e `origin = 'customer'` gravadas depois de `assignee_read_at`. A comparação usa `messages.created_at`, o horário em que o servidor gravou a mensagem, e não `messages.sent_at`, que vem do relógio do celular: assim um relógio adiantado não esconde uma mensagem. Os dois lados usam `clock_timestamp()`, o instante da gravação, e não `now()`, o início da transação: uma mensagem gravada por uma transação que já estava aberta quando a leitura foi gravada continua depois dela e conta como não lida. Reações, edições e exclusões não criam mensagem e não entram na contagem (as duas últimas só atualizam `updated_at`). A mensagem enviada pelo XET ou pelo celular do setor é `outbound`, e a nota e o aviso do sistema não são mensagens, então também não contam. Os chamados em atendimento na migração receberam o momento dela, para começarem sem não lidas.
 
-Índices: `(sector_id, status)` para a fila; `(assignee_id) where status = 'in_progress'` para a contagem por atendente; `(contact_id)` e `(organization_id)` para o histórico; `(sector_id, closed_at) where status = 'closed'` para os realizados do dia.
+Índices: `(sector_id, status)` para a fila; `(classification_id) where classification_id is not null` para a recusa de apagar a classificação usada; `(assignee_id) where status = 'in_progress'` para a contagem por atendente; `(contact_id)` e `(organization_id)` para o histórico; `(sector_id, closed_at) where status = 'closed'` para os realizados do dia.
 
 ### `ticket_modules` — Módulos atendidos no chamado
 
@@ -297,6 +301,17 @@ Não lidas (#313, spec #310). A quantidade é calculada na consulta da lista, se
 | `name` | text | Obrigatório, não em branco, até 500 caracteres; único por módulo, ignorando maiúsculas e espaços nas pontas; assuntos sem módulo são únicos entre si no setor |
 
 A migração mantém os assuntos e suas soluções sem classificá-los. Assuntos são excluídos de verdade. `tickets.subject` guarda o próprio texto, sem ligação com esta tabela.
+
+### `classifications` — Classificação do atendimento
+
+| Coluna | Tipo | Regras |
+| --- | --- | --- |
+| `sector_id` | bigint → `sectors` | Obrigatório; a classificação pertence a um setor |
+| `name` | text | Obrigatório, não em branco; único por setor sem diferenciar maiúsculas e sem os espaços das pontas (`classifications_sector_name_key`, em `(sector_id, lower(btrim(name)))`) |
+| `legacy_classification` | text | Opcional; classificação correspondente no legado (4R), que preenche o campo Classificação do lançamento; vazio gravado como nulo e recusa texto em branco (`classifications_legacy_classification_not_blank`). Sem unicidade |
+| `active` | boolean | Padrão `true`; desativada sai da lista ativa do formulário, mas os chamados que já a têm continuam mostrando-a |
+
+Classificações são excluídas de verdade quando nenhum chamado as usa; a usada só é desativada. `tickets.classification_id` guarda a referência: mudar o nome ou o de-para altera o que aparece nos chamados e o que vai ao lançamento. A chave composta `(id, sector_id)` é única (`classifications_id_sector_id_key`), para a chave estrangeira do chamado garantir o mesmo setor.
 
 ### `subject_solutions` — Solução da lista do assunto
 
@@ -449,6 +464,8 @@ Chamados não são reabertos: o pendente não foi encerrado, e o mesclado não �
 | `preview_title` | text | Título da página, como o WhatsApp entregou, cortado em 200 caracteres; preenchido junto com `preview_url` |
 | `preview_description` | text | Resumo da página, quando o WhatsApp entrega, cortado em 500 caracteres; vazio é `null` |
 | `preview_media_id` | bigint → `media_files` | Miniatura JPEG do cartão, quando o WhatsApp entrega e ela tem até 64 KB; vazia quando não há imagem |
+| `forwarded` | boolean | Verdadeiro quando a mensagem vinda do WhatsApp — recebida do contato ou enviada pelo próprio celular do setor — foi marcada como encaminhada no WhatsApp (`contextInfo.isForwarded`); falso nas mensagens antigas, nas normais e nas enviadas pelo XET ([#967](https://github.com/gcaspp-labs/xet/issues/967)) |
+| `forwarded_frequently` | boolean | Verdadeiro só junto com `forwarded`, quando o WhatsApp marca o encaminhamento frequente (`contextInfo.forwardingScore >= 5`); falso nos demais casos ([#967](https://github.com/gcaspp-labs/xet/issues/967)) |
 
 Restrições:
 
@@ -460,6 +477,7 @@ Restrições:
 - Ligação, tipo ou texto da citação ⇒ `quoted_external_message_id` preenchido (`messages_quote_external_id`); `quoted_body` ⇒ `quoted_type` (`messages_quote_body_type`).
 - `deleted_at`, `deletion_scope` e `deletion_origin` são preenchidos juntos ou ficam todos vazios (`messages_deletion_state`).
 - `preview_url` e `preview_title` são preenchidos juntos, só em mensagem `inbound`; `preview_description` e `preview_media_id` só existem com os dois; título nunca em branco (`messages_preview_fields`, `messages_preview_title_not_blank`).
+- `forwarded_frequently` ⇒ `forwarded` (`messages_forwarded_state`).
 - Chave estrangeira `(quoted_message_id, ticket_id)` → `messages (id, ticket_id)` (`messages_quote_same_ticket`, com o único `messages_id_ticket_id_key`): a ligação só aponta para mensagem do mesmo chamado, para a citação nunca expor o conteúdo de outro chamado.
 
 Índices: `(ticket_id, sent_at)` para exibir a conversa; `(media_id) where media_id is not null` e `(preview_media_id) where preview_media_id is not null` para achar o chamado de uma mídia — o anexo ou a miniatura da prévia do link — sem varrer a tabela a cada abertura de arquivo.
@@ -479,6 +497,8 @@ A mesma regra vale quando a ampliação de `local` para `everyone` é feita pelo
 A imutabilidade da mensagem foi revista pela spec #290: o texto e a legenda podem ser revistos, pelo WhatsApp e pelo XET, e o que cai é a regra antiga de que a mensagem nunca é editada ou excluída. Nada é apagado nem sobrescrito sem registro: cada versão anterior fica em `message_changes`, o conteúdo excluído continua gravado em `body` e em `media_id`, e `status` segue a situação de entrega sem representar a exclusão.
 
 Prévia do link ([#496](https://github.com/gcaspp-labs/xet/issues/496), spec [#511](https://github.com/gcaspp-labs/xet/issues/511)). A mensagem recebida com link guarda o cartão que o próprio WhatsApp entrega: o servidor nunca abre o site, então nada aqui faz requisição ao endereço. `preview_url`, `preview_title` e `preview_description` guardam os textos, e a miniatura (JPEG) é um arquivo de `media_files` ligado por `preview_media_id`, gravado antes do commit da mensagem como as outras mídias. Título e endereço vêm juntos, só na mensagem recebida do contato; sem título, sem endereço `http`/`https` ou sem cartão do provedor, as quatro colunas ficam vazias e a mensagem mostra só o texto. Título é cortado em 200 caracteres e descrição em 500, sem partir caractere; descrição vazia é `null`; miniatura acima de 64 KB é descartada (o cartão fica sem imagem). Mensagem enviada pelo setor, pelo sistema ou pelo celular do setor, e mensagem antiga ou importada, ficam sem prévia: não há reprocessamento. A API da conversa devolve `preview` (`url`, `title`, `description`, `thumbnailMediaId`), e a miniatura abre pela rota de mídia existente (`/api/media/{id}`), com o acesso de quem pode ver o chamado.
+
+Mensagem encaminhada ([#967](https://github.com/gcaspp-labs/xet/issues/967)). A marca vem do WhatsApp, na mensagem vinda do contato ou enviada pelo próprio celular do setor: `forwarded` quando `contextInfo.isForwarded` é verdadeiro, e `forwarded_frequently` quando, junto dele, `contextInfo.forwardingScore` chega a 5. Mensagens antigas, mensagens normais e as enviadas pelo XET ficam com as duas colunas falsas. A API das mensagens do chamado devolve `forwarded` e `forwardedFrequently`, de forma aditiva.
 
 Citação (resposta citada, #201). Escolha de armazenamento: colunas em `messages`, em vez de tabela própria, porque a citação é no máximo uma por mensagem, nasce com ela e nunca muda (a citação não é refeita quando a mensagem é editada). A citação inteira é opcional, e o trecho também: o provedor pode entregar a mensagem sem citação, só com o identificador da citada, ou com identificador e trecho, e as três são gravadas normalmente. Regras de gravação (`helpdesk/inbound.go`), para a mensagem recebida e a enviada pelo celular do setor: com o chamado travado, a ligação procura a citada pelo identificador externo **no mesmo chamado**; se ela não está lá (de antes do XET, de outro chamado, mesmo do mesmo contato, ou ainda não chegou), fica sem ligação e com o trecho do provedor, se houver. O trecho é o que o provedor entrega, não uma cópia da mensagem ligada; a mídia da citação não é baixada nem guardada. Na resposta citada enviada pelo responsável (`helpdesk/send.go`, #202), com o chamado travado, a citada precisa ser do mesmo chamado, ter `external_message_id` (recebida, ou enviada com situação `sent`, `delivered` ou `read`) e não ser `unsupported`; a ligação é sempre gravada, e o trecho é tirado da mensagem citada pela mesma regra do trecho recebido (o texto como o cliente o viu, com o apelido, se for do setor; a legenda; o nome do documento; nada no áudio nem na figurinha; a legenda ou o nome em `media_unavailable`). A API devolve a ligação, o tipo e o texto do trecho; sem trecho e com ligação, a tela usa a mensagem ligada, e sem os dois mostra "mensagem indisponível". Editar ou excluir a mensagem citada não reescreve o trecho retroativamente: o `quoted_body` das respostas que a citaram e o da própria resposta ficam como foram gravados, porque a citação é o que o cliente viu quando a resposta saiu.
 
@@ -620,7 +640,7 @@ A mensagem de áudio recebida elegível é do tipo `audio`, da direção `inboun
 | `reason` | text | Obrigatório em correções e ao colocar como pendente; opcional no cancelamento, vazio quando não informado ([#395](https://github.com/gcaspp-labs/xet/issues/395)) |
 | `changes` | jsonb | Valores anteriores e novos: `{"campo": {"from": ..., "to": ...}}` |
 
-Índices: `(ticket_id, created_at)` e `(entity_type, entity_id)`.
+Índices: `(ticket_id, created_at)` e `(entity_type, entity_id)`; `(((changes -> 'classification_id' ->> 'from')::bigint)) where action = 'ticket_corrected'` e `(((changes -> 'classification_id' ->> 'to')::bigint)) where action = 'ticket_corrected'` para a recusa de apagar uma classificação que aparece no histórico de Correção ([#961](https://github.com/gcaspp-labs/xet/issues/961)).
 
 Restrição: `action in ('ticket_corrected', 'ticket_pending')` ⇒ `reason` preenchido e não em branco (`audit_logs_correction_reason`, ampliada para o pendente; o cancelamento saiu da lista na [#395](https://github.com/gcaspp-labs/xet/issues/395), que tornou o motivo opcional).
 
@@ -648,6 +668,7 @@ A chave estrangeira de `ticket_id` para `tickets` foi adicionada depois da tabel
 | `sector_created`, `sector_updated`, `sector_connected`, `sector_disconnected` | Administração e conexão de setores |
 | `module_created`, `module_updated` | Administração de módulos |
 | `subject_created`, `subject_updated`, `subject_deleted` | Tela de assuntos e, em `subject_created`, também a pergunta do formulário. `changes` com `sector_id` e `name`; criação e edição incluem `module_id`; `subject_deleted` guarda também o texto das soluções apagadas (`solutions`) |
+| `classification_created`, `classification_updated`, `classification_deleted` | Tela de classificações. `changes` com `sector_id`, `name` e `legacy_classification`; `classification_updated` registra também `active` quando desativada ou reativada; `classification_deleted` registra os valores apagados (os campos vão para vazio) |
 | `solution_created`, `solution_updated`, `solution_deleted` | Tela de assuntos e, em `solution_created`, também a pergunta do formulário. `changes` com `subject_id` e `body`. Excluir um assunto não grava um registro por solução: elas ficam em `subject_deleted` |
 | `organization_created`, `organization_updated` | Administração de órgãos |
 | `contact_links_updated` | Cadastro ou edição muda setores ou módulos do contato, na entidade `contact`: `changes` só com o que mudou entre `sector_ids` e `module_ids` (listas ordenadas) |

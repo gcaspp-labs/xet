@@ -68,18 +68,20 @@ func IsLinkAddress(address string) bool {
 }
 
 type Message struct {
-	ExternalMessageID string
-	ExternalContactID string
-	Phone             string
-	ContactName       string
-	Group             bool
-	Type              MessageType
-	Body              string
-	Media             *Media
-	SentAt            time.Time
-	Quote             *Quote
-	ContactCards      []ContactCard
-	Preview           *Preview
+	ExternalMessageID   string
+	ExternalContactID   string
+	Phone               string
+	ContactName         string
+	Group               bool
+	Type                MessageType
+	Body                string
+	Media               *Media
+	SentAt              time.Time
+	Quote               *Quote
+	ContactCards        []ContactCard
+	Preview             *Preview
+	Forwarded           bool
+	ForwardedFrequently bool
 }
 
 type ContactCard struct {

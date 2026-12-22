@@ -3,13 +3,17 @@ import {
   admin,
   defaultMunicipality,
   openQueued,
+  patchJson,
   seedDirectory,
   seedSector,
   signIn,
   unique,
   userPassword,
   test,
+  unrouteAfterEach,
 } from './fixtures'
+
+unrouteAfterEach()
 
 async function connectSector(baseURL: string, request: APIRequestContext, sectorId: number) {
   const api = await apiRequest.newContext({ baseURL })
@@ -620,21 +624,10 @@ test('a tabela de Novo chamado mostra foto, colunas sem Ações, resumo com foto
     'base64',
   )
   await page.route('**/api/contacts?**', async (route) => {
-    try {
-      const response = await route.fetch()
-      const body = (await response.json()) as {
-        items: { name: string; photoVersion: string | null }[]
-      }
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          items: body.items.map((item) => ({ ...item, photoVersion: 'e2e-853' })),
-        },
-      })
-    } catch {
-      await route.abort().catch(() => {})
-    }
+    await patchJson<{ items: { name: string; photoVersion: string | null }[] }>(route, (body) => ({
+      ...body,
+      items: body.items.map((item) => ({ ...item, photoVersion: 'e2e-853' })),
+    }))
   })
   await page.route('**/api/contacts/*/photo/thumbnail*', (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: png }),
@@ -725,19 +718,10 @@ test('contato sem telefone fica desabilitado no seletor de Novo chamado', async 
     [{ name, phone: `5511${id}`, organization: 0, sector: sector.id }],
   )
   await page.route('**/api/contacts?**', async (route) => {
-    try {
-      const response = await route.fetch()
-      const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
-        },
-      })
-    } catch {
-      await route.abort().catch(() => {})
-    }
+    await patchJson<{ items: { name: string; phone: string | null }[] }>(route, (body) => ({
+      ...body,
+      items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+    }))
   })
   await signIn(page, agent, userPassword)
   await page.getByRole('button', { name: 'Novo chamado' }).click()
@@ -935,15 +919,10 @@ test('contato sem telefone não inicia chamado pela linha e explica o motivo', a
     [{ name, phone, organization: 0, sector: sector.id }],
   )
   await page.route('**/api/contacts?**', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as { items: { name: string; phone: string | null }[] }
-    await route.fulfill({
-      response,
-      json: {
-        ...body,
-        items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
-      },
-    })
+    await patchJson<{ items: { name: string; phone: string | null }[] }>(route, (body) => ({
+      ...body,
+      items: body.items.map((item) => (item.name === name ? { ...item, phone: null } : item)),
+    }))
   })
 
   await signIn(page, agent, userPassword)

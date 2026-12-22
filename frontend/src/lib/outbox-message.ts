@@ -66,5 +66,7 @@ export function outboxMessage(
     contactCards: null,
     preview: null,
     transcription: null,
+    forwarded: false,
+    forwardedFrequently: false,
   }
 }

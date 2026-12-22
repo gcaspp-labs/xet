@@ -46,6 +46,10 @@ _Evite_: sistema, produto
 O tema do atendimento, escolhido na lista do módulo ou digitado no formulário de encerramento.
 _Evite_: categoria, título
 
+**Classificação** (`classifications`):
+O tipo do atendimento, da lista do setor, levado ao 4R pelo de-para. Opcional: o chamado pode ficar sem classificação.
+_Evite_: categoria, assunto
+
 **Solução** (`subject_solutions`):
 Um texto pronto, guardado na lista de um assunto, que sugere a resolução do chamado.
 _Evite_: resposta pronta, modelo
