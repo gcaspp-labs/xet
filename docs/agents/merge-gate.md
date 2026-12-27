@@ -64,7 +64,7 @@ risk:low
 risk:medium
 ```
 
-Os riscos que entram sem a pessoa **só enquanto o modo comando estiver ligado**, um rótulo por linha. O modo comando é uma janela com fim que a pessoa entrega ao Chief (ex.: até 06:00); passou do horário, desliga sozinho, e a trava não aceita janela com mais de 24h nem fim escrito de forma relativa. Com a janela aberta, as áreas sensíveis também deixam de barrar, em qualquer risco, menos as travadas (bloco abaixo). A janela é conferida de novo no momento da decisão: se ela expirar ou for desligada enquanto a trava consulta o CI, o merge chama a pessoa. As outras checagens continuam valendo: CI verde, parecer `approve` no último commit ou carregado de um anterior como no `## Parecer do revisor`, nenhum teste removido, um único ticket. Fora da janela, nada muda. Liga e desliga na raiz do repo com o `command-mode.sh` da skill `merge-gate` (`on 06:00`, `status`, `off`), só quando a pessoa pedir. Quando o modo comando é o que libera o merge, a trava imprime uma linha `COMMAND MODE:` para o risco e outra com as áreas sensíveis liberadas; todas vão no comentário do PR.
+Os riscos que entram sem a pessoa **só enquanto o modo comando estiver ligado**, um rótulo por linha. O modo comando é uma janela com fim que a pessoa entrega ao Chief (ex.: até 06:00); passou do horário, desliga sozinho, e a trava não aceita janela com mais de 24h nem fim escrito de forma relativa. Com a janela aberta, as áreas sensíveis também deixam de barrar, em qualquer risco, menos as travadas (bloco abaixo). A janela é conferida de novo no momento da decisão: se ela expirar ou for desligada enquanto a trava consulta o CI, o merge chama a pessoa. As outras checagens continuam valendo: CI verde, os dois pareceres `approve` no último commit ou carregados de um anterior como em `## Pareceres dos revisores`, nenhum teste removido, um único ticket. Fora da janela, nada muda. Liga e desliga na raiz do repo com o `command-mode.sh` da skill `merge-gate` (`on 06:00`, `status`, `off`), só quando a pessoa pedir. Quando o modo comando é o que libera o merge, a trava imprime uma linha `COMMAND MODE:` para o risco e outra com as áreas sensíveis liberadas; todas vão no comentário do PR.
 
 ```command-mode-risk
 risk:high
@@ -100,28 +100,29 @@ to-docs
 ^GLOSSARY\.md$
 ```
 
-## Parecer do revisor
+## Pareceres dos revisores
 
-A `code-review` publica no PR um comentário que começa com este marcador, seguido das linhas `Verdict: approve | request-changes`, `Commit: <sha>` e `Round: <n>/2`. O formato não muda. O `Commit` é o sha completo do commit avaliado, com 40 caracteres hexadecimais; qualquer outro valor — um sha curto, um nome de branch ou uma opção do git — é recusado. Os 5 checks continuam obrigatórios no último commit do PR.
+O código é revisado por dois revisores em paralelo, um por eixo da `code-review`: **Padrões** (segue os padrões documentados do repo?) e **Spec** (faz o que o ticket e a spec pediram?). Cada um publica no PR o próprio comentário, que começa com o marcador do seu eixo, seguido das linhas `Verdict: approve | request-changes`, `Commit: <sha>` e `Round: <n>/2`. Cada eixo conta as próprias rodadas. O bloco `marker` tem um marcador por linha, o de Padrões primeiro: a trava exige parecer `approve` válido de **cada** marcador, e a falta de um deles recusa. O `Commit` é o sha completo do commit avaliado, com 40 caracteres hexadecimais; qualquer outro valor — um sha curto, um nome de branch ou uma opção do git — é recusado. Os checks continuam obrigatórios no último commit do PR.
 
-A trava aceita o `approve` no último commit do PR ou, carregado, num commit anterior `A`, quando as duas condições valem:
+Para cada marcador, a trava lê o comentário mais recente e aceita o `approve` no último commit do PR ou, carregado, num commit anterior `A`, quando as duas condições valem:
 
 - todos os commits entre `A` e o head são merges da develop: cada um tem exatamente dois pais, e o segundo deles está na develop;
 - o `patch-id` do diff da PR contra a develop da época é igual em `A` e no head. O diff é o `git diff <merge-base>..<commit>` e o `patch-id` é comparado com `--verbatim`: espaço e recuo contam.
 
-Quando carrega o approve, a trava imprime, antes do `CLEARED`, a linha `APPROVE CARRIED: <A> → <head>, diff igual`, com os dois shas em 7 caracteres; ela vai no comentário de decisão do PR. Se não conseguir calcular o `patch-id` — falha ao buscar a develop ou um dos commits, sha desconhecido, diff ou `patch-id` vazio —, a trava recusa e chama a pessoa.
+Quando carrega um approve, a trava imprime, antes do `CLEARED`, a linha `APPROVE CARRIED: <A> → <head>, diff igual (<marcador>)`, com os dois shas em 7 caracteres, uma linha por marcador carregado; elas vão no comentário de decisão do PR. Se não conseguir calcular o `patch-id` — falha ao buscar a develop ou um dos commits, sha desconhecido, diff ou `patch-id` vazio —, a trava recusa e chama a pessoa.
 
-O que decide é o diff, não o histórico: se a develop mexer até umas 3 linhas perto das mudanças da PR, mesmo sem conflito, o diff contra a develop nova muda e o approve anterior deixa de valer. Conflito resolvido à mão sempre muda o diff, então sempre pede approve novo. O approve só é carregado quando a develop mexeu longe das linhas da PR. A regra vale para o parecer do Gean e o da Ciely.
+O que decide é o diff, não o histórico: se a develop mexer até umas 3 linhas perto das mudanças da PR, mesmo sem conflito, o diff contra a develop nova muda e o approve anterior deixa de valer. Conflito resolvido à mão sempre muda o diff, então sempre pede approve novo. O approve só é carregado quando a develop mexeu longe das linhas da PR. A regra vale para cada um dos dois pareceres, separadamente.
 
-O revisor depende de quem implementou o ticket:
+Os revisores dependem de quem implementou o ticket:
 
-| Implementador | Tickets | Revisor |
-|---|---|---|
-| Franco (@franco) | bugs e `risk:high` | Ciely (@vera) |
-| Jorge (@dev) | `risk:low` e `risk:medium` | Gean (@dev-reviewer) |
+| Implementador | Tickets | Revisor de Padrões | Revisor de Spec |
+|---|---|---|---|
+| Franco (@senior-dev) | bugs e `risk:high` | Ciely (@senior-reviewer) | revisor de Spec do Franco (@senior-spec-reviewer) |
+| Jorge (@dev) | `risk:low` e `risk:medium` | Gean (@dev-reviewer) | revisor de Spec do Jorge (@dev-spec-reviewer) |
 
-Os dois usam o mesmo marcador e o mesmo formato, e o parecer de um vale tanto quanto o do outro no PR que é dele. O script não confere quem escreveu o comentário (todos os agentes comentam pela mesma conta); quem manda o PR ao revisor certo é o Chief. O resto da trava não muda: CI verde, nenhum teste removido, um único ticket, áreas sensíveis e a regra do `risk:high` (sem a pessoa só no modo comando, e nunca em `docs/agents/`, `.github/`, `AGENTS.md` nem `CLAUDE.md`).
+O implementador manda o PR aos dois revisores ao mesmo tempo e só devolve `approved PR #<PR>` com os dois aprovando. Os dois eixos rodam em qualquer risco, inclusive `risk:low`. O PR de docs do Writer continua com um revisor só (Milton, @milton), que roda os dois eixos em sequência e publica os dois pareceres, com os mesmos dois marcadores. O script não confere quem escreveu o comentário (todos os agentes comentam pela mesma conta); quem manda o PR aos revisores certos é o implementador, e o Chief confere. O resto da trava não muda: CI verde, nenhum teste removido, um único ticket, áreas sensíveis e a regra do `risk:high` (sem a pessoa só no modo comando, e nunca em `docs/agents/`, `.github/`, `AGENTS.md` nem `CLAUDE.md`).
 
 ```marker
-<!-- REVIEWER-VERDICT -->
+<!-- REVIEWER-VERDICT:standards -->
+<!-- REVIEWER-VERDICT:spec -->
 ```

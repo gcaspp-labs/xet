@@ -138,6 +138,8 @@ Sem o arquivo, valem as portas de sempre, que são as do CI e as da pasta da pes
 | `xet-designer` (Ana) | `ana` | 300 | 5740, 8390, 5473 | 18380, 18381, 15473, 15732 | 25740, 28390, 28391, 25473 |
 | `xet-reviewer` (Gean) | `gean` | 400 | 5840, 8490, 5573 | 18480, 18481, 15573, 15832 | 25840, 28490, 28491, 25573 |
 | `xet-senior-reviewer` (Ciely) | `ciely` | 500 | 5940, 8590, 5673 | 18580, 18581, 15673, 15932 | 25940, 28590, 28591, 25673 |
+| `xet-spec-reviewer` (Spec do Jorge) | `specjorge` | 600 | 6040, 8690, 5773 | 18680, 18681, 15773, 16032 | 26040, 28690, 28691, 25773 |
+| `xet-senior-spec-reviewer` (Spec do Franco) | `specfranco` | 700 | 6140, 8790, 5873 | 18780, 18781, 15873, 16132 | 26140, 28790, 28791, 25873 |
 
 Regras:
 
