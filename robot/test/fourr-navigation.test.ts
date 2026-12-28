@@ -447,6 +447,66 @@ describe('FourRAdapter: erros e listas do legado', () => {
     }
   })
 
+  it('senha recusada traz a mensagem que a tela de login mostrou', async () => {
+    const site = await startFakeLegacySite({ loginErrorMessage: 'Senha expirada.' })
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'senha-errada' },
+      silentLogger,
+      { headless: true, loginTimeoutMs: 5_000 },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.find('XET-2026-000123'),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'loginRefused' &&
+          error.fieldMessage === 'Senha expirada.',
+      )
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('senha recusada sem mensagem na tela chega como loginRefused sem mensagem', async () => {
+    const site = await startFakeLegacySite({ loginErrorMessage: '' })
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'senha-errada' },
+      silentLogger,
+      { headless: true, loginTimeoutMs: 5_000 },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.find('XET-2026-000123'),
+        (error: unknown) =>
+          error instanceof LegacyError &&
+          error.code === 'loginRefused' &&
+          error.fieldMessage === undefined,
+      )
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
+  it('login sem resposta do legado no tempo chega como unavailable', async () => {
+    const site = await startFakeLegacySite({ loginDelayMs: 3_000 })
+    const adapter = new FourRAdapter(
+      { baseUrl: site.baseUrl, user: 'robo', password: 'segredo-de-teste' },
+      silentLogger,
+      { headless: true, loginTimeoutMs: 500 },
+    )
+    try {
+      await assert.rejects(
+        () => adapter.find('XET-2026-000123'),
+        (error: unknown) => error instanceof LegacyError && error.code === 'unavailable',
+      )
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
   it('legado fora do ar chega como unavailable', async () => {
     const site = await startFakeLegacySite()
     const { baseUrl } = site

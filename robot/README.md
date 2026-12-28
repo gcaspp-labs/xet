@@ -176,8 +176,10 @@ O ciclo:
 
    O `errorKind` usa o vocabulário de `legacy_launch_error`: `unavailable` e
    `unknown_result` são passageiros; `login_refused`, `screen_unrecognized` e
-   `field_refused` esperam correção (no `field_refused`, `errorReason` é a mensagem
-   que o legado mostrou). Quem decide o que fazer com cada um é o XET.
+   `field_refused` esperam correção (no `field_refused` e no `login_refused`,
+   `errorReason` é a mensagem que o legado mostrou, quando ele mostra uma). O login
+   que não volta dentro do prazo é `unavailable`, não `login_refused`. Quem decide o
+   que fazer com cada um é o XET.
 
 Se a devolução do resultado falhar por rede, o robô insiste enquanto o processo
 viver, sem reservar outro. Se o processo receber SIGINT/SIGTERM no meio de um

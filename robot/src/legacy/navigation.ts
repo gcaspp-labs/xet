@@ -1,4 +1,4 @@
-import type { Locator, Page } from 'playwright'
+import type { Dialog, Frame, Locator, Page } from 'playwright'
 import { LegacyError } from './adapter.js'
 import {
   escapeRegExp,
@@ -7,6 +7,8 @@ import {
   firstVisible,
   firstVisibleText,
   isVisible,
+  LOGIN_MESSAGE_SELECTOR,
+  visibleTextOf,
   waitUntil,
   waitUntilValue,
 } from './locators.js'
@@ -55,6 +57,8 @@ const MENU_HOVER_TIMEOUT_MS = 1_500
 const MENU_CLICK_TIMEOUT_MS = 10_000
 const NAVIGATION_TIMEOUT_MS = 30_000
 const LOGIN_TIMEOUT_MS = 20_000
+/** Depois que o legado devolve a tela de login, quanto esperar a mensagem desenhar. */
+const LOGIN_MESSAGE_GRACE_MS = 1_000
 
 export type NavigationConfig = {
   baseUrl: string
@@ -106,26 +110,110 @@ async function login(page: Page, config: NavigationConfig, log?: Log): Promise<v
   }
   await user.fill(config.user)
   await password.fill(config.password)
+
+  let dialogMessage: string | undefined
+  const onDialog = (dialog: Dialog): void => {
+    dialogMessage ??= dialog.message().trim() || undefined
+    void dialog.accept().catch(() => undefined)
+  }
+  let answered = false
+  let answeredAt: number | undefined
+  const onNavigated = (frame: Frame): void => {
+    if (frame === page.mainFrame()) {
+      answered = true
+      answeredAt = undefined
+    }
+  }
+  page.on('dialog', onDialog)
+  page.on('framenavigated', onNavigated)
+  try {
+    // O clique espera a navegação que ele dispara: aguardar aqui deixaria o
+    // prazo do login começar só depois de o legado responder.
+    let submitError: unknown
+    const submitting = submitLogin(page, password).catch((error: unknown) => {
+      submitError = error
+    })
+    const timeoutMs = config.loginTimeoutMs ?? LOGIN_TIMEOUT_MS
+    const outcome = await waitUntilValue<LoginOutcome>(
+      async () => {
+        if (submitError !== undefined) {
+          throw submitError
+        }
+        if (dialogMessage !== undefined) {
+          return { kind: 'refused', message: dialogMessage }
+        }
+        const screen = await loginScreenState(page)
+        if (screen === 'gone') {
+          return { kind: 'in' }
+        }
+        const message = await visibleTextOf(page, LOGIN_MESSAGE_SELECTOR)
+        if (message !== undefined) {
+          return { kind: 'refused', message }
+        }
+        if (answered && screen === 'login') {
+          answeredAt ??= Date.now()
+          if (Date.now() - answeredAt >= LOGIN_MESSAGE_GRACE_MS) {
+            return { kind: 'refused' }
+          }
+        }
+        return undefined
+      },
+      timeoutMs,
+      { kind: 'timeout' },
+    )
+    if (outcome.kind === 'in') {
+      await submitting
+      return
+    }
+    if (outcome.kind === 'refused') {
+      throw new LegacyError('loginRefused', outcome.message === undefined ? {} : { fieldMessage: outcome.message })
+    }
+    const late = dialogMessage ?? (await visibleTextOf(page, LOGIN_MESSAGE_SELECTOR))
+    if (late !== undefined) {
+      throw new LegacyError('loginRefused', { fieldMessage: late })
+    }
+    if (answered && (await loginScreenState(page)) === 'login') {
+      throw new LegacyError('loginRefused')
+    }
+    throw new LegacyError('unavailable', {
+      cause: new Error(`o legado não respondeu ao login em ${String(timeoutMs)} ms`),
+    })
+  } finally {
+    page.off('dialog', onDialog)
+    page.off('framenavigated', onNavigated)
+  }
+}
+
+type LoginOutcome = { kind: 'in' } | { kind: 'refused'; message?: string } | { kind: 'timeout' }
+
+async function submitLogin(page: Page, password: Locator): Promise<void> {
   const imageSubmit = page.locator(NAV.login.submitSelector).first()
   if (await isVisible(imageSubmit)) {
     await imageSubmit.click()
-  } else {
-    const submit = page.getByRole('button', { name: NAV.login.submitNames }).first()
-    if (await isVisible(submit)) {
-      await submit.click()
-    } else {
-      await password.press('Enter')
-    }
+    return
   }
-  try {
-    await page.waitForFunction(
-      (selector) => document.querySelector(selector) === null,
-      NAV.login.password,
-      { timeout: config.loginTimeoutMs ?? LOGIN_TIMEOUT_MS },
-    )
-  } catch {
-    throw new LegacyError('loginRefused')
+  const submit = page.getByRole('button', { name: NAV.login.submitNames }).first()
+  if (await isVisible(submit)) {
+    await submit.click()
+    return
   }
+  await password.press('Enter')
+}
+
+/**
+ * `gone`: o documento carregado não tem mais o campo de senha (entrou).
+ * `login`: o documento carregado ainda mostra a senha. `pending`: a página
+ * está trocando e ainda não dá para ler.
+ */
+async function loginScreenState(page: Page): Promise<'gone' | 'login' | 'pending'> {
+  return page
+    .evaluate((selector) => {
+      if (document.readyState === 'loading') {
+        return 'pending' as const
+      }
+      return document.querySelector(selector) === null ? ('gone' as const) : ('login' as const)
+    }, NAV.login.password)
+    .catch(() => 'pending' as const)
 }
 
 /** Fecha o aviso do dia quando ele aparece; sem aviso, segue direto. */

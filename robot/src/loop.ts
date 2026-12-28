@@ -127,9 +127,9 @@ async function processClaim(claim: Claim, deps: ClaimDeps): Promise<void> {
 /**
  * Traduz o erro do adaptador no resultado do XET. O `errorKind` usa o
  * vocabulário do banco (`legacy_launch_error`); quem decide se o erro é
- * passageiro ou espera correção é o XET. No `fieldRefused` vai a mensagem que
- * o legado mostrou. Erro inesperado vira `unknown_result`, o mais seguro: a
- * próxima tentativa procura antes de lançar.
+ * passageiro ou espera correção é o XET. No `fieldRefused` e no `loginRefused`
+ * vai a mensagem que o legado mostrou, quando houver. Erro inesperado vira
+ * `unknown_result`, o mais seguro: a próxima tentativa procura antes de lançar.
  */
 const LEGACY_FAILURES: Record<LegacyErrorCode, { kind: LaunchErrorKind; reason: string }> = {
   unavailable: { kind: 'unavailable', reason: 'Legado indisponível.' },
@@ -159,7 +159,9 @@ function failedReport(
     const failure = LEGACY_FAILURES[error.code]
     const message = error.fieldMessage?.trim()
     const reason =
-      error.code === 'fieldRefused' && message !== undefined && message !== ''
+      (error.code === 'fieldRefused' || error.code === 'loginRefused') &&
+      message !== undefined &&
+      message !== ''
         ? message
         : failure.reason
     logger.error('legacy failed', {
