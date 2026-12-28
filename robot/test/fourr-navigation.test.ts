@@ -489,6 +489,18 @@ describe('FourRAdapter: erros e listas do legado', () => {
     }
   })
 
+  it('login aceito com alerta na página seguinte permite consultar o protocolo', async () => {
+    const site = await startFakeLegacySite({ postLoginAlert: true })
+    const adapter = adapterFor(site)
+    try {
+      assert.equal(await adapter.find(sampleData.protocol), null)
+      assert.equal(site.loginCount, 1)
+    } finally {
+      await adapter.close()
+      await site.close()
+    }
+  })
+
   it('login sem resposta do legado no tempo chega como unavailable', async () => {
     const site = await startFakeLegacySite({ loginDelayMs: 3_000 })
     const adapter = new FourRAdapter(

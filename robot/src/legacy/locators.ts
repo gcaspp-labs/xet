@@ -2,10 +2,6 @@ import type { Locator, Page } from 'playwright'
 
 const MAX_LABEL_CANDIDATES = 30
 
-/**
- * Onde a tela de login mostra o motivo da recusa: o alerta da página ou o
- * visualizador de erros da GeneXus.
- */
 export const LOGIN_MESSAGE_SELECTOR = '[role="alert"], #gxErrorViewer, .gx_ev, .ErrorViewer'
 
 /**
@@ -87,7 +83,6 @@ export async function firstVisibleText(page: Page, text: RegExp): Promise<Locato
   return undefined
 }
 
-/** O texto do primeiro elemento visível do seletor, sem espaços nas pontas; vazio vira `undefined`. */
 export async function visibleTextOf(page: Page, selector: string): Promise<string | undefined> {
   const found = await firstVisible(page.locator(selector))
   if (found === undefined) {

@@ -102,12 +102,8 @@ export type FakeLegacyOptions = {
   /** Lançamentos que a lista já tem quando o robô entra (sem passar pelo cadastro). */
   seedLaunches?: readonly FakeLaunch[]
   classificationDelayMs?: number
-  /** O login só responde depois deste tempo: imita o legado lento, que não responde. */
+  postLoginAlert?: boolean
   loginDelayMs?: number
-  /**
-   * A mensagem que a tela de login mostra quando recusa a senha. Vazia, a tela
-   * volta sem mensagem nenhuma.
-   */
   loginErrorMessage?: string
 }
 
@@ -174,6 +170,7 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     asyncSearch: options.asyncSearch ?? false,
     sameDocumentSearch: options.sameDocumentSearch,
     classificationDelayMs: options.classificationDelayMs ?? 0,
+    postLoginAlert: options.postLoginAlert ?? false,
     loginDelayMs: options.loginDelayMs ?? 0,
     loginErrorMessage: options.loginErrorMessage ?? 'Usuário ou senha inválidos',
     liveSearchCount: 0,
@@ -228,6 +225,7 @@ type State = {
   asyncSearch: boolean
   sameDocumentSearch: 'hash' | 'pushState' | undefined
   classificationDelayMs: number
+  postLoginAlert: boolean
   loginDelayMs: number
   loginErrorMessage: string
   liveSearchCount: number
@@ -394,7 +392,8 @@ function menuPage(state: State): string {
     state.noticesShown += 1
   }
 
-  const body = `${notice}
+  const alert = state.postLoginAlert ? '<script>alert("Sua senha expira em 5 dias.")</script>' : ''
+  const body = `${alert}${notice}
      <table class="ThemeClassicMenu">
        <tr>
          <td class="ThemeClassicMainItem">

@@ -57,7 +57,6 @@ const MENU_HOVER_TIMEOUT_MS = 1_500
 const MENU_CLICK_TIMEOUT_MS = 10_000
 const NAVIGATION_TIMEOUT_MS = 30_000
 const LOGIN_TIMEOUT_MS = 20_000
-/** Depois que o legado devolve a tela de login, quanto esperar a mensagem desenhar. */
 const LOGIN_MESSAGE_GRACE_MS = 1_000
 
 export type NavigationConfig = {
@@ -127,53 +126,43 @@ async function login(page: Page, config: NavigationConfig, log?: Log): Promise<v
   page.on('dialog', onDialog)
   page.on('framenavigated', onNavigated)
   try {
-    // O clique espera a navegação que ele dispara: aguardar aqui deixaria o
-    // prazo do login começar só depois de o legado responder.
     let submitError: unknown
     const submitting = submitLogin(page, password).catch((error: unknown) => {
       submitError = error
     })
     const timeoutMs = config.loginTimeoutMs ?? LOGIN_TIMEOUT_MS
-    const outcome = await waitUntilValue<LoginOutcome>(
-      async () => {
-        if (submitError !== undefined) {
-          throw submitError
-        }
-        if (dialogMessage !== undefined) {
-          return { kind: 'refused', message: dialogMessage }
-        }
-        const screen = await loginScreenState(page)
-        if (screen === 'gone') {
-          return { kind: 'in' }
-        }
-        const message = await visibleTextOf(page, LOGIN_MESSAGE_SELECTOR)
-        if (message !== undefined) {
-          return { kind: 'refused', message }
-        }
-        if (answered && screen === 'login') {
-          answeredAt ??= Date.now()
-          if (Date.now() - answeredAt >= LOGIN_MESSAGE_GRACE_MS) {
-            return { kind: 'refused' }
-          }
-        }
+    const classifyLoginScreen = async (expired: boolean): Promise<LoginOutcome | undefined> => {
+      if (submitError !== undefined) {
+        throw submitError
+      }
+      const screen = await loginScreenState(page)
+      if (screen === 'gone') {
+        return expired ? undefined : { kind: 'in' }
+      }
+      if (screen === 'pending') {
         return undefined
-      },
-      timeoutMs,
-      { kind: 'timeout' },
-    )
-    if (outcome.kind === 'in') {
+      }
+      const message = dialogMessage ?? (await visibleTextOf(page, LOGIN_MESSAGE_SELECTOR))
+      if (message !== undefined) {
+        return { kind: 'refused', message }
+      }
+      if (answered) {
+        answeredAt ??= Date.now()
+        if (expired || Date.now() - answeredAt >= LOGIN_MESSAGE_GRACE_MS) {
+          return { kind: 'refused' }
+        }
+      }
+      return undefined
+    }
+    const outcome =
+      (await waitUntilValue(() => classifyLoginScreen(false), timeoutMs, undefined)) ??
+      (await classifyLoginScreen(true))
+    if (outcome?.kind === 'in') {
       await submitting
       return
     }
-    if (outcome.kind === 'refused') {
+    if (outcome?.kind === 'refused') {
       throw new LegacyError('loginRefused', outcome.message === undefined ? {} : { fieldMessage: outcome.message })
-    }
-    const late = dialogMessage ?? (await visibleTextOf(page, LOGIN_MESSAGE_SELECTOR))
-    if (late !== undefined) {
-      throw new LegacyError('loginRefused', { fieldMessage: late })
-    }
-    if (answered && (await loginScreenState(page)) === 'login') {
-      throw new LegacyError('loginRefused')
     }
     throw new LegacyError('unavailable', {
       cause: new Error(`o legado não respondeu ao login em ${String(timeoutMs)} ms`),
@@ -184,7 +173,7 @@ async function login(page: Page, config: NavigationConfig, log?: Log): Promise<v
   }
 }
 
-type LoginOutcome = { kind: 'in' } | { kind: 'refused'; message?: string } | { kind: 'timeout' }
+type LoginOutcome = { kind: 'in' } | { kind: 'refused'; message?: string }
 
 async function submitLogin(page: Page, password: Locator): Promise<void> {
   const imageSubmit = page.locator(NAV.login.submitSelector).first()
@@ -200,11 +189,6 @@ async function submitLogin(page: Page, password: Locator): Promise<void> {
   await password.press('Enter')
 }
 
-/**
- * `gone`: o documento carregado não tem mais o campo de senha (entrou).
- * `login`: o documento carregado ainda mostra a senha. `pending`: a página
- * está trocando e ainda não dá para ler.
- */
 async function loginScreenState(page: Page): Promise<'gone' | 'login' | 'pending'> {
   return page
     .evaluate((selector) => {
