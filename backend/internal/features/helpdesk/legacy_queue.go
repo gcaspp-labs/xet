@@ -193,13 +193,11 @@ func recordLegacyLaunchFailure(ctx context.Context, q *db.Queries, kind db.Legac
 		AutoResumeCount: settings.AutoResumeCount,
 	}
 	if pause {
-		now := time.Now()
-		params.PausedAt = &now
 		reason := legacyLaunchPauseReason(kind)
 		if kind == db.LegacyLaunchErrorUnavailable {
 			if params.AutoResumeCount < int32(len(legacyLaunchAutoResumeWaits)) {
-				resumeAt := now.Add(legacyLaunchAutoResumeWaits[params.AutoResumeCount])
-				params.ResumeAt = &resumeAt
+				params.ScheduleResume = true
+				params.ResumeAfter = legacyLaunchAutoResumeWaits[params.AutoResumeCount]
 				params.AutoResumeCount++
 			} else {
 				reason = legacyLaunchPauseUnavailableExhausted

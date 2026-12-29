@@ -41,9 +41,13 @@ where id = 1
 -- name: RecordLegacyLaunchFailure :one
 update legacy_launch_settings
 set consecutive_failures = consecutive_failures + 1,
-    paused_at = case when sqlc.arg('pause')::boolean then sqlc.narg('paused_at')::timestamptz else paused_at end,
+    paused_at = case when sqlc.arg('pause')::boolean then now() else paused_at end,
     paused_reason = case when sqlc.arg('pause')::boolean then sqlc.narg('paused_reason') else paused_reason end,
-    resume_at = case when sqlc.arg('pause')::boolean then sqlc.narg('resume_at')::timestamptz else resume_at end,
+    resume_at = case
+        when not sqlc.arg('pause')::boolean then resume_at
+        when sqlc.arg('schedule_resume')::boolean then now() + sqlc.arg('resume_after')::interval
+        else null
+    end,
     auto_resume_count = case when sqlc.arg('pause')::boolean then sqlc.arg('auto_resume_count')::integer else auto_resume_count end,
     updated_at = now()
 where id = 1
