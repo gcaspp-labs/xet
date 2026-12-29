@@ -111,7 +111,7 @@ func (e *testEnv) resumeLegacyLaunchQueue() {
 	e.T.Helper()
 	if _, err := e.Pool.Exec(e.T.Context(), `
 		update legacy_launch_settings
-		set consecutive_failures = 0, paused_at = null, paused_reason = null
+		set consecutive_failures = 0, auto_resume_count = 0, paused_at = null, paused_reason = null, resume_at = null
 		where id = 1`); err != nil {
 		e.T.Fatal(err)
 	}
