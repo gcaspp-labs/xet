@@ -31,6 +31,16 @@ func legacyTimeField(t *testing.T, body map[string]any, key string) time.Time {
 	return parsed
 }
 
+func (c legacyLaunchSetup) failClaimUnavailable(t *testing.T, claimID any) {
+	t.Helper()
+	if code := c.e.robotResult(t, map[string]any{
+		"claimId": claimID, "outcome": "failed", "errorKind": "unavailable",
+		"errorReason": "Legado fora do ar.",
+	}); code != http.StatusNoContent {
+		t.Fatalf("unavailable result: status %d, want 204", code)
+	}
+}
+
 func (c legacyLaunchSetup) failLegacyLaunchUnavailable(t *testing.T, ticketID int64) {
 	t.Helper()
 	c.e.makeLegacyLaunchDue(ticketID)
@@ -38,12 +48,7 @@ func (c legacyLaunchSetup) failLegacyLaunchUnavailable(t *testing.T, ticketID in
 	if status != http.StatusOK {
 		t.Fatalf("next for unavailable failure: status %d, body %v", status, body)
 	}
-	if code := c.e.robotResult(t, map[string]any{
-		"claimId": body["claimId"], "outcome": "failed", "errorKind": "unavailable",
-		"errorReason": "Legado fora do ar.",
-	}); code != http.StatusNoContent {
-		t.Fatalf("unavailable result: status %d, want 204", code)
-	}
+	c.failClaimUnavailable(t, body["claimId"])
 }
 
 func (c legacyLaunchSetup) failLegacyLaunchThreeTimes(t *testing.T, ticketID int64) {
@@ -117,12 +122,7 @@ func TestLegacyLaunchUnavailablePauseAutoResumesOnGrowingWaits(t *testing.T) {
 		t.Fatalf("next at the scheduled resume: status %d, body %v, want %s", status, body, second.Protocol)
 	}
 	assertLegacyQueueResumed(t, e, c.adminToken)
-	if code := e.robotResult(t, map[string]any{
-		"claimId": body["claimId"], "outcome": "failed", "errorKind": "unavailable",
-		"errorReason": "Legado fora do ar.",
-	}); code != http.StatusNoContent {
-		t.Fatalf("unavailable result after the auto resume: status %d, want 204", code)
-	}
+	c.failClaimUnavailable(t, body["claimId"])
 	c.failLegacyLaunchUnavailable(t, second.ID)
 	c.failLegacyLaunchUnavailable(t, second.ID)
 	assertLegacyPauseScheduled(t, e, c.adminToken, time.Hour)
@@ -137,12 +137,7 @@ func TestLegacyLaunchUnavailablePauseAutoResumesOnGrowingWaits(t *testing.T) {
 		t.Fatalf("next at the second auto resume: status %d, body %v, want %s", status, body, third.Protocol)
 	}
 	assertLegacyQueueResumed(t, e, c.adminToken)
-	if code := e.robotResult(t, map[string]any{
-		"claimId": body["claimId"], "outcome": "failed", "errorKind": "unavailable",
-		"errorReason": "Legado fora do ar.",
-	}); code != http.StatusNoContent {
-		t.Fatalf("unavailable result after the second auto resume: status %d, want 204", code)
-	}
+	c.failClaimUnavailable(t, body["claimId"])
 	c.failLegacyLaunchUnavailable(t, third.ID)
 	c.failLegacyLaunchUnavailable(t, third.ID)
 	assertLegacyPauseScheduled(t, e, c.adminToken, 4*time.Hour)
@@ -157,12 +152,7 @@ func TestLegacyLaunchUnavailablePauseAutoResumesOnGrowingWaits(t *testing.T) {
 		t.Fatalf("next at the third auto resume: status %d, body %v, want %s", status, body, fourth.Protocol)
 	}
 	assertLegacyQueueResumed(t, e, c.adminToken)
-	if code := e.robotResult(t, map[string]any{
-		"claimId": body["claimId"], "outcome": "failed", "errorKind": "unavailable",
-		"errorReason": "Legado fora do ar.",
-	}); code != http.StatusNoContent {
-		t.Fatalf("unavailable result after the third auto resume: status %d, want 204", code)
-	}
+	c.failClaimUnavailable(t, body["claimId"])
 	c.failLegacyLaunchUnavailable(t, fourth.ID)
 	c.failLegacyLaunchUnavailable(t, fourth.ID)
 
@@ -237,12 +227,7 @@ func TestLegacyLaunchManualResumeAndSuccessResetAutoResumeCount(t *testing.T) {
 	if status != http.StatusOK || body["protocol"] != second.Protocol {
 		t.Fatalf("next at the first auto resume: status %d, body %v, want %s", status, body, second.Protocol)
 	}
-	if code := e.robotResult(t, map[string]any{
-		"claimId": body["claimId"], "outcome": "failed", "errorKind": "unavailable",
-		"errorReason": "Legado fora do ar.",
-	}); code != http.StatusNoContent {
-		t.Fatalf("unavailable result after the first auto resume: status %d, want 204", code)
-	}
+	c.failClaimUnavailable(t, body["claimId"])
 	c.failLegacyLaunchUnavailable(t, second.ID)
 	c.failLegacyLaunchUnavailable(t, second.ID)
 	assertLegacyPauseScheduled(t, e, c.adminToken, time.Hour)
