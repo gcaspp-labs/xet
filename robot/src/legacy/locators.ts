@@ -2,6 +2,8 @@ import type { Locator, Page } from 'playwright'
 
 const MAX_LABEL_CANDIDATES = 30
 
+export const LOGIN_MESSAGE_SELECTOR = '[role="alert"], #gxErrorViewer, .gx_ev, .ErrorViewer'
+
 /**
  * Busca de controles na tela do legado. A GeneXus não usa formulário padrão em
  * tudo: o rótulo às vezes é a célula ao lado do campo, e o menu é texto
@@ -79,6 +81,15 @@ export async function firstVisibleText(page: Page, text: RegExp): Promise<Locato
     return item
   }
   return undefined
+}
+
+export async function visibleTextOf(page: Page, selector: string): Promise<string | undefined> {
+  const found = await firstVisible(page.locator(selector))
+  if (found === undefined) {
+    return undefined
+  }
+  const text = (await found.innerText().catch(() => '')).trim()
+  return text === '' ? undefined : text
 }
 
 export async function isVisible(locator: Locator): Promise<boolean> {

@@ -102,6 +102,9 @@ export type FakeLegacyOptions = {
   /** Lançamentos que a lista já tem quando o robô entra (sem passar pelo cadastro). */
   seedLaunches?: readonly FakeLaunch[]
   classificationDelayMs?: number
+  postLoginAlert?: boolean
+  loginDelayMs?: number
+  loginErrorMessage?: string
 }
 
 const ROBOT_USER = 'robo'
@@ -167,6 +170,9 @@ export async function startFakeLegacySite(options: FakeLegacyOptions = {}): Prom
     asyncSearch: options.asyncSearch ?? false,
     sameDocumentSearch: options.sameDocumentSearch,
     classificationDelayMs: options.classificationDelayMs ?? 0,
+    postLoginAlert: options.postLoginAlert ?? false,
+    loginDelayMs: options.loginDelayMs ?? 0,
+    loginErrorMessage: options.loginErrorMessage ?? 'Usuário ou senha inválidos',
     liveSearchCount: 0,
     clientLookupServedAt: undefined as number | undefined,
   }
@@ -219,6 +225,9 @@ type State = {
   asyncSearch: boolean
   sameDocumentSearch: 'hash' | 'pushState' | undefined
   classificationDelayMs: number
+  postLoginAlert: boolean
+  loginDelayMs: number
+  loginErrorMessage: string
   liveSearchCount: number
   clientLookupServedAt: number | undefined
 }
@@ -230,6 +239,9 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
 
   if (method === 'POST' && url.pathname === '/entrar') {
     const body = await readBody(request)
+    if (state.loginDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, state.loginDelayMs))
+    }
     if (body.get('usuario') === ROBOT_USER && body.get('senha') === ROBOT_PASSWORD) {
       const sessionId = String((state.nextSessionId += 1))
       state.sessions.add(sessionId)
@@ -238,7 +250,7 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
       response.end()
       return
     }
-    send(response, 401, loginPage('Usuário ou senha inválidos'))
+    send(response, 401, loginPage(state.loginErrorMessage))
     return
   }
 
@@ -380,7 +392,8 @@ function menuPage(state: State): string {
     state.noticesShown += 1
   }
 
-  const body = `${notice}
+  const alert = state.postLoginAlert ? '<script>alert("Sua senha expira em 5 dias.")</script>' : ''
+  const body = `${alert}${notice}
      <table class="ThemeClassicMenu">
        <tr>
          <td class="ThemeClassicMainItem">

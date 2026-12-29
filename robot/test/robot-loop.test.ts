@@ -188,6 +188,79 @@ describe('laço do robô com XET falso', () => {
     })
   }
 
+  it('loginRefused com a mensagem do legado leva a mensagem no motivo', async () => {
+    const fake = new FakeLegacyAdapter()
+    fake.failNext(new LegacyError('loginRefused', { fieldMessage: 'Senha expirada.' }))
+    const robot = await startRobot({ claims: [claim('c1', 'XET-2026-000301')], adapter: fake })
+    try {
+      await waitFor(() => robot.xet.results.length === 1, 'o resultado do login recusado')
+      const result = robot.xet.results[0]!
+      assert.equal(result.errorKind, 'login_refused')
+      assert.equal(result.errorReason, 'Senha expirada.')
+    } finally {
+      await robot.stop()
+    }
+  })
+
+  const loginCases = [
+    {
+      title: 'senha recusada leva a mensagem da tela ao XET e ao log "legacy failed"',
+      site: { loginErrorMessage: 'Senha expirada.' },
+      password: 'senha-errada',
+      loginTimeoutMs: 5_000,
+      kind: 'login_refused',
+      reason: 'Senha expirada.',
+    },
+    {
+      title: 'senha recusada sem mensagem na tela mantém o motivo de sempre',
+      site: { loginErrorMessage: '' },
+      password: 'senha-errada',
+      loginTimeoutMs: 5_000,
+      kind: 'login_refused',
+      reason: 'Login recusado pelo legado.',
+    },
+    {
+      title: 'login sem resposta no tempo vira unavailable, não login_refused',
+      site: { loginDelayMs: 3_000 },
+      password: 'segredo-de-teste',
+      loginTimeoutMs: 500,
+      kind: 'unavailable',
+      reason: 'Legado indisponível.',
+    },
+  ] as const
+
+  for (const { title, site: siteOptions, password, loginTimeoutMs, kind, reason } of loginCases) {
+    it(title, async () => {
+      const site = await startFakeLegacySite(siteOptions)
+      const robot = await startRobot({
+        claims: [claim('c1', 'XET-2026-000973')],
+        adapterFor: (logger) =>
+          new FourRAdapter({ baseUrl: site.baseUrl, user: 'robo', password }, logger, {
+            headless: true,
+            loginTimeoutMs,
+          }),
+      })
+      try {
+        await waitFor(() => robot.xet.results.length === 1, 'o resultado do login', 20_000)
+        const result = robot.xet.results[0]!
+        assert.equal(result.outcome, 'failed')
+        assert.equal(result.errorKind, kind)
+        assert.equal(result.errorReason, reason)
+
+        const failed = robot.logs
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .find((line) => line.event === 'legacy failed')
+        assert.ok(failed !== undefined)
+        assert.equal(failed.step, 'login')
+        assert.equal(failed.errorKind, kind)
+        assert.equal(failed.errorReason, reason)
+      } finally {
+        await robot.stop()
+        await site.close()
+      }
+    })
+  }
+
   it('um lançamento por vez: o segundo só começa depois do primeiro', async () => {
     const inner = new FakeLegacyAdapter()
     let active = 0

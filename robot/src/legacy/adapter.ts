@@ -55,7 +55,7 @@ export interface LegacyAdapter {
 export const legacyErrorCodes = [
   /** O legado está fora do ar ou não respondeu. */
   'unavailable',
-  /** O legado recusou o login do robô. */
+  /** O legado recusou o login do robô; `fieldMessage` traz a mensagem da tela, quando houver. */
   'loginRefused',
   /** A tela aberta não é a esperada (mudou, ou o caminho não chegou nela). */
   'screenUnknown',
@@ -68,7 +68,7 @@ export const legacyErrorCodes = [
 export type LegacyErrorCode = (typeof legacyErrorCodes)[number]
 
 export type LegacyErrorOptions = {
-  /** A mensagem que o legado mostrou, só no `fieldRefused`. */
+  /** A mensagem que o legado mostrou, no `fieldRefused` e no `loginRefused`. */
   fieldMessage?: string
   cause?: unknown
   /**

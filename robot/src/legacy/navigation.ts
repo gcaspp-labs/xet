@@ -1,4 +1,4 @@
-import type { Locator, Page } from 'playwright'
+import type { Dialog, Frame, Locator, Page } from 'playwright'
 import { LegacyError } from './adapter.js'
 import {
   escapeRegExp,
@@ -7,6 +7,8 @@ import {
   firstVisible,
   firstVisibleText,
   isVisible,
+  LOGIN_MESSAGE_SELECTOR,
+  visibleTextOf,
   waitUntil,
   waitUntilValue,
 } from './locators.js'
@@ -55,6 +57,7 @@ const MENU_HOVER_TIMEOUT_MS = 1_500
 const MENU_CLICK_TIMEOUT_MS = 10_000
 const NAVIGATION_TIMEOUT_MS = 30_000
 const LOGIN_TIMEOUT_MS = 20_000
+const LOGIN_MESSAGE_GRACE_MS = 1_000
 
 export type NavigationConfig = {
   baseUrl: string
@@ -106,26 +109,95 @@ async function login(page: Page, config: NavigationConfig, log?: Log): Promise<v
   }
   await user.fill(config.user)
   await password.fill(config.password)
+
+  let dialogMessage: string | undefined
+  const onDialog = (dialog: Dialog): void => {
+    dialogMessage ??= dialog.message().trim() || undefined
+    void dialog.accept().catch(() => undefined)
+  }
+  let answered = false
+  let answeredAt: number | undefined
+  const onNavigated = (frame: Frame): void => {
+    if (frame === page.mainFrame()) {
+      answered = true
+      answeredAt = undefined
+    }
+  }
+  page.on('dialog', onDialog)
+  page.on('framenavigated', onNavigated)
+  try {
+    let submitError: unknown
+    const submitting = submitLogin(page, password).catch((error: unknown) => {
+      submitError = error
+    })
+    const timeoutMs = config.loginTimeoutMs ?? LOGIN_TIMEOUT_MS
+    const classifyLoginScreen = async (expired: boolean): Promise<LoginOutcome | undefined> => {
+      if (submitError !== undefined) {
+        throw submitError
+      }
+      const screen = await loginScreenState(page)
+      if (screen === 'gone') {
+        return expired ? undefined : { kind: 'in' }
+      }
+      if (screen === 'pending') {
+        return undefined
+      }
+      const message = dialogMessage ?? (await visibleTextOf(page, LOGIN_MESSAGE_SELECTOR))
+      if (message !== undefined) {
+        return { kind: 'refused', message }
+      }
+      if (answered) {
+        answeredAt ??= Date.now()
+        if (expired || Date.now() - answeredAt >= LOGIN_MESSAGE_GRACE_MS) {
+          return { kind: 'refused' }
+        }
+      }
+      return undefined
+    }
+    const outcome =
+      (await waitUntilValue(() => classifyLoginScreen(false), timeoutMs, undefined)) ??
+      (await classifyLoginScreen(true))
+    if (outcome?.kind === 'in') {
+      await submitting
+      return
+    }
+    if (outcome?.kind === 'refused') {
+      throw new LegacyError('loginRefused', outcome.message === undefined ? {} : { fieldMessage: outcome.message })
+    }
+    throw new LegacyError('unavailable', {
+      cause: new Error(`o legado não respondeu ao login em ${String(timeoutMs)} ms`),
+    })
+  } finally {
+    page.off('dialog', onDialog)
+    page.off('framenavigated', onNavigated)
+  }
+}
+
+type LoginOutcome = { kind: 'in' } | { kind: 'refused'; message?: string }
+
+async function submitLogin(page: Page, password: Locator): Promise<void> {
   const imageSubmit = page.locator(NAV.login.submitSelector).first()
   if (await isVisible(imageSubmit)) {
     await imageSubmit.click()
-  } else {
-    const submit = page.getByRole('button', { name: NAV.login.submitNames }).first()
-    if (await isVisible(submit)) {
-      await submit.click()
-    } else {
-      await password.press('Enter')
-    }
+    return
   }
-  try {
-    await page.waitForFunction(
-      (selector) => document.querySelector(selector) === null,
-      NAV.login.password,
-      { timeout: config.loginTimeoutMs ?? LOGIN_TIMEOUT_MS },
-    )
-  } catch {
-    throw new LegacyError('loginRefused')
+  const submit = page.getByRole('button', { name: NAV.login.submitNames }).first()
+  if (await isVisible(submit)) {
+    await submit.click()
+    return
   }
+  await password.press('Enter')
+}
+
+async function loginScreenState(page: Page): Promise<'gone' | 'login' | 'pending'> {
+  return page
+    .evaluate((selector) => {
+      if (document.readyState === 'loading') {
+        return 'pending' as const
+      }
+      return document.querySelector(selector) === null ? ('gone' as const) : ('login' as const)
+    }, NAV.login.password)
+    .catch(() => 'pending' as const)
 }
 
 /** Fecha o aviso do dia quando ele aparece; sem aviso, segue direto. */
