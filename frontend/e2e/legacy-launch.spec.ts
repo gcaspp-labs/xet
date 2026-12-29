@@ -980,6 +980,91 @@ test('a pausa do lançamento aparece só no sino do administrador, e o Retomar a
   await expect(bell).toHaveAccessibleName('Notificações')
 })
 
+test('o alerta e o sino mostram a hora da retomada automática e o esgotamento', async ({
+  page,
+  baseURL,
+  onlySectors,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  await connectTestSector(baseURL!, sector.id)
+
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const expectedDateTime = (iso: string) => {
+    const date = new Date(iso)
+    return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} às ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  }
+  const pausedAt = '2026-12-03T11:41:00.000Z'
+  const resumeAt = '2026-12-03T11:56:00.000Z'
+  const exhaustedReason =
+    'O legado ficou fora do ar; as tentativas automáticas acabaram e a fila precisa de ação manual'
+
+  type Settings = {
+    automaticEnabled: boolean
+    paused: boolean
+    pausedReason: string | null
+    pausedResumeAt: string | null
+    consecutiveFailures: number
+  }
+  type Pause = { reason: string; at: string; resumeAt: string | null } | null
+  let settings: Settings = {
+    automaticEnabled: false,
+    paused: true,
+    pausedReason: 'O legado ficou fora do ar',
+    pausedResumeAt: resumeAt,
+    consecutiveFailures: 3,
+  }
+  let pause: Pause = {
+    reason: settings.pausedReason!,
+    at: pausedAt,
+    resumeAt,
+  }
+
+  await page.route('**/api/legacy-launch-settings', (route) => route.fulfill({ json: settings }))
+  await page.route('**/api/legacy-launch/status', (route) =>
+    route.fulfill({
+      json: {
+        launched: 0,
+        failed: 0,
+        pending: 1,
+        waitingRetry: 0,
+        waitingRetryAttempt: 0,
+        errors: [],
+        paused: pause,
+      },
+    }),
+  )
+  await onlySectors(sector.id)
+
+  await signIn(page, admin.email, admin.password)
+  const bell = page.getByRole('banner').getByRole('button', { name: /^Notificações/ })
+  await bell.click()
+  const popover = page.getByRole('dialog')
+  const item = popover.getByRole('link', { name: /Lançamento no legado pausado/ })
+  await expect(item).toContainText('O legado ficou fora do ar')
+  await expect(item).toContainText(`Retomada automática em ${expectedDateTime(resumeAt)}.`)
+  await item.click()
+  await expect(page).toHaveURL(/\/admin\/legado$/)
+
+  const alert = page.getByRole('alert').filter({ hasText: 'Lançamento pausado' })
+  await expect(alert).toContainText(
+    `O legado ficou fora do ar em ${expectedDateTime(pausedAt)}. O robô retoma sozinho em ${expectedDateTime(resumeAt)}.`,
+  )
+
+  settings = {
+    ...settings,
+    pausedReason: exhaustedReason,
+    pausedResumeAt: null,
+    consecutiveFailures: 3,
+  }
+  pause = { reason: exhaustedReason, at: pausedAt, resumeAt: null }
+  await page.reload()
+  await expect(alert).toContainText(exhaustedReason)
+  await expect(alert).toContainText('O robô não vai retomar sozinho; use Retomar lançamentos.')
+  await bell.click()
+  await expect(item).toContainText(exhaustedReason)
+  await expect(item).toContainText('Retome em Configurações › Sistema legado.')
+})
+
 test('a ficha mostra a situação do lançamento e o Tentar de novo do supervisor', async ({
   page,
   baseURL,

@@ -41,8 +41,9 @@ type LegacyLaunchError struct {
 }
 
 type LegacyLaunchPause struct {
-	Reason string
-	At     time.Time
+	Reason   string
+	At       time.Time
+	ResumeAt *time.Time
 }
 
 func (s *Service) CountLegacyLaunchBatch(ctx context.Context, actor auth.User, since time.Time, userID *int64) (int64, error) {
@@ -137,7 +138,11 @@ func (s *Service) LegacyLaunchOverview(ctx context.Context, actor auth.User, use
 		overview.Errors = append(overview.Errors, item)
 	}
 	if settings.PausedAt != nil {
-		overview.Paused = &LegacyLaunchPause{Reason: optional(settings.PausedReason), At: *settings.PausedAt}
+		overview.Paused = &LegacyLaunchPause{
+			Reason:   optional(settings.PausedReason),
+			At:       *settings.PausedAt,
+			ResumeAt: settings.ResumeAt,
+		}
 	}
 	return overview, nil
 }

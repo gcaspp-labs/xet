@@ -380,9 +380,11 @@ Linha única (`id = 1`), criada pela migração.
 | `consecutive_failures` | integer | Obrigatório, padrão 0, não negativo |
 | `paused_at` | timestamptz | Quando a fila pausou sozinha |
 | `paused_reason` | text | Por quê, não em branco quando preenchido |
+| `resume_at` | timestamptz | Quando a fila pausada por `unavailable` retoma sozinha; nulo quando não há retomada agendada (pausa fixa, esgotada ou fila solta) |
+| `auto_resume_count` | integer | Obrigatório, padrão 0, não negativo: quantas retomadas automáticas já foram agendadas na sequência atual |
 | `updated_at` | timestamptz | Padrão `now()`, atualizado a cada escrita |
 
-Restrições: `paused_at` preenchido ⇔ `paused_reason` preenchido (`legacy_launch_settings_paused_fields`); `paused_reason` não em branco quando preenchido (`legacy_launch_settings_paused_reason_not_blank`).
+Restrições: `paused_at` preenchido ⇔ `paused_reason` preenchido (`legacy_launch_settings_paused_fields`); `paused_reason` não em branco quando preenchido (`legacy_launch_settings_paused_reason_not_blank`); `resume_at` preenchido só com `paused_at` preenchido (`legacy_launch_settings_resume_paused`); `auto_resume_count >= 0` (`legacy_launch_settings_auto_resume_count_not_negative`).
 
 ### Ciclo de vida do chamado
 

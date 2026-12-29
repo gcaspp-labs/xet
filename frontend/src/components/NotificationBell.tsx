@@ -8,7 +8,7 @@ import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import type { User } from '@/lib/auth'
 import { useAssignTicket } from '@/lib/conversation'
-import { formatMessageTime } from '@/lib/format'
+import { formatDate, formatMessageTime, formatTime } from '@/lib/format'
 import { useNotifications } from '@/lib/notifications'
 import { lastMessagePreview } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
@@ -26,7 +26,8 @@ function clearBadge() {
 
 export function NotificationBell({ user }: { user: User }) {
   const [open, setOpen] = useState(false)
-  const { queue, down, paused, pausedReason, legacyFailed, count, unread } = useNotifications(user)
+  const { queue, down, paused, pausedReason, pausedResumeAt, legacyFailed, count, unread } =
+    useNotifications(user)
   const assign = useAssignTicket()
   const { reset } = assign
   const label =
@@ -125,7 +126,11 @@ export function NotificationBell({ user }: { user: User }) {
                     <span className="caption">
                       {pausedReason ?? 'O robô parou de lançar. Abra para ver o motivo e retomar.'}
                     </span>
-                    <span className="caption">Retome em Configurações › Sistema legado.</span>
+                    <span className="caption">
+                      {pausedResumeAt
+                        ? `Retomada automática em ${formatDate(pausedResumeAt)} às ${formatTime(pausedResumeAt)}.`
+                        : 'Retome em Configurações › Sistema legado.'}
+                    </span>
                   </span>
                 </Link>
               </li>

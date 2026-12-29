@@ -756,8 +756,11 @@ function PauseAlert({
         <div className="min-w-0 flex-1">
           <AlertTitle className="body-strong">Lançamento pausado</AlertTitle>
           <AlertDescription>
-            {paused.reason} em {formatDate(paused.at)} às {formatTime(paused.at)}. Nada foi perdido:
-            o que faltava continua Na fila.
+            {paused.reason} em {formatDate(paused.at)} às {formatTime(paused.at)}.{' '}
+            {paused.resumeAt
+              ? `O robô retoma sozinho em ${formatDate(paused.resumeAt)} às ${formatTime(paused.resumeAt)}.`
+              : 'O robô não vai retomar sozinho; use Retomar lançamentos.'}{' '}
+            Nada foi perdido: o que faltava continua Na fila.
           </AlertDescription>
         </div>
         <Button

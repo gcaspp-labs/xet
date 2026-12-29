@@ -73,7 +73,7 @@ func queuedLegacyLaunch(t *testing.T) legacyLaunchSetup {
 func (c legacyLaunchSetup) anotherClosedTicket(t *testing.T, msgID, phone string, extra ...map[string]any) ticketRow {
 	t.Helper()
 	e := c.e
-	org := e.Organization(c.supToken, "Prefeitura de Santos", "")
+	org := e.Organization(c.supToken, "Prefeitura de Santos "+phone, "")
 	e.setLegacyOrganization(org, "CLI-2")
 	tk := e.queuedTicket(c.sector.ID, msgID, phone)
 	if resp := e.assign(tk.ID, c.anaToken); resp.Status != http.StatusOK {

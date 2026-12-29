@@ -1159,6 +1159,8 @@ type LegacyLaunchSetting struct {
 	PausedAt            *time.Time
 	PausedReason        *string
 	UpdatedAt           time.Time
+	ResumeAt            *time.Time
+	AutoResumeCount     int32
 }
 
 type LoginAttempt struct {

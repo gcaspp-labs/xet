@@ -138,8 +138,9 @@ type legacyLaunchErrorResponse struct {
 }
 
 type legacyLaunchPauseResponse struct {
-	Reason string    `json:"reason"`
-	At     time.Time `json:"at"`
+	Reason   string     `json:"reason"`
+	At       time.Time  `json:"at"`
+	ResumeAt *time.Time `json:"resumeAt"`
 }
 
 type legacyLaunchStatusResponse struct {
@@ -203,7 +204,11 @@ func (h *Handler) legacyLaunchStatus(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if overview.Paused != nil {
-		out.Paused = &legacyLaunchPauseResponse{Reason: overview.Paused.Reason, At: overview.Paused.At}
+		out.Paused = &legacyLaunchPauseResponse{
+			Reason:   overview.Paused.Reason,
+			At:       overview.Paused.At,
+			ResumeAt: overview.Paused.ResumeAt,
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -326,10 +331,11 @@ func (h *Handler) retryLegacyLaunch(w http.ResponseWriter, r *http.Request) {
 }
 
 type legacyLaunchSettingsResponse struct {
-	AutomaticEnabled    bool    `json:"automaticEnabled"`
-	Paused              bool    `json:"paused"`
-	PausedReason        *string `json:"pausedReason"`
-	ConsecutiveFailures int32   `json:"consecutiveFailures"`
+	AutomaticEnabled    bool       `json:"automaticEnabled"`
+	Paused              bool       `json:"paused"`
+	PausedReason        *string    `json:"pausedReason"`
+	PausedResumeAt      *time.Time `json:"pausedResumeAt"`
+	ConsecutiveFailures int32      `json:"consecutiveFailures"`
 }
 
 func legacyLaunchSettingsResponseOf(settings helpdesk.LegacyLaunchSettings) legacyLaunchSettingsResponse {
@@ -341,6 +347,7 @@ func legacyLaunchSettingsResponseOf(settings helpdesk.LegacyLaunchSettings) lega
 	if settings.Paused {
 		reason := settings.PausedReason
 		out.PausedReason = &reason
+		out.PausedResumeAt = settings.PausedResumeAt
 	}
 	return out
 }
