@@ -100,6 +100,13 @@ A branch em que os PRs entram e de onde as outras partem: a `develop`. A `main` 
 develop
 ```
 
+## QA independente no T3
+
+- Acione QA para mudanças visuais, novas funcionalidades, autenticação, permissões, atendimento, mensageria e regras críticas. Documentação pura dispensa QA. Em refatorações internas, decida conforme o risco de mudar comportamento. O Tucano mantém o fluxo atual.
+- O Chief envia o mesmo ticket, base e SHA completo do PR a duas instâncias independentes. O Reviewer examina código e testes em leitura enquanto o QA verifica comportamento em worktree própria. Se faltar capacidade, enfileire a etapa pesada sem dispensar QA.
+- Confira o SHA antes de executar. Use a seção Evidência para fluxos visíveis. Para regras sem tela, use os testes de integração ou do robô correspondentes, em ambiente isolado. Registre cenários, esperado, observado e evidência por SHA. Não edite código, asserções ou jornadas versionadas. Encaminhe lacunas ao implementer.
+- Só prossiga à trava após revisão aprovada e QA exigido comprovado no mesmo SHA. Mudança de SHA invalida os dois resultados. Falha funcional volta ao implementer. Ambiente indisponível, evidência ausente ou cenário obrigatório sem cobertura bloqueiam a rodada. Informe o motivo à pessoa. Essa conferência cabe ao Chief, sem alterar os jobs do CI.
+
 ## Evidência
 
 Como a `verify-app` prova que uma mudança funciona no app em execução.
