@@ -100,6 +100,14 @@ A branch em que os PRs entram e de onde as outras partem: a `develop`. A `main` 
 develop
 ```
 
+## QA independente no T3
+
+- Acione QA para mudanças visuais, novas funcionalidades, autenticação, permissões, atendimento, mensageria e regras críticas. Documentação pura dispensa QA. Em refatorações internas, decida conforme o risco de mudar comportamento. O Tucano mantém o fluxo atual.
+- A verificação do QA complementa a do implementer. Antes de abrir o PR, o implementer mantém os testes e a publicação de evidências exigidos por `implement`. O QA escolhe também casos de borda e regressões relevantes.
+- O Chief envia o mesmo ticket, base e SHA completo do PR a três instâncias independentes: um Reviewer de Padrões, um Reviewer de Spec e o QA. Os Reviewers examinam código e testes em leitura, cada um no seu eixo, enquanto o QA verifica comportamento em worktree própria. Se faltar capacidade, enfileire a etapa pesada sem dispensar QA.
+- Confira o SHA antes de executar. Para testes do frontend, confirme Node e npm ativos e rode `make frontend-deps` na worktree do QA. Use a seção Evidência para fluxos visíveis. Para regras sem tela, use os testes de integração ou do robô correspondentes, em ambiente isolado. Registre no PR cenários, esperado, observado e evidência por SHA. Para jornadas, publique pela fase 6 de `verify-app`. Sem autorização para publicar, devolva o material ao Chief e aguarde a publicação. Não edite código, asserções ou jornadas versionadas. Encaminhe lacunas ao implementer.
+- Só prossiga à trava após os dois pareceres `approve` e o QA exigido comprovado no mesmo SHA. Mudança de SHA invalida os três resultados. Falha funcional volta ao implementer. Ambiente indisponível, evidência ausente ou cenário obrigatório sem cobertura bloqueiam a rodada. Informe o motivo à pessoa. Essa conferência cabe ao Chief, sem alterar os jobs do CI.
+
 ## Evidência
 
 Como a `verify-app` prova que uma mudança funciona no app em execução.
@@ -143,14 +151,21 @@ Sem o arquivo, valem as portas de sempre, que são as do CI e as da pasta da pes
 
 Regras:
 
-- **Uma pasta fixa por agente.** Cada agente trabalha sempre no mesmo worktree, o da tabela, e troca de branch a cada ticket (`git switch -c ticket/<NN>-<nome> origin/develop`). Nunca crie outro worktree nem outra pasta por ticket: a pasta nova não teria o `.env.ports` e cairia nas portas da pessoa.
+- **Tucano, uma pasta fixa por agente.** Cada agente trabalha sempre no mesmo worktree, o da tabela, e troca de branch a cada ticket (`git switch -c ticket/<NN>-<nome> origin/develop`). Nunca crie outro worktree nem outra pasta por ticket: a pasta nova não teria o `.env.ports` e cairia nas portas da pessoa.
 - **Nunca** inicie, pare, reinicie nem reaproveite contêineres, portas, banco de teste ou trava E2E de outra pasta. O `make dev-restart` e os testes só tocam os da pasta atual.
 - Outros projetos da máquina usam 5432, 5433, 8080 e 8081: não pare, remova nem altere os contêineres deles.
 - O banco de desenvolvimento de cada slot começa vazio: crie o administrador com `make dev-create-admin` na própria pasta.
 - **Memória:** a máquina tem 15 GB. Com duas pastas rodando E2E ou `verify-app` ao mesmo tempo, use `E2E_WORKERS=2` em cada uma e confira `free -m` antes de culpar a mudança por uma parada.
-- Pasta ou agente novo: acrescente uma linha nesta tabela com o próximo `XET_PORT_OFFSET` livre (múltiplo de 100, até 900), no mesmo PR que cria a pasta.
+- Para nova pasta fixa, acrescente uma linha nesta tabela com um offset livre abaixo de 800 ou ajuste a faixa dinâmica do T3 no mesmo PR.
 
-**Tarefas em paralelo:** até 2, uma por implementer.
+**Tarefas em paralelo:** até 3, uma por implementer. Use duas vagas normalmente. A terceira é opcional e exige tarefa independente e folga na máquina.
+
+- No T3, cada tarefa que altera arquivos ou sobe o app recebe uma worktree dinâmica exclusiva, inclusive o Designer. Não há pasta fixa para o terceiro implementer: ele existe só no T3. No Tucano, mantenha os implementadores cadastrados.
+- O script de criação de worktrees do projeto T3 executa `orchestrators/t3/prepare.py` do repositório agents-and-skills. Ele reserva um offset de 800 a 1900 em passos de 100 por pasta, gera um identificador exclusivo e limita o Playwright a dois workers. Antes de iniciar, confira o `.env.ports`. Se faltar, execute o mesmo script na raiz da worktree. Se falhar, pare antes de usar portas padrão.
+- Confira a base remota antes de editar. A worktree delegada pode herdar o commit local do coordenador. Mantenha a pasta durante as correções. Antes do encerramento, pare os serviços próprios, confira alterações pendentes e preserve evidências. A reserva termina quando a pasta é removida. Arquivar a conversa pode manter a pasta.
+- Antes de distribuir, confira `free -m`, `nproc`, `uptime` e `vmstat 1 4` (ignore a primeira amostra). Abra a terceira vaga com pelo menos 6 GiB disponíveis, carga de 1 minuto abaixo de 60% das CPUs disponíveis, CPU ociosa de pelo menos 40% e sem tráfego de swap nas três amostras. Reavalie a cada distribuição. Com menos de 4 GiB disponíveis, swap em movimento ou CPU ociosa abaixo de 20%, adie novos trabalhos até recuperar folga. Preserve o trabalho em curso.
+- Com três implementadores, serialize as etapas pesadas entre todas as pastas (build de imagens, lint completo, testes com PostgreSQL, E2E e verify-app). O coordenador libera uma etapa por vez e mantém as demais em espera. Use no máximo dois workers E2E. Execute todos os testes exigidos antes do PR.
+- Economize franquia distribuindo apenas tarefas independentes com resultado útil. Reaproveite evidências do mesmo commit e evite consultas periódicas de agentes sem trabalho.
 
 ## Teste manual
 
