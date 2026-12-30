@@ -22,13 +22,18 @@ const (
 )
 
 const (
-	legacyLaunchPauseUnavailable        = "O legado ficou fora do ar"
-	legacyLaunchPauseLoginRefused       = "O login no legado foi recusado"
-	legacyLaunchPauseScreenUnrecognized = "A tela do legado mudou"
+	legacyLaunchPauseUnavailable          = "O legado ficou fora do ar"
+	legacyLaunchPauseUnavailableExhausted = "O legado ficou fora do ar; as tentativas automáticas acabaram e a fila precisa de ação manual"
+	legacyLaunchPauseLoginRefused         = "O login no legado foi recusado"
+	legacyLaunchPauseScreenUnrecognized   = "A tela do legado mudou"
 )
 
 var legacyLaunchRetryWaits = []time.Duration{
 	time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour,
+}
+
+var legacyLaunchAutoResumeWaits = []time.Duration{
+	15 * time.Minute, time.Hour, 4 * time.Hour,
 }
 
 var ErrLegacyLaunchResultRejected = errors.New("legacy launch result rejected")
@@ -65,7 +70,13 @@ func (s *Service) NextLegacyLaunch(ctx context.Context) (*LegacyLaunchReservatio
 		return nil, fmt.Errorf("get legacy launch settings: %w", err)
 	}
 	if settings.PausedAt != nil {
-		return nil, nil
+		resumed, err := s.q.ResumeDueLegacyLaunchPause(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("resume due legacy launch pause: %w", err)
+		}
+		if resumed == 0 {
+			return nil, nil
+		}
 	}
 	if _, err := s.q.ReleaseStaleLegacyLaunchClaim(ctx, LegacyLaunchStaleAfter); err != nil {
 		return nil, fmt.Errorf("release stale legacy launch claim: %w", err)
@@ -177,15 +188,24 @@ func recordLegacyLaunchFailure(ctx context.Context, q *db.Queries, kind db.Legac
 	}
 	failures := settings.ConsecutiveFailures + 1
 	pause := settings.PausedAt == nil && legacyLaunchPauses(kind, failures)
-	var reason *string
-	if pause {
-		text := legacyLaunchPauseReason(kind)
-		reason = &text
+	params := db.RecordLegacyLaunchFailureParams{
+		Pause:           pause,
+		AutoResumeCount: settings.AutoResumeCount,
 	}
-	if _, err := q.RecordLegacyLaunchFailure(ctx, db.RecordLegacyLaunchFailureParams{
-		Pause:        pause,
-		PausedReason: reason,
-	}); err != nil {
+	if pause {
+		reason := legacyLaunchPauseReason(kind)
+		if kind == db.LegacyLaunchErrorUnavailable {
+			if params.AutoResumeCount < int32(len(legacyLaunchAutoResumeWaits)) {
+				params.ScheduleResume = true
+				params.ResumeAfter = legacyLaunchAutoResumeWaits[params.AutoResumeCount]
+				params.AutoResumeCount++
+			} else {
+				reason = legacyLaunchPauseUnavailableExhausted
+			}
+		}
+		params.PausedReason = &reason
+	}
+	if _, err := q.RecordLegacyLaunchFailure(ctx, params); err != nil {
 		return fmt.Errorf("record legacy launch failure: %w", err)
 	}
 	return nil

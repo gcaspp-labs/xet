@@ -41,7 +41,7 @@ export type LegacyLaunchError = {
   maxAttempts: number
 }
 
-export type LegacyLaunchPause = { reason: string; at: string }
+export type LegacyLaunchPause = { reason: string; at: string; resumeAt: string | null }
 
 export type LegacyLaunchStatus = {
   launched: number
@@ -60,6 +60,7 @@ export type LegacyLaunchSettings = {
   automaticEnabled: boolean
   paused: boolean
   pausedReason: string | null
+  pausedResumeAt: string | null
   consecutiveFailures: number
 }
 

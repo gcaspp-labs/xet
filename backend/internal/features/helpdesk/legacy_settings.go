@@ -3,6 +3,7 @@ package helpdesk
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/gcaspp-labs/xet/backend/internal/db"
 )
@@ -11,6 +12,7 @@ type LegacyLaunchSettings struct {
 	AutomaticEnabled    bool
 	Paused              bool
 	PausedReason        string
+	PausedResumeAt      *time.Time
 	ConsecutiveFailures int32
 }
 
@@ -46,6 +48,7 @@ func legacyLaunchSettingsOf(row db.LegacyLaunchSetting) LegacyLaunchSettings {
 	if row.PausedAt != nil {
 		settings.Paused = true
 		settings.PausedReason = optional(row.PausedReason)
+		settings.PausedResumeAt = row.ResumeAt
 	}
 	return settings
 }

@@ -7,10 +7,12 @@ package db
 
 import (
 	"context"
+
+	"time"
 )
 
 const getLegacyLaunchSettings = `-- name: GetLegacyLaunchSettings :one
-select id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at from legacy_launch_settings
+select id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at, resume_at, auto_resume_count from legacy_launch_settings
 where id = 1
 `
 
@@ -24,12 +26,14 @@ func (q *Queries) GetLegacyLaunchSettings(ctx context.Context) (LegacyLaunchSett
 		&i.PausedAt,
 		&i.PausedReason,
 		&i.UpdatedAt,
+		&i.ResumeAt,
+		&i.AutoResumeCount,
 	)
 	return i, err
 }
 
 const lockLegacyLaunchSettings = `-- name: LockLegacyLaunchSettings :one
-select id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at from legacy_launch_settings
+select id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at, resume_at, auto_resume_count from legacy_launch_settings
 where id = 1
 for update
 `
@@ -44,6 +48,8 @@ func (q *Queries) LockLegacyLaunchSettings(ctx context.Context) (LegacyLaunchSet
 		&i.PausedAt,
 		&i.PausedReason,
 		&i.UpdatedAt,
+		&i.ResumeAt,
+		&i.AutoResumeCount,
 	)
 	return i, err
 }
@@ -53,18 +59,33 @@ update legacy_launch_settings
 set consecutive_failures = consecutive_failures + 1,
     paused_at = case when $1::boolean then now() else paused_at end,
     paused_reason = case when $1::boolean then $2 else paused_reason end,
+    resume_at = case
+        when not $1::boolean then resume_at
+        when $3::boolean then now() + $4::interval
+        else null
+    end,
+    auto_resume_count = case when $1::boolean then $5::integer else auto_resume_count end,
     updated_at = now()
 where id = 1
-returning id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at
+returning id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at, resume_at, auto_resume_count
 `
 
 type RecordLegacyLaunchFailureParams struct {
-	Pause        bool
-	PausedReason *string
+	Pause           bool
+	PausedReason    *string
+	ScheduleResume  bool
+	ResumeAfter     time.Duration
+	AutoResumeCount int32
 }
 
 func (q *Queries) RecordLegacyLaunchFailure(ctx context.Context, arg RecordLegacyLaunchFailureParams) (LegacyLaunchSetting, error) {
-	row := q.db.QueryRow(ctx, recordLegacyLaunchFailure, arg.Pause, arg.PausedReason)
+	row := q.db.QueryRow(ctx, recordLegacyLaunchFailure,
+		arg.Pause,
+		arg.PausedReason,
+		arg.ScheduleResume,
+		arg.ResumeAfter,
+		arg.AutoResumeCount,
+	)
 	var i LegacyLaunchSetting
 	err := row.Scan(
 		&i.ID,
@@ -73,6 +94,8 @@ func (q *Queries) RecordLegacyLaunchFailure(ctx context.Context, arg RecordLegac
 		&i.PausedAt,
 		&i.PausedReason,
 		&i.UpdatedAt,
+		&i.ResumeAt,
+		&i.AutoResumeCount,
 	)
 	return i, err
 }
@@ -80,6 +103,7 @@ func (q *Queries) RecordLegacyLaunchFailure(ctx context.Context, arg RecordLegac
 const resetLegacyLaunchConsecutiveFailures = `-- name: ResetLegacyLaunchConsecutiveFailures :exec
 update legacy_launch_settings
 set consecutive_failures = 0,
+    auto_resume_count = 0,
     updated_at = now()
 where id = 1
 `
@@ -89,15 +113,38 @@ func (q *Queries) ResetLegacyLaunchConsecutiveFailures(ctx context.Context) erro
 	return err
 }
 
+const resumeDueLegacyLaunchPause = `-- name: ResumeDueLegacyLaunchPause :execrows
+update legacy_launch_settings
+set paused_at = null,
+    paused_reason = null,
+    resume_at = null,
+    consecutive_failures = 0,
+    updated_at = now()
+where id = 1
+  and paused_at is not null
+  and resume_at is not null
+  and resume_at <= now()
+`
+
+func (q *Queries) ResumeDueLegacyLaunchPause(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, resumeDueLegacyLaunchPause)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateLegacyLaunchSettings = `-- name: UpdateLegacyLaunchSettings :one
 update legacy_launch_settings
 set automatic_enabled = coalesce($1::boolean, automatic_enabled),
     consecutive_failures = case when $2::boolean then 0 else consecutive_failures end,
+    auto_resume_count = case when $2::boolean then 0 else auto_resume_count end,
     paused_at = case when $2::boolean then null else paused_at end,
     paused_reason = case when $2::boolean then null else paused_reason end,
+    resume_at = case when $2::boolean then null else resume_at end,
     updated_at = now()
 where id = 1
-returning id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at
+returning id, automatic_enabled, consecutive_failures, paused_at, paused_reason, updated_at, resume_at, auto_resume_count
 `
 
 type UpdateLegacyLaunchSettingsParams struct {
@@ -115,6 +162,8 @@ func (q *Queries) UpdateLegacyLaunchSettings(ctx context.Context, arg UpdateLega
 		&i.PausedAt,
 		&i.PausedReason,
 		&i.UpdatedAt,
+		&i.ResumeAt,
+		&i.AutoResumeCount,
 	)
 	return i, err
 }
