@@ -17,7 +17,7 @@ O fluxo segue as skills de agente configuradas em `docs/agents/` (ver "Agent ski
 
 - Problemas e ideias viram issues com `needs-triage` (skill `journal`) e passam pela triagem (`triage`).
 - Uma mudança planejada vira uma spec (`to-spec`, rótulo `spec`), quebrada em tickets como sub-issues (`to-tickets`), com bloqueios nativos do GitHub e um rótulo de risco (`risk:low`, `risk:medium` ou `risk:high`). Tela nova ou mudança de layout passa antes pelo protótipo (`prototype`).
-- Cada ticket é implementado pela skill `implement`, em branch própria, até o PR aberto com `Closes #NN`. Até dois tickets ao mesmo tempo, um por implementer, cada pasta com as suas portas (`docs/agents/commands.md`, seção Concorrência), e só depois de todos os bloqueios fechados.
+- Cada ticket é implementado pela skill `implement`, em branch própria, até o PR aberto com `Closes #NN`. Até três tickets ao mesmo tempo conforme a capacidade disponível, um por implementer, com worktree por tarefa no T3 ou por agente no Tucano e portas próprias (`docs/agents/commands.md`, seção Concorrência), e só depois de todos os bloqueios fechados.
 - O PR é revisado pela `code-review` e verificado no app pela `verify-app` quando toca a interface. Só a `merge-gate` faz merge sem a pessoa, e só de `risk:low` ou `risk:medium`; `risk:high` espera a aprovação da pessoa, a não ser no modo comando (janela com fim, ligada pela pessoa, em que as áreas sensíveis também passam, menos `docs/agents/`, `.github/`, `AGENTS.md` e `CLAUDE.md`; ver `docs/agents/merge-gate.md`). A `chief-of-staff` conduz a sequência.
 - Quando todos os tickets de uma spec entram, a `to-docs` atualiza `docs/features/` num PR com `Closes #<spec>`. Revisado e com CI verde, a `merge-gate` faz o merge, e o merge fecha a spec; um PR de docs com divergências sai como rascunho e espera a pessoa. Agentes nunca fecham uma spec à mão.
 - O ticket só termina quando todos os critérios de aceite forem atendidos e os testes passarem.
@@ -91,5 +91,5 @@ Configuração do fluxo com agentes, um arquivo por assunto em `docs/agents/`:
 - Rótulos: categoria, triagem, `spec`, `in-progress`, `to-docs` e risco. `docs/agents/labels.md`
 - Domínio e regras das funcionalidades: um contexto só; regras em `docs/features/`, globais em `spec.md`, modelo em `docs/data-model.md`. `docs/agents/domain.md`
 - Design: `design.md` na raiz (GCASPP LAB com shadcn/ui); capturas só em desktop. `docs/agents/design.md`
-- Comandos: develop; `make dev`, `make test`, `make lint`, `make check-generated`; até duas tasks em paralelo, cada pasta com as suas portas (`.env.ports`); evidência: `journeys`. `docs/agents/commands.md`
+- Comandos: develop; `make dev`, `make test`, `make lint`, `make check-generated`; até três tarefas em paralelo conforme a capacidade disponível, cada pasta com as suas portas (`.env.ports`); evidência: `journeys`. `docs/agents/commands.md`
 - Trava do merge: os jobs obrigatórios do CI verdes; sem a pessoa, só `risk:low` ou `risk:medium` sem área sensível. `docs/agents/merge-gate.md`
