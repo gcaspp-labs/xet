@@ -104,9 +104,9 @@ develop
 
 - Acione QA para mudanças visuais, novas funcionalidades, autenticação, permissões, atendimento, mensageria e regras críticas. Documentação pura dispensa QA. Em refatorações internas, decida conforme o risco de mudar comportamento. O Tucano mantém o fluxo atual.
 - A verificação do QA complementa a do implementer. Antes de abrir o PR, o implementer mantém os testes e a publicação de evidências exigidos por `implement`. O QA escolhe também casos de borda e regressões relevantes.
-- O Chief envia o mesmo ticket, base e SHA completo do PR a duas instâncias independentes. O Reviewer examina código e testes em leitura enquanto o QA verifica comportamento em worktree própria. Se faltar capacidade, enfileire a etapa pesada sem dispensar QA.
+- O Chief envia o mesmo ticket, base e SHA completo do PR a três instâncias independentes: um Reviewer de Padrões, um Reviewer de Spec e o QA. Os Reviewers examinam código e testes em leitura, cada um no seu eixo, enquanto o QA verifica comportamento em worktree própria. Se faltar capacidade, enfileire a etapa pesada sem dispensar QA.
 - Confira o SHA antes de executar. Para testes do frontend, confirme Node e npm ativos e rode `make frontend-deps` na worktree do QA. Use a seção Evidência para fluxos visíveis. Para regras sem tela, use os testes de integração ou do robô correspondentes, em ambiente isolado. Registre no PR cenários, esperado, observado e evidência por SHA. Para jornadas, publique pela fase 6 de `verify-app`. Sem autorização para publicar, devolva o material ao Chief e aguarde a publicação. Não edite código, asserções ou jornadas versionadas. Encaminhe lacunas ao implementer.
-- Só prossiga à trava após revisão aprovada e QA exigido comprovado no mesmo SHA. Mudança de SHA invalida os dois resultados. Falha funcional volta ao implementer. Ambiente indisponível, evidência ausente ou cenário obrigatório sem cobertura bloqueiam a rodada. Informe o motivo à pessoa. Essa conferência cabe ao Chief, sem alterar os jobs do CI.
+- Só prossiga à trava após os dois pareceres `approve` e o QA exigido comprovado no mesmo SHA. Mudança de SHA invalida os três resultados. Falha funcional volta ao implementer. Ambiente indisponível, evidência ausente ou cenário obrigatório sem cobertura bloqueiam a rodada. Informe o motivo à pessoa. Essa conferência cabe ao Chief, sem alterar os jobs do CI.
 
 ## Evidência
 
@@ -146,7 +146,8 @@ Sem o arquivo, valem as portas de sempre, que são as do CI e as da pasta da pes
 | `xet-designer` (Ana) | `ana` | 300 | 5740, 8390, 5473 | 18380, 18381, 15473, 15732 | 25740, 28390, 28391, 25473 |
 | `xet-reviewer` (Gean) | `gean` | 400 | 5840, 8490, 5573 | 18480, 18481, 15573, 15832 | 25840, 28490, 28491, 25573 |
 | `xet-senior-reviewer` (Ciely) | `ciely` | 500 | 5940, 8590, 5673 | 18580, 18581, 15673, 15932 | 25940, 28590, 28591, 25673 |
-| `xet-implementer-3` | `impl3` | 600 | 6040, 8690, 5773 | 18680, 18681, 15773, 16032 | 26040, 28690, 28691, 25773 |
+| `xet-spec-reviewer` (Spec do Jorge) | `specjorge` | 600 | 6040, 8690, 5773 | 18680, 18681, 15773, 16032 | 26040, 28690, 28691, 25773 |
+| `xet-senior-spec-reviewer` (Spec do Franco) | `specfranco` | 700 | 6140, 8790, 5873 | 18780, 18781, 15873, 16132 | 26140, 28790, 28791, 25873 |
 
 Regras:
 
@@ -155,12 +156,12 @@ Regras:
 - Outros projetos da máquina usam 5432, 5433, 8080 e 8081: não pare, remova nem altere os contêineres deles.
 - O banco de desenvolvimento de cada slot começa vazio: crie o administrador com `make dev-create-admin` na própria pasta.
 - **Memória:** a máquina tem 15 GB. Com duas pastas rodando E2E ou `verify-app` ao mesmo tempo, use `E2E_WORKERS=2` em cada uma e confira `free -m` antes de culpar a mudança por uma parada.
-- Para nova pasta fixa, acrescente uma linha nesta tabela com um offset livre abaixo de 700 ou ajuste a faixa dinâmica do T3 no mesmo PR.
+- Para nova pasta fixa, acrescente uma linha nesta tabela com um offset livre abaixo de 800 ou ajuste a faixa dinâmica do T3 no mesmo PR.
 
 **Tarefas em paralelo:** até 3, uma por implementer. Use duas vagas normalmente. A terceira é opcional e exige tarefa independente e folga na máquina.
 
-- No T3, cada tarefa que altera arquivos ou sobe o app recebe uma worktree dinâmica exclusiva, inclusive o Designer. A pasta fixa `xet-implementer-3` fica como reserva local. No Tucano, mantenha os implementadores cadastrados.
-- O script de criação de worktrees do projeto T3 executa `orchestrators/t3/prepare.py` do repositório agents-and-skills. Ele reserva um offset de 700 a 1900 em passos de 100 por pasta, gera um identificador exclusivo e limita o Playwright a dois workers. Antes de iniciar, confira o `.env.ports`. Se faltar, execute o mesmo script na raiz da worktree. Se falhar, pare antes de usar portas padrão.
+- No T3, cada tarefa que altera arquivos ou sobe o app recebe uma worktree dinâmica exclusiva, inclusive o Designer. Não há pasta fixa para o terceiro implementer: ele existe só no T3. No Tucano, mantenha os implementadores cadastrados.
+- O script de criação de worktrees do projeto T3 executa `orchestrators/t3/prepare.py` do repositório agents-and-skills. Ele reserva um offset de 800 a 1900 em passos de 100 por pasta, gera um identificador exclusivo e limita o Playwright a dois workers. Antes de iniciar, confira o `.env.ports`. Se faltar, execute o mesmo script na raiz da worktree. Se falhar, pare antes de usar portas padrão.
 - Confira a base remota antes de editar. A worktree delegada pode herdar o commit local do coordenador. Mantenha a pasta durante as correções. Antes do encerramento, pare os serviços próprios, confira alterações pendentes e preserve evidências. A reserva termina quando a pasta é removida. Arquivar a conversa pode manter a pasta.
 - Antes de distribuir, confira `free -m`, `nproc`, `uptime` e `vmstat 1 4` (ignore a primeira amostra). Abra a terceira vaga com pelo menos 6 GiB disponíveis, carga de 1 minuto abaixo de 60% das CPUs disponíveis, CPU ociosa de pelo menos 40% e sem tráfego de swap nas três amostras. Reavalie a cada distribuição. Com menos de 4 GiB disponíveis, swap em movimento ou CPU ociosa abaixo de 20%, adie novos trabalhos até recuperar folga. Preserve o trabalho em curso.
 - Com três implementadores, serialize as etapas pesadas entre todas as pastas (build de imagens, lint completo, testes com PostgreSQL, E2E e verify-app). O coordenador libera uma etapa por vez e mantém as demais em espera. Use no máximo dois workers E2E. Execute todos os testes exigidos antes do PR.
