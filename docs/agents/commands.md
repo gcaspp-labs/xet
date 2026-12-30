@@ -103,8 +103,9 @@ develop
 ## QA independente no T3
 
 - Acione QA para mudanças visuais, novas funcionalidades, autenticação, permissões, atendimento, mensageria e regras críticas. Documentação pura dispensa QA. Em refatorações internas, decida conforme o risco de mudar comportamento. O Tucano mantém o fluxo atual.
+- A verificação do QA complementa a do implementer. Antes de abrir o PR, o implementer mantém os testes e a publicação de evidências exigidos por `implement`. O QA escolhe também casos de borda e regressões relevantes.
 - O Chief envia o mesmo ticket, base e SHA completo do PR a duas instâncias independentes. O Reviewer examina código e testes em leitura enquanto o QA verifica comportamento em worktree própria. Se faltar capacidade, enfileire a etapa pesada sem dispensar QA.
-- Confira o SHA antes de executar. Use a seção Evidência para fluxos visíveis. Para regras sem tela, use os testes de integração ou do robô correspondentes, em ambiente isolado. Registre cenários, esperado, observado e evidência por SHA. Não edite código, asserções ou jornadas versionadas. Encaminhe lacunas ao implementer.
+- Confira o SHA antes de executar. Para testes do frontend, confirme Node e npm ativos e rode `make frontend-deps` na worktree do QA. Use a seção Evidência para fluxos visíveis. Para regras sem tela, use os testes de integração ou do robô correspondentes, em ambiente isolado. Registre no PR cenários, esperado, observado e evidência por SHA. Para jornadas, publique pela fase 6 de `verify-app`. Sem autorização para publicar, devolva o material ao Chief e aguarde a publicação. Não edite código, asserções ou jornadas versionadas. Encaminhe lacunas ao implementer.
 - Só prossiga à trava após revisão aprovada e QA exigido comprovado no mesmo SHA. Mudança de SHA invalida os dois resultados. Falha funcional volta ao implementer. Ambiente indisponível, evidência ausente ou cenário obrigatório sem cobertura bloqueiam a rodada. Informe o motivo à pessoa. Essa conferência cabe ao Chief, sem alterar os jobs do CI.
 
 ## Evidência
