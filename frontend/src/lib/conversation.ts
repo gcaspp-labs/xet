@@ -483,35 +483,59 @@ export type MessageChanges = {
   edit: boolean
   deleteForEveryone: boolean
   deleteForMe: boolean
+  offerDeleteForEveryone: boolean
   note: string | null
 }
 
-export function messageChanges(message: Message, now = Date.now()): MessageChanges | null {
+type MessageEligibility =
+  | { state: 'unavailable' }
+  | { state: 'pending' }
+  | { state: 'failed' }
+  | { state: 'sent'; sentAt: number; editable: boolean }
+
+function messageEligibility(message: Message): MessageEligibility {
   if (message.direction !== 'outbound' || message.origin !== 'agent' || message.deletion) {
-    return null
+    return { state: 'unavailable' }
   }
   if (message.status === null || message.status === 'pending') {
+    return { state: 'pending' }
+  }
+  if (message.status === 'failed') {
+    return { state: 'failed' }
+  }
+  return {
+    state: 'sent',
+    sentAt: Date.parse(message.sentAt),
+    editable: editableTypes.includes(message.type),
+  }
+}
+
+export function messageChanges(message: Message, now = Date.now()): MessageChanges | null {
+  const eligibility = messageEligibility(message)
+  if (eligibility.state === 'unavailable') return null
+  if (eligibility.state === 'pending') {
     return {
       edit: false,
       deleteForEveryone: false,
       deleteForMe: false,
+      offerDeleteForEveryone: false,
       note: 'Mensagem em envio. Edição e exclusão indisponíveis.',
     }
   }
-  if (message.status === 'failed') {
+  if (eligibility.state === 'failed') {
     return {
       edit: false,
       deleteForEveryone: false,
       deleteForMe: true,
+      offerDeleteForEveryone: false,
       note: 'Mensagem com falha só pode ser excluída para mim.',
     }
   }
-  const age = now - Date.parse(message.sentAt)
-  const editable = editableTypes.includes(message.type)
-  const edit = editable && age < editWindowMs
+  const age = now - eligibility.sentAt
+  const edit = eligibility.editable && age < editWindowMs
   const deleteForEveryone = age < revokeWindowMs
   let note: string | null = null
-  if (!editable) {
+  if (!eligibility.editable) {
     note =
       message.type === 'contact'
         ? 'Contato não pode ser editado.'
@@ -525,22 +549,27 @@ export function messageChanges(message: Message, now = Date.now()): MessageChang
   } else if (!deleteForEveryone) {
     note = 'Prazo para excluir para todos encerrado. Ainda é possível excluir para mim.'
   }
-  return { edit, deleteForEveryone, deleteForMe: true, note }
+  return {
+    edit,
+    deleteForEveryone,
+    deleteForMe: true,
+    offerDeleteForEveryone: true,
+    note,
+  }
 }
 
 const maxTimerDelayMs = 2 ** 31 - 1
 
-function messageDeadlines(message: Message) {
-  if (message.direction !== 'outbound' || message.origin !== 'agent' || message.deletion) {
-    return []
+function messageDeadlines(message: Message, now: number) {
+  const eligibility = messageEligibility(message)
+  if (eligibility.state !== 'sent' || !Number.isFinite(eligibility.sentAt)) return []
+  const deadlines: number[] = []
+  if (eligibility.editable && eligibility.sentAt + editWindowMs > now) {
+    deadlines.push(eligibility.sentAt + editWindowMs)
   }
-  if (message.status === null || message.status === 'pending' || message.status === 'failed') {
-    return []
+  if (eligibility.sentAt + revokeWindowMs > now) {
+    deadlines.push(eligibility.sentAt + revokeWindowMs)
   }
-  const sentAt = Date.parse(message.sentAt)
-  if (Number.isNaN(sentAt)) return []
-  const deadlines = [sentAt + revokeWindowMs]
-  if (editableTypes.includes(message.type)) deadlines.push(sentAt + editWindowMs)
   return deadlines
 }
 
@@ -558,9 +587,7 @@ export function useLiveMessageChanges(message: Message, active: boolean): Messag
     const schedule = () => {
       clear()
       const now = Date.now()
-      const next = messageDeadlines(message)
-        .filter((deadline) => deadline > now)
-        .sort((a, b) => a - b)[0]
+      const next = messageDeadlines(message, now).sort((a, b) => a - b)[0]
       if (next === undefined) return
       timer = window.setTimeout(
         () => {

@@ -147,8 +147,7 @@ export function DeleteMessageDialog({
   const remove = useDeleteMessage(ticketId)
   const requestIds = useRef<Record<string, string>>({})
   const changes = useLiveMessageChanges(message, true)
-  const offerDeleteForEveryone =
-    !!changes && !onDeleteLocal && message.status !== 'failed' && changes.deleteForMe
+  const offerDeleteForEveryone = !onDeleteLocal && changes?.offerDeleteForEveryone === true
 
   const confirm = (scope: 'everyone' | 'local') => {
     if (onDeleteLocal) {
