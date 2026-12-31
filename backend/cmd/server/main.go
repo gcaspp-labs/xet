@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/gcaspp-labs/xet/backend/internal/core/sectors"
 	"github.com/gcaspp-labs/xet/backend/internal/core/users"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk"
+	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/whatsmeow"
 	"github.com/gcaspp-labs/xet/backend/internal/platform/realtime"
@@ -64,13 +67,37 @@ func openDatabase(ctx context.Context, databaseURL string) (*pgxpool.Pool, error
 	return pool, nil
 }
 
+type serverApp struct {
+	listenAndServe func(*http.Server) error
+	logOutput      io.Writer
+	wrapProvider   func(messaging.Provider) messaging.Provider
+	runCleanup     func(context.Context, *auth.Service, *slog.Logger)
+}
+
+func newServerApp() *serverApp {
+	return &serverApp{
+		listenAndServe: (*http.Server).ListenAndServe,
+		logOutput:      os.Stdout,
+		wrapProvider: func(provider messaging.Provider) messaging.Provider {
+			return provider
+		},
+		runCleanup: func(ctx context.Context, service *auth.Service, logger *slog.Logger) {
+			service.RunCleanup(ctx, auth.CleanupInterval, logger)
+		},
+	}
+}
+
 func run() error {
+	return newServerApp().run()
+}
+
+func (app *serverApp) run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	logger := slog.New(slog.NewJSONHandler(app.logOutput, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -80,7 +107,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer func() {
+		pool.Close()
+		logger.Info("database pool closed")
+	}()
 	logger.Info("database migrated")
 
 	hub := realtime.NewHub()
@@ -108,6 +138,7 @@ func run() error {
 		logger.Warn("pending message changes marked as uncertain", "count", uncertain)
 	}
 	opts := server.Options{SecureCookie: cfg.CookieSecure, TrustProxy: cfg.TrustProxy, LegacyRobotToken: cfg.LegacyRobotToken}
+	var closeProvider func()
 	switch cfg.MessagingProvider {
 	case "fake":
 		provider := fake.New(tickets.HandleEvent)
@@ -118,15 +149,21 @@ func run() error {
 			testRoutes.Mount("/transcriber", transcriberfake.New().Handler())
 		}
 		opts.TestRoutes = testRoutes
+		closeProvider = func() {}
 		logger.Warn("using the fake messaging provider: for end-to-end tests only")
 	default:
 		provider, err := whatsmeow.New(ctx, pool, tickets.HandleEvent, logger)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = provider.Close() }()
+		closeProvider = func() { _ = provider.Close() }
 		opts.Messaging = provider
 	}
+	defer func() {
+		closeProvider()
+		logger.Info("messaging provider closed")
+	}()
+	opts.Messaging = app.wrapProvider(opts.Messaging)
 	tickets.SetProvider(opts.Messaging)
 
 	queueCtx, stopQueue := context.WithCancel(ctx)
@@ -134,14 +171,19 @@ func run() error {
 	defer stopQueue()
 	tickets.RunTranscriptions(queueCtx)
 
-	go func() {
-		if err := tickets.Reconnect(ctx, opts.Messaging); err != nil {
+	workerCtx, stopWorkers := context.WithCancel(ctx)
+	defer stopWorkers()
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		if err := tickets.Reconnect(workerCtx, opts.Messaging); err != nil && workerCtx.Err() == nil {
 			logger.Error("reconnect sectors", "error", err)
 		}
-	}()
+	})
 
 	authService := auth.NewService(pool)
-	go authService.RunCleanup(ctx, auth.CleanupInterval, logger)
+	workers.Go(func() {
+		app.runCleanup(workerCtx, authService, logger)
+	})
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -159,20 +201,23 @@ func run() error {
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("server listening", "addr", cfg.HTTPAddr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := app.listenAndServe(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)
 	}()
 
+	var listenErr error
 	select {
-	case err := <-errCh:
-		return err
+	case listenErr = <-errCh:
 	case <-ctx.Done():
+		logger.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		listenErr = srv.Shutdown(shutdownCtx)
 	}
-
-	logger.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	stopWorkers()
+	workers.Wait()
+	logger.Info("background routines stopped")
+	return listenErr
 }
