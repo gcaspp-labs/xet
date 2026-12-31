@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -17,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/gcaspp-labs/xet/backend/internal/core/auth"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging"
 	"github.com/gcaspp-labs/xet/backend/internal/features/helpdesk/messaging/fake"
 	"github.com/gcaspp-labs/xet/backend/internal/testdb"
@@ -25,38 +28,14 @@ import (
 func TestServerShutdownCancelsAndWaitsBackgroundRoutines(t *testing.T) {
 	addr := freeAddress(t)
 	fixture := newServerFixture(t, addr)
-	logs := &logBuffer{}
-	entered, release := make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	releaseConnect := func() { releaseOnce.Do(func() { close(release) }) }
-	defer releaseConnect()
+	srv := startBlockedServer(t, nil)
+	waitForHealth(t, addr, srv.done)
 
-	done := make(chan error, 1)
-	go func() { done <- runServer(nil, logs, blockConnect(entered, release)) }()
-	waitForHealth(t, addr, done)
-	waitForBothRoutinesBlocked(t, fixture.pool)
-	if err := fixture.sectorsLock.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	waitForConnect(t, entered)
-
-	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatalf("send SIGTERM: %v", err)
-	}
-	assertStillRunning(t, done)
-	releaseConnect()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("run returned error on SIGTERM: %v", err)
+	runShutdownScenario(t, fixture, srv, func() {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatalf("send SIGTERM: %v", err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("run did not return after SIGTERM")
-	}
-	if n := blockedQueries(t, fixture.pool); n != 0 {
-		t.Fatalf("%d background queries still running after run returned", n)
-	}
-	assertLogOrder(t, logs.bytes(), "background routines stopped", "messaging provider closed", "database pool closed")
+	}, nil)
 }
 
 func TestServerListenErrorIsPreserved(t *testing.T) {
@@ -67,109 +46,190 @@ func TestServerListenErrorIsPreserved(t *testing.T) {
 	}
 	defer func() { _ = occupied.Close() }()
 	fixture := newServerFixture(t, occupied.Addr().String())
-	logs := &logBuffer{}
-	entered, release := make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	releaseConnect := func() { releaseOnce.Do(func() { close(release) }) }
-	defer releaseConnect()
 
 	listening := make(chan struct{})
 	proceed := make(chan struct{})
-	var proceedOnce sync.Once
-	allowListen := func() { proceedOnce.Do(func() { close(proceed) }) }
+	allowListen := sync.OnceFunc(func() { close(proceed) })
 	defer allowListen()
-
-	done := make(chan error, 1)
-	go func() {
-		done <- runServer(func(srv *http.Server) error {
-			close(listening)
-			<-proceed
-			return srv.ListenAndServe()
-		}, logs, blockConnect(entered, release))
-	}()
+	srv := startBlockedServer(t, func(server *http.Server) error {
+		close(listening)
+		<-proceed
+		return server.ListenAndServe()
+	})
 	select {
 	case <-listening:
-	case err := <-done:
+	case err := <-srv.done:
 		t.Fatalf("run exited before listening: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("server did not reach the listen step")
 	}
-	waitForBothRoutinesBlocked(t, fixture.pool)
-	if err := fixture.sectorsLock.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	waitForConnect(t, entered)
-	allowListen()
 
-	assertStillRunning(t, done)
-	releaseConnect()
+	runShutdownScenario(t, fixture, srv, allowListen, syscall.EADDRINUSE)
+}
+
+func TestServerShutdownWaitsForSessionCleanup(t *testing.T) {
+	addr := freeAddress(t)
+	pool := testdb.New(t)
+	setServerEnv(t, pool.Config().ConnString(), addr)
+
+	logs := &logBuffer{}
+	blocked := make(chan struct{})
+	release := make(chan struct{})
+	releaseCleanup := sync.OnceFunc(func() { close(release) })
+	arrived := sync.OnceFunc(func() { close(blocked) })
+	defer releaseCleanup()
+	overrideHooks(t, nil, logs, nil, func(ctx context.Context, service *auth.Service, logger *slog.Logger) {
+		service.RunCleanup(ctx, auth.CleanupInterval, logger)
+		arrived()
+		<-release
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	waitForHealth(t, addr, done)
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatalf("send SIGTERM: %v", err)
+	}
+	select {
+	case <-blocked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("session cleanup did not finish after cancellation")
+	}
+	assertStillRunning(t, done, "session cleanup")
+	releaseCleanup()
 	select {
 	case err := <-done:
-		if !errors.Is(err, syscall.EADDRINUSE) {
-			t.Fatalf("run error = %v, want address already in use", err)
+		if err != nil {
+			t.Fatalf("run returned error on SIGTERM: %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("run did not return on listen error")
+		t.Fatal("run did not return after SIGTERM")
 	}
-	if n := blockedQueries(t, fixture.pool); n != 0 {
+	if n := blockedQueries(t, pool); n != 0 {
 		t.Fatalf("%d background queries still running after run returned", n)
 	}
 	assertLogOrder(t, logs.bytes(), "background routines stopped", "messaging provider closed", "database pool closed")
 }
 
-type blockingProvider struct {
-	*fake.Adapter
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
+type serverRun struct {
+	logs           *logBuffer
+	done           chan error
+	entered        <-chan struct{}
+	releaseConnect func()
 }
 
-func blockConnect(entered, release chan struct{}) func(messaging.Provider) messaging.Provider {
-	return func(provider messaging.Provider) messaging.Provider {
-		return &blockingProvider{
-			Adapter: provider.(*fake.Adapter),
-			entered: entered,
-			release: release,
-		}
+func startBlockedServer(t *testing.T, listen func(*http.Server) error) *serverRun {
+	t.Helper()
+	logs := &logBuffer{}
+	release := make(chan struct{})
+	releaseConnect := sync.OnceFunc(func() { close(release) })
+	wrap, entered := blockConnect(release)
+	overrideHooks(t, listen, logs, wrap, nil)
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	t.Cleanup(releaseConnect)
+	return &serverRun{logs: logs, done: done, entered: entered, releaseConnect: releaseConnect}
+}
+
+func runShutdownScenario(t *testing.T, fixture *serverFixture, srv *serverRun, trigger func(), wantErr error) {
+	t.Helper()
+	waitForBothRoutinesBlocked(t, fixture.pool)
+	if err := fixture.sectorsLock.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
 	}
+	waitForConnect(t, srv.entered)
+	trigger()
+	assertStillRunning(t, srv.done, "reconnect")
+	srv.releaseConnect()
+	select {
+	case err := <-srv.done:
+		if wantErr == nil {
+			if err != nil {
+				t.Fatalf("run returned error: %v", err)
+			}
+		} else if !errors.Is(err, wantErr) {
+			t.Fatalf("run error = %v, want %v", err, wantErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return")
+	}
+	if n := blockedQueries(t, fixture.pool); n != 0 {
+		t.Fatalf("%d background queries still running after run returned", n)
+	}
+	assertLogOrder(t, srv.logs.bytes(), "background routines stopped", "messaging provider closed", "database pool closed")
+}
+
+type blockingProvider struct {
+	*fake.Adapter
+	entered func()
+	release <-chan struct{}
+}
+
+func blockConnect(release <-chan struct{}) (func(messaging.Provider) messaging.Provider, <-chan struct{}) {
+	entered := make(chan struct{})
+	arrived := sync.OnceFunc(func() { close(entered) })
+	return func(provider messaging.Provider) messaging.Provider {
+		return &blockingProvider{Adapter: provider.(*fake.Adapter), entered: arrived, release: release}
+	}, entered
 }
 
 func (p *blockingProvider) Connect(ctx context.Context, account messaging.Account) error {
-	p.once.Do(func() { close(p.entered) })
+	p.entered()
 	<-p.release
 	return p.Adapter.Connect(ctx, account)
 }
 
 type serverFixture struct {
-	pool         *pgxpool.Pool
-	sectorsLock  pgx.Tx
-	sessionsLock pgx.Tx
+	pool        *pgxpool.Pool
+	sectorsLock pgx.Tx
 }
 
 func newServerFixture(t *testing.T, addr string) *serverFixture {
 	t.Helper()
 	pool := testdb.New(t)
 	seedLinkedSector(t, pool)
-	sectorsLock := lockTables(t, pool, "sectors")
-	sessionsLock := lockTables(t, pool, "sessions")
+	sectorsLock := lockTable(t, pool, "sectors")
+	sessionsLock := lockTable(t, pool, "sessions")
 	t.Cleanup(func() {
 		_ = sessionsLock.Rollback(context.Background())
 		_ = sectorsLock.Rollback(context.Background())
 	})
 	setServerEnv(t, pool.Config().ConnString(), addr)
-	return &serverFixture{pool: pool, sectorsLock: sectorsLock, sessionsLock: sessionsLock}
+	return &serverFixture{pool: pool, sectorsLock: sectorsLock}
 }
 
-func lockTables(t *testing.T, pool *pgxpool.Pool, tables ...string) pgx.Tx {
+func overrideHooks(t *testing.T, listen func(*http.Server) error, output io.Writer, wrap func(messaging.Provider) messaging.Provider, cleanup func(context.Context, *auth.Service, *slog.Logger)) {
+	t.Helper()
+	previousListen, previousOutput := listenAndServe, logOutput
+	previousWrap, previousCleanup := wrapProvider, runCleanup
+	if listen != nil {
+		listenAndServe = listen
+	}
+	if output != nil {
+		logOutput = output
+	}
+	if wrap != nil {
+		wrapProvider = wrap
+	}
+	if cleanup != nil {
+		runCleanup = cleanup
+	}
+	t.Cleanup(func() {
+		listenAndServe = previousListen
+		logOutput = previousOutput
+		wrapProvider = previousWrap
+		runCleanup = previousCleanup
+	})
+}
+
+func lockTable(t *testing.T, pool *pgxpool.Pool, table string) pgx.Tx {
 	t.Helper()
 	tx, err := pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range tables {
-		if _, err := tx.Exec(t.Context(), "lock table "+table+" in access exclusive mode"); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := tx.Exec(t.Context(), "lock table "+table+" in access exclusive mode"); err != nil {
+		t.Fatal(err)
 	}
 	return tx
 }
@@ -244,7 +304,6 @@ func waitForConnect(t *testing.T, entered <-chan struct{}) {
 
 func waitForBothRoutinesBlocked(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	waitForBlockedQueries(t, pool, 2)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		reconnect, cleanup := blockedRoutineQueries(t, pool)
@@ -255,18 +314,6 @@ func waitForBothRoutinesBlocked(t *testing.T, pool *pgxpool.Pool) {
 	}
 	reconnect, cleanup := blockedRoutineQueries(t, pool)
 	t.Fatalf("blocked routine queries: reconnect %d, cleanup %d; want both active", reconnect, cleanup)
-}
-
-func waitForBlockedQueries(t *testing.T, pool *pgxpool.Pool, want int) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if blockedQueries(t, pool) >= want {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("background queries did not block on the lock")
 }
 
 func blockedRoutineQueries(t *testing.T, pool *pgxpool.Pool) (int, int) {
@@ -291,11 +338,11 @@ func blockedQueries(t *testing.T, pool *pgxpool.Pool) int {
 	return reconnect + cleanup
 }
 
-func assertStillRunning(t *testing.T, done <-chan error) {
+func assertStillRunning(t *testing.T, done <-chan error, routine string) {
 	t.Helper()
 	select {
 	case err := <-done:
-		t.Fatalf("run returned before the reconnect routine finished: %v", err)
+		t.Fatalf("run returned before the %s routine finished: %v", routine, err)
 	case <-time.After(500 * time.Millisecond):
 	}
 }

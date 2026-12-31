@@ -67,11 +67,16 @@ func openDatabase(ctx context.Context, databaseURL string) (*pgxpool.Pool, error
 	return pool, nil
 }
 
-func run() error {
-	return runServer(nil, os.Stdout, nil)
-}
+var (
+	listenAndServe           = (*http.Server).ListenAndServe
+	logOutput      io.Writer = os.Stdout
+	wrapProvider             = func(provider messaging.Provider) messaging.Provider { return provider }
+	runCleanup               = func(ctx context.Context, service *auth.Service, logger *slog.Logger) {
+		service.RunCleanup(ctx, auth.CleanupInterval, logger)
+	}
+)
 
-func runServer(listen func(*http.Server) error, logOutput io.Writer, wrapProvider func(messaging.Provider) messaging.Provider) error {
+func run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -143,9 +148,7 @@ func runServer(listen func(*http.Server) error, logOutput io.Writer, wrapProvide
 		closeProvider()
 		logger.Info("messaging provider closed")
 	}()
-	if wrapProvider != nil {
-		opts.Messaging = wrapProvider(opts.Messaging)
-	}
+	opts.Messaging = wrapProvider(opts.Messaging)
 	tickets.SetProvider(opts.Messaging)
 
 	queueCtx, stopQueue := context.WithCancel(ctx)
@@ -164,7 +167,7 @@ func runServer(listen func(*http.Server) error, logOutput io.Writer, wrapProvide
 
 	authService := auth.NewService(pool)
 	workers.Go(func() {
-		authService.RunCleanup(workerCtx, auth.CleanupInterval, logger)
+		runCleanup(workerCtx, authService, logger)
 	})
 
 	srv := &http.Server{
@@ -180,13 +183,10 @@ func runServer(listen func(*http.Server) error, logOutput io.Writer, wrapProvide
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	if listen == nil {
-		listen = (*http.Server).ListenAndServe
-	}
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("server listening", "addr", cfg.HTTPAddr)
-		if err := listen(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := listenAndServe(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)
