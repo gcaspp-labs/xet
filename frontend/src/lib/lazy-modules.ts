@@ -12,7 +12,7 @@ const pendingModules = new Map<LazyModuleKey, Promise<LazyModules[LazyModuleKey]
 
 const moduleLoaders: { [K in LazyModuleKey]: () => Promise<LazyModules[K]> } = {
   app: () => import('@/lazy-app'),
-  admin: () => import('@/lazy-admin'),
+  admin: async () => (await loadModule('app')).loadAdminModule(),
 }
 
 export function loadModule<K extends LazyModuleKey>(key: K): Promise<LazyModules[K]> {
@@ -45,15 +45,18 @@ export type PageLoader = (() => Promise<PageComponent>) & {
   cached: () => PageComponent | undefined
 }
 
-export function componentLoader(key: LazyModuleKey, name: string): PageLoader {
+export function componentLoader<K extends LazyModuleKey, N extends keyof LazyModules[K]>(
+  key: K,
+  name: N,
+): PageLoader {
   const load = async () => {
-    const module = (await loadModule(key)) as Record<string, PageComponent>
-    return module[name]
+    const module = await loadModule(key)
+    return module[name] as PageComponent
   }
   const loader = load as PageLoader
   loader.cached = () => {
-    const module = loadedModules.get(key) as Record<string, PageComponent> | undefined
-    return module?.[name]
+    const module = loadedModules.get(key) as LazyModules[K] | undefined
+    return module?.[name] as PageComponent | undefined
   }
   return loader
 }

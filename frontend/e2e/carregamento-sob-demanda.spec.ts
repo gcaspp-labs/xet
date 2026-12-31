@@ -86,6 +86,41 @@ test('o login busca somente os módulos iniciais do build', async ({ page }) => 
   expect([...requested].sort()).toEqual(initialScripts())
 })
 
+test('o build mantém apenas os chunks iniciais, lazy-app e lazy-admin', () => {
+  const chunks = readdirSync(assetsDir)
+    .filter((name) => name.endsWith('.js'))
+    .sort()
+  expect(chunks).toHaveLength(5)
+  for (const name of chunks) {
+    expect(name).toMatch(/^(index|field|rolldown-runtime|lazy-app|lazy-admin)-/)
+  }
+  expect(chunks.filter((name) => name.startsWith('lazy-app-'))).toHaveLength(1)
+  expect(chunks.filter((name) => name.startsWith('lazy-admin-'))).toHaveLength(1)
+})
+
+test('a rota inicial / inicia o lazy-app antes de a sessão responder', async ({ page }) => {
+  await apiSignIn(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    await gate
+    await route.continue()
+  })
+  const appChunk = chunkAsset('lazy-app-')
+  let requested = false
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === `/assets/${appChunk}`) requested = true
+  })
+
+  await page.goto('/')
+  await expect.poll(() => requested).toBe(true)
+  release()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+})
+
 test('acesso direto e navegação entre rotas carregam as páginas sob demanda', async ({ page }) => {
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/usuarios')
@@ -364,6 +399,46 @@ test('falha transitória em link direto administrativo recupera na mesma aba', a
   expect(await loads(page)).toBe(before)
   expect(requests).toBe(2)
   await expect(page.locator('link[rel="modulepreload"][href*="lazy-"]')).toHaveCount(0)
+})
+
+test('retry que falha de novo devolve o foco ao botão', async ({ page }) => {
+  await fillLogin(page, admin.email, admin.password)
+  let failing = true
+  let gated = false
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(chunkPattern('lazy-app-'), async (route) => {
+    if (failing) {
+      await route.abort('failed')
+      return
+    }
+    if (gated) {
+      gated = false
+      await gate
+      await route.abort('failed')
+      return
+    }
+    await route.continue()
+  })
+
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Não foi possível carregar esta tela.')
+  failing = false
+  gated = true
+  await page.getByRole('button', { name: 'Tentar novamente' }).click()
+  const status = page.getByRole('status')
+  await expect(status).toContainText('Carregando')
+  await expect(status).toBeFocused()
+  release()
+  await expect(alert).toContainText('Não foi possível carregar esta tela.')
+  const retry = page.getByRole('button', { name: 'Tentar novamente' })
+  await expect(retry).toBeFocused()
+  await retry.click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 })
 
 test('falha ao carregar o chamado preserva o rascunho e recupera ao tentar de novo', async ({

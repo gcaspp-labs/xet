@@ -34,15 +34,13 @@ export default function LoginPage() {
   } = useForm<FormValues>({ resolver: zodResolver(schema) })
   const [entering, setEntering] = useState(false)
 
-  if (user && !entering) {
-    return <Navigate to="/" replace />
-  }
-
-  if (user && entering) {
-    return (
+  if (user) {
+    return entering ? (
       <main className="flex min-h-svh items-center justify-center bg-background px-4 py-8">
         <RouteLoading focus />
       </main>
+    ) : (
+      <Navigate to="/" replace />
     )
   }
 
@@ -99,7 +97,7 @@ export default function LoginPage() {
                 />
                 <FieldError errors={[errors.password]} />
               </Field>
-              <Button type="submit" className="w-full" disabled={login.isPending || entering}>
+              <Button type="submit" className="w-full" disabled={login.isPending}>
                 Entrar
               </Button>
             </FieldGroup>

@@ -1,113 +1,25 @@
-import { type ComponentType, createElement, useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
-import { RouteLoadError, RouteLoading } from '@/components/RouteFallback'
-import { reloadIfNewVersion } from '@/lib/app-version'
 import { type Role, useCurrentUser } from '@/lib/auth'
-import { componentLoader, loadModule, type PageLoader } from '@/lib/lazy-modules'
-import { isProtectedPath } from '@/lib/protected-paths'
+import { loadModule } from '@/lib/lazy-modules'
+import {
+  AppLayoutRoute,
+  AtendimentosRoute,
+  ClassificationsRoute,
+  ConnectionRoute,
+  ContactsRoute,
+  ConversasRoute,
+  DashboardRoute,
+  LegacyLaunchRoute,
+  ModulesRoute,
+  NotFoundRoute,
+  OrganizationsRoute,
+  SectorsRoute,
+  SubjectsRoute,
+  TicketRoute,
+  UsersRoute,
+} from '@/lib/lazy-pages'
 import LoginPage from '@/pages/LoginPage'
-
-type PageComponent = ComponentType
-
-const loadAppLayout = componentLoader('app', 'AppLayout')
-const loadAtendimentos = componentLoader('app', 'AtendimentosPage')
-const loadConversas = componentLoader('app', 'ConversasPage')
-const loadTicket = componentLoader('app', 'TicketPage')
-const loadContacts = componentLoader('app', 'ContactsPage')
-const loadOrganizations = componentLoader('app', 'OrganizationsPage')
-const loadNotFound = componentLoader('app', 'NotFoundPage')
-const loadDashboard = componentLoader('admin', 'DashboardPage')
-const loadClassifications = componentLoader('admin', 'ClassificationsPage')
-const loadLegacyLaunch = componentLoader('admin', 'LegacyLaunchPage')
-const loadModules = componentLoader('admin', 'ModulesPage')
-const loadSubjects = componentLoader('admin', 'SubjectsPage')
-const loadSectors = componentLoader('admin', 'SectorsPage')
-const loadUsers = componentLoader('admin', 'UsersPage')
-const loadConnection = componentLoader('admin', 'ConnectionPage')
-
-function focusRecoveredContent() {
-  const main = document.querySelector<HTMLElement>('main')
-  const heading = main?.querySelector<HTMLElement>('h1')
-  const target = heading ?? main
-  if (!target) return
-  target.tabIndex = -1
-  target.focus()
-}
-
-type LoadState =
-  | { kind: 'loading'; recover: boolean }
-  | { kind: 'error'; recover: boolean }
-  | { kind: 'ready'; Page: PageComponent; recover: boolean }
-
-function Deferred({ load }: { load: PageLoader }) {
-  const [attempt, setAttempt] = useState(0)
-  const [state, setState] = useState<LoadState>(() => {
-    const cached = load.cached()
-    return cached
-      ? { kind: 'ready', Page: cached, recover: false }
-      : { kind: 'loading', recover: false }
-  })
-  const needsLoad = useRef(state.kind !== 'ready')
-
-  useEffect(() => {
-    if (!needsLoad.current) return
-    let active = true
-    load().then(
-      (Page) => {
-        needsLoad.current = false
-        if (active) {
-          setState((current) => ({ kind: 'ready', Page, recover: current.recover }))
-        }
-      },
-      () => {
-        if (!active) return
-        setState((current) => ({ kind: 'error', recover: current.recover }))
-        void reloadIfNewVersion()
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [load, attempt])
-
-  useEffect(() => {
-    if (state.kind !== 'ready' || !state.recover) return
-    focusRecoveredContent()
-  }, [state])
-
-  const retry = () => {
-    needsLoad.current = true
-    setState({ kind: 'loading', recover: true })
-    setAttempt((current) => current + 1)
-  }
-
-  if (state.kind === 'loading') return <RouteLoading focus={state.recover} />
-  if (state.kind === 'error') return <RouteLoadError onRetry={retry} focus={state.recover} />
-  return createElement(state.Page)
-}
-
-function lazyRoute(load: PageLoader) {
-  function LazyRoute() {
-    return <Deferred load={load} />
-  }
-  return LazyRoute
-}
-
-const AppLayoutRoute = lazyRoute(loadAppLayout)
-const DashboardRoute = lazyRoute(loadDashboard)
-const NotFoundRoute = lazyRoute(loadNotFound)
-const AtendimentosRoute = lazyRoute(loadAtendimentos)
-const ConversasRoute = lazyRoute(loadConversas)
-const ClassificationsRoute = lazyRoute(loadClassifications)
-const LegacyLaunchRoute = lazyRoute(loadLegacyLaunch)
-const ModulesRoute = lazyRoute(loadModules)
-const SubjectsRoute = lazyRoute(loadSubjects)
-const SectorsRoute = lazyRoute(loadSectors)
-const UsersRoute = lazyRoute(loadUsers)
-const ConnectionRoute = lazyRoute(loadConnection)
-const ContactsRoute = lazyRoute(loadContacts)
-const OrganizationsRoute = lazyRoute(loadOrganizations)
-const TicketRoute = lazyRoute(loadTicket)
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
@@ -137,7 +49,7 @@ export default function App() {
   const { pathname } = useLocation()
 
   useEffect(() => {
-    if (!isProtectedPath(pathname)) return
+    if (pathname === '/login' || pathname === '/login/') return
     void loadModule('app').catch(() => {})
   }, [pathname])
 
