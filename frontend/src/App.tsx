@@ -3,60 +3,11 @@ import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { RouteLoadError, RouteLoading } from '@/components/RouteFallback'
 import { reloadIfNewVersion } from '@/lib/app-version'
 import { type Role, useCurrentUser } from '@/lib/auth'
+import { componentLoader, loadModule, type PageLoader } from '@/lib/lazy-modules'
 import { isProtectedPath } from '@/lib/protected-paths'
 import LoginPage from '@/pages/LoginPage'
 
-type LazyModules = {
-  app: typeof import('@/lazy-app')
-  admin: typeof import('@/lazy-admin')
-}
-type LazyModuleKey = keyof LazyModules
 type PageComponent = ComponentType
-
-const loadedModules = new Map<LazyModuleKey, LazyModules[LazyModuleKey]>()
-const pendingModules = new Map<LazyModuleKey, Promise<LazyModules[LazyModuleKey]>>()
-
-const moduleLoaders: { [K in LazyModuleKey]: () => Promise<LazyModules[K]> } = {
-  app: () => import('@/lazy-app'),
-  admin: () => import('@/lazy-admin'),
-}
-
-function loadModule<K extends LazyModuleKey>(key: K): Promise<LazyModules[K]> {
-  const loaded = loadedModules.get(key)
-  if (loaded) return Promise.resolve(loaded as LazyModules[K])
-  const pending = pendingModules.get(key)
-  if (pending) return pending as Promise<LazyModules[K]>
-  const request = moduleLoaders[key]().then(
-    (module) => {
-      loadedModules.set(key, module)
-      pendingModules.delete(key)
-      return module
-    },
-    (error) => {
-      pendingModules.delete(key)
-      throw error
-    },
-  )
-  pendingModules.set(key, request)
-  return request
-}
-
-type PageLoader = (() => Promise<PageComponent>) & {
-  cached: () => PageComponent | undefined
-}
-
-function componentLoader(key: LazyModuleKey, name: string): PageLoader {
-  const load = async () => {
-    const module = (await loadModule(key)) as Record<string, PageComponent>
-    return module[name]
-  }
-  const loader = load as PageLoader
-  loader.cached = () => {
-    const module = loadedModules.get(key) as Record<string, PageComponent> | undefined
-    return module?.[name]
-  }
-  return loader
-}
 
 const loadAppLayout = componentLoader('app', 'AppLayout')
 const loadAtendimentos = componentLoader('app', 'AtendimentosPage')

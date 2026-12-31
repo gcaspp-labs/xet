@@ -168,10 +168,11 @@ test('falha ao carregar uma página mostra aviso e recupera sem recarregar', asy
   await trackLoads(page)
   await fillLogin(page, admin.email, admin.password)
   const before = await loads(page)
-  let failures = 0
+  let failing = true
+  let requests = 0
   await page.route(chunkPattern('lazy-app-'), async (route) => {
-    if (failures === 0) {
-      failures += 1
+    requests += 1
+    if (failing) {
       await route.abort('failed')
       return
     }
@@ -185,10 +186,11 @@ test('falha ao carregar uma página mostra aviso e recupera sem recarregar', asy
   await page.waitForTimeout(300)
   expect(await loads(page)).toBe(before)
 
+  failing = false
   await page.getByRole('button', { name: 'Tentar novamente' }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
-  expect(failures).toBe(1)
+  expect(requests).toBeGreaterThanOrEqual(2)
   expect(await loads(page)).toBe(before)
 })
 
@@ -196,23 +198,25 @@ test('retry preserva foco e anúncio acessível no carregamento e na tela recupe
   page,
 }) => {
   await fillLogin(page, admin.email, admin.password)
-  let releases = 0
+  let failing = true
+  let gated = false
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
   await page.route(chunkPattern('lazy-app-'), async (route) => {
-    if (releases === 0) {
-      releases += 1
+    if (failing) {
       await route.abort('failed')
       return
     }
-    await gate
+    if (gated) await gate
     await route.continue()
   })
 
   await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page.getByRole('alert')).toContainText('Não foi possível carregar esta tela.')
+  failing = false
+  gated = true
   await page.getByRole('button', { name: 'Tentar novamente' }).click()
   const status = page.getByRole('status')
   await expect(status).toContainText('Carregando')
