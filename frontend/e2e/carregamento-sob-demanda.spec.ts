@@ -227,6 +227,102 @@ test('retry preserva foco e anúncio acessível no carregamento e na tela recupe
     .toBe(true)
 })
 
+async function apiSignIn(page: Page) {
+  const response = await page.request.post('/api/auth/login', {
+    data: { email: admin.email, password: admin.password },
+  })
+  expect(response.ok()).toBeTruthy()
+}
+
+test('falha transitória em rota administrativa recupera na mesma aba sem recarregar', async ({
+  page,
+}) => {
+  await trackLoads(page)
+  await apiSignIn(page)
+  await page.goto('/contatos')
+  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  const before = await loads(page)
+  const chunk = chunkPattern('lazy-admin-')
+  let failing = true
+  let requests = 0
+  await page.route(chunk, async (route) => {
+    requests += 1
+    if (failing) {
+      await route.fulfill({ status: 404, body: 'not found' })
+      return
+    }
+    await route.continue()
+  })
+
+  await page.getByRole('button', { name: 'Configurações' }).click()
+  await page.getByRole('menuitem', { name: 'Usuários' }).click()
+  await expect(
+    page.getByText('Não foi possível carregar esta tela. Verifique a conexão e tente novamente.'),
+  ).toBeVisible()
+  failing = false
+  await page.getByRole('button', { name: 'Tentar novamente' }).click()
+  await expect(page.getByRole('heading', { name: 'Usuários' })).toBeVisible()
+  expect(await loads(page)).toBe(before)
+  expect(requests).toBe(2)
+  await expect(page.locator('link[rel="modulepreload"][href*="lazy-"]')).toHaveCount(0)
+})
+
+test('falha transitória em link direto recupera na mesma aba sem recarregar', async ({ page }) => {
+  await trackLoads(page)
+  await apiSignIn(page)
+  const chunk = chunkPattern('lazy-app-')
+  let failing = true
+  let requests = 0
+  await page.route(chunk, async (route) => {
+    requests += 1
+    if (failing) {
+      await route.fulfill({ status: 404, body: 'not found' })
+      return
+    }
+    await route.continue()
+  })
+
+  await page.goto('/contatos')
+  await expect(
+    page.getByText('Não foi possível carregar esta tela. Verifique a conexão e tente novamente.'),
+  ).toBeVisible()
+  const before = await loads(page)
+  failing = false
+  await page.getByRole('button', { name: 'Tentar novamente' }).click()
+  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  expect(await loads(page)).toBe(before)
+  expect(requests).toBeGreaterThanOrEqual(2)
+  await expect(page.locator('link[rel="modulepreload"][href*="lazy-"]')).toHaveCount(0)
+})
+
+test('falha transitória em link direto administrativo recupera na mesma aba', async ({ page }) => {
+  await trackLoads(page)
+  await apiSignIn(page)
+  const chunk = chunkPattern('lazy-admin-')
+  let failing = true
+  let requests = 0
+  await page.route(chunk, async (route) => {
+    requests += 1
+    if (failing) {
+      await route.fulfill({ status: 404, body: 'not found' })
+      return
+    }
+    await route.continue()
+  })
+
+  await page.goto('/admin/usuarios')
+  await expect(
+    page.getByText('Não foi possível carregar esta tela. Verifique a conexão e tente novamente.'),
+  ).toBeVisible()
+  const before = await loads(page)
+  failing = false
+  await page.getByRole('button', { name: 'Tentar novamente' }).click()
+  await expect(page.getByRole('heading', { name: 'Usuários' })).toBeVisible()
+  expect(await loads(page)).toBe(before)
+  expect(requests).toBe(2)
+  await expect(page.locator('link[rel="modulepreload"][href*="lazy-"]')).toHaveCount(0)
+})
+
 test('falha ao carregar o chamado preserva o rascunho e recupera ao tentar de novo', async ({
   page,
   baseURL,

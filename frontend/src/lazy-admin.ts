@@ -1,3 +1,4 @@
+export { AppLayout } from '@/lazy-app'
 export { default as DashboardPage } from '@/pages/DashboardPage'
 export { default as ClassificationsPage } from '@/pages/admin/ClassificationsPage'
 export { default as LegacyLaunchPage } from '@/pages/admin/LegacyLaunchPage'
