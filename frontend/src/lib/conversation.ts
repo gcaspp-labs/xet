@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import type { FormSubject } from '@/lib/closing'
@@ -525,6 +526,64 @@ export function messageChanges(message: Message, now = Date.now()): MessageChang
     note = 'Prazo para excluir para todos encerrado. Ainda é possível excluir para mim.'
   }
   return { edit, deleteForEveryone, deleteForMe: true, note }
+}
+
+const maxTimerDelayMs = 2 ** 31 - 1
+
+function messageDeadlines(message: Message) {
+  if (message.direction !== 'outbound' || message.origin !== 'agent' || message.deletion) {
+    return []
+  }
+  if (message.status === null || message.status === 'pending' || message.status === 'failed') {
+    return []
+  }
+  const sentAt = Date.parse(message.sentAt)
+  if (Number.isNaN(sentAt)) return []
+  const deadlines = [sentAt + revokeWindowMs]
+  if (editableTypes.includes(message.type)) deadlines.push(sentAt + editWindowMs)
+  return deadlines
+}
+
+export function useLiveMessageChanges(message: Message, active: boolean): MessageChanges | null {
+  const [, setVersion] = useState(0)
+  useEffect(() => {
+    if (!active) return
+    let timer: number | undefined
+    const clear = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        timer = undefined
+      }
+    }
+    const schedule = () => {
+      clear()
+      const now = Date.now()
+      const next = messageDeadlines(message)
+        .filter((deadline) => deadline > now)
+        .sort((a, b) => a - b)[0]
+      if (next === undefined) return
+      timer = window.setTimeout(
+        () => {
+          timer = undefined
+          setVersion((version) => version + 1)
+          schedule()
+        },
+        Math.min(next - now, maxTimerDelayMs),
+      )
+    }
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      setVersion((version) => version + 1)
+      schedule()
+    }
+    schedule()
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clear()
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [active, message])
+  return messageChanges(message)
 }
 
 export const messageMenuId = (messageId: number) => `message-actions-${messageId}`
