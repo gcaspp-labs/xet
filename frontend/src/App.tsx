@@ -1,21 +1,79 @@
+import { type ComponentType, createElement, useEffect, useState } from 'react'
 import { Navigate, Outlet, Route, Routes } from 'react-router'
-import AppLayout from '@/components/AppLayout'
+import { RouteLoadError, RouteLoading } from '@/components/RouteFallback'
 import { type Role, useCurrentUser } from '@/lib/auth'
-import DashboardPage from '@/pages/DashboardPage'
 import LoginPage from '@/pages/LoginPage'
-import NotFoundPage from '@/pages/NotFoundPage'
-import AtendimentosPage from '@/pages/AtendimentosPage'
-import ConversasPage from '@/pages/ConversasPage'
-import ClassificationsPage from '@/pages/admin/ClassificationsPage'
-import LegacyLaunchPage from '@/pages/admin/LegacyLaunchPage'
-import ModulesPage from '@/pages/admin/ModulesPage'
-import SubjectsPage from '@/pages/admin/SubjectsPage'
-import SectorsPage from '@/pages/admin/SectorsPage'
-import UsersPage from '@/pages/admin/UsersPage'
-import ConnectionPage from '@/pages/connection/ConnectionPage'
-import ContactsPage from '@/pages/directory/ContactsPage'
-import OrganizationsPage from '@/pages/directory/OrganizationsPage'
-import TicketPage from '@/pages/ticket/TicketPage'
+
+type PageLoader = () => Promise<{ default: ComponentType }>
+type LoadState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; Page: ComponentType }
+
+const loadAppLayout = () => import('@/components/AppLayout')
+const loadDashboard = () => import('@/pages/DashboardPage')
+const loadNotFound = () => import('@/pages/NotFoundPage')
+const loadAtendimentos = () => import('@/pages/AtendimentosPage')
+const loadConversas = () => import('@/pages/ConversasPage')
+const loadClassifications = () => import('@/pages/admin/ClassificationsPage')
+const loadLegacyLaunch = () => import('@/pages/admin/LegacyLaunchPage')
+const loadModules = () => import('@/pages/admin/ModulesPage')
+const loadSubjects = () => import('@/pages/admin/SubjectsPage')
+const loadSectors = () => import('@/pages/admin/SectorsPage')
+const loadUsers = () => import('@/pages/admin/UsersPage')
+const loadConnection = () => import('@/pages/connection/ConnectionPage')
+const loadContacts = () => import('@/pages/directory/ContactsPage')
+const loadOrganizations = () => import('@/pages/directory/OrganizationsPage')
+const loadTicket = () => import('@/pages/ticket/TicketPage')
+
+function Deferred({ load }: { load: PageLoader }) {
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<LoadState>({ kind: 'loading' })
+
+  useEffect(() => {
+    let active = true
+    load().then(
+      (module) => {
+        if (active) setState({ kind: 'ready', Page: module.default })
+      },
+      () => {
+        if (active) setState({ kind: 'error' })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [load, attempt])
+
+  const retry = () => {
+    setState({ kind: 'loading' })
+    setAttempt((current) => current + 1)
+  }
+
+  if (state.kind === 'loading') return <RouteLoading />
+  if (state.kind === 'error') return <RouteLoadError onRetry={retry} />
+  return createElement(state.Page)
+}
+
+function lazyRoute(load: PageLoader) {
+  function LazyRoute() {
+    return <Deferred load={load} />
+  }
+  return LazyRoute
+}
+
+const AppLayoutRoute = lazyRoute(loadAppLayout)
+const DashboardRoute = lazyRoute(loadDashboard)
+const NotFoundRoute = lazyRoute(loadNotFound)
+const AtendimentosRoute = lazyRoute(loadAtendimentos)
+const ConversasRoute = lazyRoute(loadConversas)
+const ClassificationsRoute = lazyRoute(loadClassifications)
+const LegacyLaunchRoute = lazyRoute(loadLegacyLaunch)
+const ModulesRoute = lazyRoute(loadModules)
+const SubjectsRoute = lazyRoute(loadSubjects)
+const SectorsRoute = lazyRoute(loadSectors)
+const UsersRoute = lazyRoute(loadUsers)
+const ConnectionRoute = lazyRoute(loadConnection)
+const ContactsRoute = lazyRoute(loadContacts)
+const OrganizationsRoute = lazyRoute(loadOrganizations)
+const TicketRoute = lazyRoute(loadTicket)
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
@@ -46,28 +104,28 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
-        <Route element={<AppLayout />}>
+        <Route element={<AppLayoutRoute />}>
           <Route path="/" element={<Home />} />
-          <Route path="/atendimentos" element={<AtendimentosPage />} />
-          <Route path="/atendimentos/:ticketId" element={<TicketPage />} />
-          <Route path="/chamados" element={<ConversasPage />} />
-          <Route path="/chamados/:ticketId" element={<ConversasPage />} />
-          <Route path="/contatos" element={<ContactsPage />} />
-          <Route path="/orgaos" element={<OrganizationsPage />} />
+          <Route path="/atendimentos" element={<AtendimentosRoute />} />
+          <Route path="/atendimentos/:ticketId" element={<TicketRoute />} />
+          <Route path="/chamados" element={<ConversasRoute />} />
+          <Route path="/chamados/:ticketId" element={<ConversasRoute />} />
+          <Route path="/contatos" element={<ContactsRoute />} />
+          <Route path="/orgaos" element={<OrganizationsRoute />} />
           <Route element={<RequireRole roles={['supervisor', 'admin']} />}>
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/modulos" element={<ModulesPage />} />
-            <Route path="/assuntos" element={<SubjectsPage />} />
-            <Route path="/classificacoes" element={<ClassificationsPage />} />
-            <Route path="/conexao" element={<ConnectionPage />} />
-            <Route path="/admin/setores" element={<SectorsPage />} />
+            <Route path="/dashboard" element={<DashboardRoute />} />
+            <Route path="/modulos" element={<ModulesRoute />} />
+            <Route path="/assuntos" element={<SubjectsRoute />} />
+            <Route path="/classificacoes" element={<ClassificationsRoute />} />
+            <Route path="/conexao" element={<ConnectionRoute />} />
+            <Route path="/admin/setores" element={<SectorsRoute />} />
           </Route>
           <Route element={<RequireRole roles={['admin']} />}>
-            <Route path="/admin/usuarios" element={<UsersPage />} />
+            <Route path="/admin/usuarios" element={<UsersRoute />} />
           </Route>
-          <Route path="/admin/legado" element={<LegacyLaunchPage />} />
+          <Route path="/admin/legado" element={<LegacyLaunchRoute />} />
 
-          <Route path="*" element={<NotFoundPage />} />
+          <Route path="*" element={<NotFoundRoute />} />
         </Route>
       </Route>
     </Routes>
