@@ -31,6 +31,7 @@ type ApiMessage = {
   id: number
   origin: string
   body: string | null
+  sentAt: string
   editedAt: string | null
   deletion: { scope: 'everyone' | 'local'; origin: string } | null
   media: { id: number } | null
@@ -127,6 +128,29 @@ function countChangeRequests(page: Page) {
 
 async function setCapabilities(request: APIRequestContext, data?: object) {
   expect((await request.post('/api/test/messaging/capabilities', { data })).ok()).toBeTruthy()
+}
+
+const editWindowMs = 15 * 60 * 1000
+const revokeWindowMs = 48 * 60 * 60 * 1000
+
+async function installVisibilityOverride(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (sessionStorage.getItem('test-hidden') ? 'hidden' : 'visible'),
+    })
+  })
+}
+
+async function setHidden(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    if (value) {
+      sessionStorage.setItem('test-hidden', '1')
+    } else {
+      sessionStorage.removeItem('test-hidden')
+    }
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
 }
 
 async function secondSession(browser: Browser, email: string, url: string) {
@@ -557,7 +581,7 @@ test('excluir para todos: falha mantém a janela e a mensagem; a nova tentativa 
   })
 })
 
-test('prazo de excluir para todos: depois dele a janela só oferece excluir para mim', async ({
+test('prazo de excluir para todos: depois dele a janela desabilita excluir para todos e mantém excluir para mim', async ({
   page,
   request,
   baseURL,
@@ -570,9 +594,92 @@ test('prazo de excluir para todos: depois dele a janela só oferece excluir para
   await chooseInMenu(bubble, 'Excluir')
   const dialog = page.getByRole('dialog', { name: 'Excluir mensagem' })
   await expect(dialog).toContainText('Prazos de edição e de exclusão para todos encerrados.')
-  await expect(dialog.getByRole('button', { name: 'Excluir para todos' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Excluir para todos' })).toBeDisabled()
   await dialog.getByRole('button', { name: 'Excluir para mim' }).click()
   await expect(bubble).toContainText('Mensagem excluída no XET')
+})
+
+test('menu aberto: editar antes do limite não reinicia o prazo e, aos 15 minutos do envio, Editar some com o motivo sem interação', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Nina Relógio')
+  const conversation = await openAssigned(page, agent, 'Nina Relógio', number)
+  const ticketId = ticketIdOf(page)
+  const { bubble } = await sendText(page, conversation, 'Mensagem com prazo original')
+  const [sent] = await agentMessages(page, ticketId)
+  const sentAt = Date.parse(sent.sentAt)
+
+  await page.clock.install({ time: new Date(sentAt + 5 * 60 * 1000) })
+  await chooseInMenu(bubble, 'Editar')
+  const field = page.getByRole('textbox', { name: 'Editar mensagem' })
+  await field.fill('Mensagem editada antes do limite')
+  await page.getByRole('button', { name: 'Salvar edição' }).click()
+  await expect(bubble).toContainText('Mensagem editada antes do limite')
+  await expect(bubble).toContainText('Editada')
+
+  await openMenu(bubble)
+  await page.clock.pauseAt(new Date(sentAt + editWindowMs - 1000))
+  await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toBeVisible()
+  await page.clock.runFor(1000)
+  await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('menu')).toContainText('Prazo de edição encerrado.')
+  await expect(page.getByRole('menuitem', { name: 'Excluir', exact: true })).toBeVisible()
+})
+
+test('janela aberta: aos dois dias Excluir para todos fica indisponível sem interação e Excluir para mim continua disponível', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Olga Janela')
+  const conversation = await openAssigned(page, agent, 'Olga Janela', number)
+  const ticketId = ticketIdOf(page)
+  const { bubble } = await sendText(page, conversation, 'Mensagem da janela')
+  const [sent] = await agentMessages(page, ticketId)
+  const sentAt = Date.parse(sent.sentAt)
+
+  await page.clock.install({ time: new Date(sentAt + revokeWindowMs - 60_000) })
+  await chooseInMenu(bubble, 'Excluir')
+  const dialog = page.getByRole('dialog', { name: 'Excluir mensagem' })
+  const everyone = dialog.getByRole('button', { name: 'Excluir para todos' })
+  const local = dialog.getByRole('button', { name: 'Excluir para mim' })
+  await page.clock.pauseAt(new Date(sentAt + revokeWindowMs - 1000))
+  await expect(everyone).toBeEnabled()
+  await expect(local).toBeEnabled()
+  await page.clock.runFor(1000)
+  await expect(everyone).toBeDisabled()
+  await expect(local).toBeEnabled()
+  await expect(dialog).toContainText('Prazos de edição e de exclusão para todos encerrados.')
+  await local.click()
+  await expect(bubble).toContainText('Mensagem excluída no XET')
+})
+
+test('ao retomar uma aba suspensa o menu aberto atualiza o prazo sem mensagem nem interação', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await installVisibilityOverride(page)
+  const { agent, number } = await seedCustomer(request, baseURL!, 'Paula Suspensa')
+  const conversation = await openAssigned(page, agent, 'Paula Suspensa', number)
+  const ticketId = ticketIdOf(page)
+  const { bubble } = await sendText(page, conversation, 'Mensagem da aba suspensa')
+  const [sent] = await agentMessages(page, ticketId)
+  const sentAt = Date.parse(sent.sentAt)
+
+  await page.clock.install({ time: new Date(sentAt + editWindowMs - 120_000) })
+  await openMenu(bubble)
+  await page.clock.pauseAt(new Date(sentAt + editWindowMs - 60_000))
+  await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toBeVisible()
+
+  await setHidden(page, true)
+  await page.clock.setSystemTime(new Date(sentAt + editWindowMs + 1000))
+  await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toBeVisible()
+  await setHidden(page, false)
+  await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('menu')).toContainText('Prazo de edição encerrado.')
 })
 
 test('alterações do cliente e do celular do setor mostram o conteúdo conhecido com etiqueta', async ({
