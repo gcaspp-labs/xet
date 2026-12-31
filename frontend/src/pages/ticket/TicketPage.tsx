@@ -171,8 +171,8 @@ function useAttachments(ticketId: number, enabled: boolean) {
     if (attachedTicketId.current === ticketId) return
     attachedTicketId.current = ticketId
     reset()
-    if (recording) cancel()
-  }, [ticketId, recording, cancel, reset])
+    cancel()
+  }, [ticketId, cancel, reset])
 
   const lastEnabled = useRef(enabled)
   useLayoutEffect(() => {
