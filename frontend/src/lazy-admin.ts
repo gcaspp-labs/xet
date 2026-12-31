@@ -1,0 +1,8 @@
+export { default as DashboardPage } from '@/pages/DashboardPage'
+export { default as ClassificationsPage } from '@/pages/admin/ClassificationsPage'
+export { default as LegacyLaunchPage } from '@/pages/admin/LegacyLaunchPage'
+export { default as ModulesPage } from '@/pages/admin/ModulesPage'
+export { default as SubjectsPage } from '@/pages/admin/SubjectsPage'
+export { default as SectorsPage } from '@/pages/admin/SectorsPage'
+export { default as UsersPage } from '@/pages/admin/UsersPage'
+export { default as ConnectionPage } from '@/pages/connection/ConnectionPage'

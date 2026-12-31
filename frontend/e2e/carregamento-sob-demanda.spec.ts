@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import { admin, json, login, ok, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
 const distDir = new URL('../dist/', import.meta.url)
+const assetsDir = new URL('assets/', distDir)
 
 function initialScripts() {
   const html = readFileSync(new URL('index.html', distDir), 'utf8')
@@ -12,6 +13,23 @@ function initialScripts() {
   for (const match of html.matchAll(/<script[^>]+src="([^"]+\.js)"/g)) urls.add(match[1])
   for (const match of html.matchAll(/<link[^>]+href="([^"]+\.js)"/g)) urls.add(match[1])
   return [...urls].sort()
+}
+
+function chunkAsset(prefix: string) {
+  const asset = readdirSync(assetsDir).find(
+    (name) => name.startsWith(prefix) && name.endsWith('.js'),
+  )
+  if (!asset) throw new Error(`chunk ${prefix} não encontrado em dist/assets`)
+  return asset
+}
+
+function chunkPattern(prefix: string) {
+  const escaped = chunkAsset(prefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`/assets/${escaped}$`)
+}
+
+function builtVersion() {
+  return JSON.parse(readFileSync(new URL('version.json', distDir), 'utf8')) as { id: string }
 }
 
 async function trackLoads(page: Page) {
@@ -23,6 +41,12 @@ async function trackLoads(page: Page) {
 
 const loads = (page: Page) =>
   page.evaluate(() => Number(sessionStorage.getItem('e2e:loads') ?? '0'))
+
+async function fillLogin(page: Page, email: string, password: string) {
+  await page.goto('/login')
+  await page.getByLabel('E-mail').fill(email)
+  await page.getByLabel('Senha').fill(password)
+}
 
 async function activeTicket(baseURL: string) {
   const { sector, agent } = await seedSector(baseURL)
@@ -78,6 +102,30 @@ test('acesso direto e navegação entre rotas carregam as páginas sob demanda',
   await expect(page.getByRole('heading', { name: 'Módulos' })).toBeVisible()
 })
 
+test('voltar para rota já carregada não mostra o aviso de carregamento', async ({ page }) => {
+  await signIn(page, admin.email, admin.password)
+  await page.evaluate(() => {
+    const state = { seen: 0 }
+    Object.assign(window, { __loadingSeen: state })
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes('Carregando…')) state.seen += 1
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
+  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __loadingSeen: { seen: number } }).__loadingSeen.seen,
+    ),
+  ).toBe(0)
+})
+
 test('perfil sem permissão não busca nem abre a página restrita', async ({ page, baseURL }) => {
   const { agent } = await seedSector(baseURL!)
   const requested = new Set<string>()
@@ -93,36 +141,35 @@ test('perfil sem permissão não busca nem abre a página restrita', async ({ pa
     await expect(page.getByRole('heading', { name: 'Atendimentos', exact: true })).toBeVisible()
   }
 
-  expect(
-    [...requested].some((path) => /(UsersPage|ClassificationsPage|ModulesPage)-/.test(path)),
-  ).toBe(false)
+  expect(requested.has(`/assets/${chunkAsset('lazy-app-')}`)).toBe(true)
+  expect(requested.has(`/assets/${chunkAsset('lazy-admin-')}`)).toBe(false)
 })
 
 test('espera ao carregar uma página mostra o estado de carregamento', async ({ page }) => {
-  await signIn(page, admin.email, admin.password)
+  await fillLogin(page, admin.email, admin.password)
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route(/\/assets\/ContactsPage-[^/]+\.js$/, async (route) => {
+  await page.route(chunkPattern('lazy-app-'), async (route) => {
     await gate
     await route.continue()
   })
 
-  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
+  await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page.getByRole('status')).toContainText('Carregando')
   release()
-  await expect(page).toHaveURL(/\/contatos$/)
-  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   await expect(page.getByRole('status')).toHaveCount(0)
 })
 
 test('falha ao carregar uma página mostra aviso e recupera sem recarregar', async ({ page }) => {
   await trackLoads(page)
-  await signIn(page, admin.email, admin.password)
+  await fillLogin(page, admin.email, admin.password)
   const before = await loads(page)
   let failures = 0
-  await page.route(/\/assets\/ContactsPage-[^/]+\.js$/, async (route) => {
+  await page.route(chunkPattern('lazy-app-'), async (route) => {
     if (failures === 0) {
       failures += 1
       await route.abort('failed')
@@ -131,7 +178,7 @@ test('falha ao carregar uma página mostra aviso e recupera sem recarregar', asy
     await route.continue()
   })
 
-  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
+  await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(
     page.getByText('Não foi possível carregar esta tela. Verifique a conexão e tente novamente.'),
   ).toBeVisible()
@@ -139,10 +186,45 @@ test('falha ao carregar uma página mostra aviso e recupera sem recarregar', asy
   expect(await loads(page)).toBe(before)
 
   await page.getByRole('button', { name: 'Tentar novamente' }).click()
-  await expect(page).toHaveURL(/\/contatos$/)
-  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   expect(failures).toBe(1)
   expect(await loads(page)).toBe(before)
+})
+
+test('retry preserva foco e anúncio acessível no carregamento e na tela recuperada', async ({
+  page,
+}) => {
+  await fillLogin(page, admin.email, admin.password)
+  let releases = 0
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(chunkPattern('lazy-app-'), async (route) => {
+    if (releases === 0) {
+      releases += 1
+      await route.abort('failed')
+      return
+    }
+    await gate
+    await route.continue()
+  })
+
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  await expect(page.getByRole('alert')).toContainText('Não foi possível carregar esta tela.')
+  await page.getByRole('button', { name: 'Tentar novamente' }).click()
+  const status = page.getByRole('status')
+  await expect(status).toContainText('Carregando')
+  await expect(status).toBeFocused()
+  await expect(status).toHaveAttribute('aria-live', 'polite')
+  await expect(status).toHaveAttribute('aria-atomic', 'true')
+
+  release()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('main'))))
+    .toBe(true)
 })
 
 test('falha ao carregar o chamado preserva o rascunho e recupera ao tentar de novo', async ({
@@ -162,10 +244,9 @@ test('falha ao carregar o chamado preserva o rascunho e recupera ao tentar de no
   const message = page.getByRole('textbox', { name: 'Mensagem' })
   await message.fill('rascunho preservado')
 
-  let failures = 0
-  await page.route(/\/(?:ConversasPage|TicketPage)-[^/]+\.js$/, async (route) => {
-    if (failures === 0) {
-      failures += 1
+  let failing = true
+  await page.route(chunkPattern('lazy-app-'), async (route) => {
+    if (failing) {
       await route.abort('failed')
       return
     }
@@ -179,9 +260,60 @@ test('falha ao carregar o chamado preserva o rascunho e recupera ao tentar de no
   await page.waitForTimeout(300)
   expect(await loads(page)).toBe(afterReload)
 
+  failing = false
   await page.getByRole('button', { name: 'Tentar novamente' }).click()
   await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveValue('rascunho preservado')
-  expect(failures).toBe(1)
   expect(await loads(page)).toBe(afterReload)
+})
+
+test('módulo removido após deploy recarrega uma vez, sem ciclo, e preserva o rascunho', async ({
+  page,
+  baseURL,
+}) => {
+  const { ticketId, agent } = await activeTicket(baseURL!)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await trackLoads(page)
+  await login(page, agent, userPassword)
+  await expect(page).toHaveURL(/\/atendimentos$/)
+  await expect(page.getByRole('heading', { name: 'Atendimentos', exact: true })).toBeVisible()
+
+  await page.goto(`/chamados/${ticketId}`)
+  await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('rascunho preservado')
+
+  const appChunk = chunkPattern('lazy-app-')
+  const published = 'versao-nova-do-deploy'
+  await page.route('**/version.json', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: published }),
+    })
+  })
+  let chunkRequests = 0
+  await page.route(appChunk, async (route) => {
+    chunkRequests += 1
+    await route.fulfill({ status: 404, body: 'not found' })
+  })
+
+  await page.reload()
+  await expect(
+    page.getByText('Não foi possível carregar esta tela. Verifique a conexão e tente novamente.'),
+  ).toBeVisible()
+  const stableLoads = await loads(page)
+  const stableRequests = chunkRequests
+  await page.waitForTimeout(500)
+  expect(await loads(page)).toBe(stableLoads)
+  expect(chunkRequests).toBe(stableRequests)
+  expect(await page.evaluate(() => sessionStorage.getItem('xet.app-version-reloaded'))).toBe(
+    published,
+  )
+
+  await page.unroute(appChunk)
+  await page.getByRole('button', { name: 'Tentar novamente' }).click()
+  await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Mensagem' })).toHaveValue('rascunho preservado')
+  expect(builtVersion().id).not.toBe(published)
 })

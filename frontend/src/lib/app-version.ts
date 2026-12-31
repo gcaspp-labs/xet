@@ -35,21 +35,37 @@ function rememberReload(id: string) {
   } catch {}
 }
 
+let versionReload: Promise<boolean> | null = null
+
+export function reloadIfNewVersion(): Promise<boolean> {
+  if (!import.meta.env.PROD) return Promise.resolve(false)
+  const current = runningVersion()
+  if (!current) return Promise.resolve(false)
+  if (versionReload) return versionReload
+  versionReload = publishedVersion()
+    .then((published) => {
+      if (!published || published === current) return false
+      if (alreadyReloaded(published)) return false
+      rememberReload(published)
+      location.reload()
+      return true
+    })
+    .finally(() => {
+      versionReload = null
+    })
+  return versionReload
+}
+
 export function startVersionCheck() {
   if (!import.meta.env.PROD) return
-  const current = runningVersion()
-  if (!current) return
+  if (!runningVersion()) return
 
   let checking = false
   const check = async () => {
     if (checking || document.visibilityState !== 'visible') return
     checking = true
     try {
-      const published = await publishedVersion()
-      if (!published || published === current) return
-      if (alreadyReloaded(published)) return
-      rememberReload(published)
-      location.reload()
+      await reloadIfNewVersion()
     } finally {
       checking = false
     }
