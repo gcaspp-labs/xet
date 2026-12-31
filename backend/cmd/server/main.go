@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -134,14 +135,19 @@ func run() error {
 	defer stopQueue()
 	tickets.RunTranscriptions(queueCtx)
 
-	go func() {
-		if err := tickets.Reconnect(ctx, opts.Messaging); err != nil {
+	workerCtx, stopWorkers := context.WithCancel(ctx)
+	defer stopWorkers()
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		if err := tickets.Reconnect(workerCtx, opts.Messaging); err != nil && workerCtx.Err() == nil {
 			logger.Error("reconnect sectors", "error", err)
 		}
-	}()
+	})
 
 	authService := auth.NewService(pool)
-	go authService.RunCleanup(ctx, auth.CleanupInterval, logger)
+	workers.Go(func() {
+		authService.RunCleanup(workerCtx, auth.CleanupInterval, logger)
+	})
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -165,14 +171,17 @@ func run() error {
 		close(errCh)
 	}()
 
+	var listenErr error
 	select {
-	case err := <-errCh:
-		return err
+	case listenErr = <-errCh:
 	case <-ctx.Done():
+		logger.Info("shutting down")
+		stopWorkers()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		listenErr = srv.Shutdown(shutdownCtx)
 	}
-
-	logger.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	stopWorkers()
+	workers.Wait()
+	return listenErr
 }
