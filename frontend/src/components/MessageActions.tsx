@@ -29,25 +29,25 @@ import {
 import { ApiError } from '@/lib/api'
 import {
   type Message,
-  messageChanges,
+  type MessageChanges,
   messageMenuId,
   newRequestId,
   useDeleteMessage,
+  useLiveMessageChanges,
 } from '@/lib/conversation'
 import { cn } from '@/lib/utils'
 
 function MenuItems({
-  message,
+  changes,
   onReply,
   onEdit,
   onDelete,
 }: {
-  message: Message
+  changes: MessageChanges | null
   onReply?: () => void
   onEdit?: () => void
   onDelete?: () => void
 }) {
-  const changes = messageChanges(message)
   const actions = changes && (changes.edit || changes.deleteForEveryone || changes.deleteForMe)
   return (
     <>
@@ -101,6 +101,7 @@ export function MessageMenu({
   horizontal?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const changes = useLiveMessageChanges(message, open)
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
@@ -126,7 +127,7 @@ export function MessageMenu({
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
-        <MenuItems message={message} onReply={onReply} onEdit={onEdit} onDelete={onDelete} />
+        <MenuItems changes={changes} onReply={onReply} onEdit={onEdit} onDelete={onDelete} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -145,7 +146,8 @@ export function DeleteMessageDialog({
 }) {
   const remove = useDeleteMessage(ticketId)
   const requestIds = useRef<Record<string, string>>({})
-  const changes = messageChanges(message)
+  const changes = useLiveMessageChanges(message, true)
+  const offerDeleteForEveryone = !onDeleteLocal && changes?.offerDeleteForEveryone === true
 
   const confirm = (scope: 'everyone' | 'local') => {
     if (onDeleteLocal) {
@@ -226,10 +228,10 @@ export function DeleteMessageDialog({
               ? 'Excluindo…'
               : 'Excluir para mim'}
           </Button>
-          {changes?.deleteForEveryone && (
+          {offerDeleteForEveryone && (
             <Button
               variant="destructive"
-              disabled={remove.isPending}
+              disabled={remove.isPending || !changes?.deleteForEveryone}
               onClick={() => confirm('everyone')}
             >
               {remove.isPending && remove.variables?.scope === 'everyone'

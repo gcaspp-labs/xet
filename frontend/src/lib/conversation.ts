@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import type { FormSubject } from '@/lib/closing'
@@ -482,35 +483,59 @@ export type MessageChanges = {
   edit: boolean
   deleteForEveryone: boolean
   deleteForMe: boolean
+  offerDeleteForEveryone: boolean
   note: string | null
 }
 
-export function messageChanges(message: Message, now = Date.now()): MessageChanges | null {
+type MessageEligibility =
+  | { state: 'unavailable' }
+  | { state: 'pending' }
+  | { state: 'failed' }
+  | { state: 'sent'; sentAt: number; editable: boolean }
+
+function messageEligibility(message: Message): MessageEligibility {
   if (message.direction !== 'outbound' || message.origin !== 'agent' || message.deletion) {
-    return null
+    return { state: 'unavailable' }
   }
   if (message.status === null || message.status === 'pending') {
+    return { state: 'pending' }
+  }
+  if (message.status === 'failed') {
+    return { state: 'failed' }
+  }
+  return {
+    state: 'sent',
+    sentAt: Date.parse(message.sentAt),
+    editable: editableTypes.includes(message.type),
+  }
+}
+
+export function messageChanges(message: Message, now = Date.now()): MessageChanges | null {
+  const eligibility = messageEligibility(message)
+  if (eligibility.state === 'unavailable') return null
+  if (eligibility.state === 'pending') {
     return {
       edit: false,
       deleteForEveryone: false,
       deleteForMe: false,
+      offerDeleteForEveryone: false,
       note: 'Mensagem em envio. Edição e exclusão indisponíveis.',
     }
   }
-  if (message.status === 'failed') {
+  if (eligibility.state === 'failed') {
     return {
       edit: false,
       deleteForEveryone: false,
       deleteForMe: true,
+      offerDeleteForEveryone: false,
       note: 'Mensagem com falha só pode ser excluída para mim.',
     }
   }
-  const age = now - Date.parse(message.sentAt)
-  const editable = editableTypes.includes(message.type)
-  const edit = editable && age < editWindowMs
+  const age = now - eligibility.sentAt
+  const edit = eligibility.editable && age < editWindowMs
   const deleteForEveryone = age < revokeWindowMs
   let note: string | null = null
-  if (!editable) {
+  if (!eligibility.editable) {
     note =
       message.type === 'contact'
         ? 'Contato não pode ser editado.'
@@ -524,7 +549,68 @@ export function messageChanges(message: Message, now = Date.now()): MessageChang
   } else if (!deleteForEveryone) {
     note = 'Prazo para excluir para todos encerrado. Ainda é possível excluir para mim.'
   }
-  return { edit, deleteForEveryone, deleteForMe: true, note }
+  return {
+    edit,
+    deleteForEveryone,
+    deleteForMe: true,
+    offerDeleteForEveryone: true,
+    note,
+  }
+}
+
+const maxTimerDelayMs = 2 ** 31 - 1
+
+function messageDeadlines(message: Message, now: number) {
+  const eligibility = messageEligibility(message)
+  if (eligibility.state !== 'sent' || !Number.isFinite(eligibility.sentAt)) return []
+  const deadlines: number[] = []
+  if (eligibility.editable && eligibility.sentAt + editWindowMs > now) {
+    deadlines.push(eligibility.sentAt + editWindowMs)
+  }
+  if (eligibility.sentAt + revokeWindowMs > now) {
+    deadlines.push(eligibility.sentAt + revokeWindowMs)
+  }
+  return deadlines
+}
+
+export function useLiveMessageChanges(message: Message, active: boolean): MessageChanges | null {
+  const [, setVersion] = useState(0)
+  useEffect(() => {
+    if (!active) return
+    let timer: number | undefined
+    const clear = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        timer = undefined
+      }
+    }
+    const schedule = () => {
+      clear()
+      const now = Date.now()
+      const next = messageDeadlines(message, now).sort((a, b) => a - b)[0]
+      if (next === undefined) return
+      timer = window.setTimeout(
+        () => {
+          timer = undefined
+          setVersion((version) => version + 1)
+          schedule()
+        },
+        Math.min(next - now, maxTimerDelayMs),
+      )
+    }
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      setVersion((version) => version + 1)
+      schedule()
+    }
+    schedule()
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clear()
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [active, message])
+  return messageChanges(message)
 }
 
 export const messageMenuId = (messageId: number) => `message-actions-${messageId}`
