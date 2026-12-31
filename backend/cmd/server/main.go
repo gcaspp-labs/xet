@@ -67,22 +67,37 @@ func openDatabase(ctx context.Context, databaseURL string) (*pgxpool.Pool, error
 	return pool, nil
 }
 
-var (
-	listenAndServe           = (*http.Server).ListenAndServe
-	logOutput      io.Writer = os.Stdout
-	wrapProvider             = func(provider messaging.Provider) messaging.Provider { return provider }
-	runCleanup               = func(ctx context.Context, service *auth.Service, logger *slog.Logger) {
-		service.RunCleanup(ctx, auth.CleanupInterval, logger)
+type serverApp struct {
+	listenAndServe func(*http.Server) error
+	logOutput      io.Writer
+	wrapProvider   func(messaging.Provider) messaging.Provider
+	runCleanup     func(context.Context, *auth.Service, *slog.Logger)
+}
+
+func newServerApp() *serverApp {
+	return &serverApp{
+		listenAndServe: (*http.Server).ListenAndServe,
+		logOutput:      os.Stdout,
+		wrapProvider: func(provider messaging.Provider) messaging.Provider {
+			return provider
+		},
+		runCleanup: func(ctx context.Context, service *auth.Service, logger *slog.Logger) {
+			service.RunCleanup(ctx, auth.CleanupInterval, logger)
+		},
 	}
-)
+}
 
 func run() error {
+	return newServerApp().run()
+}
+
+func (app *serverApp) run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 
-	logger := slog.New(slog.NewJSONHandler(logOutput, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	logger := slog.New(slog.NewJSONHandler(app.logOutput, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -148,7 +163,7 @@ func run() error {
 		closeProvider()
 		logger.Info("messaging provider closed")
 	}()
-	opts.Messaging = wrapProvider(opts.Messaging)
+	opts.Messaging = app.wrapProvider(opts.Messaging)
 	tickets.SetProvider(opts.Messaging)
 
 	queueCtx, stopQueue := context.WithCancel(ctx)
@@ -167,7 +182,7 @@ func run() error {
 
 	authService := auth.NewService(pool)
 	workers.Go(func() {
-		runCleanup(workerCtx, authService, logger)
+		app.runCleanup(workerCtx, authService, logger)
 	})
 
 	srv := &http.Server{
@@ -186,7 +201,7 @@ func run() error {
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("server listening", "addr", cfg.HTTPAddr)
-		if err := listenAndServe(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := app.listenAndServe(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)

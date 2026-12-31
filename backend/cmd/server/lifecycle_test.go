@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -78,14 +77,16 @@ func TestServerShutdownWaitsForSessionCleanup(t *testing.T) {
 	releaseCleanup := sync.OnceFunc(func() { close(release) })
 	arrived := sync.OnceFunc(func() { close(blocked) })
 	defer releaseCleanup()
-	overrideHooks(t, nil, logs, nil, func(ctx context.Context, service *auth.Service, logger *slog.Logger) {
+	app := newServerApp()
+	app.logOutput = logs
+	app.runCleanup = func(ctx context.Context, service *auth.Service, logger *slog.Logger) {
 		service.RunCleanup(ctx, auth.CleanupInterval, logger)
 		arrived()
 		<-release
-	})
+	}
 
 	done := make(chan error, 1)
-	go func() { done <- run() }()
+	go func() { done <- app.run() }()
 	waitForHealth(t, addr, done)
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatalf("send SIGTERM: %v", err)
@@ -97,18 +98,7 @@ func TestServerShutdownWaitsForSessionCleanup(t *testing.T) {
 	}
 	assertStillRunning(t, done, "session cleanup")
 	releaseCleanup()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("run returned error on SIGTERM: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("run did not return after SIGTERM")
-	}
-	if n := blockedQueries(t, pool); n != 0 {
-		t.Fatalf("%d background queries still running after run returned", n)
-	}
-	assertLogOrder(t, logs.bytes(), "background routines stopped", "messaging provider closed", "database pool closed")
+	assertShutdown(t, done, pool, logs, nil)
 }
 
 type serverRun struct {
@@ -124,9 +114,14 @@ func startBlockedServer(t *testing.T, listen func(*http.Server) error) *serverRu
 	release := make(chan struct{})
 	releaseConnect := sync.OnceFunc(func() { close(release) })
 	wrap, entered := blockConnect(release)
-	overrideHooks(t, listen, logs, wrap, nil)
+	app := newServerApp()
+	app.logOutput = logs
+	app.wrapProvider = wrap
+	if listen != nil {
+		app.listenAndServe = listen
+	}
 	done := make(chan error, 1)
-	go func() { done <- run() }()
+	go func() { done <- app.run() }()
 	t.Cleanup(releaseConnect)
 	return &serverRun{logs: logs, done: done, entered: entered, releaseConnect: releaseConnect}
 }
@@ -141,8 +136,13 @@ func runShutdownScenario(t *testing.T, fixture *serverFixture, srv *serverRun, t
 	trigger()
 	assertStillRunning(t, srv.done, "reconnect")
 	srv.releaseConnect()
+	assertShutdown(t, srv.done, fixture.pool, srv.logs, wantErr)
+}
+
+func assertShutdown(t *testing.T, done <-chan error, pool *pgxpool.Pool, logs *logBuffer, wantErr error) {
+	t.Helper()
 	select {
-	case err := <-srv.done:
+	case err := <-done:
 		if wantErr == nil {
 			if err != nil {
 				t.Fatalf("run returned error: %v", err)
@@ -153,10 +153,10 @@ func runShutdownScenario(t *testing.T, fixture *serverFixture, srv *serverRun, t
 	case <-time.After(5 * time.Second):
 		t.Fatal("run did not return")
 	}
-	if n := blockedQueries(t, fixture.pool); n != 0 {
+	if n := blockedQueries(t, pool); n != 0 {
 		t.Fatalf("%d background queries still running after run returned", n)
 	}
-	assertLogOrder(t, srv.logs.bytes(), "background routines stopped", "messaging provider closed", "database pool closed")
+	assertLogOrder(t, logs.bytes(), "background routines stopped", "messaging provider closed", "database pool closed")
 }
 
 type blockingProvider struct {
@@ -196,30 +196,6 @@ func newServerFixture(t *testing.T, addr string) *serverFixture {
 	})
 	setServerEnv(t, pool.Config().ConnString(), addr)
 	return &serverFixture{pool: pool, sectorsLock: sectorsLock}
-}
-
-func overrideHooks(t *testing.T, listen func(*http.Server) error, output io.Writer, wrap func(messaging.Provider) messaging.Provider, cleanup func(context.Context, *auth.Service, *slog.Logger)) {
-	t.Helper()
-	previousListen, previousOutput := listenAndServe, logOutput
-	previousWrap, previousCleanup := wrapProvider, runCleanup
-	if listen != nil {
-		listenAndServe = listen
-	}
-	if output != nil {
-		logOutput = output
-	}
-	if wrap != nil {
-		wrapProvider = wrap
-	}
-	if cleanup != nil {
-		runCleanup = cleanup
-	}
-	t.Cleanup(func() {
-		listenAndServe = previousListen
-		logOutput = previousOutput
-		wrapProvider = previousWrap
-		runCleanup = previousCleanup
-	})
 }
 
 func lockTable(t *testing.T, pool *pgxpool.Pool, table string) pgx.Tx {
