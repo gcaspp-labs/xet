@@ -261,13 +261,13 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   await expect(page.getByRole('button', { name: 'Gravar áudio' })).toBeVisible()
 })
 
-test('concessão tardia do microfone depois de sair da tela encerra as faixas e não grava', async ({
-  page,
-  request,
-  baseURL,
-}) => {
-  const { sector, agent } = await seedSector(baseURL!)
-  await connectSector(baseURL!, sector.id)
+async function openOwnedTicketWithDelayedMicrophone(
+  page: Page,
+  request: APIRequestContext,
+  baseURL: string,
+) {
+  const { sector, agent } = await seedSector(baseURL)
+  await connectSector(baseURL, sector.id)
   await phone(request, sector.id, 'pair')
   const { phone: number } = unique()
   await phone(request, sector.id, 'receive', {
@@ -280,8 +280,18 @@ test('concessão tardia do microfone depois de sair da tela encerra as faixas e 
   await signIn(page, agent, userPassword)
   await openQueued(page, 'Clara Cliente', number)
   const ticketUrl = page.url()
+  const ticketId = ticketUrl.split('/').pop()!
   await page.getByRole('button', { name: 'Assumir', exact: true }).click()
   await expect(page.getByText('Chamado assumido')).toBeVisible()
+  return { ticketId, ticketUrl }
+}
+
+test('concessão tardia do microfone depois de sair da tela encerra as faixas e não grava', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { ticketUrl } = await openOwnedTicketWithDelayedMicrophone(page, request, baseURL!)
 
   await page.getByRole('button', { name: 'Gravar áudio' }).click()
   await expect.poll(() => audioRequestCount(page)).toBe(1)
@@ -335,22 +345,7 @@ test('concessão tardia do microfone depois de perder o direito de responder enc
   request,
   baseURL,
 }) => {
-  const { sector, agent } = await seedSector(baseURL!)
-  await connectSector(baseURL!, sector.id)
-  await phone(request, sector.id, 'pair')
-  const { phone: number } = unique()
-  await phone(request, sector.id, 'receive', {
-    externalMessageId: `E2E-${unique().id}`,
-    phone: number,
-    contactName: 'Clara Cliente',
-    body: 'Grava um áudio?',
-  })
-  await delayMicrophone(page)
-  await signIn(page, agent, userPassword)
-  await openQueued(page, 'Clara Cliente', number)
-  const ticketId = page.url().split('/').pop()
-  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
-  await expect(page.getByText('Chamado assumido')).toBeVisible()
+  const { ticketId } = await openOwnedTicketWithDelayedMicrophone(page, request, baseURL!)
 
   await page.getByRole('button', { name: 'Gravar áudio' }).click()
   await expect.poll(() => audioRequestCount(page)).toBe(1)
