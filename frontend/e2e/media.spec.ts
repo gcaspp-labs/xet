@@ -4,6 +4,7 @@ import {
   request as apiRequest,
   type APIRequestContext,
   type Locator,
+  type Page,
 } from '@playwright/test'
 import {
   admin,
@@ -40,6 +41,49 @@ async function phone(request: APIRequestContext, sectorId: number, action: strin
   })
   expect(response.ok()).toBeTruthy()
 }
+
+type AudioGrantWindow = {
+  __audioRequests: () => number
+  __grantAudio: (index: number) => Promise<void>
+  __audioTrackStates: (index: number) => string[]
+}
+
+async function delayMicrophone(page: Page) {
+  await page.addInitScript(() => {
+    const media = navigator.mediaDevices
+    const original = media.getUserMedia.bind(media)
+    const pending: {
+      resolve: (stream: MediaStream) => void
+      reject: (error: unknown) => void
+      constraints: MediaStreamConstraints
+    }[] = []
+    const streams: MediaStream[] = []
+    const bridge = window as unknown as AudioGrantWindow
+    bridge.__audioRequests = () => pending.length
+    bridge.__grantAudio = async (index) => {
+      const entry = pending[index]
+      const stream = await original(entry.constraints)
+      streams[index] = stream
+      entry.resolve(stream)
+    }
+    bridge.__audioTrackStates = (index) =>
+      (streams[index]?.getTracks() ?? []).map((track) => track.readyState)
+    media.getUserMedia = (constraints = { audio: true }) =>
+      new Promise<MediaStream>((resolve, reject) => {
+        pending.push({ resolve, reject, constraints })
+      })
+  })
+}
+
+const audioRequestCount = (page: Page) =>
+  page.evaluate(() => (window as unknown as AudioGrantWindow).__audioRequests())
+
+async function grantMicrophone(page: Page, index: number) {
+  await page.evaluate((at) => (window as unknown as AudioGrantWindow).__grantAudio(at), index)
+}
+
+const audioTrackStates = (page: Page, index: number) =>
+  page.evaluate((at) => (window as unknown as AudioGrantWindow).__audioTrackStates(at), index)
 
 test('arquivo indisponível vira aviso na conversa e na última mensagem do painel', async ({
   page,
@@ -215,6 +259,156 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   expect(file.headers()['content-type']).toBe('audio/ogg; codecs=opus')
   expect((await file.body()).subarray(0, 4).toString()).toBe('OggS')
   await expect(page.getByRole('button', { name: 'Gravar áudio' })).toBeVisible()
+})
+
+test('concessão tardia do microfone depois de sair da tela encerra as faixas e não grava', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    body: 'Grava um áudio?',
+  })
+  await delayMicrophone(page)
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const ticketUrl = page.url()
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect.poll(() => audioRequestCount(page)).toBe(1)
+  await page.getByRole('link', { name: 'Contatos' }).click()
+  await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  await grantMicrophone(page, 0)
+  await expect.poll(() => audioTrackStates(page, 0)).toEqual(['ended'])
+
+  await page.goto(ticketUrl)
+  await expect(page.getByRole('heading', { name: 'Clara Cliente' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toHaveCount(0)
+  await expect(page.getByLabel('Áudio gravado')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Gravar áudio' })).toBeVisible()
+})
+
+async function seedTwoOwnedTickets(page: Page, request: APIRequestContext, baseURL: string) {
+  const { sector, agent } = await seedSector(baseURL)
+  await connectSector(baseURL, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { id } = unique()
+  const first = `Lara Microfone ${id}`
+  const second = `Murilo Microfone ${id}`
+  const phones: Record<string, string> = {}
+  for (const contactName of [first, second]) {
+    const { phone: contactPhone } = unique()
+    phones[contactName] = contactPhone
+    await phone(request, sector.id, 'receive', {
+      externalMessageId: `E2E-${unique().id}`,
+      phone: contactPhone,
+      contactName,
+      body: 'Olá',
+    })
+  }
+  await delayMicrophone(page)
+  await signIn(page, agent, userPassword)
+  for (const contactName of [first, second]) {
+    await openQueued(page, contactName, phones[contactName])
+    await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+    await expect(page.getByText('Chamado assumido')).toBeVisible()
+  }
+  const mine = page.getByRole('navigation', { name: 'Meus chamados' })
+  const open = async (contactName: string) => {
+    await mine.getByRole('link', { name: new RegExp(contactName) }).click()
+    await expect(page.getByRole('heading', { name: contactName })).toBeVisible()
+  }
+  return { first, second, open }
+}
+
+test('concessão tardia do microfone depois de perder o direito de responder encerra as faixas', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const { phone: number } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: number,
+    contactName: 'Clara Cliente',
+    body: 'Grava um áudio?',
+  })
+  await delayMicrophone(page)
+  await signIn(page, agent, userPassword)
+  await openQueued(page, 'Clara Cliente', number)
+  const ticketId = page.url().split('/').pop()
+  await page.getByRole('button', { name: 'Assumir', exact: true }).click()
+  await expect(page.getByText('Chamado assumido')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect.poll(() => audioRequestCount(page)).toBe(1)
+  const pending = await page.request.post(`/api/tickets/${ticketId}/pending`, {
+    data: { reason: 'Aguardando retorno do cliente' },
+  })
+  expect(pending.ok()).toBeTruthy()
+  await expect(page.getByRole('status', { name: 'Somente leitura' })).toBeVisible()
+  await grantMicrophone(page, 0)
+  await expect.poll(() => audioTrackStates(page, 0)).toEqual(['ended'])
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toHaveCount(0)
+  await expect(page.getByLabel('Áudio gravado')).toHaveCount(0)
+})
+
+test('concessão tardia do microfone depois de trocar de chamado não grava no chamado novo', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { first, second, open } = await seedTwoOwnedTickets(page, request, baseURL!)
+  await open(first)
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect.poll(() => audioRequestCount(page)).toBe(1)
+  await open(second)
+
+  await grantMicrophone(page, 0)
+  await expect.poll(() => audioTrackStates(page, 0)).toEqual(['ended'])
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toHaveCount(0)
+  await expect(page.getByLabel('Áudio gravado')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Gravar áudio' })).toBeVisible()
+})
+
+test('resposta antiga do microfone não interrompe a gravação nova', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { first, second, open } = await seedTwoOwnedTickets(page, request, baseURL!)
+  await open(first)
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect.poll(() => audioRequestCount(page)).toBe(1)
+  await open(second)
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect.poll(() => audioRequestCount(page)).toBe(2)
+
+  await grantMicrophone(page, 1)
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toContainText('Gravando')
+  await expect.poll(() => audioTrackStates(page, 1)).toEqual(['live'])
+  await grantMicrophone(page, 0)
+  await expect.poll(() => audioTrackStates(page, 0)).toEqual(['ended'])
+  expect(await audioTrackStates(page, 1)).toEqual(['live'])
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toContainText('Gravando')
+
+  await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: 'Concluir gravação' }).click()
+  await expect(page.getByLabel('Áudio gravado')).toBeVisible()
+  await page.getByRole('button', { name: 'Descartar áudio' }).click()
+  await expect(page.getByLabel('Áudio gravado')).toHaveCount(0)
 })
 
 test('imagem enviada mostra Baixar com a URL local enquanto envia e a rota da mídia depois', async ({
