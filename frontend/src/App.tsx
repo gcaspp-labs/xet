@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { RouteLoadError, RouteLoading } from '@/components/RouteFallback'
 import { reloadIfNewVersion } from '@/lib/app-version'
 import { type Role, useCurrentUser } from '@/lib/auth'
+import { isProtectedPath } from '@/lib/protected-paths'
 import LoginPage from '@/pages/LoginPage'
 
 type LazyModules = {
@@ -156,25 +157,6 @@ const ConnectionRoute = lazyRoute(loadConnection)
 const ContactsRoute = lazyRoute(loadContacts)
 const OrganizationsRoute = lazyRoute(loadOrganizations)
 const TicketRoute = lazyRoute(loadTicket)
-
-const protectedPrefixes = [
-  '/atendimentos',
-  '/chamados',
-  '/contatos',
-  '/orgaos',
-  '/dashboard',
-  '/modulos',
-  '/assuntos',
-  '/classificacoes',
-  '/conexao',
-  '/admin',
-]
-
-function isProtectedPath(pathname: string) {
-  return protectedPrefixes.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  )
-}
 
 function RequireAuth() {
   const { data: user, isPending } = useCurrentUser()
