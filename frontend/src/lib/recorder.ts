@@ -20,6 +20,7 @@ export function useVoiceRecorder() {
   const [error, setError] = useState<string | null>(null)
   const recorder = useRef<MediaRecorder | null>(null)
   const startedAt = useRef(0)
+  const requestId = useRef(0)
 
   const release = useCallback(() => {
     recorder.current?.stream.getTracks().forEach((track) => track.stop())
@@ -27,7 +28,13 @@ export function useVoiceRecorder() {
     setRecording(false)
   }, [])
 
-  useEffect(() => release, [release])
+  useEffect(
+    () => () => {
+      requestId.current += 1
+      release()
+    },
+    [release],
+  )
 
   useEffect(() => {
     if (!recording) {
@@ -43,8 +50,14 @@ export function useVoiceRecorder() {
       setError('Gravação de áudio indisponível neste endereço. Acesse o painel por HTTPS.')
       return
     }
+    const request = requestId.current + 1
+    requestId.current = request
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (requestId.current !== request) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
       const mimeType = formats.find((format) => MediaRecorder.isTypeSupported(format))
       const media = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
       media.start()
@@ -53,6 +66,9 @@ export function useVoiceRecorder() {
       setElapsed(0)
       setRecording(true)
     } catch (err) {
+      if (requestId.current !== request) {
+        return
+      }
       release()
       setError(recorderError(err))
     }
@@ -80,6 +96,7 @@ export function useVoiceRecorder() {
   )
 
   const cancel = useCallback(() => {
+    requestId.current += 1
     const media = recorder.current
     if (media) {
       media.ondataavailable = null
