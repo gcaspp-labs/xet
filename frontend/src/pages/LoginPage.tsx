@@ -38,7 +38,7 @@ export default function LoginPage() {
     return <Navigate to="/" replace />
   }
 
-  if (entering) {
+  if (user && entering) {
     return (
       <main className="flex min-h-svh items-center justify-center bg-background px-4 py-8">
         <RouteLoading focus />

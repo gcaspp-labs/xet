@@ -164,6 +164,45 @@ test('espera ao carregar uma página mostra o estado de carregamento', async ({ 
   await expect(page.getByRole('status')).toHaveCount(0)
 })
 
+test('fallback de módulo só aparece depois da autenticação aceita', async ({ page }) => {
+  await fillLogin(page, admin.email, admin.password)
+  let startRequest!: () => void
+  let releaseLogin!: () => void
+  const loginStarted = new Promise<void>((resolve) => {
+    startRequest = resolve
+  })
+  const loginGate = new Promise<void>((resolve) => {
+    releaseLogin = resolve
+  })
+  let releaseApp!: () => void
+  const appGate = new Promise<void>((resolve) => {
+    releaseApp = resolve
+  })
+  await page.route('**/api/auth/login', async (route) => {
+    startRequest()
+    await loginGate
+    await route.continue()
+  })
+  await page.route(chunkPattern('lazy-app-'), async (route) => {
+    await appGate
+    await route.continue()
+  })
+
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  await loginStarted
+  await expect(page.getByLabel('E-mail')).toBeVisible()
+  await expect(page.getByLabel('Senha')).toBeVisible()
+  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeDisabled()
+
+  releaseLogin()
+  await expect(page.getByRole('status')).toContainText('Carregando')
+  releaseApp()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveCount(0)
+})
+
 test('falha ao carregar uma página mostra aviso e recupera sem recarregar', async ({ page }) => {
   await trackLoads(page)
   await fillLogin(page, admin.email, admin.password)
