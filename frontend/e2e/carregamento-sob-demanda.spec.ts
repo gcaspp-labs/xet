@@ -7,6 +7,7 @@ test.use({ serviceWorkers: 'block' })
 
 const distDir = new URL('../dist/', import.meta.url)
 const assetsDir = new URL('assets/', distDir)
+const INITIAL_GZIP_BUDGET = 200_000
 
 function initialScripts() {
   const html = readFileSync(new URL('index.html', distDir), 'utf8')
@@ -18,6 +19,21 @@ function initialScripts() {
 
 function gzipBytes(pathname: string) {
   return gzipSync(readFileSync(new URL(`.${pathname}`, distDir))).length
+}
+
+function trackJsRequests(page: Page) {
+  const requested = new Set<string>()
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.endsWith('.js')) requested.add(pathname)
+  })
+  return requested
+}
+
+function expectInitialWithinBudget(requested: Set<string>) {
+  expect([...requested].sort()).toEqual(initialScripts())
+  const gzip = [...requested].reduce((sum, pathname) => sum + gzipBytes(pathname), 0)
+  expect(gzip).toBeLessThanOrEqual(INITIAL_GZIP_BUDGET)
 }
 
 function chunkAsset(prefix: string) {
@@ -78,17 +94,13 @@ async function activeTicket(baseURL: string) {
 }
 
 test('o login busca somente os módulos iniciais do build', async ({ page }) => {
-  const requested = new Set<string>()
-  page.on('request', (request) => {
-    const { pathname } = new URL(request.url())
-    if (pathname.endsWith('.js')) requested.add(pathname)
-  })
+  const requested = trackJsRequests(page)
 
   await page.goto('/login')
   await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
   await page.waitForLoadState('networkidle')
 
-  expect([...requested].sort()).toEqual(initialScripts())
+  expectInitialWithinBudget(requested)
 })
 
 test('o build mantém apenas os chunks iniciais, lazy-app e lazy-admin', () => {
@@ -103,46 +115,28 @@ test('o build mantém apenas os chunks iniciais, lazy-app e lazy-admin', () => {
   expect(chunks.filter((name) => name.startsWith('lazy-admin-'))).toHaveLength(1)
 })
 
-test('acesso anônimo por / não baixa módulos adiados antes do login', async ({ page }) => {
-  const requested = new Set<string>()
-  page.on('request', (request) => {
-    const { pathname } = new URL(request.url())
-    if (pathname.endsWith('.js')) requested.add(pathname)
+for (const expired of [false, true]) {
+  test(`${expired ? 'sessão expirada' : 'acesso anônimo'} em / não baixa módulos adiados antes do login`, async ({
+    page,
+    baseURL,
+  }) => {
+    if (expired) {
+      await page
+        .context()
+        .addCookies([{ name: 'xet_session', value: 'sessao-expirada', url: baseURL! }])
+    }
+    const requested = trackJsRequests(page)
+
+    await page.goto('/')
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+
+    expectInitialWithinBudget(requested)
   })
+}
 
-  await page.goto('/')
-  await expect(page).toHaveURL(/\/login$/)
-  await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
-  await page.waitForLoadState('networkidle')
-
-  expect([...requested].sort()).toEqual(initialScripts())
-  expect([...requested].reduce((sum, pathname) => sum + gzipBytes(pathname), 0)).toBe(
-    initialScripts().reduce((sum, pathname) => sum + gzipBytes(pathname), 0),
-  )
-})
-
-test('sessão expirada em / não baixa módulos adiados antes do login', async ({ page, baseURL }) => {
-  await page
-    .context()
-    .addCookies([{ name: 'xet_session', value: 'sessao-expirada', url: baseURL! }])
-  const requested = new Set<string>()
-  page.on('request', (request) => {
-    const { pathname } = new URL(request.url())
-    if (pathname.endsWith('.js')) requested.add(pathname)
-  })
-
-  await page.goto('/')
-  await expect(page).toHaveURL(/\/login$/)
-  await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
-  await page.waitForLoadState('networkidle')
-
-  expect([...requested].sort()).toEqual(initialScripts())
-  expect([...requested].reduce((sum, pathname) => sum + gzipBytes(pathname), 0)).toBe(
-    initialScripts().reduce((sum, pathname) => sum + gzipBytes(pathname), 0),
-  )
-})
-
-test('com sessão válida, / inicia o lazy-app depois de /auth/me confirmar', async ({ page }) => {
+test('com sessão válida, / carrega o lazy-app depois de /auth/me confirmar', async ({ page }) => {
   await apiSignIn(page)
   let startRequest!: () => void
   let release!: () => void
@@ -173,6 +167,35 @@ test('com sessão válida, / inicia o lazy-app depois de /auth/me confirmar', as
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 })
 
+test('link direto protegido inicia o lazy-app em paralelo à sessão', async ({ page }) => {
+  await apiSignIn(page)
+  let startRequest!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => {
+    startRequest = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    startRequest()
+    await gate
+    await route.continue()
+  })
+  const appChunk = chunkAsset('lazy-app-')
+  let requested = false
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === `/assets/${appChunk}`) requested = true
+  })
+
+  await page.goto('/chamados')
+  await started
+  await expect.poll(() => requested).toBe(true)
+  release()
+  await expect(page).toHaveURL(/\/chamados$/)
+  await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
+})
+
 test('acesso direto e navegação entre rotas carregam as páginas sob demanda', async ({ page }) => {
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/usuarios')
@@ -189,23 +212,25 @@ test('acesso direto e navegação entre rotas carregam as páginas sob demanda',
   await expect(page.getByRole('heading', { name: 'Módulos' })).toBeVisible()
 })
 
-test('voltar para rota já carregada não mostra o aviso de carregamento', async ({ page }) => {
+test('páginas de módulo já carregado não mostram o aviso de carregamento', async ({ page }) => {
   await signIn(page, admin.email, admin.password)
   await page.evaluate(() => {
     const state = { seen: 0 }
     Object.assign(window, { __loadingSeen: state })
     new MutationObserver(() => {
-      const status = document.querySelector('[role="status"]')
-      if (status?.textContent?.includes('Carregando')) state.seen += 1
+      const statuses = [...document.querySelectorAll('[role="status"]')]
+      if (statuses.some((status) => status.textContent?.includes('Carregando'))) state.seen += 1
     }).observe(document.body, { childList: true, subtree: true, characterData: true })
   })
 
   await page.getByRole('link', { name: 'Contatos', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  await page.getByRole('link', { name: 'Órgãos', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Órgãos' })).toBeVisible()
   await page.goBack()
-  await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
-  await page.getByRole('link', { name: 'Contatos', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Contatos' })).toBeVisible()
+  await page.getByRole('link', { name: 'Órgãos', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Órgãos' })).toBeVisible()
 
   expect(
     await page.evaluate(

@@ -1,24 +1,13 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
-import { type Role, useCurrentUser } from '@/lib/auth'
-import { loadModule } from '@/lib/lazy-modules'
 import {
   AppLayoutRoute,
-  AtendimentosRoute,
-  ClassificationsRoute,
-  ConnectionRoute,
-  ContactsRoute,
-  ConversasRoute,
-  DashboardRoute,
-  LegacyLaunchRoute,
-  ModulesRoute,
+  isProtectedPath,
   NotFoundRoute,
-  OrganizationsRoute,
-  SectorsRoute,
-  SubjectsRoute,
-  TicketRoute,
-  UsersRoute,
+  protectedRoutes,
 } from '@/components/lazy-pages'
+import { type Role, useCurrentUser } from '@/lib/auth'
+import { loadModule } from '@/lib/lazy-modules'
 import LoginPage from '@/pages/LoginPage'
 
 function RequireAuth() {
@@ -47,12 +36,11 @@ function RequireRole({ roles }: { roles: Role[] }) {
 
 export default function App() {
   const { pathname } = useLocation()
-  const { data: user } = useCurrentUser()
 
   useEffect(() => {
-    if (!user || pathname === '/login' || pathname === '/login/') return
+    if (!isProtectedPath(pathname)) return
     void loadModule('app').catch(() => {})
-  }, [pathname, user])
+  }, [pathname])
 
   return (
     <Routes>
@@ -60,25 +48,15 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route element={<AppLayoutRoute />}>
           <Route path="/" element={<Home />} />
-          <Route path="/atendimentos" element={<AtendimentosRoute />} />
-          <Route path="/atendimentos/:ticketId" element={<TicketRoute />} />
-          <Route path="/chamados" element={<ConversasRoute />} />
-          <Route path="/chamados/:ticketId" element={<ConversasRoute />} />
-          <Route path="/contatos" element={<ContactsRoute />} />
-          <Route path="/orgaos" element={<OrganizationsRoute />} />
-          <Route element={<RequireRole roles={['supervisor', 'admin']} />}>
-            <Route path="/dashboard" element={<DashboardRoute />} />
-            <Route path="/modulos" element={<ModulesRoute />} />
-            <Route path="/assuntos" element={<SubjectsRoute />} />
-            <Route path="/classificacoes" element={<ClassificationsRoute />} />
-            <Route path="/conexao" element={<ConnectionRoute />} />
-            <Route path="/admin/setores" element={<SectorsRoute />} />
-          </Route>
-          <Route element={<RequireRole roles={['admin']} />}>
-            <Route path="/admin/usuarios" element={<UsersRoute />} />
-          </Route>
-          <Route path="/admin/legado" element={<LegacyLaunchRoute />} />
-
+          {protectedRoutes.map(({ path, Component, roles }) =>
+            roles ? (
+              <Route key={path} element={<RequireRole roles={roles} />}>
+                <Route path={path} element={<Component />} />
+              </Route>
+            ) : (
+              <Route key={path} path={path} element={<Component />} />
+            ),
+          )}
           <Route path="*" element={<NotFoundRoute />} />
         </Route>
       </Route>

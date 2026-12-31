@@ -55,3 +55,11 @@ export async function preloadAppModule() {
 export type PageLoader = (() => Promise<PageComponent>) & {
   cached: () => PageComponent | undefined
 }
+
+export function loadedAppComponents() {
+  return loadedModules.get('app') as LazyModules['app'] | undefined
+}
+
+export function loadedAdminComponents() {
+  return loadedModules.get('admin') as LazyModules['admin'] | undefined
+}
