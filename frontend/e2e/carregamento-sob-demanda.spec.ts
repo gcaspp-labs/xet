@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { expect, request as apiRequest, type Page } from '@playwright/test'
 import { admin, json, login, ok, seedSector, signIn, test, unique, userPassword } from './fixtures'
 
@@ -13,6 +14,10 @@ function initialScripts() {
   for (const match of html.matchAll(/<script[^>]+src="([^"]+\.js)"/g)) urls.add(match[1])
   for (const match of html.matchAll(/<link[^>]+href="([^"]+\.js)"/g)) urls.add(match[1])
   return [...urls].sort()
+}
+
+function gzipBytes(pathname: string) {
+  return gzipSync(readFileSync(new URL(`.${pathname}`, distDir))).length
 }
 
 function chunkAsset(prefix: string) {
@@ -98,13 +103,57 @@ test('o build mantém apenas os chunks iniciais, lazy-app e lazy-admin', () => {
   expect(chunks.filter((name) => name.startsWith('lazy-admin-'))).toHaveLength(1)
 })
 
-test('a rota inicial / inicia o lazy-app antes de a sessão responder', async ({ page }) => {
+test('acesso anônimo por / não baixa módulos adiados antes do login', async ({ page }) => {
+  const requested = new Set<string>()
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.endsWith('.js')) requested.add(pathname)
+  })
+
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+
+  expect([...requested].sort()).toEqual(initialScripts())
+  expect([...requested].reduce((sum, pathname) => sum + gzipBytes(pathname), 0)).toBe(
+    initialScripts().reduce((sum, pathname) => sum + gzipBytes(pathname), 0),
+  )
+})
+
+test('sessão expirada em / não baixa módulos adiados antes do login', async ({ page, baseURL }) => {
+  await page
+    .context()
+    .addCookies([{ name: 'xet_session', value: 'sessao-expirada', url: baseURL! }])
+  const requested = new Set<string>()
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.endsWith('.js')) requested.add(pathname)
+  })
+
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+
+  expect([...requested].sort()).toEqual(initialScripts())
+  expect([...requested].reduce((sum, pathname) => sum + gzipBytes(pathname), 0)).toBe(
+    initialScripts().reduce((sum, pathname) => sum + gzipBytes(pathname), 0),
+  )
+})
+
+test('com sessão válida, / inicia o lazy-app depois de /auth/me confirmar', async ({ page }) => {
   await apiSignIn(page)
+  let startRequest!: () => void
   let release!: () => void
+  const started = new Promise<void>((resolve) => {
+    startRequest = resolve
+  })
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
   await page.route('**/api/auth/me', async (route) => {
+    startRequest()
     await gate
     await route.continue()
   })
@@ -115,8 +164,11 @@ test('a rota inicial / inicia o lazy-app antes de a sessão responder', async ({
   })
 
   await page.goto('/')
-  await expect.poll(() => requested).toBe(true)
+  await started
+  await page.waitForTimeout(100)
+  expect(requested).toBe(false)
   release()
+  await expect.poll(() => requested).toBe(true)
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 })
@@ -143,7 +195,8 @@ test('voltar para rota já carregada não mostra o aviso de carregamento', async
     const state = { seen: 0 }
     Object.assign(window, { __loadingSeen: state })
     new MutationObserver(() => {
-      if (document.body.textContent?.includes('Carregando…')) state.seen += 1
+      const status = document.querySelector('[role="status"]')
+      if (status?.textContent?.includes('Carregando')) state.seen += 1
     }).observe(document.body, { childList: true, subtree: true, characterData: true })
   })
 

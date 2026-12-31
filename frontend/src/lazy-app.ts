@@ -1,8 +1,19 @@
-export { default as AppLayout } from '@/components/AppLayout'
-export { default as AtendimentosPage } from '@/pages/AtendimentosPage'
-export { default as ConversasPage } from '@/pages/ConversasPage'
-export { default as TicketPage } from '@/pages/ticket/TicketPage'
-export { default as ContactsPage } from '@/pages/directory/ContactsPage'
-export { default as OrganizationsPage } from '@/pages/directory/OrganizationsPage'
-export { default as NotFoundPage } from '@/pages/NotFoundPage'
+import AppLayout from '@/components/AppLayout'
+import AtendimentosPage from '@/pages/AtendimentosPage'
+import ConversasPage from '@/pages/ConversasPage'
+import NotFoundPage from '@/pages/NotFoundPage'
+import ContactsPage from '@/pages/directory/ContactsPage'
+import OrganizationsPage from '@/pages/directory/OrganizationsPage'
+import TicketPage from '@/pages/ticket/TicketPage'
+
+export const appComponents = {
+  AppLayout,
+  AtendimentosPage,
+  ConversasPage,
+  TicketPage,
+  ContactsPage,
+  OrganizationsPage,
+  NotFoundPage,
+}
+
 export const loadAdminModule = () => import('@/lazy-admin')

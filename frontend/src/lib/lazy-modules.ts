@@ -1,18 +1,29 @@
 import type { ComponentType } from 'react'
 
 type LazyModules = {
-  app: typeof import('@/lazy-app')
-  admin: typeof import('@/lazy-admin')
+  app: (typeof import('@/lazy-app'))['appComponents']
+  admin: (typeof import('@/lazy-admin'))['adminComponents']
 }
 type LazyModuleKey = keyof LazyModules
-type PageComponent = ComponentType
+export type PageComponent = ComponentType
 
 const loadedModules = new Map<LazyModuleKey, LazyModules[LazyModuleKey]>()
 const pendingModules = new Map<LazyModuleKey, Promise<LazyModules[LazyModuleKey]>>()
+let appModule: Promise<typeof import('@/lazy-app')> | null = null
+
+function loadAppModule(): Promise<typeof import('@/lazy-app')> {
+  if (!appModule) {
+    appModule = import('@/lazy-app').catch((error) => {
+      appModule = null
+      throw error
+    })
+  }
+  return appModule
+}
 
 const moduleLoaders: { [K in LazyModuleKey]: () => Promise<LazyModules[K]> } = {
-  app: () => import('@/lazy-app'),
-  admin: async () => (await loadModule('app')).loadAdminModule(),
+  app: async () => (await loadAppModule()).appComponents,
+  admin: async () => (await (await loadAppModule()).loadAdminModule()).adminComponents,
 }
 
 export function loadModule<K extends LazyModuleKey>(key: K): Promise<LazyModules[K]> {
@@ -43,20 +54,4 @@ export async function preloadAppModule() {
 
 export type PageLoader = (() => Promise<PageComponent>) & {
   cached: () => PageComponent | undefined
-}
-
-export function componentLoader<K extends LazyModuleKey, N extends keyof LazyModules[K]>(
-  key: K,
-  name: N,
-): PageLoader {
-  const load = async () => {
-    const module = await loadModule(key)
-    return module[name] as PageComponent
-  }
-  const loader = load as PageLoader
-  loader.cached = () => {
-    const module = loadedModules.get(key) as LazyModules[K] | undefined
-    return module?.[name] as PageComponent | undefined
-  }
-  return loader
 }

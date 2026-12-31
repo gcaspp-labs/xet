@@ -1,8 +1,19 @@
-export { default as DashboardPage } from '@/pages/DashboardPage'
-export { default as ClassificationsPage } from '@/pages/admin/ClassificationsPage'
-export { default as LegacyLaunchPage } from '@/pages/admin/LegacyLaunchPage'
-export { default as ModulesPage } from '@/pages/admin/ModulesPage'
-export { default as SubjectsPage } from '@/pages/admin/SubjectsPage'
-export { default as SectorsPage } from '@/pages/admin/SectorsPage'
-export { default as UsersPage } from '@/pages/admin/UsersPage'
-export { default as ConnectionPage } from '@/pages/connection/ConnectionPage'
+import ConnectionPage from '@/pages/connection/ConnectionPage'
+import ClassificationsPage from '@/pages/admin/ClassificationsPage'
+import LegacyLaunchPage from '@/pages/admin/LegacyLaunchPage'
+import ModulesPage from '@/pages/admin/ModulesPage'
+import SectorsPage from '@/pages/admin/SectorsPage'
+import SubjectsPage from '@/pages/admin/SubjectsPage'
+import UsersPage from '@/pages/admin/UsersPage'
+import DashboardPage from '@/pages/DashboardPage'
+
+export const adminComponents = {
+  DashboardPage,
+  ClassificationsPage,
+  LegacyLaunchPage,
+  ModulesPage,
+  SubjectsPage,
+  SectorsPage,
+  UsersPage,
+  ConnectionPage,
+}

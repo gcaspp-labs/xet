@@ -18,7 +18,7 @@ import {
   SubjectsRoute,
   TicketRoute,
   UsersRoute,
-} from '@/lib/lazy-pages'
+} from '@/components/lazy-pages'
 import LoginPage from '@/pages/LoginPage'
 
 function RequireAuth() {
@@ -47,11 +47,12 @@ function RequireRole({ roles }: { roles: Role[] }) {
 
 export default function App() {
   const { pathname } = useLocation()
+  const { data: user } = useCurrentUser()
 
   useEffect(() => {
-    if (pathname === '/login' || pathname === '/login/') return
+    if (!user || pathname === '/login' || pathname === '/login/') return
     void loadModule('app').catch(() => {})
-  }, [pathname])
+  }, [pathname, user])
 
   return (
     <Routes>
