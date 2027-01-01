@@ -17,6 +17,17 @@ function pageLoader(
   return Object.assign(load, { cached })
 }
 
+function pageLoaderFor<C extends { [K in keyof C]: PageComponent }>(
+  load: () => Promise<C>,
+  cached: () => C | undefined,
+) {
+  return <K extends keyof C>(name: K): PageLoader =>
+    pageLoader(
+      async () => (await load())[name],
+      () => cached()?.[name],
+    )
+}
+
 function lazyRoute(load: PageLoader): ComponentType {
   function LazyRoute() {
     return createElement(Deferred, { load })
@@ -24,84 +35,26 @@ function lazyRoute(load: PageLoader): ComponentType {
   return LazyRoute
 }
 
-const loadAppLayout = pageLoader(
-  async () => (await loadModule('app')).AppLayout,
-  () => loadedAppComponents()?.AppLayout,
-)
-const loadAtendimentos = pageLoader(
-  async () => (await loadModule('app')).AtendimentosPage,
-  () => loadedAppComponents()?.AtendimentosPage,
-)
-const loadConversas = pageLoader(
-  async () => (await loadModule('app')).ConversasPage,
-  () => loadedAppComponents()?.ConversasPage,
-)
-const loadTicket = pageLoader(
-  async () => (await loadModule('app')).TicketPage,
-  () => loadedAppComponents()?.TicketPage,
-)
-const loadContacts = pageLoader(
-  async () => (await loadModule('app')).ContactsPage,
-  () => loadedAppComponents()?.ContactsPage,
-)
-const loadOrganizations = pageLoader(
-  async () => (await loadModule('app')).OrganizationsPage,
-  () => loadedAppComponents()?.OrganizationsPage,
-)
-const loadNotFound = pageLoader(
-  async () => (await loadModule('app')).NotFoundPage,
-  () => loadedAppComponents()?.NotFoundPage,
-)
-const loadDashboard = pageLoader(
-  async () => (await loadModule('admin')).DashboardPage,
-  () => loadedAdminComponents()?.DashboardPage,
-)
-const loadClassifications = pageLoader(
-  async () => (await loadModule('admin')).ClassificationsPage,
-  () => loadedAdminComponents()?.ClassificationsPage,
-)
-const loadLegacyLaunch = pageLoader(
-  async () => (await loadModule('admin')).LegacyLaunchPage,
-  () => loadedAdminComponents()?.LegacyLaunchPage,
-)
-const loadModules = pageLoader(
-  async () => (await loadModule('admin')).ModulesPage,
-  () => loadedAdminComponents()?.ModulesPage,
-)
-const loadSubjects = pageLoader(
-  async () => (await loadModule('admin')).SubjectsPage,
-  () => loadedAdminComponents()?.SubjectsPage,
-)
-const loadSectors = pageLoader(
-  async () => (await loadModule('admin')).SectorsPage,
-  () => loadedAdminComponents()?.SectorsPage,
-)
-const loadUsers = pageLoader(
-  async () => (await loadModule('admin')).UsersPage,
-  () => loadedAdminComponents()?.UsersPage,
-)
-const loadConnection = pageLoader(
-  async () => (await loadModule('admin')).ConnectionPage,
-  () => loadedAdminComponents()?.ConnectionPage,
-)
+const appPage = pageLoaderFor(() => loadModule('app'), loadedAppComponents)
+const adminPage = pageLoaderFor(() => loadModule('admin'), loadedAdminComponents)
 
-export const AppLayoutRoute = lazyRoute(loadAppLayout)
-export const DashboardRoute = lazyRoute(loadDashboard)
-export const NotFoundRoute = lazyRoute(loadNotFound)
-export const AtendimentosRoute = lazyRoute(loadAtendimentos)
-export const ConversasRoute = lazyRoute(loadConversas)
-export const ClassificationsRoute = lazyRoute(loadClassifications)
-export const LegacyLaunchRoute = lazyRoute(loadLegacyLaunch)
-export const ModulesRoute = lazyRoute(loadModules)
-export const SubjectsRoute = lazyRoute(loadSubjects)
-export const SectorsRoute = lazyRoute(loadSectors)
-export const UsersRoute = lazyRoute(loadUsers)
-export const ConnectionRoute = lazyRoute(loadConnection)
-export const ContactsRoute = lazyRoute(loadContacts)
-export const OrganizationsRoute = lazyRoute(loadOrganizations)
-export const TicketRoute = lazyRoute(loadTicket)
+export const AppLayoutRoute = lazyRoute(appPage('AppLayout'))
+export const NotFoundRoute = lazyRoute(appPage('NotFoundPage'))
+const DashboardRoute = lazyRoute(adminPage('DashboardPage'))
+const AtendimentosRoute = lazyRoute(appPage('AtendimentosPage'))
+const ConversasRoute = lazyRoute(appPage('ConversasPage'))
+const ClassificationsRoute = lazyRoute(adminPage('ClassificationsPage'))
+const LegacyLaunchRoute = lazyRoute(adminPage('LegacyLaunchPage'))
+const ModulesRoute = lazyRoute(adminPage('ModulesPage'))
+const SubjectsRoute = lazyRoute(adminPage('SubjectsPage'))
+const SectorsRoute = lazyRoute(adminPage('SectorsPage'))
+const UsersRoute = lazyRoute(adminPage('UsersPage'))
+const ConnectionRoute = lazyRoute(adminPage('ConnectionPage'))
+const ContactsRoute = lazyRoute(appPage('ContactsPage'))
+const OrganizationsRoute = lazyRoute(appPage('OrganizationsPage'))
+const TicketRoute = lazyRoute(appPage('TicketPage'))
 
-export type ProtectedRoute = {
+type ProtectedRoute = {
   path: string
   Component: ComponentType
   roles?: Role[]

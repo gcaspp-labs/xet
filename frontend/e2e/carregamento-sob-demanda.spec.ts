@@ -69,6 +69,23 @@ async function fillLogin(page: Page, email: string, password: string) {
   await page.getByLabel('Senha').fill(password)
 }
 
+async function gateAuthMe(page: Page) {
+  let startRequest!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => {
+    startRequest = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    startRequest()
+    await gate
+    await route.continue()
+  })
+  return { started, release }
+}
+
 async function activeTicket(baseURL: string) {
   const { sector, agent } = await seedSector(baseURL)
   const api = await apiRequest.newContext({ baseURL })
@@ -138,19 +155,7 @@ for (const expired of [false, true]) {
 
 test('com sessão válida, / carrega o lazy-app depois de /auth/me confirmar', async ({ page }) => {
   await apiSignIn(page)
-  let startRequest!: () => void
-  let release!: () => void
-  const started = new Promise<void>((resolve) => {
-    startRequest = resolve
-  })
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route('**/api/auth/me', async (route) => {
-    startRequest()
-    await gate
-    await route.continue()
-  })
+  const { started, release } = await gateAuthMe(page)
   const appChunk = chunkAsset('lazy-app-')
   let requested = false
   page.on('request', (request) => {
@@ -169,19 +174,7 @@ test('com sessão válida, / carrega o lazy-app depois de /auth/me confirmar', a
 
 test('link direto protegido inicia o lazy-app em paralelo à sessão', async ({ page }) => {
   await apiSignIn(page)
-  let startRequest!: () => void
-  let release!: () => void
-  const started = new Promise<void>((resolve) => {
-    startRequest = resolve
-  })
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route('**/api/auth/me', async (route) => {
-    startRequest()
-    await gate
-    await route.continue()
-  })
+  const { started, release } = await gateAuthMe(page)
   const appChunk = chunkAsset('lazy-app-')
   let requested = false
   page.on('request', (request) => {
@@ -197,19 +190,7 @@ test('link direto protegido inicia o lazy-app em paralelo à sessão', async ({ 
 })
 
 test('rota inexistente não antecipa o lazy-app antes da sessão', async ({ page }) => {
-  let startRequest!: () => void
-  let release!: () => void
-  const started = new Promise<void>((resolve) => {
-    startRequest = resolve
-  })
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route('**/api/auth/me', async (route) => {
-    startRequest()
-    await gate
-    await route.continue()
-  })
+  const { started, release } = await gateAuthMe(page)
   const requested = trackJsRequests(page)
 
   await page.goto('/contatos/abc')
@@ -226,19 +207,7 @@ test('rota inexistente não antecipa o lazy-app antes da sessão', async ({ page
 test('link direto a rota parametrizada inicia o lazy-app em paralelo à sessão', async ({
   page,
 }) => {
-  let startRequest!: () => void
-  let release!: () => void
-  const started = new Promise<void>((resolve) => {
-    startRequest = resolve
-  })
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route('**/api/auth/me', async (route) => {
-    startRequest()
-    await gate
-    await route.continue()
-  })
+  const { started, release } = await gateAuthMe(page)
   const appChunk = chunkAsset('lazy-app-')
   let requested = false
   page.on('request', (request) => {
@@ -275,10 +244,19 @@ test('páginas de módulo já carregado não mostram o aviso de carregamento', a
   await page.evaluate(() => {
     const state = { seen: 0 }
     Object.assign(window, { __loadingSeen: state })
-    new MutationObserver(() => {
-      const statuses = [...document.querySelectorAll('[role="status"]')]
-      if (statuses.some((status) => status.textContent?.includes('Carregando'))) state.seen += 1
-    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+    new MutationObserver((records) => {
+      if (
+        records.some((record) =>
+          [...record.addedNodes].some(
+            (node) =>
+              node instanceof Element &&
+              (node.matches('[role="status"]') || node.querySelector('[role="status"]')),
+          ),
+        )
+      ) {
+        state.seen += 1
+      }
+    }).observe(document.body, { childList: true, subtree: true })
   })
 
   await page.getByRole('link', { name: 'Contatos', exact: true }).click()
