@@ -874,8 +874,13 @@ test('resposta legada sem clientRequestId ainda mostra um único balão depois d
     for (const message of messages) delete message.clientRequestId
     await route.fulfill({ response, json: messages })
   })
-  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Resposta legada')
-  await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
+  const input = page.getByRole('textbox', { name: 'Mensagem' })
+  const sending = page.waitForRequest(
+    (req) => req.url().endsWith('/messages') && req.method() === 'POST',
+  )
+  await input.fill('Resposta legada')
+  await input.press('Enter')
+  const { clientRequestId } = (await sending).postDataJSON() as { clientRequestId: string }
   const message = conversation
     .getByRole('listitem', { name: 'Mensagem enviada' })
     .filter({ hasText: 'Resposta legada' })
@@ -883,6 +888,13 @@ test('resposta legada sem clientRequestId ainda mostra um único balão depois d
     'aria-label',
     'Enviada',
   )
+  await phone(request, sector.id, 'status', {
+    status: 'delivered',
+    externalMessageIds: [`fake-msg-${clientRequestId}`],
+  })
+  await expect(
+    message.locator('[data-slot="message-status"][aria-label="Entregue"]').first(),
+  ).toBeVisible()
   await expect(message).toHaveCount(1)
   await page.reload()
   const reloaded = page.getByRole('region', { name: 'Conversa', exact: true })
