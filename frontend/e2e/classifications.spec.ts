@@ -292,7 +292,7 @@ test('Classificações paginam de 10 em 10, com busca, ordem, filtros e tamanho 
   baseURL,
 }) => {
   const { sector, supervisor } = await seedSector(baseURL!)
-  const { id } = unique()
+  const id = unique().id.replace(/05/g, 'x')
   const api = await adminApi(baseURL!)
   const ids: number[] = []
   for (let n = 1; n <= 23; n++) {
