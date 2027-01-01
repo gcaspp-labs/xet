@@ -269,6 +269,10 @@ As regras de situação, novas tentativas e espera crescente estão em
 
 As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Idempotência, concorrência e consistência), e as restrições que as garantem, em [data-model.md](data-model.md).
 
+## Ciclo de vida do servidor
+
+- Em SIGTERM, SIGINT ou erro ao escutar a porta, o servidor cancela e aguarda a reconexão inicial dos setores e a limpeza de sessões antes de fechar o provedor de mensagens e o pool do banco, preservando o erro original da escuta. A drenagem HTTP tem prazo de 15 s; a parada das transcrições e a espera do trabalho em segundo plano continuam iguais.
+
 ## Tempo real
 
 - O painel recebe novas mensagens, mudanças de fila, responsáveis e status da conexão por WebSocket, filtrados pelo setor do usuário (todos, para o administrador). Os eventos são avisos, e os dados vêm sempre pela API ([ADR 0003](adr/0003-realtime-notices-not-data.md)).
