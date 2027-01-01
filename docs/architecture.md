@@ -271,7 +271,7 @@ As regras de concorrência, idempotência e auditoria estão no `AGENTS.md` (Ide
 
 ## Ciclo de vida do servidor
 
-- Em SIGTERM, SIGINT ou erro ao escutar a porta, o servidor cancela e aguarda a reconexão inicial dos setores e a limpeza de sessões antes de fechar o provedor de mensagens e o pool do banco, preservando o erro original da escuta. A drenagem HTTP tem prazo de 15 s; a parada das transcrições e a espera do trabalho em segundo plano continuam iguais.
+- Em SIGTERM, SIGINT ou erro ao escutar a porta, o servidor cancela e aguarda a reconexão inicial dos setores e a limpeza de sessões antes de fechar o provedor de mensagens e o pool do banco, preservando o erro original da escuta. A drenagem HTTP tem prazo de 15 s; o servidor também para as transcrições e aguarda o trabalho em segundo plano.
 
 ## Tempo real
 
