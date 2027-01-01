@@ -156,18 +156,15 @@ for (const expired of [false, true]) {
 test('com sessão válida, / carrega o lazy-app depois de /auth/me confirmar', async ({ page }) => {
   await apiSignIn(page)
   const { started, release } = await gateAuthMe(page)
-  const appChunk = chunkAsset('lazy-app-')
-  let requested = false
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname === `/assets/${appChunk}`) requested = true
-  })
+  const appChunk = `/assets/${chunkAsset('lazy-app-')}`
+  const requested = trackJsRequests(page)
 
   await page.goto('/')
   await started
   await page.waitForTimeout(100)
-  expect(requested).toBe(false)
+  expect(requested.has(appChunk)).toBe(false)
   release()
-  await expect.poll(() => requested).toBe(true)
+  await expect.poll(() => requested.has(appChunk)).toBe(true)
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 })
@@ -175,15 +172,12 @@ test('com sessão válida, / carrega o lazy-app depois de /auth/me confirmar', a
 test('link direto protegido inicia o lazy-app em paralelo à sessão', async ({ page }) => {
   await apiSignIn(page)
   const { started, release } = await gateAuthMe(page)
-  const appChunk = chunkAsset('lazy-app-')
-  let requested = false
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname === `/assets/${appChunk}`) requested = true
-  })
+  const appChunk = `/assets/${chunkAsset('lazy-app-')}`
+  const requested = trackJsRequests(page)
 
   await page.goto('/chamados')
   await started
-  await expect.poll(() => requested).toBe(true)
+  await expect.poll(() => requested.has(appChunk)).toBe(true)
   release()
   await expect(page).toHaveURL(/\/chamados$/)
   await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
@@ -208,15 +202,12 @@ test('link direto a rota parametrizada inicia o lazy-app em paralelo à sessão'
   page,
 }) => {
   const { started, release } = await gateAuthMe(page)
-  const appChunk = chunkAsset('lazy-app-')
-  let requested = false
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname === `/assets/${appChunk}`) requested = true
-  })
+  const appChunk = `/assets/${chunkAsset('lazy-app-')}`
+  const requested = trackJsRequests(page)
 
   await page.goto('/chamados/123')
   await started
-  await expect.poll(() => requested).toBe(true)
+  await expect.poll(() => requested.has(appChunk)).toBe(true)
   release()
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()

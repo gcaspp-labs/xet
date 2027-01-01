@@ -7,7 +7,7 @@ import {
   protectedRoutes,
 } from '@/components/lazy-pages'
 import { type Role, useCurrentUser } from '@/lib/auth'
-import { loadModule } from '@/lib/lazy-modules'
+import { preloadAppModule } from '@/lib/lazy-modules'
 import LoginPage from '@/pages/LoginPage'
 
 function RequireAuth() {
@@ -39,7 +39,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isProtectedPath(pathname)) return
-    void loadModule('app').catch(() => {})
+    void preloadAppModule()
   }, [pathname])
 
   return (
