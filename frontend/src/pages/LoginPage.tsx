@@ -2,9 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import logo from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-horizontal.svg'
 import logoDark from '@gcaspp-labs/glab-design-system/assets/logos/gcaspp-horizontal-escuro.svg'
 import { TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Navigate, useNavigate } from 'react-router'
 import { z } from 'zod'
+import { RouteLoading } from '@/components/RouteFallback'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { PasswordInput } from '@/components/PasswordInput'
 import { Button } from '@/components/ui/button'
@@ -12,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { useCurrentUser, useLogin } from '@/lib/auth'
+import { preloadAppModule } from '@/lib/lazy-modules'
 
 const schema = z.object({
   email: z.email('Informe um e-mail válido.'),
@@ -29,14 +32,29 @@ export default function LoginPage() {
     handleSubmit,
     formState: { errors },
   } = useForm<FormValues>({ resolver: zodResolver(schema) })
+  const [entering, setEntering] = useState(false)
 
   if (user) {
-    return <Navigate to="/" replace />
+    return entering ? (
+      <main className="flex min-h-svh items-center justify-center bg-background px-4 py-8">
+        <RouteLoading focus />
+      </main>
+    ) : (
+      <Navigate to="/" replace />
+    )
   }
 
-  const onSubmit = handleSubmit((values) =>
-    login.mutate(values, { onSuccess: () => navigate('/', { replace: true }) }),
-  )
+  const onSubmit = handleSubmit((values) => {
+    setEntering(true)
+    login.mutate(values, {
+      onSuccess: async () => {
+        await preloadAppModule()
+        setEntering(false)
+        navigate('/', { replace: true })
+      },
+      onError: () => setEntering(false),
+    })
+  })
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-background px-4 py-8">

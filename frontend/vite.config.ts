@@ -6,11 +6,8 @@ import { defineConfig, type Plugin } from 'vite'
 
 const backendURL = process.env.BACKEND_URL ?? 'http://localhost:8090'
 
-// Id do build: fica no bundle e em /version.json, e o app compara os dois para saber
-// se saiu uma versão nova (#623).
 const buildId = Date.now().toString(36)
 
-// O bundle leva o id pelo `define`; o arquivo é escrito no fim do build.
 function versionFile(id: string): Plugin {
   return {
     name: 'xet-version-file',
@@ -27,17 +24,19 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(buildId),
   },
   plugins: [react(), tailwindcss(), versionFile(buildId)],
+  build: {
+    modulePreload: {
+      resolveDependencies: (_filename, deps, context) => (context.hostType === 'html' ? deps : []),
+    },
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   server: {
-    // Permite abrir o servidor de desenvolvimento pelo nome MagicDNS do Tailscale.
     allowedHosts: ['.ts.net'],
     proxy: {
-      // ws repassa o WebSocket do painel; o Host original é mantido para a
-      // verificação de origem do backend.
       '/api': { target: backendURL, ws: true, changeOrigin: false },
       '/health': backendURL,
     },

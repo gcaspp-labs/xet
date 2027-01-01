@@ -87,6 +87,60 @@ test('usuário entra, mantém a sessão ao recarregar e sai', async ({ page }) =
   expect(me.status()).toBe(401)
 })
 
+test('senha errada com resposta atrasada mantém o formulário, o foco e a senha mostrada', async ({
+  page,
+}) => {
+  let startRequest!: () => void
+  let release!: () => void
+  const requestStarted = new Promise<void>((resolve) => {
+    startRequest = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/auth/login', async (route) => {
+    startRequest()
+    await gate
+    await route.continue()
+  })
+
+  await page.goto('/login')
+  await page.getByLabel('E-mail').fill(admin.email)
+  const password = page.getByLabel('Senha')
+  await password.fill('Errada@123')
+  await page.getByRole('button', { name: 'Mostrar senha' }).click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await password.focus()
+  await password.press('Enter')
+  await requestStarted
+
+  await expect(page.getByLabel('E-mail')).toBeVisible()
+  await expect(password).toBeVisible()
+  await expect(password).toHaveValue('Errada@123')
+  await expect(password).toHaveAttribute('type', 'password')
+  await expect(password).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Mostrar senha' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeDisabled()
+  await expect(page.getByRole('status')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Mostrar senha' }).click()
+  const hidePassword = page.getByRole('button', { name: 'Ocultar senha' })
+  await expect(password).toHaveAttribute('type', 'text')
+  await expect(hidePassword).toHaveAttribute('aria-pressed', 'true')
+
+  release()
+  await expect(page.getByRole('alert')).toHaveText('E-mail ou senha incorretos.')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByLabel('E-mail')).toHaveValue(admin.email)
+  await expect(password).toHaveValue('Errada@123')
+  await expect(password).toHaveAttribute('type', 'text')
+  await expect(hidePassword).toHaveAttribute('aria-pressed', 'true')
+  await expect(hidePassword).toBeFocused()
+})
+
 for (const theme of [
   {
     scheme: 'light' as const,
