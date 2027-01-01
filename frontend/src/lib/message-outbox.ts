@@ -142,6 +142,29 @@ export function useOutbox(userId: number, ticketId: number): OutboxItem[] {
   return useSyncExternalStore(subscribe, () => outboxItems(userId, ticketId))
 }
 
+function confirm(
+  item: OutboxItem,
+  server: { id: number; status: MessageStatus | null; failureReason: string | null },
+) {
+  const status = server.status ?? 'pending'
+  if (
+    item.status === 'confirmed' &&
+    item.serverId === server.id &&
+    item.serverStatus === status &&
+    item.failureReason === server.failureReason
+  ) {
+    return
+  }
+  const alreadyConfirmed = item.status === 'confirmed'
+  item.status = 'confirmed'
+  item.serverId = server.id
+  item.serverStatus = status
+  item.failureReason = server.failureReason
+  if (!alreadyConfirmed) void deleteMedia(item)
+  persist(item.userId, item.ticketId)
+  notify()
+}
+
 export function reconcileOutbox(
   userId: number,
   ticketId: number,
@@ -159,30 +182,10 @@ export function reconcileOutbox(
   for (const message of messages) {
     if (message.clientRequestId) byRequestId.set(message.clientRequestId, message)
   }
-  let changed = false
   for (const item of list) {
     const server = byRequestId.get(item.requestId)
-    if (!server) continue
-    const status = server.status ?? 'pending'
-    if (
-      item.status === 'confirmed' &&
-      item.serverId === server.id &&
-      item.serverStatus === status &&
-      item.failureReason === server.failureReason
-    ) {
-      continue
-    }
-    const alreadyConfirmed = item.status === 'confirmed'
-    item.status = 'confirmed'
-    item.serverId = server.id
-    item.serverStatus = status
-    item.failureReason = server.failureReason
-    if (!alreadyConfirmed) void deleteMedia(item)
-    changed = true
+    if (server) confirm(item, server)
   }
-  if (!changed) return
-  persist(userId, ticketId)
-  notify()
 }
 
 export function releaseConfirmed(userId: number, ticketId: number) {
@@ -255,13 +258,7 @@ async function deliver(item: OutboxItem, queryClient: QueryClient) {
       voice,
       quotedMessageId: item.quotedMessageId,
     })
-    item.status = 'confirmed'
-    item.serverId = sent.id
-    item.serverStatus = sent.status
-    item.failureReason = sent.failureReason
-    persist(item.userId, item.ticketId)
-    notify()
-    void deleteMedia(item)
+    confirm(item, sent)
     void queryClient.invalidateQueries({ queryKey: messagesKey(item.ticketId) })
   } catch (error) {
     fail(item, error instanceof Error ? error.message : 'Não foi possível enviar agora.')

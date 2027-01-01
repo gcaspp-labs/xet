@@ -845,6 +845,54 @@ test('dois envios iguais depois da recarga: o confirmado reconcilia e o não con
   await expect.poll(async () => (await sent()).length).toBe(2)
 })
 
+test('resposta legada sem clientRequestId ainda mostra um único balão depois da confirmação', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Lia Legado ${unique().id}`
+  const { phone: lia } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: lia,
+    contactName,
+    body: 'Olá',
+  })
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, lia)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.continue()
+      return
+    }
+    const response = await route.fetch()
+    const messages = (await response.json()) as { clientRequestId?: string | null }[]
+    for (const message of messages) delete message.clientRequestId
+    await route.fulfill({ response, json: messages })
+  })
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Resposta legada')
+  await page.getByRole('textbox', { name: 'Mensagem' }).press('Enter')
+  const message = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Resposta legada' })
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
+  await expect(message).toHaveCount(1)
+  await page.reload()
+  const reloaded = page.getByRole('region', { name: 'Conversa', exact: true })
+  await expect(
+    reloaded
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Resposta legada' }),
+  ).toHaveCount(1)
+})
+
 test('arquivo que espera a vez na fila sobrevive ao recarregar e reenvia o mesmo identificador', async ({
   page,
   request,
