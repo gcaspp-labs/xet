@@ -736,7 +736,7 @@ func (q *Queries) ListPendingMessageChanges(ctx context.Context, arg ListPending
 
 const listTicketMessages = `-- name: ListTicketMessages :many
 select
-    m.id, m.ticket_id, m.direction, m.origin, m.type, m.body, m.status, m.failure_reason, m.sent_at,
+    m.id, m.ticket_id, m.direction, m.origin, m.type, m.body, m.status, m.failure_reason, m.client_request_id, m.sent_at,
     m.author_id, u.name as author_name,
     m.media_id, f.mime_type as media_mime_type, f.file_name as media_file_name, f.size_bytes as media_size_bytes,
     f.duration_seconds as media_duration_seconds,
@@ -769,6 +769,7 @@ type ListTicketMessagesRow struct {
 	Body                     *string
 	Status                   NullMessageStatus
 	FailureReason            *string
+	ClientRequestID          pgtype.UUID
 	SentAt                   time.Time
 	AuthorID                 *int64
 	AuthorName               *string
@@ -821,6 +822,7 @@ func (q *Queries) ListTicketMessages(ctx context.Context, ticketID int64) ([]Lis
 			&i.Body,
 			&i.Status,
 			&i.FailureReason,
+			&i.ClientRequestID,
 			&i.SentAt,
 			&i.AuthorID,
 			&i.AuthorName,

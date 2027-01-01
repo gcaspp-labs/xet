@@ -43,6 +43,7 @@ export function outboxMessage(
     body: type === 'audio' ? null : formatNickname(user.nickname, item.body),
     status,
     failureReason: item.failureReason,
+    clientRequestId: item.requestId,
     sentAt: item.createdAt,
     author: { id: user.id, name: user.name },
     media:

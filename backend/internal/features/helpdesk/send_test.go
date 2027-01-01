@@ -321,6 +321,20 @@ func TestSendingIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestListedMessagesExposeClientRequestID(t *testing.T) {
+	t.Parallel()
+	c := newConversation(t)
+	c.assign()
+	resp := c.e.sendText(c.ticket.ID, c.anaToken, requestA, "Segue o boleto")
+	if resp.Status != http.StatusOK {
+		t.Fatalf("send: status %d, body %v", resp.Status, resp.Body)
+	}
+	list := c.e.DoList(http.MethodGet, fmt.Sprintf("/api/tickets/%d/messages", c.ticket.ID), c.anaToken)
+	if len(list) != 2 || list[0]["clientRequestId"] != nil || list[1]["clientRequestId"] != requestA {
+		t.Fatalf("messages: %v", list)
+	}
+}
+
 func TestSendingFiles(t *testing.T) {
 	t.Parallel()
 	c := newConversation(t)

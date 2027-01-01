@@ -142,87 +142,47 @@ export function useOutbox(userId: number, ticketId: number): OutboxItem[] {
   return useSyncExternalStore(subscribe, () => outboxItems(userId, ticketId))
 }
 
-const nickname = /^\*[^*\n]+:\*(?:\n|$)/
-
-function withoutNickname(body: string | null) {
-  return (body ?? '').replace(nickname, '')
-}
-
-function matches(
-  item: OutboxItem,
-  message: {
-    type: string
-    body: string | null
-    media: { fileName: string | null } | null
-  },
-) {
-  if (item.kind === 'voice') return message.type === 'audio'
-  if (item.kind === 'file') {
-    return message.media?.fileName === item.fileName && withoutNickname(message.body) === item.body
-  }
-  return message.type === 'text' && withoutNickname(message.body) === item.body
-}
-
-export function isLocalEcho(
-  message: {
+export function reconcileOutbox(
+  userId: number,
+  ticketId: number,
+  messages: {
     id: number
-    direction: string
-    origin: string
+    clientRequestId: string | null
     status: MessageStatus | null
-    type: string
-    body: string | null
-    media: { fileName: string | null } | null
-  },
-  userId: number,
-  ticketId: number,
-  claimed: Set<string>,
-) {
-  const list = outboxItems(userId, ticketId)
-  for (const item of list) {
-    if (item.serverId === message.id) return true
-  }
-  if (
-    message.direction !== 'outbound' ||
-    message.origin !== 'agent' ||
-    message.status !== 'pending'
-  ) {
-    return false
-  }
-  for (const item of list) {
-    if (item.status !== 'sending' || claimed.has(item.requestId)) continue
-    if (matches(item, message)) {
-      claimed.add(item.requestId)
-      return true
-    }
-  }
-  return false
-}
-
-export function syncConfirmed(
-  userId: number,
-  ticketId: number,
-  messages: { id: number; status: MessageStatus | null; failureReason: string | null }[],
+    failureReason: string | null
+  }[],
 ) {
   const key = keyOf(userId, ticketId)
   const list = items.get(key)
   if (!list) return
-  const byId = new Map(messages.map((message) => [message.id, message]))
+  const byRequestId = new Map<string, (typeof messages)[number]>()
+  for (const message of messages) {
+    if (message.clientRequestId) byRequestId.set(message.clientRequestId, message)
+  }
   let changed = false
   for (const item of list) {
-    if (item.status !== 'confirmed' || item.serverId === undefined) continue
-    const server = byId.get(item.serverId)
+    const server = byRequestId.get(item.requestId)
     if (!server) continue
     const status = server.status ?? 'pending'
-    if (item.serverStatus !== status) {
-      item.serverStatus = status
-      changed = true
+    if (
+      item.status === 'confirmed' &&
+      item.serverId === server.id &&
+      item.serverStatus === status &&
+      item.failureReason === server.failureReason
+    ) {
+      continue
     }
-    if (item.failureReason !== server.failureReason) {
-      item.failureReason = server.failureReason
-      changed = true
-    }
+    const alreadyConfirmed = item.status === 'confirmed'
+    item.status = 'confirmed'
+    item.serverId = server.id
+    item.serverStatus = status
+    item.failureReason = server.failureReason
+    if (!alreadyConfirmed) void deleteMedia(item)
+    changed = true
   }
-  if (changed) notify()
+  if (!changed) return
+  persist(userId, ticketId)
+  notify()
 }
 
 export function releaseConfirmed(userId: number, ticketId: number) {

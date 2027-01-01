@@ -114,11 +114,10 @@ import {
   type OutboxItem,
   clearTicketOutbox,
   deleteOutbox,
-  isLocalEcho,
+  reconcileOutbox,
   releaseConfirmed,
   retryOutbox,
   sendNow,
-  syncConfirmed,
   useOutbox,
 } from '@/lib/message-outbox'
 import { outboxMessage } from '@/lib/outbox-message'
@@ -557,7 +556,7 @@ export function ConversationCard({
   if (!canReply && quoting !== null) setQuoting(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   useEffect(() => {
-    syncConfirmed(user.id, ticket.id, messages)
+    reconcileOutbox(user.id, ticket.id, messages)
   }, [messages, user.id, ticket.id])
   useEffect(() => {
     return () => releaseConfirmed(user.id, ticket.id)
@@ -566,11 +565,13 @@ export function ConversationCard({
     const confirmed = new Set(
       outbox.filter((item) => item.serverId !== undefined).map((item) => item.serverId!),
     )
-    const claimed = new Set<string>()
+    const requestIds = new Set(outbox.map((item) => item.requestId))
     return messages.filter(
-      (message) => !confirmed.has(message.id) && !isLocalEcho(message, user.id, ticket.id, claimed),
+      (message) =>
+        !confirmed.has(message.id) &&
+        !(message.clientRequestId && requestIds.has(message.clientRequestId)),
     )
-  }, [messages, outbox, user.id, ticket.id])
+  }, [messages, outbox])
   const entries = useMemo<ChatEntry[]>(
     () =>
       timeline(shownMessages, logs, outbox).map((item) => {
