@@ -196,6 +196,64 @@ test('link direto protegido inicia o lazy-app em paralelo à sessão', async ({ 
   await expect(page.getByRole('heading', { name: 'Chamados' })).toBeVisible()
 })
 
+test('rota inexistente não antecipa o lazy-app antes da sessão', async ({ page }) => {
+  let startRequest!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => {
+    startRequest = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    startRequest()
+    await gate
+    await route.continue()
+  })
+  const requested = trackJsRequests(page)
+
+  await page.goto('/contatos/abc')
+  await started
+  await page.waitForTimeout(100)
+  expect(requested.has(`/assets/${chunkAsset('lazy-app-')}`)).toBe(false)
+  release()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  expectInitialWithinBudget(requested)
+})
+
+test('link direto a rota parametrizada inicia o lazy-app em paralelo à sessão', async ({
+  page,
+}) => {
+  let startRequest!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => {
+    startRequest = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    startRequest()
+    await gate
+    await route.continue()
+  })
+  const appChunk = chunkAsset('lazy-app-')
+  let requested = false
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === `/assets/${appChunk}`) requested = true
+  })
+
+  await page.goto('/chamados/123')
+  await started
+  await expect.poll(() => requested).toBe(true)
+  release()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Central de Atendimento' })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveCount(0)
+})
+
 test('acesso direto e navegação entre rotas carregam as páginas sob demanda', async ({ page }) => {
   await signIn(page, admin.email, admin.password)
   await page.goto('/admin/usuarios')

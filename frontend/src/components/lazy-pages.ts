@@ -1,4 +1,5 @@
 import { createElement, type ComponentType } from 'react'
+import { matchPath } from 'react-router'
 import { Deferred } from '@/components/DeferredModule'
 import { type Role } from '@/lib/auth'
 import {
@@ -123,10 +124,6 @@ export const protectedRoutes: ProtectedRoute[] = [
   { path: '/admin/legado', Component: LegacyLaunchRoute },
 ]
 
-const protectedPathPrefixes = [...new Set(protectedRoutes.map(({ path }) => path.split('/:')[0]))]
-
 export function isProtectedPath(pathname: string) {
-  return protectedPathPrefixes.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  )
+  return protectedRoutes.some(({ path }) => matchPath({ path, end: true }, pathname) !== null)
 }
