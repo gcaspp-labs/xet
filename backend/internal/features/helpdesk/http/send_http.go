@@ -31,6 +31,7 @@ type messageResponse struct {
 	Body                *string                       `json:"body"`
 	Status              *db.MessageStatus             `json:"status"`
 	FailureReason       *string                       `json:"failureReason"`
+	ClientRequestID     *string                       `json:"clientRequestId"`
 	SentAt              time.Time                     `json:"sentAt"`
 	Author              *httpx.Ref                    `json:"author"`
 	Media               *mediaResponse                `json:"media"`
@@ -130,6 +131,10 @@ func toMessageResponse(m db.ListTicketMessagesRow, transcription *helpdesk.Trans
 	}
 	if m.Status.Valid {
 		out.Status = &m.Status.MessageStatus
+	}
+	if m.ClientRequestID.Valid {
+		clientRequestID := m.ClientRequestID.String()
+		out.ClientRequestID = &clientRequestID
 	}
 	if m.AuthorID != nil && m.AuthorName != nil {
 		out.Author = &httpx.Ref{ID: *m.AuthorID, Name: *m.AuthorName}

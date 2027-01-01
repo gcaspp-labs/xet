@@ -126,6 +126,7 @@ export type Message = {
   body: string | null
   status: MessageStatus | null
   failureReason: string | null
+  clientRequestId: string | null
   sentAt: string
   author: { id: number; name: string } | null
   media: {

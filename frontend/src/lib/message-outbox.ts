@@ -142,87 +142,50 @@ export function useOutbox(userId: number, ticketId: number): OutboxItem[] {
   return useSyncExternalStore(subscribe, () => outboxItems(userId, ticketId))
 }
 
-const nickname = /^\*[^*\n]+:\*(?:\n|$)/
-
-function withoutNickname(body: string | null) {
-  return (body ?? '').replace(nickname, '')
-}
-
-function matches(
+function confirm(
   item: OutboxItem,
-  message: {
-    type: string
-    body: string | null
-    media: { fileName: string | null } | null
-  },
+  server: { id: number; status: MessageStatus | null; failureReason: string | null },
 ) {
-  if (item.kind === 'voice') return message.type === 'audio'
-  if (item.kind === 'file') {
-    return message.media?.fileName === item.fileName && withoutNickname(message.body) === item.body
-  }
-  return message.type === 'text' && withoutNickname(message.body) === item.body
-}
-
-export function isLocalEcho(
-  message: {
-    id: number
-    direction: string
-    origin: string
-    status: MessageStatus | null
-    type: string
-    body: string | null
-    media: { fileName: string | null } | null
-  },
-  userId: number,
-  ticketId: number,
-  claimed: Set<string>,
-) {
-  const list = outboxItems(userId, ticketId)
-  for (const item of list) {
-    if (item.serverId === message.id) return true
-  }
+  const status = server.status ?? 'pending'
   if (
-    message.direction !== 'outbound' ||
-    message.origin !== 'agent' ||
-    message.status !== 'pending'
+    item.status === 'confirmed' &&
+    item.serverId === server.id &&
+    item.serverStatus === status &&
+    item.failureReason === server.failureReason
   ) {
-    return false
+    return
   }
-  for (const item of list) {
-    if (item.status !== 'sending' || claimed.has(item.requestId)) continue
-    if (matches(item, message)) {
-      claimed.add(item.requestId)
-      return true
-    }
-  }
-  return false
+  const alreadyConfirmed = item.status === 'confirmed'
+  item.status = 'confirmed'
+  item.serverId = server.id
+  item.serverStatus = status
+  item.failureReason = server.failureReason
+  if (!alreadyConfirmed) void deleteMedia(item)
+  persist(item.userId, item.ticketId)
+  notify()
 }
 
-export function syncConfirmed(
+export function reconcileOutbox(
   userId: number,
   ticketId: number,
-  messages: { id: number; status: MessageStatus | null; failureReason: string | null }[],
+  messages: {
+    id: number
+    clientRequestId: string | null
+    status: MessageStatus | null
+    failureReason: string | null
+  }[],
 ) {
   const key = keyOf(userId, ticketId)
   const list = items.get(key)
   if (!list) return
-  const byId = new Map(messages.map((message) => [message.id, message]))
-  let changed = false
-  for (const item of list) {
-    if (item.status !== 'confirmed' || item.serverId === undefined) continue
-    const server = byId.get(item.serverId)
-    if (!server) continue
-    const status = server.status ?? 'pending'
-    if (item.serverStatus !== status) {
-      item.serverStatus = status
-      changed = true
-    }
-    if (item.failureReason !== server.failureReason) {
-      item.failureReason = server.failureReason
-      changed = true
-    }
+  const byRequestId = new Map<string, (typeof messages)[number]>()
+  for (const message of messages) {
+    if (message.clientRequestId) byRequestId.set(message.clientRequestId, message)
   }
-  if (changed) notify()
+  for (const item of list) {
+    const server = byRequestId.get(item.requestId)
+    if (server) confirm(item, server)
+  }
 }
 
 export function releaseConfirmed(userId: number, ticketId: number) {
@@ -295,13 +258,7 @@ async function deliver(item: OutboxItem, queryClient: QueryClient) {
       voice,
       quotedMessageId: item.quotedMessageId,
     })
-    item.status = 'confirmed'
-    item.serverId = sent.id
-    item.serverStatus = sent.status
-    item.failureReason = sent.failureReason
-    persist(item.userId, item.ticketId)
-    notify()
-    void deleteMedia(item)
+    confirm(item, sent)
     void queryClient.invalidateQueries({ queryKey: messagesKey(item.ticketId) })
   } catch (error) {
     fail(item, error instanceof Error ? error.message : 'Não foi possível enviar agora.')

@@ -541,6 +541,71 @@ const cardsSentToProvider = async (request: APIRequestContext, sectorId: number,
     (item) => item.kind === 'contact' && item.card?.name === name,
   )
 
+test('recarregar depois que o servidor grava o áudio citado, antes da resposta, mostra um único balão e não reenvia', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.slow()
+  const { agent, sector, receive, number } = await seedCustomer(request, baseURL!, 'Clara Cita')
+  await receive('1', { body: first })
+  const conversation = await openAssigned(page, agent, 'Clara Cita', number)
+  const ticketId = currentTicketId(page)
+
+  await pressReply(bubbleOf(conversation, first))
+  await page.getByRole('button', { name: 'Gravar áudio' }).click()
+  await expect(page.getByRole('status', { name: 'Gravação de áudio' })).toContainText('Gravando')
+  await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: 'Concluir gravação' }).click()
+  await expect(page.getByLabel('Áudio gravado')).toBeVisible()
+
+  await phone(request, sector.id, 'hold')
+  await page.getByRole('button', { name: 'Enviar áudio' }).click()
+  await expect
+    .poll(async () =>
+      (await listMessages(page, ticketId)).some(
+        (message) =>
+          message.type === 'audio' &&
+          message.direction === 'outbound' &&
+          message.status === 'pending',
+      ),
+    )
+    .toBe(true)
+
+  await page.reload()
+  const reloaded = page.getByRole('region', { name: 'Conversa', exact: true })
+  const audioBubbles = reloaded
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ has: page.getByRole('group', { name: 'Áudio' }) })
+  await expect(
+    audioBubbles.filter({
+      has: page.locator('[data-slot="message-status"][aria-label="Enviando"]'),
+    }),
+  ).toHaveCount(1)
+  await expect(audioBubbles).toHaveCount(1)
+  await expect(audioBubbles.getByRole('button', { name: 'Reenviar' })).toHaveCount(0)
+  await expect(
+    audioBubbles.getByRole('button', { name: `Citação de Cliente: ${first}` }),
+  ).toBeVisible()
+
+  await phone(request, sector.id, 'release')
+  await expect(audioBubbles.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
+  await expect(audioBubbles).toHaveCount(1)
+  expect(
+    (await listMessages(page, ticketId)).filter(
+      (message) => message.type === 'audio' && message.direction === 'outbound',
+    ),
+  ).toHaveLength(1)
+  expect(
+    (await sentToProvider(request, sector.id)).filter(
+      (item) => item.kind === 'media' && item.type === 'audio',
+    ),
+  ).toHaveLength(1)
+})
+
 test('Responder num cartão mostra "👤 Nome" na citação em preparo e na resposta, e o cliente citando um cartão também', async ({
   page,
   request,

@@ -744,6 +744,167 @@ test('envio interrompido ao recarregar volta como falha e reenvia o mesmo identi
   ).toHaveCount(1)
 })
 
+test('dois envios iguais depois da recarga: o confirmado reconcilia e o não confirmado mantém o Reenviar', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.slow()
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Nina Igual ${unique().id}`
+  const { phone: nina } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: nina,
+    contactName,
+    body: 'Olá',
+  })
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, nina)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  const field = page.getByRole('textbox', { name: 'Mensagem' })
+  const ticketId = Number(new URL(page.url()).pathname.split('/').pop())
+  const sent = async () =>
+    (
+      (await (await page.request.get(`/api/tickets/${ticketId}/messages`)).json()) as {
+        direction: string
+        type: string
+        body: string | null
+      }[]
+    ).filter(
+      (message) =>
+        message.direction === 'outbound' &&
+        message.type === 'text' &&
+        message.body?.includes('Mesmo texto'),
+    )
+  const providerSent = async () =>
+    (
+      (await (await page.request.get(`/api/test/messaging/sectors/${sector.id}/sent`)).json()) as {
+        kind: string
+        body?: string
+      }[]
+    ).filter((item) => item.kind === 'text' && item.body?.includes('Mesmo texto'))
+
+  await phone(request, sector.id, 'hold')
+  await field.fill('Mesmo texto')
+  await field.press('Enter')
+  await field.fill('Mesmo texto')
+  await field.press('Enter')
+  await expect.poll(async () => (await sent()).length).toBe(1)
+  await expect(
+    conversation.getByRole('listitem', { name: 'Mensagem enviada' }).filter({
+      hasText: 'Mesmo texto',
+    }),
+  ).toHaveCount(2)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const items: { body: string; status: string }[] = []
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith('message-outbox.')) continue
+          items.push(...JSON.parse(localStorage.getItem(key) ?? '[]'))
+        }
+        return items.some((item) => item.body === 'Mesmo texto' && item.status === 'sending')
+      }),
+    )
+    .toBe(true)
+
+  await page.reload()
+  const bubbles = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Mesmo texto' })
+  await expect(
+    bubbles.filter({
+      has: page.locator('[data-slot="message-status"][aria-label="Enviando"]'),
+    }),
+  ).toHaveCount(1)
+  await expect(bubbles).toHaveCount(2)
+  const failed = bubbles.filter({
+    has: page.locator('[data-slot="message-status"][aria-label="Falhou"]'),
+  })
+  await expect(failed).toHaveCount(1)
+
+  await phone(request, sector.id, 'release')
+  await expect(
+    bubbles.filter({
+      has: page.locator('[data-slot="message-status"][aria-label="Enviada"]'),
+    }),
+  ).toHaveCount(1)
+  await expect.poll(async () => (await providerSent()).length).toBe(1)
+
+  await failed.getByRole('button', { name: 'Reenviar' }).click()
+  await expect(bubbles).toHaveCount(2)
+  await expect(
+    bubbles.filter({
+      has: page.locator('[data-slot="message-status"][aria-label="Enviada"]'),
+    }),
+  ).toHaveCount(2)
+  await expect.poll(async () => (await providerSent()).length).toBe(2)
+  await expect.poll(async () => (await sent()).length).toBe(2)
+})
+
+test('resposta legada sem clientRequestId ainda mostra um único balão depois da confirmação', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  await connectSector(baseURL!, sector.id)
+  await phone(request, sector.id, 'pair')
+  const contactName = `Lia Legado ${unique().id}`
+  const { phone: lia } = unique()
+  await phone(request, sector.id, 'receive', {
+    externalMessageId: `E2E-${unique().id}`,
+    phone: lia,
+    contactName,
+    body: 'Olá',
+  })
+  await signIn(page, agent, userPassword)
+  await assume(page, contactName, lia)
+  const conversation = page.getByRole('region', { name: 'Conversa', exact: true })
+  await page.route('**/api/tickets/*/messages', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.continue()
+      return
+    }
+    const response = await route.fetch()
+    const messages = (await response.json()) as { clientRequestId?: string | null }[]
+    for (const message of messages) delete message.clientRequestId
+    await route.fulfill({ response, json: messages })
+  })
+  const input = page.getByRole('textbox', { name: 'Mensagem' })
+  const sending = page.waitForRequest(
+    (req) => req.url().endsWith('/messages') && req.method() === 'POST',
+  )
+  await input.fill('Resposta legada')
+  await input.press('Enter')
+  const { clientRequestId } = (await sending).postDataJSON() as { clientRequestId: string }
+  const message = conversation
+    .getByRole('listitem', { name: 'Mensagem enviada' })
+    .filter({ hasText: 'Resposta legada' })
+  await expect(message.locator('[data-slot="message-status"]')).toHaveAttribute(
+    'aria-label',
+    'Enviada',
+  )
+  await phone(request, sector.id, 'status', {
+    status: 'delivered',
+    externalMessageIds: [`fake-msg-${clientRequestId}`],
+  })
+  await expect(
+    message.locator('[data-slot="message-status"][aria-label="Entregue"]').first(),
+  ).toBeVisible()
+  await expect(message).toHaveCount(1)
+  await page.reload()
+  const reloaded = page.getByRole('region', { name: 'Conversa', exact: true })
+  await expect(
+    reloaded
+      .getByRole('listitem', { name: 'Mensagem enviada' })
+      .filter({ hasText: 'Resposta legada' }),
+  ).toHaveCount(1)
+})
+
 test('arquivo que espera a vez na fila sobrevive ao recarregar e reenvia o mesmo identificador', async ({
   page,
   request,
