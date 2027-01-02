@@ -354,6 +354,51 @@ async function seedClassifiedHistory(baseURL: string) {
   }
 }
 
+async function seedTicketsForPagination(baseURL: string) {
+  const origin = await seedSector(baseURL)
+  const { id } = unique()
+  const admins = await adminApi(baseURL)
+  ok(await admins.post(`/api/sectors/${origin.sector.id}/connection`))
+  ok(await admins.post(`/api/test/messaging/sectors/${origin.sector.id}/pair`))
+  const sectorModule = await json<{ id: number }>(
+    await admins.post(`/api/sectors/${origin.sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+  await admins.dispose()
+  const people = Array.from({ length: 21 }, (_, index) => ({
+    name: `Contato ${String(index + 1).padStart(2, '0')} ${id}`,
+    phone: phoneOf(id, index),
+    organization: 0,
+    sector: origin.sector.id,
+  }))
+  const [organization] = await seedDirectory(
+    baseURL,
+    [{ name: `Prefeitura de Paginação ${id}` }],
+    people,
+  )
+  const system = await apiRequest.newContext({ baseURL })
+  for (const person of people) {
+    await receive(system, origin.sector.id, person.phone, person.name)
+  }
+  await system.dispose()
+  const api = await agentApi(baseURL, origin.agent)
+  for (const person of people) {
+    const ticket = await queued(api, origin.sector.id, person.name)
+    ok(await api.post(`/api/tickets/${ticket.id}/assign`))
+    ok(
+      await api.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: 'Assunto',
+          resolution: 'Resolvido.',
+          moduleIds: [sectorModule.id],
+          organizationId: organization.id,
+        },
+      }),
+    )
+  }
+  await api.dispose()
+  return { origin, people }
+}
+
 test('o atendimento avulso aparece com a marca Avulso na linha', async ({ page, baseURL }) => {
   const h = await seedPhoneRecord(baseURL!)
   await openList(page, h.origin.agent, userPassword)
@@ -1113,6 +1158,7 @@ test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recar
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
   await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
   await expect(bodyRows(page)).toHaveCount(10)
 
   await page.getByRole('button', { name: 'Próxima' }).click()
@@ -1148,6 +1194,153 @@ test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recar
   await expect(page.getByRole('searchbox', { name: 'Buscar chamados' })).toHaveValue('')
   await expect(sizeSelect()).toContainText('10')
   await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+})
+
+for (const { label, mobile } of [
+  { label: 'computador', mobile: false },
+  { label: 'celular', mobile: true },
+]) {
+  test(`filtro na página 2 desabilita a paginação com dados anteriores no ${label}`, async ({
+    page,
+    baseURL,
+  }) => {
+    const { origin } = await seedTicketsForPagination(baseURL!)
+    if (mobile) {
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
+    await openList(page, origin.agent, userPassword)
+    await page.goto('/atendimentos?pagina=2')
+    const items = mobile
+      ? page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
+      : bodyRows(page)
+    const summary = page.getByText('Página 2 de 3 · 21 chamados')
+    await expect(summary).toBeVisible()
+    await expect(items).toHaveCount(10)
+
+    let markHeld = () => {}
+    const held = new Promise<void>((resolve) => {
+      markHeld = resolve
+    })
+    let releaseHold = () => {}
+    const hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await page.route('**/api/closed-tickets?**', async (route) => {
+      const url = new URL(route.request().url())
+      if (
+        url.pathname === '/api/closed-tickets' &&
+        url.searchParams.get('legacyStatus') === 'notSent' &&
+        url.searchParams.get('page') === '1'
+      ) {
+        markHeld()
+        await hold
+      }
+      await route.continue()
+    })
+
+    if (mobile) {
+      await page.getByRole('button', { name: /^Filtros/ }).click()
+      const panel = page.getByRole('dialog', { name: 'Filtros' })
+      await panel.getByRole('button', { name: 'Status no legado', exact: true }).click()
+      await panel.getByRole('checkbox', { name: 'Não enviado', exact: true }).click()
+      await panel.getByRole('button', { name: 'Aplicar', exact: true }).click()
+    } else {
+      await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+      await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+      await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+    }
+
+    await held
+    await expect(page).not.toHaveURL(/pagina=/)
+    await expect(items).toHaveCount(10)
+    await expect(summary).toBeVisible()
+    const pagination = page.getByRole('navigation', { name: 'Paginação' })
+    for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+      await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+    }
+    await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+    releaseHold()
+    await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+    await expect(pagination.getByRole('button', { name: 'Anterior', exact: true })).toBeDisabled()
+    await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+    await expect(pagination.getByRole('button', { name: 'Página 2', exact: true })).toBeEnabled()
+    await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+    await expect(page).toHaveURL(/pagina=2/)
+    await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+    await expect(items).toHaveCount(10)
+  })
+}
+
+test('erro na consulta filtrada desabilita a paginação com dados anteriores até a resposta válida', async ({
+  page,
+  baseURL,
+}) => {
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await page.goto('/atendimentos?pagina=2')
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  let calls = 0
+  let markSecond = () => {}
+  const secondRequested = new Promise<void>((resolve) => {
+    markSecond = resolve
+  })
+  let releaseSecond = () => {}
+  const secondHold = new Promise<void>((resolve) => {
+    releaseSecond = resolve
+  })
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      url.searchParams.get('page') === '1'
+    ) {
+      calls += 1
+      if (calls === 1) {
+        await route.fulfill({ status: 500, json: { error: 'Falha simulada.' } })
+        return
+      }
+      if (calls === 2) {
+        markSecond()
+        await secondHold
+      }
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const failedResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      response.status() === 500
+    )
+  })
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await failedResponse
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeDisabled()
+  await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+
+  await secondRequested
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeDisabled()
+  await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+
+  releaseSecond()
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
 })
 
 test('administrador vê o setor, e responsável e módulo só abrem depois de escolher um setor', async ({

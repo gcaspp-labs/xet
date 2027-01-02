@@ -162,7 +162,11 @@ export default function ContactsPage() {
   const filter = useContactListFilter()
   const deferredQuery = useDeferredValue(filter.query)
   const list = usePagedList(contactColumns, defaultContactColumn, 'asc', { pageSize: true })
-  const { data, isPending } = useContacts(deferredQuery, filter.values, list.request)
+  const { data, isPending, isPlaceholderData, isError } = useContacts(
+    deferredQuery,
+    filter.values,
+    list.request,
+  )
   const contacts = data?.items
   const wide = useMinWidth(TABLE_BREAKPOINT)
   const { data: user, isPending: userPending } = useCurrentUser()
@@ -387,6 +391,7 @@ export default function ContactsPage() {
               noun={['contato', 'contatos']}
               onPage={list.setPage}
               onPageSize={(size) => list.setPageSize(size)}
+              disabled={isPlaceholderData || isError}
             />
           )}
         </Card>

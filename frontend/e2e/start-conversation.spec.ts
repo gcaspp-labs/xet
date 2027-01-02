@@ -461,6 +461,79 @@ test('a lista de Novo chamado pagina de 10 em 10, e mudar busca, filtro ou taman
   await expect(sheet.locator('[data-filter-tag="setor"]')).toHaveCount(0)
 })
 
+test('mudar busca em Novo chamado na página 2 desabilita a paginação com dados anteriores', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, agent } = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Contato ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    names.map((name, i) => ({
+      name,
+      phone: `5511${id.slice(0, 7)}${String(i).padStart(2, '0')}`,
+      organization: 0,
+      sector: sector.id,
+    })),
+  )
+  await signIn(page, agent, userPassword)
+  await page.getByRole('button', { name: 'Novo chamado' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Novo chamado' })
+  const search = sheet.getByRole('searchbox', { name: 'Buscar contato' })
+  const rows = sheet.getByRole('row').filter({ hasText: id })
+  const pagination = sheet.getByRole('navigation', { name: 'Paginação' })
+  await search.fill(id)
+  await expect(sheet.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
+  await pagination.getByRole('button', { name: 'Próxima' }).click()
+  await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+
+  let markHeld = () => {}
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve
+  })
+  let releaseHold = () => {}
+  const hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.route('**/api/contacts?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/contacts' &&
+      url.searchParams.getAll('organizationId').includes(String(organization.id)) &&
+      url.searchParams.get('page') === '1'
+    ) {
+      markHeld()
+      await hold
+    }
+    await route.continue()
+  })
+
+  await sheet.getByRole('table').getByRole('button', { name: 'Órgão', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(`Prefeitura ${id}`)
+  await page.getByRole('checkbox', { name: `Prefeitura ${id} — Itu`, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await held
+  await expect(rows).toHaveCount(10)
+  await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+  for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+    await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+  }
+  await expect(sheet.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+  releaseHold()
+  await expect(sheet.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+})
+
 test('Novo chamado escolhe o contato e abre o menu da coluna pelo teclado, com Enter, Espaço e Esc', async ({
   page,
   baseURL,

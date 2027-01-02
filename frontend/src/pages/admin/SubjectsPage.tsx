@@ -371,7 +371,7 @@ export default function SubjectsPage() {
   const filter = useSubjectsFilter()
   const deferredQuery = useDeferredValue(filter.query)
   const list = usePagedList(subjectColumns, defaultSubjectColumn, 'asc', { pageSize: true })
-  const { data, isPending } = useSubjects(
+  const { data, isPending, isPlaceholderData, isError } = useSubjects(
     sectorId,
     { query: deferredQuery, name: filter.values.name, modules: filter.values.modules },
     list.request,
@@ -658,6 +658,7 @@ export default function SubjectsPage() {
               noun={['assunto', 'assuntos']}
               onPage={list.setPage}
               onPageSize={(size) => list.setPageSize(size)}
+              disabled={isPlaceholderData || isError}
             />
           )}
         </Card>

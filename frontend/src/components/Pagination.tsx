@@ -21,6 +21,7 @@ export function Pagination({
   onPageSize,
   label = 'Paginação',
   compact = false,
+  disabled = false,
 }: {
   page: number
   pageSize: number
@@ -30,6 +31,7 @@ export function Pagination({
   onPageSize?: (pageSize: PageSize) => void
   label?: string
   compact?: boolean
+  disabled?: boolean
 }) {
   const pageSizeId = useId()
   if (!onPageSize && total <= pageSize) {
@@ -50,7 +52,8 @@ export function Pagination({
           aria-label={`Página ${p}`}
           aria-current={p === page ? 'page' : undefined}
           className="mono-num min-w-8"
-          onClick={() => onPage(p)}
+          disabled={disabled}
+          onClick={() => !disabled && onPage(p)}
         >
           {p}
         </Button>
@@ -77,7 +80,8 @@ export function Pagination({
             <Select
               items={pageSizes.map((size) => ({ value: String(size), label: String(size) }))}
               value={String(pageSize)}
-              onValueChange={(value) => value && onPageSize(Number(value) as PageSize)}
+              disabled={disabled}
+              onValueChange={(value) => !disabled && value && onPageSize(Number(value) as PageSize)}
             >
               <SelectTrigger
                 id={pageSizeId}
@@ -105,9 +109,9 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          disabled={page <= 1}
+          disabled={disabled || page <= 1}
           aria-label="Anterior"
-          onClick={() => onPage(page - 1)}
+          onClick={() => !disabled && onPage(page - 1)}
         >
           <ChevronLeft strokeWidth={1.7} aria-hidden />
           {!compact && <span className="hidden md:inline">Anterior</span>}
@@ -123,9 +127,9 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          disabled={page >= totalPages}
+          disabled={disabled || page >= totalPages}
           aria-label="Próxima"
-          onClick={() => onPage(page + 1)}
+          onClick={() => !disabled && onPage(page + 1)}
         >
           {!compact && <span className="hidden md:inline">Próxima</span>}
           <ChevronRight strokeWidth={1.7} aria-hidden />

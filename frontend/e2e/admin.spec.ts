@@ -722,6 +722,83 @@ test('lista de usuários em páginas de 10, com busca e ordem no endereço', asy
   })
 })
 
+test('mudar filtro em Usuários na página 2 desabilita a paginação com dados anteriores', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Lista ${id} ${String(i + 1).padStart(2, '0')}-${id}`,
+  )
+  const api = await adminApi(baseURL!)
+  for (const [i, name] of names.entries()) {
+    expect(
+      (
+        await api.post('/api/users', {
+          data: {
+            name,
+            email: `lista${i}.${id}@e2e.test`,
+            role: 'agent',
+            sectorId: sector.id,
+            password: userPassword,
+          },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, admin.email, admin.password)
+  await page.goto(`/admin/usuarios?busca=${encodeURIComponent(`Lista ${id}`)}&pagina=2`)
+  const rows = page.getByRole('row').filter({ hasText: `Lista ${id}` })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  await expect(page.getByText('Página 2 de 3 · 23 usuários')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+
+  let markHeld = () => {}
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve
+  })
+  let releaseHold = () => {}
+  const hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.route('**/api/users?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/users' &&
+      url.searchParams.get('name') === id &&
+      url.searchParams.get('page') === '1'
+    ) {
+      markHeld()
+      await hold
+    }
+    await route.continue()
+  })
+
+  await openColumnFilter(page, 'Usuário')
+  await page.getByLabel('Contém', { exact: true }).fill(id)
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await held
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).toHaveURL(new RegExp(`nome=${id}`))
+  await expect(page.getByText('Página 2 de 3 · 23 usuários')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+    await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+  releaseHold()
+  await expect(page.getByText('Página 1 de 3 · 23 usuários')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 23 usuários')).toBeVisible()
+})
+
 test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Limpar filtros', async ({
   page,
   baseURL,
@@ -1957,6 +2034,80 @@ test('trocar de setor em Assuntos volta à página 1 e limpa busca e filtros', a
   await expect(page).not.toHaveURL(/pagina=|busca=|modulo=|assunto=/)
   await expect(page.locator('[data-subject]')).toHaveCount(1)
   await expect(page.locator('[data-subject]')).toContainText(`B ${id}`)
+})
+
+test('mudar filtro em Assuntos na página 2 desabilita a paginação com dados anteriores', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const module = await json<{ id: number }>(
+    await api.post(`/api/sectors/${sector.id}/modules`, { data: { name: `Folha ${id}` } }),
+  )
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Lista ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  for (const name of names) {
+    expect(
+      (
+        await api.post(`/api/sectors/${sector.id}/subjects`, {
+          data: { name, moduleId: module.id },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto(`/assuntos?busca=${encodeURIComponent(`Lista ${id}`)}&pagina=2`)
+  const rows = page.locator('[data-subject]').filter({ hasText: `Lista ${id}` })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  await expect(page.getByText('Página 2 de 3 · 23 assuntos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+
+  let markHeld = () => {}
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve
+  })
+  let releaseHold = () => {}
+  const hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.route('**/api/sectors/*/subjects?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      /^\/api\/sectors\/\d+\/subjects$/.test(url.pathname) &&
+      url.searchParams.get('name') === id &&
+      url.searchParams.get('page') === '1'
+    ) {
+      markHeld()
+      await hold
+    }
+    await route.continue()
+  })
+
+  await openColumnFilter(page, 'Assunto')
+  await page.getByLabel('Contém', { exact: true }).fill(id)
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await held
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).toHaveURL(new RegExp(`assunto=${id}`))
+  await expect(page.getByText('Página 2 de 3 · 23 assuntos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+    await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+  releaseHold()
+  await expect(page.getByText('Página 1 de 3 · 23 assuntos')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 23 assuntos')).toBeVisible()
 })
 
 test('Assuntos filtram por assunto e módulo, somam com a busca e limpam os filtros', async ({

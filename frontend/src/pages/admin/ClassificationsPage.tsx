@@ -273,7 +273,7 @@ export default function ClassificationsPage() {
     pageSize: true,
   })
   const queryValues = isAdmin ? filter.values : { ...filter.values, sectors: [] }
-  const { data, isPending } = useClassifications(
+  const { data, isPending, isPlaceholderData, isError } = useClassifications(
     { query: deferredQuery, ...queryValues },
     list.request,
   )
@@ -509,6 +509,7 @@ export default function ClassificationsPage() {
               noun={['classificação', 'classificações']}
               onPage={list.setPage}
               onPageSize={(size) => list.setPageSize(size)}
+              disabled={isPlaceholderData || isError}
             />
           )}
         </Card>

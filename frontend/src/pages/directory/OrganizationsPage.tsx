@@ -230,7 +230,11 @@ export default function OrganizationsPage() {
   const list = usePagedList(organizationColumns, defaultOrganizationColumn, 'asc', {
     pageSize: true,
   })
-  const { data, isPending } = useOrganizations(deferredQuery, filter.values, list.request)
+  const { data, isPending, isPlaceholderData, isError } = useOrganizations(
+    deferredQuery,
+    filter.values,
+    list.request,
+  )
   const organizations = data?.items
   const isMobile = useIsMobile()
   const [panelOpen, setPanelOpen] = useState(false)
@@ -399,6 +403,7 @@ export default function OrganizationsPage() {
               noun={['órgão', 'órgãos']}
               onPage={list.setPage}
               onPageSize={(size) => list.setPageSize(size)}
+              disabled={isPlaceholderData || isError}
             />
           )}
         </Card>

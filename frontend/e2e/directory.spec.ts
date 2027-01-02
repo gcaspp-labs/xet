@@ -1026,6 +1026,76 @@ test('contatos em páginas de 10, com escolha do tamanho, ordenação no menu e 
   )
 })
 
+test('mudar filtro em Contatos na página 2 desabilita a paginação com dados anteriores', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Pessoa ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  const [organization] = await seedDirectory(
+    baseURL!,
+    [{ name: `Prefeitura ${id}` }],
+    names.map((name, i) => ({
+      name,
+      phone: `55${String(11 + i)}${id}`,
+      organization: 0,
+      sector: own.sector.id,
+    })),
+  )
+  await signIn(page, own.agent, userPassword)
+  await page.goto(`/contatos?busca=${id}&pagina=2`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  await expect(page.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+
+  let markHeld = () => {}
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve
+  })
+  let releaseHold = () => {}
+  const hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.route('**/api/contacts?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/contacts' &&
+      url.searchParams.getAll('organizationId').includes(String(organization.id)) &&
+      url.searchParams.get('page') === '1'
+    ) {
+      markHeld()
+      await hold
+    }
+    await route.continue()
+  })
+
+  await page.getByRole('table').getByRole('button', { name: 'Órgão', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(`Prefeitura ${id}`)
+  await page.getByRole('checkbox', { name: `Prefeitura ${id} — Itu`, exact: true }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await held
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).toHaveURL(new RegExp(`orgao=${organization.id}`))
+  await expect(page.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+    await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+  releaseHold()
+  await expect(page.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
+})
+
 test('a ordem escolhida em contatos e em órgãos continua a mesma depois de recarregar', async ({
   page,
   baseURL,
@@ -1285,6 +1355,70 @@ test('10 por página, escolha do tamanho, ordenação pelo menu e endereço rest
     'aria-sort',
     'ascending',
   )
+})
+
+test('mudar filtro em Órgãos na página 2 desabilita a paginação com dados anteriores', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Órgão ${id} n${String(i + 1).padStart(2, '0')}`,
+  )
+  await seedDirectory(
+    baseURL!,
+    names.map((name) => ({ name })),
+    [],
+  )
+  await signIn(page, own.supervisor, userPassword)
+  await page.goto(`/orgaos?busca=${id}&pagina=2`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  await expect(page.getByText('Página 2 de 3 · 23 órgãos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+
+  let markHeld = () => {}
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve
+  })
+  let releaseHold = () => {}
+  const hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.route('**/api/organizations?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/organizations' &&
+      url.searchParams.get('name') === id &&
+      url.searchParams.get('page') === '1'
+    ) {
+      markHeld()
+      await hold
+    }
+    await route.continue()
+  })
+
+  await openColumnFilter(page, 'Órgão')
+  await page.getByLabel('Contém', { exact: true }).fill(id)
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await held
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).toHaveURL(new RegExp(`nome=${id}`))
+  await expect(page.getByText('Página 2 de 3 · 23 órgãos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+    await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+  releaseHold()
+  await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 23 órgãos')).toBeVisible()
 })
 
 test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filtros', async ({

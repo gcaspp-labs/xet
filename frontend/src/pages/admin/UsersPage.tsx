@@ -383,7 +383,11 @@ export default function UsersPage() {
   const filter = useUsersFilter()
   const deferredQuery = useDeferredValue(filter.query)
   const list = usePagedList(userColumns, defaultUserColumn, 'asc', { pageSize: true })
-  const { data, isPending } = useUsers(deferredQuery, filter.values, list.request)
+  const { data, isPending, isPlaceholderData, isError } = useUsers(
+    deferredQuery,
+    filter.values,
+    list.request,
+  )
   const { data: sectors = [] } = useSectors()
   const users = data?.items ?? []
   const isMobile = useIsMobile()
@@ -538,6 +542,7 @@ export default function UsersPage() {
               noun={['usuário', 'usuários']}
               onPage={list.setPage}
               onPageSize={(size) => list.setPageSize(size)}
+              disabled={isPlaceholderData || isError}
             />
           )}
         </Card>
