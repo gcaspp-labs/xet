@@ -1448,6 +1448,12 @@ test('teclado mantém o foco em Próxima, Anterior e nos números ao trocar de p
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
   const previous = pagination.getByRole('button', { name: 'Anterior', exact: true })
   await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
+  await expect(previous).toBeDisabled()
+  await expect(previous).toHaveAttribute('disabled', '')
+  const pageOne = pagination.getByRole('button', { name: 'Página 1', exact: true })
+  await pageOne.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toBeFocused()
 
   await next.focus()
   await page.keyboard.press('Enter')
@@ -1457,7 +1463,9 @@ test('teclado mantém o foco em Próxima, Anterior e nos números ao trocar de p
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/pagina=3/)
   await expect(page.getByText('Página 3 de 3 · 23 órgãos')).toBeVisible()
-  await expect(next).toBeFocused()
+  await expect(next).toBeDisabled()
+  await expect(next).toHaveAttribute('disabled', '')
+  await expect(next).not.toBeFocused()
 
   await previous.focus()
   await page.keyboard.press('Enter')
@@ -1467,7 +1475,8 @@ test('teclado mantém o foco em Próxima, Anterior e nos números ao trocar de p
   await page.keyboard.press('Enter')
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
-  await expect(previous).toBeFocused()
+  await expect(previous).toBeDisabled()
+  await expect(previous).not.toBeFocused()
 
   const pageTwo = pagination.getByRole('button', { name: 'Página 2', exact: true })
   await pageTwo.focus()
@@ -1476,6 +1485,184 @@ test('teclado mantém o foco em Próxima, Anterior e nos números ao trocar de p
   await expect(page.getByText('Página 2 de 3 · 23 órgãos')).toBeVisible()
   await expect(pageTwo).toBeFocused()
 })
+
+test('trocar só de página não desabilita a paginação enquanto a resposta fica retida', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Órgão ${id} n${String(i + 1).padStart(2, '0')}`,
+  )
+  await seedDirectory(
+    baseURL!,
+    names.map((name) => ({ name })),
+    [],
+  )
+  await signIn(page, own.supervisor, userPassword)
+  await page.goto(`/orgaos?busca=${id}`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  const previous = pagination.getByRole('button', { name: 'Anterior', exact: true })
+  const pageTwo = pagination.getByRole('button', { name: 'Página 2', exact: true })
+  const pageThree = pagination.getByRole('button', { name: 'Página 3', exact: true })
+  const sizeSelect = page.getByRole('combobox', { name: 'Por página' })
+  await expect(rows).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
+
+  let markHeld = () => {}
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve
+  })
+  let releaseHold = () => {}
+  const hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.route('**/api/organizations?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/organizations' &&
+      url.searchParams.get('q') === id &&
+      url.searchParams.get('page') === '2'
+    ) {
+      markHeld()
+      await hold
+    }
+    await route.continue()
+  })
+
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await held
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  await expect(rows.first()).toContainText(names[0])
+  await expect(previous).toBeDisabled()
+  await expect(next).toBeEnabled()
+  await expect(next).toBeFocused()
+  await expect(pageTwo).toBeEnabled()
+  await expect(pageThree).toBeEnabled()
+  await expect(sizeSelect).toBeEnabled()
+
+  await pageThree.click()
+  await expect(page).toHaveURL(/pagina=3/)
+  await expect(page.getByText('Página 3 de 3 · 23 órgãos')).toBeVisible()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first()).toContainText(names[20])
+  const pageTwoResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/organizations' &&
+      url.searchParams.get('q') === id &&
+      url.searchParams.get('page') === '2'
+    )
+  })
+  releaseHold()
+  await pageTwoResponse
+  await expect(page).toHaveURL(/pagina=3/)
+  await expect(page.getByText('Página 3 de 3 · 23 órgãos')).toBeVisible()
+})
+
+for (const { label, mobile } of [
+  { label: 'computador', mobile: false },
+  { label: 'celular', mobile: true },
+]) {
+  test(`Por página mantém o foco e fica bloqueado durante a resposta retida no ${label}`, async ({
+    page,
+    baseURL,
+  }) => {
+    const own = await seedSector(baseURL!)
+    const { id } = unique()
+    const names = Array.from(
+      { length: 23 },
+      (_, i) => `Órgão ${id} n${String(i + 1).padStart(2, '0')}`,
+    )
+    await seedDirectory(
+      baseURL!,
+      names.map((name) => ({ name })),
+      [],
+    )
+    if (mobile) {
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
+    await signIn(page, own.supervisor, userPassword)
+    await page.goto(`/orgaos?busca=${id}`)
+    const rows = page.getByRole('row').filter({ hasText: id })
+    const pagination = page.getByRole('navigation', { name: 'Paginação' })
+    const sizeSelect = page.getByRole('combobox', { name: 'Por página' })
+    await expect(rows).toHaveCount(10)
+    await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
+
+    let markHeld = () => {}
+    const held = new Promise<void>((resolve) => {
+      markHeld = resolve
+    })
+    let releaseHold = () => {}
+    const hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await page.route('**/api/organizations?**', async (route) => {
+      const url = new URL(route.request().url())
+      if (
+        url.pathname === '/api/organizations' &&
+        url.searchParams.get('q') === id &&
+        url.searchParams.get('pageSize') === '20'
+      ) {
+        markHeld()
+        await hold
+      }
+      await route.continue()
+    })
+
+    await sizeSelect.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: '20', exact: true }).waitFor()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await held
+    await expect(page).toHaveURL(/tamanho=20/)
+    await expect(rows).toHaveCount(10)
+    await expect(sizeSelect).toBeFocused()
+    await expect(sizeSelect).toHaveAttribute('aria-disabled', 'true')
+    await expect(page.getByRole('option')).toHaveCount(0)
+
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('option')).toHaveCount(0)
+    await expect(sizeSelect).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('option')).toHaveCount(0)
+    await expect(sizeSelect).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page).toHaveURL(/tamanho=20/)
+    await expect(sizeSelect).toContainText('20')
+    await expect(sizeSelect).toBeFocused()
+    await sizeSelect.click({ force: true })
+    await expect(page.getByRole('option')).toHaveCount(0)
+    await expect(sizeSelect).toBeFocused()
+    await expect(page).toHaveURL(/tamanho=20/)
+
+    const response = page.waitForResponse((resp) => {
+      const url = new URL(resp.url())
+      return (
+        url.pathname === '/api/organizations' &&
+        url.searchParams.get('q') === id &&
+        url.searchParams.get('pageSize') === '20'
+      )
+    })
+    releaseHold()
+    await response
+    await expect(rows).toHaveCount(20)
+    await expect(page.getByText('Página 1 de 2 · 23 órgãos')).toBeVisible()
+    await expect(sizeSelect).toBeFocused()
+    await expect(sizeSelect).not.toHaveAttribute('aria-disabled', 'true')
+    await page.keyboard.press('Tab')
+    await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeFocused()
+  })
+}
 
 test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filtros', async ({
   page,

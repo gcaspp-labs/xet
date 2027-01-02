@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 
 export type Page<T> = { items: T[]; total: number; page: number; pageSize: number }
@@ -144,3 +144,30 @@ export function usePagedList<Sort extends string>(
 }
 
 export type PagedList = ReturnType<typeof usePagedList>
+
+export function usePaginationDisabled(
+  query: {
+    data: unknown
+    isPlaceholderData: boolean
+    isError: boolean
+    failureCount: number
+  },
+  queryScope: string,
+  inputScope = queryScope,
+) {
+  const [resolvedScope, setResolvedScope] = useState<string | null>(null)
+  if (
+    query.data !== undefined &&
+    !query.isPlaceholderData &&
+    inputScope === queryScope &&
+    resolvedScope !== queryScope
+  ) {
+    setResolvedScope(queryScope)
+  }
+  return (
+    query.isError ||
+    query.failureCount > 0 ||
+    inputScope !== queryScope ||
+    (query.isPlaceholderData && resolvedScope !== queryScope)
+  )
+}

@@ -120,12 +120,10 @@ export function ContactSearch({
     sort: contactColumns[sort.column],
     direction: sort.direction,
   }
-  const { data, isPending, isPlaceholderData, isError } = useContacts(
-    deferredQuery,
-    values,
-    request,
-    { reachable: options.reachableOnly },
-  )
+  const { data, isPending, paginationDisabled } = useContacts(deferredQuery, values, request, {
+    reachable: options.reachableOnly,
+    scopeQuery: query,
+  })
   const contacts = data?.items ?? []
   const orgaoActive = values.municipalityIds.length > 0 || values.organizationIds.length > 0
   const setoresActive = values.sectorIds.length > 0 || values.moduleIds.length > 0
@@ -388,7 +386,7 @@ export function ContactSearch({
               setPageSize(size)
               setPage(1)
             }}
-            disabled={isPlaceholderData || isError}
+            disabled={paginationDisabled}
           />
         )}
       </Card>

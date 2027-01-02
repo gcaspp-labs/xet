@@ -273,8 +273,8 @@ export default function ClassificationsPage() {
     pageSize: true,
   })
   const queryValues = isAdmin ? filter.values : { ...filter.values, sectors: [] }
-  const { data, isPending, isPlaceholderData, isError } = useClassifications(
-    { query: deferredQuery, ...queryValues },
+  const { data, isPending, paginationDisabled } = useClassifications(
+    { query: deferredQuery, scopeQuery: filter.query, ...queryValues },
     list.request,
   )
   const classifications = data?.items ?? []
@@ -509,7 +509,7 @@ export default function ClassificationsPage() {
               noun={['classificação', 'classificações']}
               onPage={list.setPage}
               onPageSize={(size) => list.setPageSize(size)}
-              disabled={isPlaceholderData || isError}
+              disabled={paginationDisabled}
             />
           )}
         </Card>

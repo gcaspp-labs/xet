@@ -461,7 +461,7 @@ test('a lista de Novo chamado pagina de 10 em 10, e mudar busca, filtro ou taman
   await expect(sheet.locator('[data-filter-tag="setor"]')).toHaveCount(0)
 })
 
-test('mudar busca em Novo chamado na página 2 desabilita a paginação com dados anteriores', async ({
+test('mudar filtro em Novo chamado na página 2 desabilita a paginação com dados anteriores', async ({
   page,
   baseURL,
 }) => {

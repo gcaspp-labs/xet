@@ -7,7 +7,14 @@ import { commaValues } from '@/lib/filter-helpers'
 import { type ClosureKind, closureTypeLabels } from '@/lib/format'
 import { liveQuery, ticketFilterNames } from '@/lib/live-filters'
 import { legacyLaunchStateMeta } from '@/lib/legacy-launch'
-import { type Page, pageParams, type PageRequest, positiveId, useQueryState } from '@/lib/paging'
+import {
+  type Page,
+  pageParams,
+  type PageRequest,
+  positiveId,
+  usePaginationDisabled,
+  useQueryState,
+} from '@/lib/paging'
 import type { MergedInto } from '@/lib/tickets'
 
 export type ClosureType = ClosureKind
@@ -576,12 +583,19 @@ export function useClosedTickets(
   for (const [name, value] of Object.entries(pageParams(request))) {
     query.set(name, value)
   }
-  return useQuery({
+  const scope = new URLSearchParams(filter.search)
+  scope.set('sort', request.sort)
+  scope.set('direction', request.direction)
+  if (request.pageSize !== undefined) {
+    scope.set('pageSize', String(request.pageSize))
+  }
+  const result = useQuery({
     queryKey: [...closedTicketsKey, 'list', query.toString()],
     queryFn: () => api<Page<ClosedTicket>>(`/closed-tickets?${query.toString()}`),
     enabled: filter.datesValid,
     placeholderData: keepPreviousData,
   })
+  return { ...result, paginationDisabled: usePaginationDisabled(result, scope.toString()) }
 }
 
 function mergeOptions(pages: ClosedTicketFilterOptions[]): ClosedTicketFilterOptions {

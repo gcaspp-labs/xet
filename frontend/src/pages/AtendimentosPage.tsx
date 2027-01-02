@@ -375,7 +375,7 @@ export default function AtendimentosPage() {
   const isMobile = useIsMobile()
   const [registering, setRegistering] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
-  const { data, error, isPlaceholderData, isError } = useClosedTickets(filter, list.request)
+  const { data, error, paginationDisabled } = useClosedTickets(filter, list.request)
   const tickets = data?.items
   const { data: user } = useCurrentUser()
   const showsLegacyLaunch = !!user
@@ -525,7 +525,7 @@ export default function AtendimentosPage() {
               noun={['chamado', 'chamados']}
               onPage={list.setPage}
               onPageSize={(size) => list.setPageSize(size)}
-              disabled={isPlaceholderData || isError}
+              disabled={paginationDisabled}
             />
           )}
         </Card>
