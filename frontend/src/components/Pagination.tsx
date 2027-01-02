@@ -38,6 +38,7 @@ export function Pagination({
     return null
   }
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const disabledClass = 'aria-disabled:pointer-events-none aria-disabled:opacity-50'
   const numbers = (list: (number | 'gap')[]) =>
     list.map((p, i) =>
       p === 'gap' ? (
@@ -51,8 +52,9 @@ export function Pagination({
           size="sm"
           aria-label={`Página ${p}`}
           aria-current={p === page ? 'page' : undefined}
-          className="mono-num min-w-8"
+          className={cn('mono-num min-w-8', disabledClass)}
           disabled={disabled}
+          focusableWhenDisabled={disabled}
           onClick={() => onPage(p)}
         >
           {p}
@@ -122,7 +124,9 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
+          className={disabledClass}
           disabled={disabled || page <= 1}
+          focusableWhenDisabled={disabled}
           aria-label="Anterior"
           onClick={() => onPage(page - 1)}
         >
@@ -140,7 +144,9 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
+          className={disabledClass}
           disabled={disabled || page >= totalPages}
+          focusableWhenDisabled={disabled}
           aria-label="Próxima"
           onClick={() => onPage(page + 1)}
         >

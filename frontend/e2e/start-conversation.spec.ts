@@ -1,6 +1,7 @@
 import { expect, request as apiRequest, type APIRequestContext } from '@playwright/test'
 import {
   admin,
+  createHold,
   defaultMunicipality,
   openQueued,
   patchJson,
@@ -493,14 +494,7 @@ test('mudar filtro em Novo chamado na página 2 desabilita a paginação com dad
   await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
   await expect(rows).toHaveCount(10)
 
-  let markHeld = () => {}
-  const held = new Promise<void>((resolve) => {
-    markHeld = resolve
-  })
-  let releaseHold = () => {}
-  const hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  const hold = createHold()
   await page.route('**/api/contacts?**', async (route) => {
     const url = new URL(route.request().url())
     if (
@@ -508,8 +502,8 @@ test('mudar filtro em Novo chamado na página 2 desabilita a paginação com dad
       url.searchParams.getAll('organizationId').includes(String(organization.id)) &&
       url.searchParams.get('page') === '1'
     ) {
-      markHeld()
-      await hold
+      hold.markRequested()
+      await hold.released
     }
     await route.continue()
   })
@@ -518,7 +512,7 @@ test('mudar filtro em Novo chamado na página 2 desabilita a paginação com dad
   await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(`Prefeitura ${id}`)
   await page.getByRole('checkbox', { name: `Prefeitura ${id} — Itu`, exact: true }).click()
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
-  await held
+  await hold.requested
   await expect(rows).toHaveCount(10)
   await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
   for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
@@ -526,7 +520,7 @@ test('mudar filtro em Novo chamado na página 2 desabilita a paginação com dad
   }
   await expect(sheet.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
 
-  releaseHold()
+  hold.release()
   await expect(sheet.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
   await expect(next).toBeEnabled()

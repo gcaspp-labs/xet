@@ -254,16 +254,10 @@ export function useOrganizations(
   const cnpj = filter.cnpj.trim()
   const municipalityIds = filter.municipalityIds
   const filters = [name, cnpj, municipalityIds.join(',')]
+  const baseFor = (queryText: string) => [...organizationsKey, queryText.trim(), ...filters]
+  const tail = [request.sort, request.direction, request.pageSize]
   const result = useQuery({
-    queryKey: [
-      ...organizationsKey,
-      query.trim(),
-      ...filters,
-      request.page,
-      request.sort,
-      request.direction,
-      request.pageSize,
-    ],
+    queryKey: [...baseFor(query), request.page, ...tail],
     queryFn: () => {
       const params = new URLSearchParams(pageParams(request))
       if (query.trim() !== '') {
@@ -282,15 +276,7 @@ export function useOrganizations(
     },
     placeholderData: keepPreviousData,
   })
-  const scopeFor = (queryText: string) =>
-    JSON.stringify([
-      ...organizationsKey,
-      queryText.trim(),
-      ...filters,
-      request.sort,
-      request.direction,
-      request.pageSize ?? null,
-    ])
+  const scopeFor = (queryText: string) => JSON.stringify([...baseFor(queryText), ...tail])
   return {
     ...result,
     paginationDisabled: usePaginationDisabled(result, scopeFor(query), scopeFor(scopeQuery)),

@@ -3,6 +3,7 @@ import { expect, request as apiRequest, type Page } from '@playwright/test'
 import {
   addSolutions,
   admin,
+  createHold,
   adminApi,
   clearSession,
   e2eDbContainer,
@@ -757,14 +758,7 @@ test('mudar filtro em Usuários na página 2 desabilita a paginação com dados 
   await expect(page.getByText('Página 2 de 3 · 23 usuários')).toBeVisible()
   await expect(rows).toHaveCount(10)
 
-  let markHeld = () => {}
-  const held = new Promise<void>((resolve) => {
-    markHeld = resolve
-  })
-  let releaseHold = () => {}
-  const hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  const hold = createHold()
   await page.route('**/api/users?**', async (route) => {
     const url = new URL(route.request().url())
     if (
@@ -772,8 +766,8 @@ test('mudar filtro em Usuários na página 2 desabilita a paginação com dados 
       url.searchParams.get('name') === id &&
       url.searchParams.get('page') === '1'
     ) {
-      markHeld()
-      await hold
+      hold.markRequested()
+      await hold.released
     }
     await route.continue()
   })
@@ -781,7 +775,7 @@ test('mudar filtro em Usuários na página 2 desabilita a paginação com dados 
   await openColumnFilter(page, 'Usuário')
   await page.getByLabel('Contém', { exact: true }).fill(id)
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
-  await held
+  await hold.requested
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page).toHaveURL(new RegExp(`nome=${id}`))
   await expect(page.getByText('Página 2 de 3 · 23 usuários')).toBeVisible()
@@ -791,7 +785,7 @@ test('mudar filtro em Usuários na página 2 desabilita a paginação com dados 
   }
   await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
 
-  releaseHold()
+  hold.release()
   await expect(page.getByText('Página 1 de 3 · 23 usuários')).toBeVisible()
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
   await expect(next).toBeEnabled()
@@ -2071,14 +2065,7 @@ test('mudar filtro em Assuntos na página 2 desabilita a paginação com dados a
   await expect(page.getByText('Página 2 de 3 · 23 assuntos')).toBeVisible()
   await expect(rows).toHaveCount(10)
 
-  let markHeld = () => {}
-  const held = new Promise<void>((resolve) => {
-    markHeld = resolve
-  })
-  let releaseHold = () => {}
-  const hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  const hold = createHold()
   await page.route('**/api/sectors/*/subjects?**', async (route) => {
     const url = new URL(route.request().url())
     if (
@@ -2086,8 +2073,8 @@ test('mudar filtro em Assuntos na página 2 desabilita a paginação com dados a
       url.searchParams.get('name') === id &&
       url.searchParams.get('page') === '1'
     ) {
-      markHeld()
-      await hold
+      hold.markRequested()
+      await hold.released
     }
     await route.continue()
   })
@@ -2095,7 +2082,7 @@ test('mudar filtro em Assuntos na página 2 desabilita a paginação com dados a
   await openColumnFilter(page, 'Assunto')
   await page.getByLabel('Contém', { exact: true }).fill(id)
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
-  await held
+  await hold.requested
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page).toHaveURL(new RegExp(`assunto=${id}`))
   await expect(page.getByText('Página 2 de 3 · 23 assuntos')).toBeVisible()
@@ -2105,7 +2092,7 @@ test('mudar filtro em Assuntos na página 2 desabilita a paginação com dados a
   }
   await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
 
-  releaseHold()
+  hold.release()
   await expect(page.getByText('Página 1 de 3 · 23 assuntos')).toBeVisible()
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
   await expect(next).toBeEnabled()

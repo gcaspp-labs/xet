@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, request as apiRequest } from '@playwright/test'
 import {
   admin,
+  createHold,
   defaultMunicipality,
   expectLockedDialog,
   fakeCnpjResponse,
@@ -1053,14 +1054,7 @@ test('mudar filtro em Contatos na página 2 desabilita a paginação com dados a
   await expect(page.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
   await expect(rows).toHaveCount(10)
 
-  let markHeld = () => {}
-  const held = new Promise<void>((resolve) => {
-    markHeld = resolve
-  })
-  let releaseHold = () => {}
-  const hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  const hold = createHold()
   await page.route('**/api/contacts?**', async (route) => {
     const url = new URL(route.request().url())
     if (
@@ -1068,8 +1062,8 @@ test('mudar filtro em Contatos na página 2 desabilita a paginação com dados a
       url.searchParams.getAll('organizationId').includes(String(organization.id)) &&
       url.searchParams.get('page') === '1'
     ) {
-      markHeld()
-      await hold
+      hold.markRequested()
+      await hold.released
     }
     await route.continue()
   })
@@ -1078,7 +1072,7 @@ test('mudar filtro em Contatos na página 2 desabilita a paginação com dados a
   await page.getByRole('searchbox', { name: 'Buscar valor de Órgão' }).fill(`Prefeitura ${id}`)
   await page.getByRole('checkbox', { name: `Prefeitura ${id} — Itu`, exact: true }).click()
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
-  await held
+  await hold.requested
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page).toHaveURL(new RegExp(`orgao=${organization.id}`))
   await expect(page.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
@@ -1088,7 +1082,7 @@ test('mudar filtro em Contatos na página 2 desabilita a paginação com dados a
   }
   await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
 
-  releaseHold()
+  hold.release()
   await expect(page.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
   await expect(next).toBeEnabled()
@@ -1382,14 +1376,7 @@ test('mudar filtro em Órgãos na página 2 desabilita a paginação com dados a
   await expect(page.getByText('Página 2 de 3 · 23 órgãos')).toBeVisible()
   await expect(rows).toHaveCount(10)
 
-  let markHeld = () => {}
-  const held = new Promise<void>((resolve) => {
-    markHeld = resolve
-  })
-  let releaseHold = () => {}
-  const hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  const hold = createHold()
   await page.route('**/api/organizations?**', async (route) => {
     const url = new URL(route.request().url())
     if (
@@ -1397,8 +1384,8 @@ test('mudar filtro em Órgãos na página 2 desabilita a paginação com dados a
       url.searchParams.get('name') === id &&
       url.searchParams.get('page') === '1'
     ) {
-      markHeld()
-      await hold
+      hold.markRequested()
+      await hold.released
     }
     await route.continue()
   })
@@ -1406,7 +1393,7 @@ test('mudar filtro em Órgãos na página 2 desabilita a paginação com dados a
   await openColumnFilter(page, 'Órgão')
   await page.getByLabel('Contém', { exact: true }).fill(id)
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
-  await held
+  await hold.requested
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page).toHaveURL(new RegExp(`nome=${id}`))
   await expect(page.getByText('Página 2 de 3 · 23 órgãos')).toBeVisible()
@@ -1416,7 +1403,7 @@ test('mudar filtro em Órgãos na página 2 desabilita a paginação com dados a
   }
   await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
 
-  releaseHold()
+  hold.release()
   await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
   await expect(next).toBeEnabled()
@@ -1513,14 +1500,7 @@ test('trocar só de página não desabilita a paginação enquanto a resposta fi
   await expect(rows).toHaveCount(10)
   await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
 
-  let markHeld = () => {}
-  const held = new Promise<void>((resolve) => {
-    markHeld = resolve
-  })
-  let releaseHold = () => {}
-  const hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  const hold = createHold()
   await page.route('**/api/organizations?**', async (route) => {
     const url = new URL(route.request().url())
     if (
@@ -1528,15 +1508,15 @@ test('trocar só de página não desabilita a paginação enquanto a resposta fi
       url.searchParams.get('q') === id &&
       url.searchParams.get('page') === '2'
     ) {
-      markHeld()
-      await hold
+      hold.markRequested()
+      await hold.released
     }
     await route.continue()
   })
 
   await next.focus()
   await page.keyboard.press('Enter')
-  await held
+  await hold.requested
   await expect(page).toHaveURL(/pagina=2/)
   await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
   await expect(rows).toHaveCount(10)
@@ -1561,7 +1541,7 @@ test('trocar só de página não desabilita a paginação enquanto a resposta fi
       url.searchParams.get('page') === '2'
     )
   })
-  releaseHold()
+  hold.release()
   await pageTwoResponse
   await expect(page).toHaveURL(/pagina=3/)
   await expect(page.getByText('Página 3 de 3 · 23 órgãos')).toBeVisible()
@@ -1597,14 +1577,7 @@ for (const { label, mobile } of [
     await expect(rows).toHaveCount(10)
     await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
 
-    let markHeld = () => {}
-    const held = new Promise<void>((resolve) => {
-      markHeld = resolve
-    })
-    let releaseHold = () => {}
-    const hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
+    const hold = createHold()
     await page.route('**/api/organizations?**', async (route) => {
       const url = new URL(route.request().url())
       if (
@@ -1612,8 +1585,8 @@ for (const { label, mobile } of [
         url.searchParams.get('q') === id &&
         url.searchParams.get('pageSize') === '20'
       ) {
-        markHeld()
-        await hold
+        hold.markRequested()
+        await hold.released
       }
       await route.continue()
     })
@@ -1623,7 +1596,7 @@ for (const { label, mobile } of [
     await page.getByRole('option', { name: '20', exact: true }).waitFor()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
-    await held
+    await hold.requested
     await expect(page).toHaveURL(/tamanho=20/)
     await expect(rows).toHaveCount(10)
     await expect(sizeSelect).toBeFocused()
@@ -1653,7 +1626,7 @@ for (const { label, mobile } of [
         url.searchParams.get('pageSize') === '20'
       )
     })
-    releaseHold()
+    hold.release()
     await response
     await expect(rows).toHaveCount(20)
     await expect(page.getByText('Página 1 de 2 · 23 órgãos')).toBeVisible()
@@ -1663,6 +1636,97 @@ for (const { label, mobile } of [
     await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeFocused()
   })
 }
+
+test('falha transitória na troca de página mantém o foco em Próxima durante o retry e depois da resposta', async ({
+  page,
+  baseURL,
+}) => {
+  const own = await seedSector(baseURL!)
+  const { id } = unique()
+  const names = Array.from(
+    { length: 45 },
+    (_, i) => `Órgão ${id} n${String(i + 1).padStart(2, '0')}`,
+  )
+  await seedDirectory(
+    baseURL!,
+    names.map((name) => ({ name })),
+    [],
+  )
+  await signIn(page, own.supervisor, userPassword)
+  await page.goto(`/orgaos?busca=${id}&pagina=2`)
+  const rows = page.getByRole('row').filter({ hasText: id })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(page.getByText('Página 2 de 5 · 45 órgãos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+
+  let attempts = 0
+  const retryHold = createHold()
+  await page.route('**/api/organizations?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/organizations' &&
+      url.searchParams.get('q') === id &&
+      url.searchParams.get('page') === '3'
+    ) {
+      attempts += 1
+      if (attempts === 1) {
+        await route.fulfill({ status: 500, json: { error: 'Falha transitória.' } })
+        return
+      }
+      if (attempts === 2) {
+        retryHold.markRequested()
+        await retryHold.released
+      }
+    }
+    await route.continue()
+  })
+
+  const firstFailure = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/organizations' &&
+      url.searchParams.get('q') === id &&
+      url.searchParams.get('page') === '3' &&
+      response.status() === 500
+    )
+  })
+  await next.focus()
+  await expect(next).toBeFocused()
+  await page.keyboard.press('Enter')
+  await firstFailure
+  await retryHold.requested
+  await expect(page).toHaveURL(/pagina=3/)
+  await expect(page.getByText('Página 2 de 5 · 45 órgãos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  await expect(next).toBeDisabled()
+  await expect(next).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
+  await expect(page).toHaveURL(/pagina=3/)
+  await expect(attempts).toBe(2)
+  await expect(next).toBeFocused()
+
+  const response = page.waitForResponse((resp) => {
+    const url = new URL(resp.url())
+    return (
+      url.pathname === '/api/organizations' &&
+      url.searchParams.get('q') === id &&
+      url.searchParams.get('page') === '3' &&
+      resp.status() === 200
+    )
+  })
+  retryHold.release()
+  await response
+  await expect(page.getByText('Página 3 de 5 · 45 órgãos')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  await expect(next).toBeEnabled()
+  await expect(next).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/pagina=4/)
+  await expect(page.getByText('Página 4 de 5 · 45 órgãos')).toBeVisible()
+  await expect(next).toBeFocused()
+})
 
 test('Órgãos filtram por nome, CNPJ e municípios, com etiquetas e Limpar filtros', async ({
   page,

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { type APIRequestContext, expect } from '@playwright/test'
 import {
   admin,
+  createHold,
   adminApi,
   clearSession,
   e2eDbContainer,
@@ -435,14 +436,7 @@ test('mudar filtro em Classificações na página 2 desabilita a paginação com
   await expect(page.getByText('Página 2 de 3 · 23 classificações')).toBeVisible()
   await expect(rows).toHaveCount(10)
 
-  let markHeld = () => {}
-  const held = new Promise<void>((resolve) => {
-    markHeld = resolve
-  })
-  let releaseHold = () => {}
-  const hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  const hold = createHold()
   await page.route('**/api/classifications?**', async (route) => {
     const url = new URL(route.request().url())
     if (
@@ -450,8 +444,8 @@ test('mudar filtro em Classificações na página 2 desabilita a paginação com
       url.searchParams.get('name') === id &&
       url.searchParams.get('page') === '1'
     ) {
-      markHeld()
-      await hold
+      hold.markRequested()
+      await hold.released
     }
     await route.continue()
   })
@@ -459,7 +453,7 @@ test('mudar filtro em Classificações na página 2 desabilita a paginação com
   await openColumnFilter(page, 'Nome')
   await page.getByLabel('Contém', { exact: true }).fill(id)
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
-  await held
+  await hold.requested
   await expect(page).not.toHaveURL(/pagina=/)
   await expect(page).toHaveURL(new RegExp(`nome=${id}`))
   await expect(page.getByText('Página 2 de 3 · 23 classificações')).toBeVisible()
@@ -469,7 +463,7 @@ test('mudar filtro em Classificações na página 2 desabilita a paginação com
   }
   await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
 
-  releaseHold()
+  hold.release()
   await expect(page.getByText('Página 1 de 3 · 23 classificações')).toBeVisible()
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
   await expect(next).toBeEnabled()
