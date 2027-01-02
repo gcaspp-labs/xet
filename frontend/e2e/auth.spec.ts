@@ -1,7 +1,40 @@
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { admin, login, seedSector, test, unique, userPassword } from './fixtures'
+import { admin, login, seedSector, signIn, test, unique, userPassword } from './fixtures'
+
+async function expectSectorListPreservesUnauthorized(page: Page) {
+  expect((await page.request.post('/api/auth/logout')).ok()).toBeTruthy()
+  await page.goto('/login')
+  const direct = await page.request.get('/api/sectors')
+  expect(direct.status()).toBe(401)
+  const expected = { status: direct.status(), body: await direct.text() }
+  const throughFixture = await page.evaluate(async () => {
+    const response = await fetch('/api/sectors')
+    return { status: response.status, body: await response.text() }
+  })
+  expect(throughFixture).toEqual(expected)
+}
+
+test('listagem de setores com sessão encerrada preserva o 401 e o corpo original', async ({
+  page,
+  baseURL,
+}) => {
+  await seedSector(baseURL!)
+  await signIn(page, admin.email, admin.password)
+  await expectSectorListPreservesUnauthorized(page)
+})
+
+test('onlySectors preserva o 401 e o corpo original da listagem de setores', async ({
+  page,
+  baseURL,
+  onlySectors,
+}) => {
+  const { sector } = await seedSector(baseURL!)
+  await onlySectors(sector.id)
+  await signIn(page, admin.email, admin.password)
+  await expectSectorListPreservesUnauthorized(page)
+})
 
 test('sem sessão, a página inicial leva ao login', async ({ page }) => {
   await page.goto('/')

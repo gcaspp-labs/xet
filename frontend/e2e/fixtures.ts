@@ -25,6 +25,24 @@ const scopedPages = new WeakSet<Page>()
 // Uma página que já limita os setores por onlySectors mantém a lista exata que o teste escolheu.
 const explicitSectorList = new WeakSet<Page>()
 
+function isSectorList(body: unknown): body is SectorData[] {
+  return (
+    Array.isArray(body) &&
+    body.every(
+      (sector: unknown) =>
+        typeof sector === 'object' &&
+        sector !== null &&
+        typeof (sector as { id?: unknown }).id === 'number',
+    )
+  )
+}
+
+async function filterSectorList(route: Route, keep: (sector: SectorData) => boolean) {
+  await patchJson<unknown>(route, (body) =>
+    isSectorList(body) ? body.filter((sector) => keep(sector)) : body,
+  )
+}
+
 async function scopeSectorList(page: Page) {
   if (scopedPages.has(page) || explicitSectorList.has(page)) {
     return
@@ -33,9 +51,7 @@ async function scopeSectorList(page: Page) {
   await page.route('**/api/sectors', async (route) => {
     const request = route.request()
     if (request.method() === 'GET') {
-      await patchJson<SectorData[]>(route, (sectors) =>
-        sectors.filter((sector) => testSectorIds.has(sector.id)),
-      )
+      await filterSectorList(route, (sector) => testSectorIds.has(sector.id))
       return
     }
     if (request.method() === 'POST') {
@@ -68,8 +84,8 @@ export async function signIn(page: Page, email: string, password: string) {
 }
 
 export async function clearSession(page: Page) {
-  await page.request.post('/api/auth/logout')
   await page.goto('about:blank')
+  await page.request.post('/api/auth/logout')
   await page.context().clearCookies()
 }
 
@@ -204,6 +220,10 @@ export async function patchJson<T>(
 ) {
   try {
     const response = await route.fetch(options)
+    if (!response.ok()) {
+      await route.fulfill({ response })
+      return
+    }
     const body = (await response.json()) as T
     await route.fulfill({ response, json: patch(body) })
   } catch (error) {
@@ -258,9 +278,7 @@ export const test = base.extend<{
       routed = true
       explicitSectorList.add(page)
       await page.route('**/api/sectors', async (route) => {
-        await patchJson<SectorData[]>(route, (sectors) =>
-          sectors.filter((sector) => ids.includes(sector.id)),
-        )
+        await filterSectorList(route, (sector) => ids.includes(sector.id))
       })
     })
     if (routed) {
