@@ -1573,6 +1573,7 @@ for (const { label, mobile } of [
     await page.goto(`/orgaos?busca=${id}`)
     const rows = page.getByRole('row').filter({ hasText: id })
     const pagination = page.getByRole('navigation', { name: 'Paginação' })
+    const previous = pagination.getByRole('button', { name: 'Anterior', exact: true })
     const sizeSelect = page.getByRole('combobox', { name: 'Por página' })
     await expect(rows).toHaveCount(10)
     await expect(page.getByText('Página 1 de 3 · 23 órgãos')).toBeVisible()
@@ -1601,6 +1602,9 @@ for (const { label, mobile } of [
     await expect(rows).toHaveCount(10)
     await expect(sizeSelect).toBeFocused()
     await expect(sizeSelect).toHaveAttribute('aria-disabled', 'true')
+    await expect(previous).toBeDisabled()
+    await expect(previous).toHaveAttribute('disabled', '')
+    await expect(previous).not.toHaveAttribute('aria-disabled', 'true')
     await expect(page.getByRole('option')).toHaveCount(0)
 
     await page.keyboard.press('Enter')
@@ -1637,7 +1641,7 @@ for (const { label, mobile } of [
   })
 }
 
-test('falha transitória na troca de página mantém o foco em Próxima durante o retry e depois da resposta', async ({
+test('falha transitória na troca de página mantém foco em Próxima, limites fora do Tab e bloqueio', async ({
   page,
   baseURL,
 }) => {
@@ -1653,11 +1657,14 @@ test('falha transitória na troca de página mantém o foco em Próxima durante 
     [],
   )
   await signIn(page, own.supervisor, userPassword)
-  await page.goto(`/orgaos?busca=${id}&pagina=2`)
+  await page.goto(`/orgaos?busca=${id}`)
   const rows = page.getByRole('row').filter({ hasText: id })
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
-  await expect(page.getByText('Página 2 de 5 · 45 órgãos')).toBeVisible()
+  const previous = pagination.getByRole('button', { name: 'Anterior', exact: true })
+  const pageOne = pagination.getByRole('button', { name: 'Página 1', exact: true })
+  const sizeSelect = page.getByRole('combobox', { name: 'Por página' })
+  await expect(page.getByText('Página 1 de 5 · 45 órgãos')).toBeVisible()
   await expect(rows).toHaveCount(10)
 
   let attempts = 0
@@ -1667,7 +1674,7 @@ test('falha transitória na troca de página mantém o foco em Próxima durante 
     if (
       url.pathname === '/api/organizations' &&
       url.searchParams.get('q') === id &&
-      url.searchParams.get('page') === '3'
+      url.searchParams.get('page') === '2'
     ) {
       attempts += 1
       if (attempts === 1) {
@@ -1687,7 +1694,7 @@ test('falha transitória na troca de página mantém o foco em Próxima durante 
     return (
       url.pathname === '/api/organizations' &&
       url.searchParams.get('q') === id &&
-      url.searchParams.get('page') === '3' &&
+      url.searchParams.get('page') === '2' &&
       response.status() === 500
     )
   })
@@ -1696,15 +1703,27 @@ test('falha transitória na troca de página mantém o foco em Próxima durante 
   await page.keyboard.press('Enter')
   await firstFailure
   await retryHold.requested
-  await expect(page).toHaveURL(/pagina=3/)
-  await expect(page.getByText('Página 2 de 5 · 45 órgãos')).toBeVisible()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 1 de 5 · 45 órgãos')).toBeVisible()
   await expect(rows).toHaveCount(10)
   await expect(next).toBeDisabled()
   await expect(next).toBeFocused()
+  await expect(previous).toBeDisabled()
+  await expect(previous).toHaveAttribute('disabled', '')
+  await expect(previous).not.toHaveAttribute('aria-disabled', 'true')
+  await pageOne.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(sizeSelect).toBeFocused()
+  await next.focus()
+  await expect(next).toBeFocused()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Space')
-  await expect(page).toHaveURL(/pagina=3/)
+  await expect(page).toHaveURL(/pagina=2/)
   await expect(attempts).toBe(2)
+  await next.click({ force: true })
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(attempts).toBe(2)
+  await next.focus()
   await expect(next).toBeFocused()
 
   const response = page.waitForResponse((resp) => {
@@ -1712,19 +1731,19 @@ test('falha transitória na troca de página mantém o foco em Próxima durante 
     return (
       url.pathname === '/api/organizations' &&
       url.searchParams.get('q') === id &&
-      url.searchParams.get('page') === '3' &&
+      url.searchParams.get('page') === '2' &&
       resp.status() === 200
     )
   })
   retryHold.release()
   await response
-  await expect(page.getByText('Página 3 de 5 · 45 órgãos')).toBeVisible()
+  await expect(page.getByText('Página 2 de 5 · 45 órgãos')).toBeVisible()
   await expect(rows).toHaveCount(10)
   await expect(next).toBeEnabled()
   await expect(next).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/pagina=4/)
-  await expect(page.getByText('Página 4 de 5 · 45 órgãos')).toBeVisible()
+  await expect(page).toHaveURL(/pagina=3/)
+  await expect(page.getByText('Página 3 de 5 · 45 órgãos')).toBeVisible()
   await expect(next).toBeFocused()
 })
 

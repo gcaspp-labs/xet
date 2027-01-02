@@ -126,7 +126,7 @@ export function Pagination({
           size="sm"
           className={disabledClass}
           disabled={disabled || page <= 1}
-          focusableWhenDisabled={disabled}
+          focusableWhenDisabled={disabled && page > 1}
           aria-label="Anterior"
           onClick={() => onPage(page - 1)}
         >
@@ -146,7 +146,7 @@ export function Pagination({
           size="sm"
           className={disabledClass}
           disabled={disabled || page >= totalPages}
-          focusableWhenDisabled={disabled}
+          focusableWhenDisabled={disabled && page < totalPages}
           aria-label="Próxima"
           onClick={() => onPage(page + 1)}
         >

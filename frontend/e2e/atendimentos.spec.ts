@@ -1578,23 +1578,30 @@ test('erro na reconsulta da mesma página mantém a paginação bloqueada com os
 
   let calls = 0
   let failRefetch = true
+  let holdRecovery = false
+  const recoveryHold = createHold()
   await page.route('**/api/closed-tickets?**', async (route) => {
     const url = new URL(route.request().url())
-    if (
-      failRefetch &&
+    const matches =
       url.pathname === '/api/closed-tickets' &&
       url.searchParams.get('legacyStatus') === null &&
       url.searchParams.get('page') === '1'
-    ) {
+    if (matches && failRefetch) {
       calls += 1
       await route.fulfill({ status: 500, json: { error: 'Falha ao reconsultar.' } })
       return
+    }
+    if (matches && holdRecovery) {
+      holdRecovery = false
+      recoveryHold.markRequested()
+      await recoveryHold.released
     }
     await route.continue()
   })
 
   const pagination = page.getByRole('navigation', { name: 'Paginação' })
   const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  const sizeSelect = page.getByRole('combobox', { name: 'Por página' })
   const firstFailure = page.waitForResponse((response) => {
     const url = new URL(response.url())
     return (
@@ -1609,7 +1616,7 @@ test('erro na reconsulta da mesma página mantém a paginação bloqueada com os
   await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
   await expect(bodyRows(page)).toHaveCount(10)
   await expect(next).toBeDisabled()
-  await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+  await expect(sizeSelect).toBeDisabled()
 
   await expect(page.getByText('Falha ao reconsultar.')).toBeVisible({ timeout: 20_000 })
   expect(calls).toBe(4)
@@ -1618,6 +1625,7 @@ test('erro na reconsulta da mesma página mantém a paginação bloqueada com os
   await expect(next).toBeDisabled()
 
   failRefetch = false
+  holdRecovery = true
   const recovered = page.waitForResponse((response) => {
     const url = new URL(response.url())
     return (
@@ -1628,10 +1636,17 @@ test('erro na reconsulta da mesma página mantém a paginação bloqueada com os
     )
   })
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await recoveryHold.requested
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(next).toBeDisabled()
+  await expect(sizeSelect).toBeDisabled()
+  recoveryHold.release()
   await recovered
   await expect(page.getByText('Falha ao reconsultar.')).toHaveCount(0)
   await expect(bodyRows(page)).toHaveCount(10)
   await expect(next).toBeEnabled()
+  await expect(sizeSelect).toBeEnabled()
 })
 
 test('administrador vê o setor, e responsável e módulo só abrem depois de escolher um setor', async ({
