@@ -38,6 +38,9 @@ export function Pagination({
     return null
   }
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const previousDisabled = disabled || page <= 1
+  const nextDisabled = disabled || page >= totalPages
+  const disabledClass = 'aria-disabled:pointer-events-none aria-disabled:opacity-50'
   const numbers = (list: (number | 'gap')[]) =>
     list.map((p, i) =>
       p === 'gap' ? (
@@ -51,8 +54,9 @@ export function Pagination({
           size="sm"
           aria-label={`Página ${p}`}
           aria-current={p === page ? 'page' : undefined}
-          className="mono-num min-w-8"
+          className={cn('mono-num min-w-8', disabledClass)}
           disabled={disabled}
+          focusableWhenDisabled={disabled}
           onClick={() => !disabled && onPage(p)}
         >
           {p}
@@ -109,9 +113,11 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          disabled={disabled || page <= 1}
+          className={disabledClass}
+          disabled={previousDisabled}
+          focusableWhenDisabled={previousDisabled}
           aria-label="Anterior"
-          onClick={() => !disabled && onPage(page - 1)}
+          onClick={() => !previousDisabled && onPage(page - 1)}
         >
           <ChevronLeft strokeWidth={1.7} aria-hidden />
           {!compact && <span className="hidden md:inline">Anterior</span>}
@@ -127,9 +133,11 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          disabled={disabled || page >= totalPages}
+          className={disabledClass}
+          disabled={nextDisabled}
+          focusableWhenDisabled={nextDisabled}
           aria-label="Próxima"
-          onClick={() => !disabled && onPage(page + 1)}
+          onClick={() => !nextDisabled && onPage(page + 1)}
         >
           {!compact && <span className="hidden md:inline">Próxima</span>}
           <ChevronRight strokeWidth={1.7} aria-hidden />

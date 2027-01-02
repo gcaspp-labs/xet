@@ -471,10 +471,13 @@ test('mudar filtro em Classificações na página 2 desabilita a paginação com
 
   releaseHold()
   await expect(page.getByText('Página 1 de 3 · 23 classificações')).toBeVisible()
-  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
-  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/pagina=2/)
   await expect(page.getByText('Página 2 de 3 · 23 classificações')).toBeVisible()
+  await expect(next).toBeFocused()
 })
 
 test('no celular Classificações mostra cartões e o botão Filtros', async ({ page, baseURL }) => {

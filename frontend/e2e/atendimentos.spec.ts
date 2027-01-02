@@ -1263,12 +1263,15 @@ for (const { label, mobile } of [
     releaseHold()
     await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
     await expect(pagination.getByRole('button', { name: 'Anterior', exact: true })).toBeDisabled()
-    await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+    const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+    await expect(next).toBeEnabled()
     await expect(pagination.getByRole('button', { name: 'Página 2', exact: true })).toBeEnabled()
-    await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+    await next.focus()
+    await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/pagina=2/)
     await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
     await expect(items).toHaveCount(10)
+    await expect(next).toBeFocused()
   })
 }
 
@@ -1341,6 +1344,73 @@ test('erro na consulta filtrada desabilita a paginação com dados anteriores at
   await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
   await expect(page).toHaveURL(/pagina=2/)
   await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+})
+
+test('falha persistente esgota as tentativas, mantém a paginação desabilitada e a consulta seguinte recupera', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(60_000)
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await page.goto('/atendimentos?pagina=2')
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  let calls = 0
+  let failFiltered = true
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      failFiltered &&
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      url.searchParams.get('page') === '1'
+    ) {
+      calls += 1
+      await route.fulfill({ status: 500, json: { error: 'Falha simulada.' } })
+      return
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const firstFailure = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      response.status() === 500
+    )
+  })
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await firstFailure
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeDisabled()
+  await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+
+  await expect(page.getByText('Falha simulada.')).toBeVisible({ timeout: 20_000 })
+  expect(calls).toBe(4)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toHaveCount(0)
+  await expect(pagination).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(0)
+
+  failFiltered = false
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/pagina=|status-legado=/)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(next).toBeFocused()
 })
 
 test('administrador vê o setor, e responsável e módulo só abrem depois de escolher um setor', async ({

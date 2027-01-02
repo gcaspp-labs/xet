@@ -793,10 +793,13 @@ test('mudar filtro em Usuários na página 2 desabilita a paginação com dados 
 
   releaseHold()
   await expect(page.getByText('Página 1 de 3 · 23 usuários')).toBeVisible()
-  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
-  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/pagina=2/)
   await expect(page.getByText('Página 2 de 3 · 23 usuários')).toBeVisible()
+  await expect(next).toBeFocused()
 })
 
 test('Usuários filtram por nome, papel, setor e situação, com etiquetas e Limpar filtros', async ({
@@ -2104,10 +2107,13 @@ test('mudar filtro em Assuntos na página 2 desabilita a paginação com dados a
 
   releaseHold()
   await expect(page.getByText('Página 1 de 3 · 23 assuntos')).toBeVisible()
-  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
-  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/pagina=2/)
   await expect(page.getByText('Página 2 de 3 · 23 assuntos')).toBeVisible()
+  await expect(next).toBeFocused()
 })
 
 test('Assuntos filtram por assunto e módulo, somam com a busca e limpam os filtros', async ({

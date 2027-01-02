@@ -528,10 +528,13 @@ test('mudar busca em Novo chamado na página 2 desabilita a paginação com dado
 
   releaseHold()
   await expect(sheet.getByText('Página 1 de 3 · 23 contatos')).toBeVisible()
-  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
-  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
   await expect(sheet.getByText('Página 2 de 3 · 23 contatos')).toBeVisible()
   await expect(rows).toHaveCount(10)
+  await expect(next).toBeFocused()
 })
 
 test('Novo chamado escolhe o contato e abre o menu da coluna pelo teclado, com Enter, Espaço e Esc', async ({
