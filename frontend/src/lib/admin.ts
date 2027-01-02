@@ -424,15 +424,18 @@ export function useUsers(
   scopeQuery = query,
 ) {
   const name = filter.name.trim()
+  const filters = [
+    name,
+    filter.roles.join(','),
+    filter.sectors.join(','),
+    filter.statuses.join(','),
+  ]
   const result = useQuery({
     queryKey: [
       ...usersKey,
       'page',
       query.trim(),
-      name,
-      filter.roles.join(','),
-      filter.sectors.join(','),
-      filter.statuses.join(','),
+      ...filters,
       request.page,
       request.sort,
       request.direction,
@@ -461,11 +464,10 @@ export function useUsers(
   })
   const scopeFor = (queryText: string) =>
     JSON.stringify([
+      ...usersKey,
+      'page',
       queryText.trim(),
-      name,
-      filter.roles.join(','),
-      filter.sectors.join(','),
-      filter.statuses.join(','),
+      ...filters,
       request.sort,
       request.direction,
       request.pageSize ?? null,
@@ -801,13 +803,13 @@ export function useSubjects(
   request: PageRequest<SubjectSort>,
 ) {
   const name = filter.name.trim()
+  const filters = [name, filter.modules.join(',')]
   const result = useQuery({
     queryKey: [
       ...subjectsKey(sectorId ?? 0),
       'page',
       filter.query.trim(),
-      name,
-      filter.modules.join(','),
+      ...filters,
       request.page,
       request.sort,
       request.direction,
@@ -831,10 +833,10 @@ export function useSubjects(
   })
   const scopeFor = (queryText: string) =>
     JSON.stringify([
-      sectorId ?? null,
+      ...subjectsKey(sectorId ?? 0),
+      'page',
       queryText.trim(),
-      name,
-      filter.modules.join(','),
+      ...filters,
       request.sort,
       request.direction,
       request.pageSize ?? null,
@@ -1081,15 +1083,13 @@ export function useClassifications(
 ) {
   const name = filter.name.trim()
   const legacy = filter.legacy.trim()
+  const filters = [name, legacy, filter.statuses.join(','), filter.sectors.join(',')]
   const result = useQuery({
     queryKey: [
       ...classificationsKey,
       'page',
       filter.query.trim(),
-      name,
-      legacy,
-      filter.statuses.join(','),
-      filter.sectors.join(','),
+      ...filters,
       request.page,
       request.sort,
       request.direction,
@@ -1118,11 +1118,10 @@ export function useClassifications(
   })
   const scopeFor = (queryText: string) =>
     JSON.stringify([
+      ...classificationsKey,
+      'page',
       queryText.trim(),
-      name,
-      legacy,
-      filter.statuses.join(','),
-      filter.sectors.join(','),
+      ...filters,
       request.sort,
       request.direction,
       request.pageSize ?? null,

@@ -253,13 +253,12 @@ export function useOrganizations(
   const name = filter.name.trim()
   const cnpj = filter.cnpj.trim()
   const municipalityIds = filter.municipalityIds
+  const filters = [name, cnpj, municipalityIds.join(',')]
   const result = useQuery({
     queryKey: [
       ...organizationsKey,
       query.trim(),
-      name,
-      cnpj,
-      municipalityIds.join(','),
+      ...filters,
       request.page,
       request.sort,
       request.direction,
@@ -285,10 +284,9 @@ export function useOrganizations(
   })
   const scopeFor = (queryText: string) =>
     JSON.stringify([
+      ...organizationsKey,
       queryText.trim(),
-      name,
-      cnpj,
-      municipalityIds.join(','),
+      ...filters,
       request.sort,
       request.direction,
       request.pageSize ?? null,
@@ -384,24 +382,21 @@ export function useContacts(
   request: PageRequest<ContactSort> = { page: 1, sort: 'name', direction: 'asc' },
   options: { reachable?: boolean; scopeQuery?: string } = {},
 ) {
-  const params = contactListSearch(query, filter)
-  if (options.reachable) {
-    params.set('reachable', 'true')
-  }
-  for (const [name, value] of Object.entries(pageParams(request))) {
-    params.set(name, value)
-  }
-  const scopeFor = (queryText: string) => {
-    const scopeParams = contactListSearch(queryText, filter)
+  const paramsFor = (queryText: string) => {
+    const params = contactListSearch(queryText, filter)
     if (options.reachable) {
-      scopeParams.set('reachable', 'true')
+      params.set('reachable', 'true')
     }
-    scopeParams.set('sort', request.sort)
-    scopeParams.set('direction', request.direction)
-    if (request.pageSize !== undefined) {
-      scopeParams.set('pageSize', String(request.pageSize))
+    for (const [name, value] of Object.entries(pageParams(request))) {
+      params.set(name, value)
     }
-    return scopeParams.toString()
+    return params
+  }
+  const params = paramsFor(query)
+  const scopeFor = (queryText: string) => {
+    const scope = paramsFor(queryText)
+    scope.delete('page')
+    return scope.toString()
   }
   const result = useQuery({
     queryKey: [...contactsKey, 'list', params.toString()],

@@ -155,19 +155,26 @@ export function usePaginationDisabled(
   queryScope: string,
   inputScope = queryScope,
 ) {
-  const [resolvedScope, setResolvedScope] = useState<string | null>(null)
+  const [resolved, setResolved] = useState({ scope: queryScope, valid: false })
+  let current = resolved
+  if (current.scope !== queryScope) {
+    current = { scope: queryScope, valid: false }
+  }
   if (
     query.data !== undefined &&
     !query.isPlaceholderData &&
     inputScope === queryScope &&
-    resolvedScope !== queryScope
+    !current.valid
   ) {
-    setResolvedScope(queryScope)
+    current = { scope: queryScope, valid: true }
+  }
+  if (current !== resolved) {
+    setResolved(current)
   }
   return (
     query.isError ||
     query.failureCount > 0 ||
     inputScope !== queryScope ||
-    (query.isPlaceholderData && resolvedScope !== queryScope)
+    (query.isPlaceholderData && !current.valid)
   )
 }

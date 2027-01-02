@@ -583,12 +583,8 @@ export function useClosedTickets(
   for (const [name, value] of Object.entries(pageParams(request))) {
     query.set(name, value)
   }
-  const scope = new URLSearchParams(filter.search)
-  scope.set('sort', request.sort)
-  scope.set('direction', request.direction)
-  if (request.pageSize !== undefined) {
-    scope.set('pageSize', String(request.pageSize))
-  }
+  const scope = new URLSearchParams(query)
+  scope.delete('page')
   const result = useQuery({
     queryKey: [...closedTicketsKey, 'list', query.toString()],
     queryFn: () => api<Page<ClosedTicket>>(`/closed-tickets?${query.toString()}`),
