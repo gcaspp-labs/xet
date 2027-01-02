@@ -171,6 +171,7 @@ test('mídias recebidas aparecem no painel e o áudio gravado vai como mensagem 
   await expect(viewer).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
+  await expect(photo.getByRole('button', { name: 'Ampliar imagem' })).toBeFocused()
 
   await photo.getByRole('button', { name: 'Ampliar imagem' }).focus()
   await page.keyboard.press('Tab')
