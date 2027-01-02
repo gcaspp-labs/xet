@@ -23,7 +23,14 @@ import {
   organizationLabel,
   organizationNameFromLabel,
 } from '@/lib/format'
-import { type Page, type PageRequest, pageParams, positiveId, useQueryState } from '@/lib/paging'
+import {
+  type Page,
+  type PageRequest,
+  pageParams,
+  positiveId,
+  usePaginationDisabled,
+  useQueryState,
+} from '@/lib/paging'
 
 export type MunicipalityRef = { id: number; name: string }
 
@@ -241,22 +248,16 @@ export function useOrganizations(
   query: string,
   filter: OrganizationFilterValues = emptyOrganizationFilterValues(),
   request: PageRequest<OrganizationSort> = { page: 1, sort: 'name', direction: 'asc' },
+  scopeQuery = query,
 ) {
   const name = filter.name.trim()
   const cnpj = filter.cnpj.trim()
   const municipalityIds = filter.municipalityIds
-  return useQuery({
-    queryKey: [
-      ...organizationsKey,
-      query.trim(),
-      name,
-      cnpj,
-      municipalityIds.join(','),
-      request.page,
-      request.sort,
-      request.direction,
-      request.pageSize,
-    ],
+  const filters = [name, cnpj, municipalityIds.join(',')]
+  const baseFor = (queryText: string) => [...organizationsKey, queryText.trim(), ...filters]
+  const tail = [request.sort, request.direction, request.pageSize]
+  const result = useQuery({
+    queryKey: [...baseFor(query), request.page, ...tail],
     queryFn: () => {
       const params = new URLSearchParams(pageParams(request))
       if (query.trim() !== '') {
@@ -275,6 +276,11 @@ export function useOrganizations(
     },
     placeholderData: keepPreviousData,
   })
+  const scopeFor = (queryText: string) => JSON.stringify([...baseFor(queryText), ...tail])
+  return {
+    ...result,
+    paginationDisabled: usePaginationDisabled(result, scopeFor(query), scopeFor(scopeQuery)),
+  }
 }
 
 export function useOrganizationOptions(query: string, municipalityId?: number) {
@@ -360,20 +366,37 @@ export function useContacts(
   query: string,
   filter: ContactFilterValues,
   request: PageRequest<ContactSort> = { page: 1, sort: 'name', direction: 'asc' },
-  options: { reachable?: boolean } = {},
+  options: { reachable?: boolean; scopeQuery?: string } = {},
 ) {
-  const params = contactListSearch(query, filter)
-  if (options.reachable) {
-    params.set('reachable', 'true')
+  const paramsFor = (queryText: string) => {
+    const params = contactListSearch(queryText, filter)
+    if (options.reachable) {
+      params.set('reachable', 'true')
+    }
+    for (const [name, value] of Object.entries(pageParams(request))) {
+      params.set(name, value)
+    }
+    return params
   }
-  for (const [name, value] of Object.entries(pageParams(request))) {
-    params.set(name, value)
+  const params = paramsFor(query)
+  const scopeFor = (queryText: string) => {
+    const scope = paramsFor(queryText)
+    scope.delete('page')
+    return scope.toString()
   }
-  return useQuery({
+  const result = useQuery({
     queryKey: [...contactsKey, 'list', params.toString()],
     queryFn: () => api<Page<Contact>>(`/contacts?${params.toString()}`),
     placeholderData: keepPreviousData,
   })
+  return {
+    ...result,
+    paginationDisabled: usePaginationDisabled(
+      result,
+      scopeFor(query),
+      scopeFor(options.scopeQuery ?? query),
+    ),
+  }
 }
 
 function contactByPhoneQuery(phone: string) {

@@ -89,6 +89,18 @@ export async function clearSession(page: Page) {
   await page.context().clearCookies()
 }
 
+export function createHold() {
+  let markRequested = () => {}
+  const requested = new Promise<void>((resolve) => {
+    markRequested = resolve
+  })
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { requested, markRequested, released, release }
+}
+
 export function unique() {
   const id = `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9)
   return { id, phone: `5511${id}` }

@@ -8,6 +8,7 @@ import {
 } from '@playwright/test'
 import {
   admin,
+  createHold,
   adminApi,
   agentDisplayName,
   clearSession,
@@ -352,6 +353,51 @@ async function seedClassifiedHistory(baseURL: string) {
     names: { erros: `Erros ${h.id}`, abertura: `Abertura ${h.id}`, duvidas: `Dúvidas ${h.id}` },
     ids: { erros: erros.id, abertura: abertura.id, duvidas: duvidas.id },
   }
+}
+
+async function seedTicketsForPagination(baseURL: string) {
+  const origin = await seedSector(baseURL)
+  const { id } = unique()
+  const admins = await adminApi(baseURL)
+  ok(await admins.post(`/api/sectors/${origin.sector.id}/connection`))
+  ok(await admins.post(`/api/test/messaging/sectors/${origin.sector.id}/pair`))
+  const sectorModule = await json<{ id: number }>(
+    await admins.post(`/api/sectors/${origin.sector.id}/modules`, { data: { name: 'Folha' } }),
+  )
+  await admins.dispose()
+  const people = Array.from({ length: 21 }, (_, index) => ({
+    name: `Contato ${String(index + 1).padStart(2, '0')} ${id}`,
+    phone: phoneOf(id, index),
+    organization: 0,
+    sector: origin.sector.id,
+  }))
+  const [organization] = await seedDirectory(
+    baseURL,
+    [{ name: `Prefeitura de Paginação ${id}` }],
+    people,
+  )
+  const system = await apiRequest.newContext({ baseURL })
+  for (const person of people) {
+    await receive(system, origin.sector.id, person.phone, person.name)
+  }
+  await system.dispose()
+  const api = await agentApi(baseURL, origin.agent)
+  for (const person of people) {
+    const ticket = await queued(api, origin.sector.id, person.name)
+    ok(await api.post(`/api/tickets/${ticket.id}/assign`))
+    ok(
+      await api.post(`/api/tickets/${ticket.id}/close`, {
+        data: {
+          subject: 'Assunto',
+          resolution: 'Resolvido.',
+          moduleIds: [sectorModule.id],
+          organizationId: organization.id,
+        },
+      }),
+    )
+  }
+  await api.dispose()
+  return { origin, people }
 }
 
 test('o atendimento avulso aparece com a marca Avulso na linha', async ({ page, baseURL }) => {
@@ -1113,6 +1159,7 @@ test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recar
   await page.getByRole('checkbox', { name: 'Não enviado' }).click()
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
   await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
   await expect(bodyRows(page)).toHaveCount(10)
 
   await page.getByRole('button', { name: 'Próxima' }).click()
@@ -1148,6 +1195,458 @@ test('10 por página, escolha do tamanho, e página e filtro sobrevivem ao recar
   await expect(page.getByRole('searchbox', { name: 'Buscar chamados' })).toHaveValue('')
   await expect(sizeSelect()).toContainText('10')
   await expect(page.getByRole('button', { name: /^Remover filtro/ })).toHaveCount(0)
+})
+
+for (const { label, mobile } of [
+  { label: 'computador', mobile: false },
+  { label: 'celular', mobile: true },
+]) {
+  test(`filtro na página 2 desabilita a paginação com dados anteriores no ${label}`, async ({
+    page,
+    baseURL,
+  }) => {
+    const { origin } = await seedTicketsForPagination(baseURL!)
+    if (mobile) {
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
+    await openList(page, origin.agent, userPassword)
+    await page.goto('/atendimentos?pagina=2')
+    const items = mobile
+      ? page.getByRole('list', { name: 'Atendimentos' }).getByRole('listitem')
+      : bodyRows(page)
+    const summary = page.getByText('Página 2 de 3 · 21 chamados')
+    await expect(summary).toBeVisible()
+    await expect(items).toHaveCount(10)
+
+    const hold = createHold()
+    await page.route('**/api/closed-tickets?**', async (route) => {
+      const url = new URL(route.request().url())
+      if (
+        url.pathname === '/api/closed-tickets' &&
+        url.searchParams.get('legacyStatus') === 'notSent' &&
+        url.searchParams.get('page') === '1'
+      ) {
+        hold.markRequested()
+        await hold.released
+      }
+      await route.continue()
+    })
+
+    if (mobile) {
+      await page.getByRole('button', { name: /^Filtros/ }).click()
+      const panel = page.getByRole('dialog', { name: 'Filtros' })
+      await panel.getByRole('button', { name: 'Status no legado', exact: true }).click()
+      await panel.getByRole('checkbox', { name: 'Não enviado', exact: true }).click()
+      await panel.getByRole('button', { name: 'Aplicar', exact: true }).click()
+    } else {
+      await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+      await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+      await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+    }
+
+    await hold.requested
+    await expect(page).not.toHaveURL(/pagina=/)
+    await expect(items).toHaveCount(10)
+    await expect(summary).toBeVisible()
+    const pagination = page.getByRole('navigation', { name: 'Paginação' })
+    for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+      await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+    }
+    await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+    hold.release()
+    await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+    await expect(pagination.getByRole('button', { name: 'Anterior', exact: true })).toBeDisabled()
+    const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+    await expect(next).toBeEnabled()
+    await expect(pagination.getByRole('button', { name: 'Página 2', exact: true })).toBeEnabled()
+    await next.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/pagina=2/)
+    await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+    await expect(items).toHaveCount(10)
+    await expect(next).toBeFocused()
+  })
+}
+
+test('erro na consulta filtrada desabilita a paginação com dados anteriores até a resposta válida', async ({
+  page,
+  baseURL,
+}) => {
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await page.goto('/atendimentos?pagina=2')
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  let calls = 0
+  const secondHold = createHold()
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      url.searchParams.get('page') === '1'
+    ) {
+      calls += 1
+      if (calls === 1) {
+        await route.fulfill({ status: 500, json: { error: 'Falha simulada.' } })
+        return
+      }
+      if (calls === 2) {
+        secondHold.markRequested()
+        await secondHold.released
+      }
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const failedResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      response.status() === 500
+    )
+  })
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await failedResponse
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeDisabled()
+  await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+
+  await secondHold.requested
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeDisabled()
+  await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+
+  secondHold.release()
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeEnabled()
+  await pagination.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+})
+
+test('falha persistente esgota as tentativas, mantém a paginação desabilitada e a consulta seguinte recupera', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(60_000)
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await page.goto('/atendimentos?pagina=2')
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  let calls = 0
+  let failFiltered = true
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      failFiltered &&
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      url.searchParams.get('page') === '1'
+    ) {
+      calls += 1
+      await route.fulfill({ status: 500, json: { error: 'Falha simulada.' } })
+      return
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const firstFailure = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      response.status() === 500
+    )
+  })
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await firstFailure
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(pagination.getByRole('button', { name: 'Próxima', exact: true })).toBeDisabled()
+  await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+
+  await expect(page.getByText('Falha simulada.')).toBeVisible({ timeout: 20_000 })
+  expect(calls).toBe(4)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toHaveCount(0)
+  await expect(pagination).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(0)
+
+  failFiltered = false
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page).not.toHaveURL(/pagina=|status-legado=/)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(next).toBeFocused()
+})
+
+test('limpar filtro antes da resposta mantém a paginação desabilitada até os dados atuais chegarem', async ({
+  page,
+  baseURL,
+}) => {
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await page.goto('/atendimentos?pagina=2')
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  const filterHold = createHold()
+  const clearHold = createHold()
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/closed-tickets') {
+      const pageNumber = url.searchParams.get('page')
+      const legacy = url.searchParams.get('legacyStatus')
+      if (legacy === 'notSent' && pageNumber === '1') {
+        filterHold.markRequested()
+        await filterHold.released
+      } else if (legacy === null && pageNumber === '1') {
+        clearHold.markRequested()
+        await clearHold.released
+      }
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await filterHold.requested
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(next).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await clearHold.requested
+  try {
+    await expect(page).not.toHaveURL(/pagina=|status-legado=/)
+    await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+    await expect(bodyRows(page)).toHaveCount(10)
+    await expect(next).toBeDisabled()
+    await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+    await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+  } finally {
+    filterHold.release()
+    clearHold.release()
+  }
+
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(next).toBeFocused()
+})
+
+test('limpar filtro após esgotar as tentativas mantém a paginação desabilitada até os dados atuais chegarem', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(60_000)
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await page.goto('/atendimentos?pagina=2')
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  let calls = 0
+  const clearHold = createHold()
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/closed-tickets') {
+      const pageNumber = url.searchParams.get('page')
+      const legacy = url.searchParams.get('legacyStatus')
+      if (legacy === 'notSent' && pageNumber === '1') {
+        calls += 1
+        await route.fulfill({ status: 500, json: { error: 'Falha simulada.' } })
+        return
+      }
+      if (legacy === null && pageNumber === '1') {
+        clearHold.markRequested()
+        await clearHold.released
+      }
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await expect(page.getByText('Falha simulada.')).toBeVisible({ timeout: 20_000 })
+  expect(calls).toBe(4)
+  await expect(pagination).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await clearHold.requested
+  try {
+    await expect(page).not.toHaveURL(/pagina=|status-legado=/)
+    await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+    await expect(bodyRows(page)).toHaveCount(10)
+    await expect(next).toBeDisabled()
+    await expect(pagination.getByRole('button', { name: 'Página 1', exact: true })).toBeDisabled()
+    await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+  } finally {
+    clearHold.release()
+  }
+
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(next).toBeEnabled()
+  await next.click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+})
+
+test('voltar rápido ao escopo anterior com cache válido libera a paginação com os dados da página 1', async ({
+  page,
+  baseURL,
+}) => {
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await expect(bodyRows(page)).toHaveCount(10)
+  await page.getByRole('button', { name: 'Próxima', exact: true }).click()
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 21 chamados')).toBeVisible()
+
+  const filterHold = createHold()
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === 'notSent' &&
+      url.searchParams.get('page') === '1'
+    ) {
+      filterHold.markRequested()
+      await filterHold.released
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await closedTable(page).getByRole('button', { name: 'Status no legado', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Não enviado' }).click()
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await filterHold.requested
+  await expect(next).toBeDisabled()
+  try {
+    await page.getByRole('button', { name: 'Limpar filtros' }).click()
+    await expect(page).not.toHaveURL(/pagina=|status-legado=/)
+    await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+    await expect(bodyRows(page)).toHaveCount(10)
+    await expect(next).toBeEnabled()
+  } finally {
+    filterHold.release()
+  }
+})
+
+test('erro na reconsulta da mesma página mantém a paginação bloqueada com os dados atuais até a resposta válida', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(60_000)
+  const { origin } = await seedTicketsForPagination(baseURL!)
+  await openList(page, origin.agent, userPassword)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+
+  let calls = 0
+  let failRefetch = true
+  let holdRecovery = false
+  const recoveryHold = createHold()
+  await page.route('**/api/closed-tickets?**', async (route) => {
+    const url = new URL(route.request().url())
+    const matches =
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === null &&
+      url.searchParams.get('page') === '1'
+    if (matches && failRefetch) {
+      calls += 1
+      await route.fulfill({ status: 500, json: { error: 'Falha ao reconsultar.' } })
+      return
+    }
+    if (matches && holdRecovery) {
+      holdRecovery = false
+      recoveryHold.markRequested()
+      await recoveryHold.released
+    }
+    await route.continue()
+  })
+
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  const sizeSelect = page.getByRole('combobox', { name: 'Por página' })
+  const firstFailure = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === null &&
+      url.searchParams.get('page') === '1' &&
+      response.status() === 500
+    )
+  })
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await firstFailure
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(next).toBeDisabled()
+  await expect(sizeSelect).toBeDisabled()
+
+  await expect(page.getByText('Falha ao reconsultar.')).toBeVisible({ timeout: 20_000 })
+  expect(calls).toBe(4)
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(next).toBeDisabled()
+
+  failRefetch = false
+  holdRecovery = true
+  const recovered = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname === '/api/closed-tickets' &&
+      url.searchParams.get('legacyStatus') === null &&
+      url.searchParams.get('page') === '1' &&
+      response.status() === 200
+    )
+  })
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await recoveryHold.requested
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(page.getByText('Página 1 de 3 · 21 chamados')).toBeVisible()
+  await expect(next).toBeDisabled()
+  await expect(sizeSelect).toBeDisabled()
+  recoveryHold.release()
+  await recovered
+  await expect(page.getByText('Falha ao reconsultar.')).toHaveCount(0)
+  await expect(bodyRows(page)).toHaveCount(10)
+  await expect(next).toBeEnabled()
+  await expect(sizeSelect).toBeEnabled()
 })
 
 test('administrador vê o setor, e responsável e módulo só abrem depois de escolher um setor', async ({

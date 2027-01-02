@@ -16,6 +16,7 @@ import {
   pageParams,
   positiveId,
   type SortDirection,
+  usePaginationDisabled,
 } from '@/lib/paging'
 
 export type Sector = {
@@ -420,22 +421,19 @@ export function useUsers(
   query: string,
   filter: UserFilterValues = emptyUserFilterValues(),
   request: PageRequest<UserSort> = { page: 1, sort: 'name', direction: 'asc' },
+  scopeQuery = query,
 ) {
   const name = filter.name.trim()
-  return useQuery({
-    queryKey: [
-      ...usersKey,
-      'page',
-      query.trim(),
-      name,
-      filter.roles.join(','),
-      filter.sectors.join(','),
-      filter.statuses.join(','),
-      request.page,
-      request.sort,
-      request.direction,
-      request.pageSize,
-    ],
+  const filters = [
+    name,
+    filter.roles.join(','),
+    filter.sectors.join(','),
+    filter.statuses.join(','),
+  ]
+  const baseFor = (queryText: string) => [...usersKey, 'page', queryText.trim(), ...filters]
+  const tail = [request.sort, request.direction, request.pageSize]
+  const result = useQuery({
+    queryKey: [...baseFor(query), request.page, ...tail],
     queryFn: () => {
       const search = new URLSearchParams(pageParams(request))
       if (query.trim()) {
@@ -457,6 +455,11 @@ export function useUsers(
     },
     placeholderData: keepPreviousData,
   })
+  const scopeFor = (queryText: string) => JSON.stringify([...baseFor(queryText), ...tail])
+  return {
+    ...result,
+    paginationDisabled: usePaginationDisabled(result, scopeFor(query), scopeFor(scopeQuery)),
+  }
 }
 
 export function useCreateUser() {
@@ -780,22 +783,20 @@ export type SubjectsFilter = ReturnType<typeof useSubjectsFilter>
 
 export function useSubjects(
   sectorId: number | undefined,
-  filter: { query: string } & SubjectFilterValues,
+  filter: { query: string; scopeQuery?: string } & SubjectFilterValues,
   request: PageRequest<SubjectSort>,
 ) {
   const name = filter.name.trim()
-  return useQuery({
-    queryKey: [
-      ...subjectsKey(sectorId ?? 0),
-      'page',
-      filter.query.trim(),
-      name,
-      filter.modules.join(','),
-      request.page,
-      request.sort,
-      request.direction,
-      request.pageSize,
-    ],
+  const filters = [name, filter.modules.join(',')]
+  const baseFor = (queryText: string) => [
+    ...subjectsKey(sectorId ?? 0),
+    'page',
+    queryText.trim(),
+    ...filters,
+  ]
+  const tail = [request.sort, request.direction, request.pageSize]
+  const result = useQuery({
+    queryKey: [...baseFor(filter.query), request.page, ...tail],
     queryFn: () => {
       const search = new URLSearchParams(pageParams(request))
       if (filter.query.trim()) {
@@ -812,6 +813,15 @@ export function useSubjects(
     enabled: sectorId !== undefined,
     placeholderData: keepPreviousData,
   })
+  const scopeFor = (queryText: string) => JSON.stringify([...baseFor(queryText), ...tail])
+  return {
+    ...result,
+    paginationDisabled: usePaginationDisabled(
+      result,
+      scopeFor(filter.query),
+      scopeFor(filter.scopeQuery ?? filter.query),
+    ),
+  }
 }
 
 export function useSaveSubject(sectorId: number) {
@@ -1041,25 +1051,21 @@ export function useClassificationsFilter() {
 export type ClassificationsFilter = ReturnType<typeof useClassificationsFilter>
 
 export function useClassifications(
-  filter: { query: string } & ClassificationFilterValues,
+  filter: { query: string; scopeQuery?: string } & ClassificationFilterValues,
   request: PageRequest<ClassificationSort>,
 ) {
   const name = filter.name.trim()
   const legacy = filter.legacy.trim()
-  return useQuery({
-    queryKey: [
-      ...classificationsKey,
-      'page',
-      filter.query.trim(),
-      name,
-      legacy,
-      filter.statuses.join(','),
-      filter.sectors.join(','),
-      request.page,
-      request.sort,
-      request.direction,
-      request.pageSize,
-    ],
+  const filters = [name, legacy, filter.statuses.join(','), filter.sectors.join(',')]
+  const baseFor = (queryText: string) => [
+    ...classificationsKey,
+    'page',
+    queryText.trim(),
+    ...filters,
+  ]
+  const tail = [request.sort, request.direction, request.pageSize]
+  const result = useQuery({
+    queryKey: [...baseFor(filter.query), request.page, ...tail],
     queryFn: () => {
       const search = new URLSearchParams(pageParams(request))
       if (filter.query.trim()) {
@@ -1081,6 +1087,15 @@ export function useClassifications(
     },
     placeholderData: keepPreviousData,
   })
+  const scopeFor = (queryText: string) => JSON.stringify([...baseFor(queryText), ...tail])
+  return {
+    ...result,
+    paginationDisabled: usePaginationDisabled(
+      result,
+      scopeFor(filter.query),
+      scopeFor(filter.scopeQuery ?? filter.query),
+    ),
+  }
 }
 
 export type ClassificationInput = {

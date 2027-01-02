@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { type APIRequestContext, expect } from '@playwright/test'
 import {
   admin,
+  createHold,
   adminApi,
   clearSession,
   e2eDbContainer,
@@ -410,6 +411,67 @@ test('Classificações paginam de 10 em 10, com busca, ordem, filtros e tamanho 
   await expect(page.getByText('Nenhuma classificação encontrada.')).toBeVisible()
   await expect(rows).toHaveCount(0)
   await expect(page.getByRole('columnheader', { name: 'Nome' })).toBeVisible()
+})
+
+test('mudar filtro em Classificações na página 2 desabilita a paginação com dados anteriores', async ({
+  page,
+  baseURL,
+}) => {
+  const { sector, supervisor } = await seedSector(baseURL!)
+  const { id } = unique()
+  const api = await adminApi(baseURL!)
+  const names = Array.from(
+    { length: 23 },
+    (_, i) => `Lista ${id} ${String(i + 1).padStart(2, '0')}`,
+  )
+  for (const name of names) {
+    await createClassification(api, sector.id, name)
+  }
+  await api.dispose()
+
+  await signIn(page, supervisor, userPassword)
+  await page.goto(`/classificacoes?busca=${encodeURIComponent(`Lista ${id}`)}&pagina=2`)
+  const rows = page.locator('[data-classification]').filter({ hasText: `Lista ${id}` })
+  const pagination = page.getByRole('navigation', { name: 'Paginação' })
+  await expect(page.getByText('Página 2 de 3 · 23 classificações')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+
+  const hold = createHold()
+  await page.route('**/api/classifications?**', async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.pathname === '/api/classifications' &&
+      url.searchParams.get('name') === id &&
+      url.searchParams.get('page') === '1'
+    ) {
+      hold.markRequested()
+      await hold.released
+    }
+    await route.continue()
+  })
+
+  await openColumnFilter(page, 'Nome')
+  await page.getByLabel('Contém', { exact: true }).fill(id)
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+  await hold.requested
+  await expect(page).not.toHaveURL(/pagina=/)
+  await expect(page).toHaveURL(new RegExp(`nome=${id}`))
+  await expect(page.getByText('Página 2 de 3 · 23 classificações')).toBeVisible()
+  await expect(rows).toHaveCount(10)
+  for (const name of ['Anterior', 'Próxima', 'Página 1', 'Página 2', 'Página 3']) {
+    await expect(pagination.getByRole('button', { name, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('combobox', { name: 'Por página' })).toBeDisabled()
+
+  hold.release()
+  await expect(page.getByText('Página 1 de 3 · 23 classificações')).toBeVisible()
+  const next = pagination.getByRole('button', { name: 'Próxima', exact: true })
+  await expect(next).toBeEnabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/pagina=2/)
+  await expect(page.getByText('Página 2 de 3 · 23 classificações')).toBeVisible()
+  await expect(next).toBeFocused()
 })
 
 test('no celular Classificações mostra cartões e o botão Filtros', async ({ page, baseURL }) => {

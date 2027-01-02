@@ -21,6 +21,7 @@ export function Pagination({
   onPageSize,
   label = 'Paginação',
   compact = false,
+  disabled = false,
 }: {
   page: number
   pageSize: number
@@ -30,12 +31,14 @@ export function Pagination({
   onPageSize?: (pageSize: PageSize) => void
   label?: string
   compact?: boolean
+  disabled?: boolean
 }) {
   const pageSizeId = useId()
   if (!onPageSize && total <= pageSize) {
     return null
   }
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const disabledClass = 'aria-disabled:pointer-events-none aria-disabled:opacity-50'
   const numbers = (list: (number | 'gap')[]) =>
     list.map((p, i) =>
       p === 'gap' ? (
@@ -49,7 +52,9 @@ export function Pagination({
           size="sm"
           aria-label={`Página ${p}`}
           aria-current={p === page ? 'page' : undefined}
-          className="mono-num min-w-8"
+          className={cn('mono-num min-w-8', disabledClass)}
+          disabled={disabled}
+          focusableWhenDisabled={disabled}
           onClick={() => onPage(p)}
         >
           {p}
@@ -77,13 +82,27 @@ export function Pagination({
             <Select
               items={pageSizes.map((size) => ({ value: String(size), label: String(size) }))}
               value={String(pageSize)}
-              onValueChange={(value) => value && onPageSize(Number(value) as PageSize)}
+              onOpenChange={(open, details) => {
+                if (disabled && open) {
+                  details.cancel()
+                }
+              }}
+              onValueChange={(value, details) => {
+                if (disabled) {
+                  details.cancel()
+                  return
+                }
+                if (value) {
+                  onPageSize(Number(value) as PageSize)
+                }
+              }}
             >
               <SelectTrigger
                 id={pageSizeId}
                 size="sm"
                 aria-label="Por página"
-                className="w-[calc(68px*var(--text-scale))]"
+                aria-disabled={disabled || undefined}
+                className="w-[calc(68px*var(--text-scale))] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -105,7 +124,9 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          disabled={page <= 1}
+          className={disabledClass}
+          disabled={disabled || page <= 1}
+          focusableWhenDisabled={disabled && page > 1}
           aria-label="Anterior"
           onClick={() => onPage(page - 1)}
         >
@@ -123,7 +144,9 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          disabled={page >= totalPages}
+          className={disabledClass}
+          disabled={disabled || page >= totalPages}
+          focusableWhenDisabled={disabled && page < totalPages}
           aria-label="Próxima"
           onClick={() => onPage(page + 1)}
         >
